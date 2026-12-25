@@ -55,26 +55,42 @@
 
     <section id="view-checkout" class="card narrow hidden">
       <div class="checkout-head">
-        <h2>Stablecoin Checkout</h2>
+        <div>
+          <h2 class="tight">Stablecoin Checkout</h2>
+          <div class="muted small">Non-custodial CREATE2 deposit · Zero hot keys</div>
+        </div>
         <span id="co-status" class="badge badge-pending">PENDING</span>
       </div>
       <div class="stepper">
-        <span id="step-1" class="step active">1. Scanning</span>
+        <span id="step-1" class="step active">1. Awaiting</span>
         <span id="step-2" class="step">2. Confirming</span>
         <span id="step-3" class="step">3. Complete</span>
       </div>
-      <div class="kv"><span>Order ID</span><code id="co-order"></code></div>
+      <div class="qr-panel">
+        <canvas id="co-qr" width="220" height="220" aria-label="Deposit QR Code"></canvas>
+        <div class="qr-toggle">
+          <button id="co-qr-mode-addr" class="btn btn-sm btn-primary" type="button">Address Only</button>
+          <button id="co-qr-mode-uri" class="btn btn-sm btn-ghost" type="button">EIP-681 Pay URI</button>
+        </div>
+      </div>
+      <div class="kv"><span>Amount Due</span><strong id="co-amount" class="amount-lg"></strong></div>
+      <div class="kv"><span>Raw Units</span><code id="co-raw" class="mono small"></code></div>
+      <div class="kv"><span>Received</span><span id="co-received"></span></div>
+      <div class="kv"><span>Confirmations</span><span id="co-confs"></span></div>
       <div class="kv"><span>Network</span><strong id="co-chain"></strong></div>
-      <div class="kv"><span>Amount Due</span><strong id="co-amount"></strong></div>
+      <div class="kv"><span>Order ID</span><code id="co-order"></code></div>
       <div class="kv"><span>Fee Mode</span><span id="co-feemode"></span></div>
+      <div class="kv"><span>Expires In</span><strong id="co-countdown">—</strong></div>
       <div class="addr-box">
         <div class="muted small">Unique CREATE2 Deposit Address (Non-Custodial)</div>
-        <code id="co-address"></code>
+        <code id="co-address" class="mono wrap"></code>
       </div>
       <div class="btn-row">
-        <button id="co-copy" class="btn btn-primary" type="button">Copy Address</button>
-        <a href="/" class="btn btn-ghost">Back to Dashboard</a>
+        <button id="co-wallet-pay" class="btn btn-primary" type="button">Pay with Browser Wallet</button>
+        <button id="co-copy" class="btn btn-ghost" type="button">Copy Address</button>
+        <a href="/" class="btn btn-ghost">Dashboard</a>
       </div>
+      <p id="co-msg" class="muted small wrap"></p>
     </section>
 
     <section id="view-dashboard" class="hidden">
@@ -178,6 +194,7 @@
       </div>
     </section>
   </main>
+  <script src="/qr.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

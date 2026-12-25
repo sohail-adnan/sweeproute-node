@@ -30,6 +30,9 @@ function clear(node) {
 }
 
 function show(id) {
+  if (id !== "view-checkout" && typeof stopCheckoutTimers === "function") {
+    stopCheckoutTimers();
+  }
   ["view-setup", "view-login", "view-checkout", "view-dashboard"].forEach((v) => {
     document.getElementById(v).classList.toggle("hidden", v !== id);
   });
@@ -70,7 +73,119 @@ function badgeClassForStatus(status) {
   return "badge badge-pending";
 }
 
+const CHAIN_META = {
+  8453: { name: "Base Mainnet", rpc: "https://mainnet.base.org", explorer: "https://basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
+  84532: { name: "Base Sepolia", rpc: "https://sepolia.base.org", explorer: "https://sepolia.basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
+  56: { name: "BNB Smart Chain", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
+  97: { name: "BSC Testnet", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
+};
+
+function formatTokenUnits(rawStr, decimals) {
+  const dec = Number(decimals || 6);
+  try {
+    const val = BigInt(String(rawStr || "0"));
+    if (dec <= 0) return val.toString();
+    const s = val.toString().padStart(dec + 1, "0");
+    const intPart = s.slice(0, s.length - dec);
+    let fracPart = s.slice(s.length - dec).replace(/0+$/, "");
+    if (fracPart.length < 2) fracPart = fracPart.padEnd(2, "0");
+    return `${intPart}.${fracPart}`;
+  } catch {
+    return String(rawStr || "0");
+  }
+}
+
+function buildEip681Uri(payment) {
+  const token = String(payment.tokenAddress || "").trim();
+  const dep = String(payment.depositAddress || "").trim();
+  const cid = Number(payment.chainId || 0);
+  const amt = String(payment.expectedAmount || "0").trim();
+  if (!token || !dep || !cid) return dep;
+  return `ethereum:${token}@${cid}/transfer?address=${dep}&uint256=${amt}`;
+}
+
+function encodeErc20Transfer(toAddr, amountStr) {
+  const cleanTo = String(toAddr || "").replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+  const amtHex = BigInt(String(amountStr || "0")).toString(16).padStart(64, "0");
+  return `0xa9059cbb${cleanTo}${amtHex}`;
+}
+
+let checkoutPollTimer = null;
+let checkoutCountdownTimer = null;
+let checkoutQrMode = "address";
+
+function stopCheckoutTimers() {
+  if (checkoutPollTimer) { clearInterval(checkoutPollTimer); checkoutPollTimer = null; }
+  if (checkoutCountdownTimer) { clearInterval(checkoutCountdownTimer); checkoutCountdownTimer = null; }
+}
+
+function renderCheckoutQr(payment) {
+  const canvas = document.getElementById("co-qr");
+  const addrBtn = document.getElementById("co-qr-mode-addr");
+  const uriBtn = document.getElementById("co-qr-mode-uri");
+  const msg = document.getElementById("co-msg");
+  addrBtn.className = "btn btn-sm " + (checkoutQrMode === "address" ? "btn-primary" : "btn-ghost");
+  uriBtn.className = "btn btn-sm " + (checkoutQrMode === "uri" ? "btn-primary" : "btn-ghost");
+  const payload = checkoutQrMode === "uri" ? buildEip681Uri(payment) : String(payment.depositAddress || "");
+  if (window.SweepRouteQR && payload) {
+    try {
+      window.SweepRouteQR.renderQRToCanvas(canvas, payload, 220);
+    } catch (e) {
+      msg.textContent = `QR render error: ${e.message}`;
+    }
+  }
+}
+
+async function payWithBrowserWallet(payment) {
+  const msg = document.getElementById("co-msg");
+  if (!window.ethereum || typeof window.ethereum.request !== "function") {
+    msg.textContent = "No browser wallet detected. Scan the QR code or copy the address to pay from your wallet app.";
+    return;
+  }
+  const chainIdNum = Number(payment.chainId);
+  const chainHex = `0x${chainIdNum.toString(16)}`;
+  const meta = CHAIN_META[chainIdNum];
+  try {
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    const from = accounts && accounts[0];
+    if (!from) throw new Error("No wallet account selected");
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });
+    } catch (swErr) {
+      if (swErr && swErr.code === 4902 && meta) {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [{
+            chainId: chainHex,
+            chainName: meta.name,
+            rpcUrls: [meta.rpc],
+            nativeCurrency: meta.currency,
+            blockExplorerUrls: [meta.explorer.replace(/tx\/$/, "")],
+          }],
+        });
+      } else {
+        throw swErr;
+      }
+    }
+    const data = encodeErc20Transfer(payment.depositAddress, payment.expectedAmount);
+    const txHash = await window.ethereum.request({
+      method: "eth_sendTransaction",
+      params: [{ from, to: payment.tokenAddress, data, value: "0x0" }],
+    });
+    clear(msg);
+    msg.appendChild(document.createTextNode("Sent! Tx: "));
+    if (meta && /^0x[0-9a-fA-F]{64}$/.test(String(txHash))) {
+      msg.appendChild(el("a", { href: `${meta.explorer}${txHash}`, target: "_blank", rel: "noopener noreferrer", text: txHash }));
+    } else {
+      msg.appendChild(el("code", { class: "mono", text: String(txHash) }));
+    }
+  } catch (err) {
+    msg.textContent = `Wallet payment canceled or failed: ${err && err.message ? err.message : err}`;
+  }
+}
+
 async function loadCheckout(id) {
+  stopCheckoutTimers();
   show("view-checkout");
   const { payment } = await api(`/api/checkout/${encodeURIComponent(id)}`);
   const st = String(payment.status || "pending").toLowerCase();
@@ -78,16 +193,50 @@ async function loadCheckout(id) {
   coStatus.textContent = st.toUpperCase();
   coStatus.className = badgeClassForStatus(st);
 
-  document.getElementById("step-1").classList.toggle("active", st === "pending");
+  document.getElementById("step-1").classList.toggle("active", st === "pending" || st === "scanning");
   document.getElementById("step-2").classList.toggle("active", st === "detected" || st === "confirming");
-  document.getElementById("step-3").classList.toggle("active", st === "confirmed" || st === "swept");
+  document.getElementById("step-3").classList.toggle("active", st === "confirmed" || st === "complete" || st === "swept");
 
+  const meta = CHAIN_META[Number(payment.chainId)];
+  const dec = Number(payment.tokenDecimals || (Number(payment.chainId) === 56 || Number(payment.chainId) === 97 ? 18 : 6));
+  const sym = payment.tokenSymbol || "USDC";
   document.getElementById("co-order").textContent = payment.orderId || "";
-  document.getElementById("co-chain").textContent = `Chain ID ${payment.chainId}`;
-  document.getElementById("co-amount").textContent = `${payment.expectedAmount} ${payment.tokenSymbol}`;
+  document.getElementById("co-chain").textContent = meta ? `${meta.name} (${payment.chainId})` : `Chain ID ${payment.chainId}`;
+  document.getElementById("co-amount").textContent = `${formatTokenUnits(payment.expectedAmount, dec)} ${sym}`;
+  document.getElementById("co-raw").textContent = `${payment.expectedAmount} (${dec} dec)`;
+  document.getElementById("co-received").textContent = `${formatTokenUnits(payment.receivedAmount || "0", dec)} ${sym}`;
+  document.getElementById("co-confs").textContent = String(payment.confirmations || 0);
   document.getElementById("co-feemode").textContent = payment.feePayerMode || "";
   document.getElementById("co-address").textContent = payment.depositAddress || "";
-  document.getElementById("co-copy").onclick = () => navigator.clipboard.writeText(payment.depositAddress || "");
+
+  renderCheckoutQr(payment);
+  document.getElementById("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
+  document.getElementById("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
+  document.getElementById("co-wallet-pay").onclick = () => payWithBrowserWallet(payment);
+  document.getElementById("co-copy").onclick = async () => {
+    await navigator.clipboard.writeText(payment.depositAddress || "");
+    document.getElementById("co-msg").textContent = "Deposit address copied.";
+  };
+
+  const cdEl = document.getElementById("co-countdown");
+  const updateCountdown = () => {
+    if (!payment.expiresAt) { cdEl.textContent = "—"; return; }
+    const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
+    if (Number.isNaN(rem)) { cdEl.textContent = "—"; return; }
+    if (rem <= 0) { cdEl.textContent = "Expired"; return; }
+    const mins = Math.floor(rem / 60);
+    const secs = rem % 60;
+    cdEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
+  updateCountdown();
+  checkoutCountdownTimer = setInterval(updateCountdown, 1000);
+
+  if (st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired") {
+    checkoutPollTimer = setInterval(() => {
+      if (location.hash === `#checkout/${id}`) loadCheckout(id).catch(() => {});
+      else stopCheckoutTimers();
+    }, 5000);
+  }
 }
 
 function renderProjects(projects) {
@@ -125,7 +274,7 @@ function renderPayments(payments) {
     list.appendChild(el("div", { class: "list-row" }, [
       el("div", {}, [
         el("strong", { text: p.orderId }),
-        el("div", { class: "muted small mono wrap", text: `${p.depositAddress} · Chain ${p.chainId} (${p.expectedAmount} ${p.tokenSymbol})` }),
+        el("div", { class: "muted small mono wrap", text: `${p.depositAddress} · Chain ${p.chainId} (${formatTokenUnits(p.expectedAmount, p.tokenDecimals)} ${p.tokenSymbol})` }),
       ]),
       el("div", { class: "btn-row" }, [
         el("a", { href: `/#checkout/${encodeURIComponent(p.id)}`, class: "btn btn-ghost btn-sm", text: "Checkout" }),
