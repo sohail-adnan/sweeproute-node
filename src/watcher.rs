@@ -176,6 +176,7 @@ pub async fn run_watcher_loop(
 
     info!(chains = rpcs.len(), poll_secs, "deposit watcher worker started");
     let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
+    let mut cursors: HashMap<u64, usize> = HashMap::new();
 
     loop {
         tokio::select! {
@@ -184,7 +185,8 @@ pub async fn run_watcher_loop(
                     warn!("failed expiring stale payments: {e}");
                 }
                 for cfg in rpcs.values() {
-                    if let Err(e) = sync_chain_once(&db, &http, cfg).await {
+                    let cursor = cursors.entry(cfg.chain_id).or_insert(0);
+                    if let Err(e) = sync_chain_once(&db, &http, cfg, cursor).await {
                         warn!(chain_id = cfg.chain_id, error = %e, "watcher cycle error");
                         let _ = db.record_chain_error(cfg.chain_id as i64, &e).await;
                     }
@@ -200,7 +202,12 @@ pub async fn run_watcher_loop(
     }
 }
 
-async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConfig) -> Result<(), String> {
+async fn sync_chain_once(
+    db: &NodeDb,
+    http: &reqwest::Client,
+    cfg: &ChainRpcConfig,
+    cursor: &mut usize,
+) -> Result<(), String> {
     // Verify RPC actually serves the expected chainId before trusting any log.
     let chain_hex = rpc_call(http, &cfg.rpc_url, "eth_chainId", json!([])).await?;
     let got_chain = parse_hex_u64(chain_hex.as_str().unwrap_or("0x0"))?;
@@ -212,7 +219,7 @@ async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConf
     let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
     let last_block = db.get_last_processed_block(cfg.chain_id as i64).await.map_err(|e| e.to_string())? as u64;
-    // Re-scan a small overlap window on each poll to catch reorg `removed: true` events.
+    // Re-scan a small overlap window on each poll to catch reorg `removed: true` and vanished logs.
     let overlap = cfg.confirmations.min(20);
     let from_block = if last_block == 0 {
         latest_block.saturating_sub(overlap.max(5))
@@ -223,19 +230,30 @@ async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConf
     if from_block <= latest_block {
         let to_block = latest_block.min(from_block.saturating_add(cfg.max_block_span));
         let watched = db.list_watched_addresses(cfg.chain_id as i64).await.map_err(|e| e.to_string())?;
+        let addrs: Vec<&str> = watched.iter().map(|w| w.deposit_address.as_str()).collect();
+        // Rotate starting offset fairly per tick, and scan every chunk before advancing last_processed_block.
+        let batch_size = 100usize;
+        let ordered = rotate_watched_fair(&addrs, *cursor, addrs.len());
+        if !addrs.is_empty() {
+            *cursor = (*cursor + batch_size.min(addrs.len())) % addrs.len();
+        }
 
-        // Chunk watched addresses so provider eth_getLogs topic arrays never hit size limits.
-        for chunk in watched.chunks(100) {
-            let addr_topics: Vec<String> = chunk.iter().map(|w| address_to_topic(&w.deposit_address)).collect();
+        for selected in ordered.chunks(batch_size) {
+            let selected_owned: Vec<String> = selected.iter().map(|s| (*s).to_string()).collect();
+            let addr_topics: Vec<String> = selected.iter().map(|a| address_to_topic(a)).collect();
             let filter = json!([{
                 "fromBlock": format!("0x{from_block:x}"),
                 "toBlock": format!("0x{to_block:x}"),
                 "topics": [ERC20_TRANSFER_TOPIC, Value::Null, addr_topics]
             }]);
             let logs = rpc_call(http, &cfg.rpc_url, "eth_getLogs", filter).await?;
+            let mut seen_active: Vec<(String, i32)> = Vec::new();
             if let Some(arr) = logs.as_array() {
                 for raw in arr {
                     if let Some(tx) = parse_transfer_log(raw) {
+                        if !tx.removed {
+                            seen_active.push((tx.tx_hash.clone(), tx.log_index));
+                        }
                         let _ = db
                             .apply_deposit_event(
                                 cfg.chain_id as i64,
@@ -246,6 +264,44 @@ async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConf
                                 tx.log_index,
                                 tx.block_number as i64,
                                 tx.removed,
+                                latest_block as i64,
+                                cfg.confirmations,
+                            )
+                            .await;
+                    }
+                }
+            }
+
+            // Reorg-absence reconciliation: any active event recorded in [from_block, to_block]
+            // for this queried batch that vanished from canonical eth_getLogs is marked removed.
+            if let Ok(recorded_full) = db
+                .list_active_events_in_window(
+                    cfg.chain_id as i64,
+                    from_block as i64,
+                    to_block as i64,
+                    &selected_owned,
+                )
+                .await
+            {
+                let recorded_keys: Vec<(String, i32, u64)> = recorded_full
+                    .iter()
+                    .map(|(tx, idx, blk, _, _, _)| (tx.clone(), *idx, *blk))
+                    .collect();
+                for (abs_tx, abs_idx) in find_absent_events_in_window(&recorded_keys, &seen_active, from_block, to_block) {
+                    if let Some((_, _, blk, to_addr, tok_addr, amt)) = recorded_full
+                        .iter()
+                        .find(|(tx, idx, _, _, _, _)| tx == &abs_tx && *idx == abs_idx)
+                    {
+                        let _ = db
+                            .apply_deposit_event(
+                                cfg.chain_id as i64,
+                                to_addr,
+                                tok_addr,
+                                *amt,
+                                &abs_tx,
+                                abs_idx,
+                                *blk as i64,
+                                true,
                                 latest_block as i64,
                                 cfg.confirmations,
                             )
@@ -300,4 +356,55 @@ mod tests {
         assert_eq!(next_payment_status(100, 100, 5, 6), "confirming");
         assert_eq!(next_payment_status(100, 100, 6, 6), "complete");
     }
+
+    #[test]
+    fn test_reorg_absence_reconciles() {
+        let recorded = vec![
+            ("0xaaa".to_string(), 0i32, 100u64),
+            ("0xbbb".to_string(), 1i32, 102u64),
+        ];
+        let seen = vec![("0xaaa".to_string(), 0i32)];
+        let dropped = find_absent_events_in_window(&recorded, &seen, 95, 105);
+        assert_eq!(dropped, vec![("0xbbb".to_string(), 1i32)]);
+    }
+
+    #[test]
+    fn test_watcher_no_starvation() {
+        let addrs = vec!["a", "b", "c", "d", "e"];
+        let c1 = rotate_watched_fair(&addrs, 0, 2);
+        let c2 = rotate_watched_fair(&addrs, 2, 2);
+        let c3 = rotate_watched_fair(&addrs, 4, 2);
+        assert_eq!(c1, vec!["a", "b"]);
+        assert_eq!(c2, vec!["c", "d"]);
+        assert_eq!(c3, vec!["e", "a"]);
+    }
+}
+
+/// Identifies deposit events previously recorded inside `[from_block, to_block]` that disappeared
+/// from the canonical `eth_getLogs` response (reorg absence), so they can be marked `removed = true`.
+pub fn find_absent_events_in_window(
+    recorded: &[(String, i32, u64)],
+    seen: &[(String, i32)],
+    from_block: u64,
+    to_block: u64,
+) -> Vec<(String, i32)> {
+    recorded
+        .iter()
+        .filter(|(tx, idx, blk)| {
+            *blk >= from_block
+                && *blk <= to_block
+                && !seen.iter().any(|(stx, sidx)| stx.eq_ignore_ascii_case(tx) && sidx == idx)
+        })
+        .map(|(tx, idx, _)| (tx.clone(), *idx))
+        .collect()
+}
+
+/// Round-robin slice helper ensuring due watched addresses never starve behind not-due ones.
+pub fn rotate_watched_fair<T: Copy>(items: &[T], cursor: usize, batch_size: usize) -> Vec<T> {
+    if items.is_empty() || batch_size == 0 {
+        return Vec::new();
+    }
+    let len = items.len();
+    let take = batch_size.min(len);
+    (0..take).map(|i| items[(cursor + i) % len]).collect()
 }

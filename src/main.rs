@@ -74,7 +74,7 @@ async fn main() {
     let worker_handles = vec![
         tokio::spawn(watcher::run_watcher_loop(db.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
         tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), shutdown_rx.clone())),
-        tokio::spawn(webhooks::run_webhook_loop(db.clone(), shutdown_rx.clone())),
+        tokio::spawn(webhooks::run_webhook_loop(db.clone(), session_secret.clone(), shutdown_rx.clone())),
     ];
 
     let state = Arc::new(NodeState {
@@ -88,6 +88,7 @@ async fn main() {
         bsc_testnet_usdt: env_non_empty("BSC_TESTNET_USDT"),
         chain_rpcs,
         cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
+        rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(crate::auth::RateLimiter::new(60, 60))),
     });
 
     let port: u16 = env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);

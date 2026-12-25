@@ -6,7 +6,7 @@ use tiny_keccak::{Hasher, Keccak};
 
 pub const ZERO_ADDRESS: [u8; 20] = [0u8; 20];
 pub const VERIFIED_INIT_CODE_HASH: &str =
-    "0xde355437c7d5e960673f06dfd1f11cddb3d1e384aae87d1fcdcdf08cad7c3d12";
+    "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072";
 
 pub const BPS_DENOMINATOR: u128 = 10_000;
 pub const USD_MICROS_SCALE: u128 = 1_000_000;
@@ -261,7 +261,7 @@ mod tests {
             format!("0x{}", hex::encode(salt)),
             "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5"
         );
-        assert_eq!(format_eip55(&dep), "0xD1cc7909B242eeCF0B5604119fC905E8DE19717e");
+        assert_eq!(format_eip55(&dep), "0x886720A23dB65B9bB1bc49E7CC6096F024cb97AB");
     }
 
     #[test]
@@ -278,4 +278,52 @@ mod tests {
         assert!(res.net_amount >= 50_000_000);
         assert_eq!(res.gross_amount, res.platform_fee + res.operator_fee + res.net_amount);
     }
+
+    #[test]
+    fn test_salt_binds_project() {
+        let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211").unwrap();
+        let token = parse_address(BASE_MAINNET_USDC).unwrap();
+        let init_hash = parse_bytes32(VERIFIED_INIT_CODE_HASH).unwrap();
+        let tenant = uuid::Uuid::new_v4();
+        let proj_a = uuid::Uuid::new_v4();
+        let proj_b = uuid::Uuid::new_v4();
+        let oid_a = derive_project_order_id(tenant, proj_a, "inv-1").unwrap();
+        let oid_b = derive_project_order_id(tenant, proj_b, "inv-1").unwrap();
+        assert_ne!(oid_a, oid_b);
+
+        let base_terms = |oid| DepositTermsRaw {
+            recipient: parse_address("0x000000000000000000000000000000000000A001").unwrap(),
+            operator_collector: ZERO_ADDRESS,
+            order_id: oid,
+            token,
+            expected_decimals: 6,
+            flat_fee_usd_micros: 1_000_000,
+            platform_fee_bps: 100,
+            operator_fee_bps: 0,
+            min_gross_amount: 50_000_000,
+        };
+        let (salt_a, dep_a) = derive_deposit_address(8453, &factory, &init_hash, &base_terms(oid_a));
+        let (salt_b, dep_b) = derive_deposit_address(8453, &factory, &init_hash, &base_terms(oid_b));
+        assert_ne!(salt_a, salt_b);
+        assert_ne!(dep_a, dep_b);
+    }
+}
+
+/// Binds tenant_id + project_id + order_id into the `bytes32` orderId committed in CREATE2 salt,
+/// so two projects can never derive the same deposit address even with identical orderId/recipient/fees.
+pub fn derive_project_order_id(
+    tenant_id: uuid::Uuid,
+    project_id: uuid::Uuid,
+    order_id: &str,
+) -> Result<[u8; 32], String> {
+    let trimmed = order_id.trim();
+    if trimmed.is_empty() {
+        return Err("orderId cannot be empty".to_string());
+    }
+    let mut buf = Vec::with_capacity(14 + 16 + 16 + trimmed.len());
+    buf.extend_from_slice(b"sweeproute:v1:");
+    buf.extend_from_slice(tenant_id.as_bytes());
+    buf.extend_from_slice(project_id.as_bytes());
+    buf.extend_from_slice(trimmed.as_bytes());
+    Ok(keccak256(&buf))
 }

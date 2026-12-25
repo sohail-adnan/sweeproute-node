@@ -193,4 +193,152 @@ mod tests {
         let matched = verify_totp_hex_step(&secret_hex, &code, 0).expect("first use accepted");
         assert!(verify_totp_hex_step(&secret_hex, &code, matched).is_none(), "replayed step must be rejected");
     }
+
+    #[test]
+    fn test_auth_rate_limit_enforced() {
+        let mut rl = RateLimiter::new(3, 60);
+        assert!(rl.allow("login:1.2.3.4", 1000));
+        assert!(rl.allow("login:1.2.3.4", 1001));
+        assert!(rl.allow("login:1.2.3.4", 1002));
+        assert!(!rl.allow("login:1.2.3.4", 1003));
+        assert!(rl.allow("login:5.6.7.8", 1003));
+        assert!(rl.allow("login:1.2.3.4", 1060));
+    }
+
+    #[test]
+    fn test_totp_disable_requires_current_code() {
+        let key = b"node-master-session-secret-32-bytes!";
+        let secret_hex = hex::encode(b"12345678901234567890");
+        let sealed = seal_secret(key, &secret_hex);
+        assert!(sealed.starts_with("enc:v1:"));
+        assert_ne!(sealed, secret_hex);
+        assert_eq!(open_secret(key, &sealed).unwrap(), secret_hex);
+        assert!(open_secret(b"wrong-key", &sealed).is_none());
+
+        let now_step = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 30;
+        let code = totp_code_at(b"12345678901234567890", now_step);
+        assert!(verify_totp_disable(true, &secret_hex, None, 0).is_none());
+        assert!(verify_totp_disable(true, &secret_hex, Some("000000"), 0).is_none());
+        assert!(verify_totp_disable(true, &secret_hex, Some(&code), 0).is_some());
+    }
 }
+
+/// Fixed-window per-key rate limiter protecting auth, setup, TOTP, and API-key endpoints.
+#[derive(Debug, Clone)]
+pub struct RateLimiter {
+    limit: u32,
+    window_secs: u64,
+    buckets: std::collections::HashMap<String, (u64, u32)>,
+}
+
+impl RateLimiter {
+    pub fn new(limit: u32, window_secs: u64) -> Self {
+        Self {
+            limit,
+            window_secs: window_secs.max(1),
+            buckets: std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn allow(&mut self, key: &str, now_secs: u64) -> bool {
+        let win = now_secs / self.window_secs;
+        let entry = self.buckets.entry(key.to_string()).or_insert((win, 0));
+        if entry.0 != win {
+            *entry = (win, 0);
+        }
+        if entry.1 >= self.limit {
+            return false;
+        }
+        entry.1 += 1;
+        true
+    }
+}
+
+/// Encrypts a secret (TOTP seed or webhook secret) at rest using HMAC-SHA256-CTR + Encrypt-then-MAC.
+pub fn seal_secret(master_key: &[u8], plaintext: &str) -> String {
+    let mut nonce = [0u8; 16];
+    OsRng.fill_bytes(&mut nonce);
+    let enc_key = derive_subkey(master_key, b"sweeproute:enc:v1");
+    let mac_key = derive_subkey(master_key, b"sweeproute:mac:v1");
+    let pt = plaintext.as_bytes();
+    let mut ct = Vec::with_capacity(pt.len());
+    for (i, chunk) in pt.chunks(32).enumerate() {
+        let ks = keystream_block(&enc_key, &nonce, i as u64);
+        for (b, k) in chunk.iter().zip(ks.iter()) {
+            ct.push(b ^ k);
+        }
+    }
+    let mut mac_input = Vec::with_capacity(16 + ct.len());
+    mac_input.extend_from_slice(&nonce);
+    mac_input.extend_from_slice(&ct);
+    let tag = sign_hmac_sha256_hex(&mac_key, &mac_input);
+    format!("enc:v1:{}:{}:{}", hex::encode(nonce), hex::encode(ct), tag)
+}
+
+/// Decrypts an at-rest secret sealed by `seal_secret`. Rejects tampered ciphertexts or wrong keys.
+pub fn open_secret(master_key: &[u8], stored: &str) -> Option<String> {
+    if !stored.starts_with("enc:v1:") {
+        // Legacy plaintext row compatibility; re-sealed on next write.
+        return Some(stored.to_string());
+    }
+    let rest = stored.strip_prefix("enc:v1:")?;
+    let mut parts = rest.split(':');
+    let nonce_hex = parts.next()?;
+    let ct_hex = parts.next()?;
+    let tag_hex = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let nonce = hex::decode(nonce_hex).ok()?;
+    let ct = hex::decode(ct_hex).ok()?;
+    let mac_key = derive_subkey(master_key, b"sweeproute:mac:v1");
+    let mut mac_input = Vec::with_capacity(nonce.len() + ct.len());
+    mac_input.extend_from_slice(&nonce);
+    mac_input.extend_from_slice(&ct);
+    let expected = sign_hmac_sha256_hex(&mac_key, &mac_input);
+    if !constant_time_eq(expected.as_bytes(), tag_hex.as_bytes()) {
+        return None;
+    }
+    let enc_key = derive_subkey(master_key, b"sweeproute:enc:v1");
+    let mut pt = Vec::with_capacity(ct.len());
+    for (i, chunk) in ct.chunks(32).enumerate() {
+        let ks = keystream_block(&enc_key, &nonce, i as u64);
+        for (b, k) in chunk.iter().zip(ks.iter()) {
+            pt.push(b ^ k);
+        }
+    }
+    String::from_utf8(pt).ok()
+}
+
+fn derive_subkey(master: &[u8], label: &[u8]) -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(master).expect("HMAC key");
+    mac.update(label);
+    let bytes = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    out
+}
+
+fn keystream_block(enc_key: &[u8; 32], nonce: &[u8], counter: u64) -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(enc_key).expect("HMAC key");
+    mac.update(nonce);
+    mac.update(&counter.to_be_bytes());
+    let bytes = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    out
+}
+
+/// Requires a fresh valid 6-digit TOTP code before disabling or overwriting an enabled 2FA secret.
+pub fn verify_totp_disable(
+    totp_enabled: bool,
+    secret_hex: &str,
+    code: Option<&str>,
+    last_step: i64,
+) -> Option<i64> {
+    if !totp_enabled {
+        return Some(last_step);
+    }
+    verify_totp_hex_step(secret_hex, code?, last_step)
+}
+

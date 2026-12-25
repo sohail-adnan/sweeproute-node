@@ -26,16 +26,18 @@ use uuid::Uuid;
 use crate::{
     auth::{
         can_create_invoices, can_manage_projects, constant_time_eq, encode_base32_nopad,
-        hash_password, issue_session_token, random_hex, sha256_hex, verify_password,
-        verify_session_token, verify_totp_hex_step, SessionClaims,
+        hash_password, issue_session_token, open_secret, random_hex, seal_secret, sha256_hex,
+        verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
+        RateLimiter, SessionClaims,
     },
     cloud::CloudFailoverClient,
     create2::{
-        compute_stablecoin_split, derive_deposit_address, format_eip55, normalize_order_id,
+        compute_stablecoin_split, derive_deposit_address, derive_project_order_id, format_eip55,
         parse_address, parse_bytes32, pinned_token_for_chain, DepositTermsRaw,
         MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, ZERO_ADDRESS,
     },
     db::NodeDb,
+    sweeper::{fetch_receipt_status, validate_chain_confirmation},
     webhooks::is_safe_webhook_url,
 };
 
@@ -54,6 +56,7 @@ pub struct NodeState {
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub cloud: CloudFailoverClient,
+    pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -72,8 +75,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/setup-status", get(setup_status))
         .route("/api/auth/setup", post(setup_root))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
         .route("/api/auth/totp/setup", post(totp_setup))
         .route("/api/auth/totp/verify", post(totp_verify))
+        .route("/api/auth/totp/disable", post(totp_disable))
         .route("/api/users", post(invite_user))
         .route("/api/overview", get(overview))
         .route("/api/projects", get(list_projects).post(create_project))
@@ -114,12 +119,57 @@ fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) 
     (status, Json(json!({ "error": msg.into() })))
 }
 
+fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let ok = state
+        .rate_limiter
+        .lock()
+        .map(|mut rl| rl.allow(key, now))
+        .unwrap_or(false);
+    if !ok {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+    }
+    Ok(())
+}
+
+fn session_cookie_header(token: &str) -> HeaderValue {
+    let secure = std::env::var("COOKIE_SECURE").map(|v| v == "true").unwrap_or(false);
+    let val = if secure {
+        format!("sr_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400; Secure")
+    } else {
+        format!("sr_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400")
+    };
+    HeaderValue::from_str(&val).unwrap_or_else(|_| HeaderValue::from_static("sr_session=; HttpOnly; Path=/; Max-Age=0"))
+}
+
+fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            if k.trim() == name && !v.trim().is_empty() {
+                return Some(v.trim());
+            }
+        }
+    }
+    None
+}
+
+async fn logout() -> Response {
+    let mut resp = Json(json!({ "ok": true })).into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("sr_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"),
+    );
+    resp
+}
+
 fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
     let raw = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing bearer token"))?;
+        .or_else(|| extract_cookie(headers, "sr_session"))
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing session cookie or bearer token"))?;
     verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))
 }
@@ -183,7 +233,8 @@ struct SetupReq {
 async fn setup_root(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<SetupReq>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    check_rate_limit(&state, "auth:setup")?;
     let expected = state
         .setup_token
         .as_deref()
@@ -219,7 +270,9 @@ async fn setup_root(
         &SessionClaims { user_id: user.id, tenant_id: tenant.id, email: user.email, role: user.role, exp },
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok((StatusCode::CREATED, Json(json!({ "token": token, "tenant": tenant }))))
+    let mut resp = (StatusCode::CREATED, Json(json!({ "token": token, "tenant": tenant }))).into_response();
+    resp.headers_mut().insert(header::SET_COOKIE, session_cookie_header(&token));
+    Ok(resp)
 }
 
 #[derive(Deserialize)]
@@ -234,7 +287,8 @@ struct LoginReq {
 async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    check_rate_limit(&state, &format!("auth:login:{}", body.email.trim().to_lowercase()))?;
     let user = state
         .db
         .find_user_by_email(body.email.trim())
@@ -247,8 +301,10 @@ async fn login(
     }
     if user.totp_enabled {
         let code = body.totp_code.as_deref().unwrap_or("");
-        let secret = user.totp_secret_hex.as_deref().unwrap_or("");
-        let matched_step = verify_totp_hex_step(secret, code, user.last_totp_step)
+        let stored = user.totp_secret_hex.as_deref().unwrap_or("");
+        let secret = open_secret(&state.session_secret, stored)
+            .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
+        let matched_step = verify_totp_hex_step(&secret, code, user.last_totp_step)
             .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required"))?;
         let _ = state.db.update_last_totp_step(user.id, matched_step).await;
     }
@@ -265,15 +321,20 @@ async fn login(
         },
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(json!({
+    let mut resp = Json(json!({
         "token": token,
         "user": { "id": user.id, "email": user.email, "role": user.role, "totpEnabled": user.totp_enabled }
-    })))
+    })).into_response();
+    resp.headers_mut().insert(header::SET_COOKIE, session_cookie_header(&token));
+    Ok(resp)
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct TotpSetupReq {
     password: String,
+    #[serde(default)]
+    current_code: Option<String>,
 }
 
 async fn totp_setup(
@@ -282,6 +343,7 @@ async fn totp_setup(
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
+    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
         .find_user_by_email(&claims.email)
@@ -291,11 +353,22 @@ async fn totp_setup(
     if !verify_password(&body.password, &user.password_hash) {
         return Err(err(StatusCode::UNAUTHORIZED, "current password required to configure 2FA"));
     }
+    if user.totp_enabled {
+        let existing_plain = user
+            .totp_secret_hex
+            .as_deref()
+            .and_then(|s| open_secret(&state.session_secret, s))
+            .unwrap_or_default();
+        let step = verify_totp_disable(true, &existing_plain, body.current_code.as_deref(), user.last_totp_step)
+            .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "current valid 6-digit TOTP code required to replace enabled 2FA"))?;
+        let _ = state.db.update_last_totp_step(user.id, step).await;
+    }
     let secret_hex = random_hex(20);
+    let sealed = seal_secret(&state.session_secret, &secret_hex);
     let base32 = encode_base32_nopad(&hex::decode(&secret_hex).unwrap());
     state
         .db
-        .save_totp_secret(claims.user_id, &secret_hex, false)
+        .save_totp_secret(claims.user_id, &sealed, false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let otpauth = format!("otpauth://totp/SweepRoute:{}?secret={}&issuer=SweepRoute", claims.email, base32);
@@ -313,19 +386,56 @@ async fn totp_verify(
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
+    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
         .find_user_by_email(&claims.email)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
-    let secret_hex = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
-    let step = verify_totp_hex_step(secret_hex, &body.code, user.last_totp_step)
+    let stored = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
+    let secret_hex = open_secret(&state.session_secret, stored)
+        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
+    let step = verify_totp_hex_step(&secret_hex, &body.code, user.last_totp_step)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
     state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.db.save_totp_secret(claims.user_id, secret_hex, true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let sealed = seal_secret(&state.session_secret, &secret_hex);
+    state.db.save_totp_secret(claims.user_id, &sealed, true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.enabled", json!({})).await;
     Ok(Json(json!({ "totpEnabled": true })))
+}
+
+#[derive(Deserialize)]
+struct TotpDisableReq {
+    password: String,
+    code: String,
+}
+
+async fn totp_disable(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TotpDisableReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if !verify_password(&body.password, &user.password_hash) {
+        return Err(err(StatusCode::UNAUTHORIZED, "current password required to disable 2FA"));
+    }
+    let stored = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
+    let secret_hex = open_secret(&state.session_secret, stored)
+        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
+    let step = verify_totp_disable(user.totp_enabled, &secret_hex, Some(&body.code), user.last_totp_step)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required to disable 2FA"))?;
+    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.save_totp_secret(claims.user_id, "", false).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.disabled", json!({})).await;
+    Ok(Json(json!({ "totpEnabled": false })))
 }
 
 #[derive(Deserialize)]
@@ -422,6 +532,7 @@ async fn create_project(
     }
     let api_key = format!("sr_live_{}", random_hex(24));
     let webhook_secret = format!("whsec_{}", random_hex(24));
+    let sealed_webhook_secret = seal_secret(&state.session_secret, &webhook_secret);
 
     let proj = state
         .db
@@ -431,7 +542,7 @@ async fn create_project(
             &recipient,
             &body.fee_payer_mode,
             body.webhook_url.as_deref(),
-            &webhook_secret,
+            &sealed_webhook_secret,
             &sha256_hex(&api_key),
             body.operator_fee_bps,
         )
@@ -548,7 +659,7 @@ async fn create_payment_inner(
     let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let op_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let token_bytes = parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let order_b32 = normalize_order_id(order_id).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let order_b32 = derive_project_order_id(tenant_id, proj.id, order_id).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
 
     let base_amt: u128 = base_amount_str.trim().parse().map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
     let customer_pays = proj.fee_payer_mode == "customer_pays";
@@ -644,6 +755,7 @@ async fn create_payment_via_api_key(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing X-API-Key header"))?;
+    check_rate_limit(&state, &format!("apikey:{}", &sha256_hex(key)[..12]))?;
     let proj = state
         .db
         .find_project_by_api_key_hash(&sha256_hex(key))
@@ -768,12 +880,47 @@ async fn mark_sweep_confirmed(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    if let Some(ref h) = body.tx_hash {
-        parse_bytes32(h).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let tx_hash_raw = body
+        .tx_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "txHash is required (confirm-without-tx is forbidden)"))?;
+    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+
+    let batches = state
+        .db
+        .list_sweep_batches(claims.tenant_id, 100)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let batch = batches
+        .into_iter()
+        .find(|b| b.id == batch_id)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "batch not found"))?;
+    let rpc_cfg = state
+        .chain_rpcs
+        .get(&(batch.chain_id as u64))
+        .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "chain RPC required to verify on-chain sweep receipt"))?;
+
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let receipt_status = fetch_receipt_status(&http, &rpc_cfg.rpc_url, tx_hash_raw)
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, e))?;
+    let verified_tx = validate_chain_confirmation(Some(tx_hash_raw), receipt_status.as_deref())
+        .map_err(|e| err(StatusCode::CONFLICT, e))?;
+
+    let ok = state
+        .db
+        .mark_batch_confirmed(claims.tenant_id, batch_id, Some(&verified_tx))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok {
+        return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state"));
     }
-    let ok = state.db.mark_batch_confirmed(claims.tenant_id, batch_id, body.tx_hash.as_deref()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
-    Ok(Json(json!({ "status": "confirmed", "batchId": batch_id })))
+    Ok(Json(json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true })))
 }
 
 #[derive(Deserialize)]

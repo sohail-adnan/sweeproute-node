@@ -1,8 +1,4 @@
 const API = "";
-const TOKEN_KEY = "sr_node_token";
-
-function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
-function setToken(t) { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); }
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -42,8 +38,7 @@ function show(id) {
 
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
-  if (getToken()) headers["Authorization"] = `Bearer ${getToken()}`;
-  const resp = await fetch(API + path, { ...opts, headers });
+  const resp = await fetch(API + path, { credentials: "same-origin", ...opts, headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
   return data;
@@ -279,8 +274,10 @@ async function boot() {
   if (location.hash.startsWith("#checkout/")) {
     return loadCheckout(location.hash.replace("#checkout/", ""));
   }
-  if (getToken()) {
-    try { return await loadDashboard(); } catch { setToken(""); }
+  try {
+    return await loadDashboard();
+  } catch {
+    // Not signed in via HttpOnly cookie yet; show setup or login.
   }
   try {
     const s = await api("/api/auth/setup-status");
@@ -302,8 +299,7 @@ document.getElementById("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
   try {
-    const res = await api("/api/auth/setup", { method: "POST", body: JSON.stringify(fd) });
-    setToken(res.token);
+    await api("/api/auth/setup", { method: "POST", body: JSON.stringify(fd) });
     await loadDashboard();
   } catch (err) {
     document.getElementById("setup-err").textContent = err.message;
@@ -314,8 +310,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
   try {
-    const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify(fd) });
-    setToken(res.token);
+    await api("/api/auth/login", { method: "POST", body: JSON.stringify(fd) });
     await loadDashboard();
   } catch (err) {
     document.getElementById("login-err").textContent = err.message;
@@ -406,6 +401,9 @@ document.getElementById("totp-verify-form").addEventListener("submit", async (e)
   }
 });
 
-document.getElementById("logout-btn").addEventListener("click", () => { setToken(""); boot(); });
+document.getElementById("logout-btn").addEventListener("click", async () => {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch {}
+  show("view-login");
+});
 window.addEventListener("hashchange", boot);
 boot();

@@ -123,12 +123,14 @@ def probe_setup_token_and_password_policy():
         "setupToken": SETUP_TOKEN, "tenantName": "Acme", "mode": "hybrid",
         "email": "root@example.com", "password": "short"
     })[0] == 400
-    st, _, data = req("POST", "/api/auth/setup", {
+    st, shdrs, data = req("POST", "/api/auth/setup", {
         "setupToken": SETUP_TOKEN, "tenantName": "Acme", "mode": "hybrid",
         "operatorCollector": "0x0000000000000000000000000000000000000002",
         "email": "root@example.com", "password": ROOT_PW
     })
     assert st == 201 and data.get("token"), (st, data)
+    sc = {k.lower(): v for k, v in shdrs.items()}.get("set-cookie", "")
+    assert "sr_session=" in sc and "HttpOnly" in sc and "SameSite=Strict" in sc, f"missing HttpOnly cookie: {sc}"
     print("[PASS] probe_setup_token_and_password_policy")
     return data["token"], data["tenant"]["id"]
 
@@ -216,10 +218,11 @@ def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
     st, _, t2 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
     assert st == 200 and t2["queued"] is False, (st, t2)
 
-    # Full lifecycle: submitted -> confirmed -> still never re-queued
+    # Full lifecycle: submitted -> confirm-without-tx MUST be rejected (400) -> unverified confirm MUST fail closed (503/409)
     assert req("POST", f"/api/sweeps/{bid}/submitted", {"txHash": tx_hash}, auth)[0] == 200
-    assert req("POST", f"/api/sweeps/{bid}/confirmed", {}, auth)[0] == 200
-    assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[1] is not None
+    assert req("POST", f"/api/sweeps/{bid}/confirmed", {}, auth)[0] == 400
+    assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": tx_hash}, auth)[0] in (409, 503)
+    # Still locked — second trigger must NOT double-queue
     assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]["queued"] is False
 
     # Verify failed batch requeue unlocks payment cleanly

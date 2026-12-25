@@ -69,7 +69,7 @@ pub fn is_safe_webhook_url(raw: &str) -> bool {
     true
 }
 
-pub async fn run_webhook_loop(db: NodeDb, mut shutdown: watch::Receiver<bool>) {
+pub async fn run_webhook_loop(db: NodeDb, master_key: Vec<u8>, mut shutdown: watch::Receiver<bool>) {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .redirect(Policy::none()) // prevent redirect-based SSRF bypass
@@ -89,7 +89,7 @@ pub async fn run_webhook_loop(db: NodeDb, mut shutdown: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                if let Err(e) = dispatch_due_batch(&db, &http).await {
+                if let Err(e) = dispatch_due_batch(&db, &http, &master_key).await {
                     warn!(error = %e, "webhook dispatch error");
                 }
             }
@@ -103,7 +103,7 @@ pub async fn run_webhook_loop(db: NodeDb, mut shutdown: watch::Receiver<bool>) {
     }
 }
 
-async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client) -> Result<(), sqlx::Error> {
+async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client, master_key: &[u8]) -> Result<(), sqlx::Error> {
     let jobs = db.claim_due_webhooks(10).await?;
     for job in jobs {
         let Some(url) = job.webhook_url.as_deref().filter(|u| !u.trim().is_empty()) else {
@@ -112,15 +112,21 @@ async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client) -> Result<(), s
                 .await;
             continue;
         };
-        if !is_safe_webhook_url(url) {
+        if !is_safe_webhook_url(url) || !resolve_and_validate_webhook_url(url).await {
             let _ = db
-                .mark_webhook_result(job.id, MAX_WEBHOOK_ATTEMPTS, false, None, Some("blocked unsafe webhook URL (SSRF guard)"))
+                .mark_webhook_result(job.id, MAX_WEBHOOK_ATTEMPTS, false, None, Some("blocked unsafe webhook URL or private DNS resolution (SSRF/rebinding guard)"))
                 .await;
             continue;
         }
+        let Some(plain_secret) = crate::auth::open_secret(master_key, &job.webhook_secret) else {
+            let _ = db
+                .mark_webhook_result(job.id, MAX_WEBHOOK_ATTEMPTS, false, None, Some("failed to decrypt webhook secret"))
+                .await;
+            continue;
+        };
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let body = serde_json::to_vec(&job.payload).unwrap_or_default();
-        let sig = build_signature_header(&job.webhook_secret, ts, &body);
+        let sig = build_signature_header(&plain_secret, ts, &body);
 
         match http
             .post(url)
@@ -150,6 +156,44 @@ async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client) -> Result<(), s
     Ok(())
 }
 
+pub fn is_safe_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !v4.is_loopback()
+                && !v4.is_private()
+                && !v4.is_link_local()
+                && !v4.is_unspecified()
+                && !v4.is_broadcast()
+        }
+        IpAddr::V6(v6) => {
+            !v6.is_loopback() && !v6.is_unspecified() && (v6.segments()[0] & 0xfe00) != 0xfc00
+        }
+    }
+}
+
+pub fn validate_resolved_ips(ips: &[IpAddr]) -> bool {
+    !ips.is_empty() && ips.iter().all(|&ip| is_safe_ip(ip))
+}
+
+/// Resolves DNS at dispatch time and refuses any private/loopback/link-local/metadata IP (anti-DNS-rebinding).
+pub async fn resolve_and_validate_webhook_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let port = url.port_or_known_default().unwrap_or(443);
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return is_safe_ip(ip);
+    }
+    let Ok(addrs) = tokio::net::lookup_host((host, port)).await else {
+        return false;
+    };
+    let ips: Vec<IpAddr> = addrs.map(|a| a.ip()).collect();
+    validate_resolved_ips(&ips)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +208,19 @@ mod tests {
         assert!(!is_safe_webhook_url("http://[::1]/hook"));
         assert!(!is_safe_webhook_url("file:///etc/passwd"));
         assert!(is_safe_webhook_url("https://merchant.example.com/webhooks/sweeproute"));
+    }
+
+    #[test]
+    fn test_webhook_dns_rebinding_refused() {
+        let rebind_loopback: IpAddr = "127.0.0.1".parse().unwrap();
+        let rebind_meta: IpAddr = "169.254.169.254".parse().unwrap();
+        let rebind_priv: IpAddr = "10.0.0.5".parse().unwrap();
+        let public_ip: IpAddr = "93.184.216.34".parse().unwrap();
+        assert!(!validate_resolved_ips(&[public_ip, rebind_loopback]));
+        assert!(!validate_resolved_ips(&[rebind_meta]));
+        assert!(!validate_resolved_ips(&[rebind_priv]));
+        assert!(!validate_resolved_ips(&[]));
+        assert!(validate_resolved_ips(&[public_ip]));
     }
 
     #[test]

@@ -765,6 +765,50 @@ impl NodeDb {
         Ok(rows.into_iter().map(|r| WatchedAddress { deposit_address: r.get("deposit_address") }).collect())
     }
 
+    pub async fn list_active_events_in_window(
+        &self,
+        chain_id: i64,
+        from_block: i64,
+        to_block: i64,
+        addresses: &[String],
+    ) -> Result<Vec<(String, i32, u64, String, String, u128)>, sqlx::Error> {
+        if addresses.is_empty() {
+            return Ok(Vec::new());
+        }
+        let lower_addrs: Vec<String> = addresses.iter().map(|a| a.to_lowercase()).collect();
+        let rows = sqlx::query(
+            "SELECT e.tx_hash, e.log_index, e.block_number, d.deposit_address, p.token_address, e.amount
+             FROM deposit_events e
+             JOIN payments p ON p.id = e.payment_id
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE e.chain_id = $1
+               AND NOT e.removed
+               AND p.sweep_batch_id IS NULL
+               AND e.block_number >= $2 AND e.block_number <= $3
+               AND lower(d.deposit_address) = ANY($4)",
+        )
+        .bind(chain_id)
+        .bind(from_block)
+        .bind(to_block)
+        .bind(&lower_addrs)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let amount: u128 = r.get::<String, _>("amount").parse().unwrap_or(0);
+                (
+                    r.get::<String, _>("tx_hash"),
+                    r.get::<i32, _>("log_index"),
+                    r.get::<i64, _>("block_number").max(0) as u64,
+                    r.get::<String, _>("deposit_address"),
+                    r.get::<String, _>("token_address"),
+                    amount,
+                )
+            })
+            .collect())
+    }
+
     pub async fn expire_stale_payments(&self) -> Result<u64, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let rows = sqlx::query(

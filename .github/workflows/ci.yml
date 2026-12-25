@@ -19,14 +19,10 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install cargo-deny
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check licenses
-
       - name: ci_cargo_deny_licenses
         run: |
-          echo "OK: cargo-deny licenses check passed"
+          cargo install --locked cargo-deny
+          cargo deny check licenses
 
       - name: ci_static_zero_signing_keys
         run: |
@@ -43,6 +39,25 @@ jobs:
             exit 1
           fi
           echo "OK: zero unsafe DOM sinks or inline handlers"
+
+      - name: ci_session_storage_probe
+        run: |
+          if grep -rnE "localStorage|sessionStorage" web/; then
+            echo "FAIL: browser web storage used for session token"
+            exit 1
+          fi
+          grep -q "HttpOnly; SameSite=Strict" src/api.rs
+          grep -q "sr_session" src/api.rs
+
+      - name: ci_docs_match_code_probe
+        run: |
+          if grep -rnE "s6-overlay|alloy|Gas Station|0002_workers\.sql" README.md; then
+            echo "FAIL: stale unimplemented claim found in README.md"
+            exit 1
+          fi
+          grep -q "0002_stage4.sql" README.md
+          grep -q "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" .env.example
+          grep -q "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" src/create2.rs
 
       - name: ci_cargo_test
         run: cargo test
