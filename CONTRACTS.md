@@ -59,7 +59,7 @@
 ---
 
 ## C5. Outbound Webhook SSRF Guard & HMAC Signing
-- **Path:** `src/webhooks.rs`, `src/db.rs`, `src/api.rs`, `migrations/0004_webhook_lease.sql`
+- **Path:** `src/webhooks.rs`, `src/db.rs`, `src/api.rs`, `migrations/0006_webhook_lease.sql`
 - **Requires:**
   - `C5.R1`: Webhook URLs pointing to `localhost`, `.local`, `.internal`, cloud metadata (`169.254.169.254`), loopback, RFC1918, or non-HTTP(S) schemes are blocked → `ssrf_guard_blocks_internal_and_metadata_urls`, `probe_ssrf_and_project_validation`
 - **Ensures:**
