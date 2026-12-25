@@ -11,6 +11,10 @@ jobs:
     steps:
       - name: Fresh checkout
         uses: actions/checkout@v4
+        with:
+          # Full history so verify_contracts.py can compare clause ids
+          # against the push/PR base and fail on deleted clauses.
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -44,7 +48,7 @@ jobs:
         run: cargo test
 
       - name: ci_verify_contract_clauses
-        run: python3 scripts/verify_contracts.py
+        run: python3 scripts/verify_contracts.py --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
 
       - name: Build hardened Docker image
         run: docker build -t sweeproute-node:test .

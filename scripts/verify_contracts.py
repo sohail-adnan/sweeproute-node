@@ -1,45 +1,676 @@
 #!/usr/bin/env python3
-"""Verify every CONTRACTS.md clause reference maps to a Rust test, smoke_test.py probe, or CI step."""
+"""Clause-level verifier for CONTRACTS.md (Rattle contracts).
+
+What this proves, and what it does not
+---------------------------------------
+For every clause in CONTRACTS.md this checks that the named proof exists in
+a form that can actually run and fail:
+
+* Rust: a ``#[test]`` / ``#[tokio::test]`` function (comments and string
+  literals are stripped before parsing, so a commented-out or quoted test
+  does not count) whose brace-matched body contains a non-trivial
+  assertion macro.  Plain helper functions, empty bodies and
+  ``assert!(true)`` do not count.  ``#[ignore]`` tests do not count.
+* Python: a ``probe_*`` function in ``scripts/smoke_test.py`` parsed with
+  the ``ast`` module (so comments/strings cannot fake one), containing a
+  non-trivial ``assert``, and reachable by call-graph from the entrypoint
+  (``main()`` and/or module-level calls).  A defined-but-never-called
+  probe does not count.
+* CI: a step in ``.github/workflows/ci.yml`` whose *name* is exactly the
+  ``ci_*`` reference and whose ``run:`` script contains a real command.
+  Echo/printf-only, ``true``, ``:``, ``exit 0``, comment-only,
+  ``continue-on-error: true`` and substring mentions elsewhere in the
+  file do not count.
+
+Every numbered clause id (``C<n>.<R|E|I|F><n>``), every unnumbered
+Forbidden/Ensures bullet inside a clause section, and every
+Failure/Rollback line is parsed.  A clause with no ``->`` mapping to a
+test/probe/CI step FAILS.  A clause marked ``[OPEN]`` (directly or via
+its section heading) FAILS unless ``--allow-open`` is passed; that flag
+is refused when the ``CI`` environment variable is set, so CI can never
+silently allow open clauses.  Clauses CONTRACTS.md marks superseded are
+reported as superseded, not counted as live proof.
+
+Clause-deletion check and its limit
+-----------------------------------
+When a base revision is available (``--base-ref <rev>``, else ``HEAD~1``
+if it exists), clause ids present in ``<base>:CONTRACTS.md`` but absent
+now FAIL, unless the current CONTRACTS.md carries an owner-approved
+removal/supersession marker naming the id.  If no base revision is
+available (shallow clone, first commit, no git), deletion protection is
+NOT in force and the report says so explicitly; this checker never
+claims protection it did not perform.  CI passes the push/PR base sha
+explicitly (see .github/workflows/ci.yml).
+
+This checker verifies that named proofs exist and are runnable; it
+cannot verify that a test's assertions actually cover the clause's
+semantics.  Name-existence alone is not proof, and neither is this
+script: the named tests must still pass in CI at the exact commit.
+
+Exit status: 0 only if every live clause maps to a real proof and no
+``[OPEN]`` clause remains (or ``--allow-open`` was given locally).
+Unreadable or non-UTF-8 inputs fail closed.  No shell, no network, no
+secret access; the only subprocess is ``git show``/``git rev-parse``
+with an argv list.
+"""
+
+import argparse
+import ast
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-contracts = (ROOT / "CONTRACTS.md").read_text()
-ci_src = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-smoke_src = (ROOT / "scripts" / "smoke_test.py").read_text()
+CLAUSE_ID_RE = re.compile(r"\bC\d+\.[REIF]\d+\b")
+SECTION_RE = re.compile(r"^#{2,3}\s+(C\d+)\b(.*)$")
+REF_RE = re.compile(r"`([a-z][a-z0-9_]*)`")
+ASSERT_MACROS = (
+    "assert!", "assert_eq!", "assert_ne!", "assert_matches!",
+    "debug_assert!", "debug_assert_eq!", "debug_assert_ne!",
+)
 
-rust_tests = set()
-for rs in sorted((ROOT / "src").rglob("*.rs")):
-    rust_tests.update(re.findall(r"(?:async\s+)?fn\s+([a-z0-9_]+)\s*\(", rs.read_text()))
-smoke_probes = set(re.findall(r"def\s+(probe_[a-z0-9_]+)\s*\(", smoke_src))
 
-mapped = set()
-for line in contracts.splitlines():
-    if "→" in line:
-        rhs = line.rsplit("→", 1)[1]
-        mapped.update(re.findall(r"`([a-z][a-z0-9_]+)`", rhs))
-
-if not mapped:
-    print("FAIL: no clause-mapped references found in CONTRACTS.md", file=sys.stderr)
+def fail_hard(message):
+    print(f"FAIL: {message}", file=sys.stderr)
     sys.exit(1)
 
-missing = []
-for ref in sorted(mapped):
-    if ref.startswith("ci_"):
-        if ref not in ci_src:
-            missing.append(f"{ref} (missing CI probe in .github/workflows/ci.yml)")
-    elif ref.startswith("probe_"):
-        if ref not in smoke_probes:
-            missing.append(f"{ref} (missing probe in scripts/smoke_test.py)")
+
+def read_text(path):
+    """Read a required file as strict UTF-8; fail closed otherwise."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        fail_hard(f"cannot read {path}: {exc}")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail_hard(f"{path} is not valid UTF-8: {exc}")
+
+
+# --------------------------------------------------------------------------
+# CONTRACTS.md parsing
+# --------------------------------------------------------------------------
+
+class Clause:
+    def __init__(self, cid, text, section_open):
+        self.id = cid                # e.g. C8.E1, or synthetic C1.forbidden-1
+        self.text = text             # full logical bullet text
+        self.refs = []               # proof names after the arrow
+        self.open = section_open or "[OPEN]" in text
+        self.superseded = False
+        self.numbered = bool(CLAUSE_ID_RE.fullmatch(cid))
+
+
+def parse_contracts(text):
+    """Return (clauses, superseded_ids, approved_removals)."""
+    # Supersession / owner-approved removal markers, e.g.
+    #   Clause `C1.E2` ... is **superseded** by C8
+    #   <!-- owner-approved-removal: C9.E1 -->
+    superseded = set()
+    approved_removals = set()
+    # Markers may wrap across lines, e.g. "Clause `C1.E2` (manual ...\n
+    # specified behaviour) is **superseded** by C8".
+    for m in re.finditer(
+        r"`(C\d+\.[REIF]\d+)`[^`]{0,300}?\bsuperseded\b", text, re.I | re.S
+    ):
+        superseded.add(m.group(1))
+    for m in re.finditer(
+        r"owner[- ]approved[^`\n]{0,80}?(?:removal|remove|supersed\w*)"
+        r"[^`]{0,80}?`(C\d+\.[REIF]\d+)`",
+        text, re.I | re.S,
+    ):
+        approved_removals.add(m.group(1))
+    for m in re.finditer(
+        r"`(C\d+\.[REIF]\d+)`[^`]{0,120}?owner[- ]approved[^`\n]{0,40}?"
+        r"(?:removal|remove|supersed\w*)",
+        text, re.I | re.S,
+    ):
+        approved_removals.add(m.group(1))
+    approved_removals |= superseded
+
+    clauses = []
+    section = None          # current C<n> section id, or None outside clauses
+    section_open = False
+    synthetic = 0
+    item = None             # current logical bullet (list of lines)
+
+    def flush():
+        nonlocal item, synthetic
+        if item is None:
+            return
+        body = " ".join(part.strip() for part in item)
+        item = None
+        if section is None:
+            return
+        ids = CLAUSE_ID_RE.findall(body)
+        is_failure = bool(re.search(r"failure\s*/\s*rollback", body, re.I))
+        # **Path:** bullets are location metadata, not clauses.
+        if re.match(r"-\s+\*\*Path:\*\*", body):
+            return
+        # Header bullets (**Requires:**, **Ensures:**, ...) carry no clause.
+        if not ids and not is_failure and "→" not in body:
+            if re.match(r"-\s+\*\*(Path|Requires|Ensures|Invariants|Forbidden|"
+                        r"Forbidden Outcomes):\*\*\s*$", body):
+                return
+            # Any other bullet inside a clause section with no id and no
+            # arrow is an unmapped clause: it must not be invisible.
+            if re.match(r"-\s+\*\*", body) and body.rstrip().endswith(":**"):
+                return
+        if ids:
+            cid = ids[0]
+        else:
+            synthetic += 1
+            kind = "failure-rollback" if is_failure else "unnumbered"
+            cid = f"{section}.{kind}-{synthetic}"
+        clause = Clause(cid, body, section_open)
+        if "→" in body:
+            clause.refs = REF_RE.findall(body.rsplit("→", 1)[1])
+        clause.superseded = cid in superseded
+        clauses.append(clause)
+
+    for line in text.splitlines():
+        heading = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if heading:
+            flush()
+            m = SECTION_RE.match(line)
+            if m:
+                section = m.group(1)
+                section_open = "[OPEN]" in m.group(2)
+            else:
+                # Any other heading (External Gates, Owner Amendment,
+                # Supersession, ...) ends the current clause section.
+                section = None
+                section_open = False
+            continue
+        if re.match(r"^\s*-\s+", line):
+            flush()
+            item = [re.sub(r"^\s*-\s+", "- ", line)]
+        elif item is not None and line.strip() and (line.startswith(" ") or line.startswith("\t")):
+            item.append(line)
+        elif not line.strip():
+            flush()
+        # Non-bullet prose inside a section is not a clause; numbered ids
+        # mentioned only in prose are not clause definitions.
+    flush()
+    return clauses, superseded, approved_removals
+
+
+# --------------------------------------------------------------------------
+# Rust test extraction (comments/strings stripped first)
+# --------------------------------------------------------------------------
+
+def strip_rust(src):
+    """Blank out comments, string/char literals, keeping offsets/newlines."""
+    out = list(src)
+    i, n = 0, len(src)
+
+    def blank(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        two = src[i:i + 2]
+        if two == "//":
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            blank(i, j)
+            i = j
+        elif two == "/*":
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if src[j:j + 2] == "/*":
+                    depth += 1
+                    j += 2
+                elif src[j:j + 2] == "*/":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+        elif src[i] == '"' or (src[i] in "rb" and i + 1 < n and src[i + 1] in '"#'):
+            # String, byte-string, raw string r"..." / r#"..."# / br#"..."#
+            j = i
+            if src[j] == "b":
+                j += 1
+            if j < n and src[j] == "r":
+                j += 1
+                hashes = 0
+                while j < n and src[j] == "#":
+                    hashes += 1
+                    j += 1
+                if j < n and src[j] == '"':
+                    end = '"' + "#" * hashes
+                    k = src.find(end, j + 1)
+                    k = n if k < 0 else k + len(end)
+                    blank(i, k)
+                    i = k
+                    continue
+                i += 1  # identifier starting with r/b, not a string
+                continue
+            # Plain or byte string: scan to closing quote honouring escapes.
+            j = src.find('"', i)
+            if j < 0:
+                break
+            j += 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            blank(i, j)
+            i = j
+        elif src[i] == "'":
+            # Char literal 'x' / '\n' / '\'' vs lifetime 'a: a char literal
+            # closes within a few chars; a lifetime is not followed by '.
+            m = re.match(r"'(\\.|[^\\'])'", src[i:i + 5])
+            if m:
+                blank(i, i + m.end())
+                i += m.end()
+            else:
+                i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def brace_body(src, open_idx):
+    """Return (body, end_idx) for the brace block starting at open_idx."""
+    depth = 0
+    for i in range(open_idx, len(src)):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[open_idx + 1:i], i
+    return None, len(src)
+
+
+def trivial_assertion(macro, args):
+    flat = re.sub(r"\s+", "", args)
+    if macro in ("assert!", "debug_assert!"):
+        return flat in ("true", "true,") or flat.startswith("true,")
+    if macro.endswith("_eq!") or macro.endswith("_ne!"):
+        # assert_eq!(x, x) with identical sides proves nothing.
+        depth = 0
+        for idx, ch in enumerate(args):
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                left = re.sub(r"\s+", "", args[:idx])
+                right = re.sub(r"\s+", "", args[idx + 1:])
+                return bool(left) and left == right
+    return False
+
+
+def rust_body_has_real_assertion(body):
+    for macro in ASSERT_MACROS:
+        for m in re.finditer(re.escape(macro) + r"\s*\(", body):
+            # Balance parens to get the macro arguments.
+            depth, j = 0, m.end() - 1
+            while j < len(body):
+                if body[j] == "(":
+                    depth += 1
+                elif body[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if not trivial_assertion(macro, body[m.end():j]):
+                return True
+    return False
+
+
+def parse_rust_tests(root):
+    """Return (real_tests, diagnostics): name -> why it does not count."""
+    real = set()
+    why_not = {}
+    files = []
+    for base in (root / "src", root / "tests"):
+        if base.is_dir():
+            files.extend(sorted(base.rglob("*.rs")))
+    if not files:
+        fail_hard("no Rust sources found under src/ or tests/")
+    fn_re = re.compile(
+        r"(?P<attrs>(?:#\[[^\]]*\]\s*)*)"
+        r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+"
+        r"(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)\s*(?:<[^>]*>)?\s*\("
+    )
+    for path in files:
+        stripped = strip_rust(read_text(path))
+        for m in fn_re.finditer(stripped):
+            name, attrs = m.group("name"), m.group("attrs")
+            is_test = bool(re.search(r"#\[\s*(?:tokio::)?test\b", attrs))
+            if not is_test:
+                why_not.setdefault(name, "function exists but has no #[test] attribute")
+                continue
+            if re.search(r"#\[\s*ignore\b", attrs):
+                why_not[name] = "#[test] but #[ignore]d, so it never runs"
+                continue
+            brace = stripped.find("{", m.end())
+            semi = stripped.find(";", m.end())
+            if brace < 0 or (0 <= semi < brace):
+                why_not[name] = "#[test] declaration has no body"
+                continue
+            body, _ = brace_body(stripped, brace)
+            if body is None:
+                why_not[name] = "#[test] body braces do not balance"
+            elif not rust_body_has_real_assertion(body):
+                why_not[name] = "#[test] body has no non-trivial assertion macro"
+            else:
+                real.add(name)
+                why_not.pop(name, None)
+    return real, why_not
+
+
+# --------------------------------------------------------------------------
+# Python probe extraction (ast: comments/strings cannot fake a probe)
+# --------------------------------------------------------------------------
+
+def parse_python_probes(path):
+    """Return (real_probes, diagnostics) for scripts/smoke_test.py."""
+    src = read_text(path)
+    try:
+        tree = ast.parse(src, filename=str(path))
+    except SyntaxError as exc:
+        fail_hard(f"{path} does not parse as Python: {exc}")
+    functions = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions[node.name] = node
+
+    def called_names(node):
+        names = set()
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                names.add(sub.func.id)
+        return names
+
+    # Entrypoint roots: main() plus module-level statements (incl. the
+    # `if __name__ == "__main__":` block).
+    roots = set()
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            roots |= called_names(node)
+    if "main" in functions:
+        roots.add("main")
+    reachable, stack = set(), list(roots)
+    while stack:
+        name = stack.pop()
+        if name in reachable or name not in functions:
+            continue
+        reachable.add(name)
+        stack.extend(called_names(functions[name]))
+
+    real, why_not = set(), {}
+    for name, node in functions.items():
+        if not name.startswith("probe_"):
+            continue
+        asserts = [s for s in ast.walk(node) if isinstance(s, ast.Assert)]
+        real_asserts = [
+            a for a in asserts
+            if not (isinstance(a.test, ast.Constant) and a.test.value is True)
+        ]
+        if not real_asserts:
+            why_not[name] = "probe has no non-trivial assert"
+        elif name not in reachable:
+            why_not[name] = "probe is defined but never called from the entrypoint"
+        else:
+            real.add(name)
+    return real, why_not
+
+
+# --------------------------------------------------------------------------
+# CI step extraction (named step with a real run: script)
+# --------------------------------------------------------------------------
+
+def parse_ci_steps(path):
+    """Return {step_name: run_script_or_None} plus continue-on-error set."""
+    lines = read_text(path).splitlines()
+    steps, soft = {}, set()
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)-\s+name:\s*(.+?)\s*$", lines[i])
+        if not m:
+            i += 1
+            continue
+        indent, name = len(m.group(1)), m.group(2).strip().strip("'\"")
+        run, j = None, i + 1
+        while j < len(lines):
+            line = lines[j]
+            if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                break
+            rm = re.match(r"^(\s*)run:\s*(.*)$", line)
+            if rm:
+                rest = rm.group(2).strip()
+                if rest in ("|", ">", "|-", ">-", "|+", ">+"):
+                    block, k = [], j + 1
+                    block_indent = None
+                    while k < len(lines):
+                        bl = lines[k]
+                        if bl.strip():
+                            cur = len(bl) - len(bl.lstrip())
+                            if block_indent is None:
+                                block_indent = cur
+                            if cur < block_indent:
+                                break
+                            block.append(bl[block_indent:])
+                        else:
+                            block.append("")
+                        k += 1
+                    run = "\n".join(block)
+                    j = k
+                    continue
+                run = rest
+            if re.match(r"^\s*continue-on-error:\s*true\s*$", line):
+                soft.add(name)
+            j += 1
+        steps[name] = run
+        i = max(j, i + 1)
+    return steps, soft
+
+
+def ci_run_is_real(script):
+    """A run: script is real if a non-echo command can actually fail."""
+    if not script:
+        return False
+    for raw in script.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        # Strip a trailing comment that is clearly separated.
+        line = re.sub(r"\s+#.*$", "", line).strip()
+        if re.match(r"^(echo|printf)\b", line):
+            continue
+        if line in ("true", ":", "exit 0", "set -e", "set -x", "set -eu",
+                    "set -eux", "set -o pipefail"):
+            continue
+        if re.search(r"(\|\||;)\s*(true|:|exit 0)\s*$", line):
+            continue  # failure masked: this line cannot fail the step
+        return True
+    return False
+
+
+# --------------------------------------------------------------------------
+# Clause-deletion check against a base revision
+# --------------------------------------------------------------------------
+
+def git_show_contracts(base_ref):
+    """Return base CONTRACTS.md text, or None if the path did not exist."""
+    proc = subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{base_ref}:CONTRACTS.md"],
+        capture_output=True, text=True, timeout=30,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def base_clause_ids(base_ref_arg):
+    """Return (ids_or_None, note).  None means no base: no protection."""
+    candidates = [base_ref_arg] if base_ref_arg else ["HEAD~1"]
+    for ref in candidates:
+        if not ref or set(ref) == {"0"}:
+            continue  # empty / all-zero sha (e.g. first push): no base
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--verify", "--quiet",
+             f"{ref}^{{commit}}"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if proc.returncode != 0:
+            if base_ref_arg:
+                fail_hard(
+                    f"--base-ref {ref!r} does not resolve to a commit; "
+                    "refusing to claim clause-deletion protection"
+                )
+            continue
+        text = git_show_contracts(ref)
+        if text is None:
+            return None, f"base {ref} has no CONTRACTS.md; deletion check not in force"
+        ids = {c.id for c in parse_contracts(text)[0] if c.numbered}
+        return ids, f"clause-deletion check against base {ref} ({len(ids)} clause ids)"
+    return None, ("no base revision available (shallow clone / first commit / "
+                  "no git): clause-deletion protection NOT in force")
+
+
+# --------------------------------------------------------------------------
+# Main verification
+# --------------------------------------------------------------------------
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--allow-open", action="store_true",
+                        help="local only: report [OPEN] clauses without failing")
+    parser.add_argument("--base-ref", default="",
+                        help="git revision to compare clause ids against "
+                             "(default: HEAD~1 when available)")
+    args = parser.parse_args(argv)
+    if args.allow_open and os.environ.get("CI"):
+        fail_hard("--allow-open is local-only and is refused when CI is set")
+
+    contracts_text = read_text(ROOT / "CONTRACTS.md")
+    clauses, _superseded, approved_removals = parse_contracts(contracts_text)
+    if not clauses:
+        fail_hard("no clauses parsed from CONTRACTS.md")
+    rust_tests, rust_why = parse_rust_tests(ROOT)
+    probes, probe_why = parse_python_probes(ROOT / "scripts" / "smoke_test.py")
+    ci_steps, ci_soft = parse_ci_steps(ROOT / ".github" / "workflows" / "ci.yml")
+
+    def proof_status(ref):
+        """(ok, detail) for one mapped proof name."""
+        if ref.startswith("ci_"):
+            if ref not in ci_steps:
+                return False, "no CI step with this exact name"
+            if ref in ci_soft:
+                return False, "CI step is continue-on-error: true, so it cannot fail"
+            if not ci_run_is_real(ci_steps[ref]):
+                return False, "CI step run: is echo/no-op only, not a real check"
+            return True, "CI step with real run:"
+        if ref.startswith("probe_"):
+            if ref in probes:
+                return True, "smoke probe defined, asserting and called"
+            return False, probe_why.get(ref, "no such probe in scripts/smoke_test.py")
+        if ref in rust_tests:
+            return True, "Rust #[test] with non-trivial assertion"
+        return False, rust_why.get(ref, "no such Rust test in src/ or tests/")
+
+    failures, warnings, report = [], [], []
+    seen_ids = {}
+    open_count = open_numbered = missing_count = live_count = superseded_count = 0
+    mapped_refs = set()
+
+    for clause in clauses:
+        if clause.numbered:
+            if clause.id in seen_ids:
+                failures.append(f"{clause.id}: duplicate clause id in CONTRACTS.md")
+            seen_ids[clause.id] = clause
+        if clause.superseded:
+            superseded_count += 1
+            report.append(f"SUPERSEDED {clause.id} (not counted as live proof)")
+            continue
+        live_count += 1
+        mapped_refs.update(clause.refs)
+        if clause.open:
+            open_count += 1
+            if clause.numbered:
+                open_numbered += 1
+        if not clause.refs:
+            failures.append(
+                f"{clause.id}: clause has no '->' mapping to a test/probe/CI step"
+            )
+            report.append(f"FAIL {clause.id} -> (unmapped)")
+            continue
+        parts, clause_ok = [], True
+        for ref in clause.refs:
+            ok, detail = proof_status(ref)
+            parts.append(f"{ref} [{'ok' if ok else 'MISSING: ' + detail}]")
+            if not ok:
+                clause_ok = False
+                missing_count += 1
+                failures.append(f"{clause.id} -> {ref}: {detail}")
+        tag = "OPEN" if clause.open else ("OK" if clause_ok else "FAIL")
+        report.append(f"{tag} {clause.id} -> " + ", ".join(parts))
+        if clause.open and not args.allow_open:
+            failures.append(f"{clause.id}: clause is [OPEN]")
+
+    # Reverse check: proofs nobody maps to are warnings, not failures.
+    for name in sorted(rust_tests - mapped_refs):
+        warnings.append(f"Rust test {name} is not mapped to any live clause")
+    for name in sorted(probes - mapped_refs):
+        warnings.append(f"smoke probe {name} is not mapped to any live clause")
+    for name in sorted(probe_why):
+        if name not in mapped_refs:
+            warnings.append(f"smoke probe {name}: {probe_why[name]} (unmapped)")
+    for name in sorted(ci_steps):
+        if name.startswith("ci_") and name not in mapped_refs:
+            warnings.append(f"CI step {name} is not mapped to any live clause")
+
+    base_ids, base_note = base_clause_ids(args.base_ref)
+    if base_ids is not None:
+        current_ids = {c.id for c in clauses if c.numbered}
+        for gone in sorted(base_ids - current_ids):
+            if gone in approved_removals:
+                report.append(f"REMOVED {gone} (owner-approved marker present)")
+            else:
+                failures.append(
+                    f"{gone}: clause id present in base but deleted/renamed "
+                    "without an owner-approved removal marker"
+                )
+
+    print("Clause-level contract report (clause -> proof):")
+    for line in report:
+        print(f"  {line}")
+    for warning in warnings:
+        print(f"  WARN {warning}")
+    print(f"  NOTE {base_note}")
+    print(
+        f"Summary: {live_count} live clauses ({open_count} [OPEN], "
+        f"{open_numbered} of them numbered), "
+        f"{superseded_count} superseded, {missing_count} missing/fake proofs, "
+        f"{len(warnings)} warnings. This checks that named proofs exist and "
+        "can run; it does not prove their assertions cover each clause."
+    )
+    if failures:
+        sys.stdout.flush()
+        print(f"FAIL: {len(failures)} contract problem(s):", file=sys.stderr)
+        for failure in failures:
+            print(f"  - {failure}", file=sys.stderr)
+        return 1
+    if open_count and args.allow_open:
+        print(f"OK (local --allow-open): {open_count} [OPEN] clause(s) still block Done")
     else:
-        if ref not in rust_tests:
-            missing.append(f"{ref} (missing Rust test in src/)")
+        print("OK: every live clause maps to a real, runnable proof; no [OPEN] clauses")
+    return 0
 
-if missing:
-    print("FAIL: unmapped contract clauses:", file=sys.stderr)
-    for m in missing:
-        print(f"  - {m}", file=sys.stderr)
-    sys.exit(1)
 
-print(f"OK: {len(mapped)} contract test/probe references verified 1:1")
+if __name__ == "__main__":
+    sys.exit(main())
