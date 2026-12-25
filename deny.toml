@@ -12,7 +12,11 @@ allow = [
   "Unicode-3.0",
   "OpenSSL",
   "CC0-1.0",
+  "CDLA-Permissive-2.0",
 ]
+
+[licenses.private]
+ignore = true
 
 [bans]
 multiple-versions = "allow"

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SweepRoute Node — Non-Custodial Stablecoin Gateway</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <strong>SweepRoute</strong>
+      <span class="tag">Non-Custodial Node</span>
+    </div>
+    <div class="topbar-right">
+      <span id="health-pill" class="pill pill-muted">Checking node...</span>
+      <span id="cloud-pill" class="pill pill-muted">Cloud: —</span>
+      <button id="logout-btn" class="btn btn-ghost hidden">Sign out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="view-setup" class="card narrow hidden">
+      <h1>Initialize Node</h1>
+      <p class="muted">Create your root account in Merchant, Operator, or unified Hybrid mode. Zero custody keys are stored on this node.</p>
+      <form id="setup-form">
+        <label>Organization / Brand Name <input name="tenantName" required placeholder="Acme Payments" /></label>
+        <label>Mode
+          <select name="mode">
+            <option value="hybrid">Hybrid (Merchant + Operator)</option>
+            <option value="merchant">Merchant (Direct to Cold Wallet)</option>
+            <option value="operator">Operator (Onboard Sub-Merchants)</option>
+          </select>
+        </label>
+        <label>Operator Fee Collector (0x, optional) <input name="operatorCollector" placeholder="0x0000000000000000000000000000000000000000" /></label>
+        <label>Root Email <input name="email" type="email" required placeholder="root@example.com" /></label>
+        <label>Password (min 10 chars) <input name="password" type="password" required minlength="10" /></label>
+        <button class="btn btn-primary" type="submit">Create Root Account</button>
+        <p id="setup-err" class="err"></p>
+      </form>
+    </section>
+
+    <section id="view-login" class="card narrow hidden">
+      <h1>Sign in</h1>
+      <form id="login-form">
+        <label>Email <input name="email" type="email" required /></label>
+        <label>Password <input name="password" type="password" required /></label>
+        <label>2FA Code (if enabled) <input name="totpCode" maxlength="6" placeholder="123456" /></label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+        <p id="login-err" class="err"></p>
+      </form>
+    </section>
+
+    <section id="view-checkout" class="card narrow hidden">
+      <div class="checkout-head">
+        <h2>Stablecoin Checkout</h2>
+        <span id="co-status" class="badge badge-pending">PENDING</span>
+      </div>
+      <div class="stepper">
+        <span id="step-1" class="step active">1. Scanning</span>
+        <span id="step-2" class="step">2. Confirming</span>
+        <span id="step-3" class="step">3. Complete</span>
+      </div>
+      <div class="kv"><span>Order ID</span><code id="co-order"></code></div>
+      <div class="kv"><span>Network</span><strong id="co-chain"></strong></div>
+      <div class="kv"><span>Amount Due</span><strong id="co-amount"></strong></div>
+      <div class="kv"><span>Fee Mode</span><span id="co-feemode"></span></div>
+      <div class="addr-box">
+        <div class="muted small">Unique CREATE2 Deposit Address (Non-Custodial)</div>
+        <code id="co-address"></code>
+      </div>
+      <button id="co-copy" class="btn btn-primary">Copy Address</button>
+      <a href="/" class="btn btn-ghost">Back to Dashboard</a>
+    </section>
+
+    <section id="view-dashboard" class="hidden">
+      <div class="grid stats">
+        <div class="card stat"><span class="muted">Mode</span><strong id="st-mode">—</strong></div>
+        <div class="card stat"><span class="muted">Projects</span><strong id="st-projects">0</strong></div>
+        <div class="card stat"><span class="muted">Recent Payments</span><strong id="st-payments">0</strong></div>
+        <div class="card stat"><span class="muted">Default Fee</span><strong>$1 + 1.0%</strong></div>
+      </div>
+
+      <div class="grid two-col">
+        <div class="card">
+          <h3>Create Project</h3>
+          <form id="project-form">
+            <label>Project Name <input name="name" required placeholder="Online Store" /></label>
+            <label>Cold Wallet Recipient (0x) <input name="recipientAddress" required placeholder="0x..." /></label>
+            <label>Fee Payer
+              <select name="feePayerMode">
+                <option value="merchant_absorbs">Merchant absorbs fee</option>
+                <option value="customer_pays">Customer pays fee (gross-up)</option>
+              </select>
+            </label>
+            <label>Operator Markup (bps, 0–1500) <input name="operatorFeeBps" type="number" min="0" max="1500" value="0" /></label>
+            <button class="btn btn-primary" type="submit">Create Project</button>
+            <p id="proj-msg" class="muted small"></p>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Create Invoice / Deposit Address</h3>
+          <form id="payment-form">
+            <label>Project <select id="pay-project" name="projectId" required></select></label>
+            <label>Chain
+              <select name="chainId">
+                <option value="8453">Base Mainnet (USDC 6 dec)</option>
+                <option value="84532">Base Sepolia (Testnet)</option>
+                <option value="56">BSC Mainnet (BEP-20 USDT 18 dec)</option>
+                <option value="97">BSC Testnet</option>
+              </select>
+            </label>
+            <label>Order ID <input name="orderId" required placeholder="inv-1001" /></label>
+            <label>Token Address (0x) <input name="tokenAddress" required value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" /></label>
+            <label>Base Amount (smallest units) <input name="baseAmount" required value="50000000" /></label>
+            <button class="btn btn-primary" type="submit">Generate Deposit Address</button>
+            <p id="pay-msg" class="muted small"></p>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Projects &amp; Fee Status <span class="muted small">(Planned → Pending → Live)</span></h3>
+        <div id="projects-list" class="list muted">No projects yet.</div>
+      </div>
+
+      <div class="card">
+        <h3>Recent Payments</h3>
+        <div id="payments-list" class="list muted">No payments yet.</div>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+services:
+  sweeproute-node:
+    build: .
+    image: sweeproute-node:latest
+    container_name: sweeproute-node
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "8080:8080"
+    volumes:
+      - sweeproute_data:/data
+    env_file:
+      - .env
+    environment:
+      - PORT=8080
+      - DATA_DIR=/data
+
+volumes:
+  sweeproute_data:
