@@ -10,9 +10,14 @@ use reqwest::redirect::Policy;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+use std::sync::Arc;
+
+use secrecy::ExposeSecret;
+
 use crate::{
     auth::{constant_time_eq, sign_hmac_sha256_hex},
     db::NodeDb,
+    secrets::{FileSecretProvider, SecretRef},
 };
 
 pub const MAX_WEBHOOK_ATTEMPTS: i32 = 6;
@@ -134,7 +139,7 @@ pub fn is_safe_webhook_url(raw: &str) -> bool {
     true
 }
 
-pub async fn run_webhook_loop(db: NodeDb, master_key: Vec<u8>, mut shutdown: watch::Receiver<bool>) {
+pub async fn run_webhook_loop(db: NodeDb, secrets: Arc<FileSecretProvider>, mut shutdown: watch::Receiver<bool>) {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .redirect(Policy::none()) // prevent redirect-based SSRF bypass
@@ -154,7 +159,7 @@ pub async fn run_webhook_loop(db: NodeDb, master_key: Vec<u8>, mut shutdown: wat
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                if let Err(e) = dispatch_due_batch(&db, &http, &master_key).await {
+                if let Err(e) = dispatch_due_batch(&db, &http, &secrets).await {
                     warn!(error = %e, "webhook dispatch error");
                 }
             }
@@ -168,7 +173,7 @@ pub async fn run_webhook_loop(db: NodeDb, master_key: Vec<u8>, mut shutdown: wat
     }
 }
 
-async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client, master_key: &[u8]) -> Result<(), sqlx::Error> {
+async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client, secrets: &FileSecretProvider) -> Result<(), sqlx::Error> {
     let jobs = db.claim_due_webhooks(10).await?;
     for job in jobs {
         // Every result write is guarded by this job's lease token in the DB;
@@ -188,15 +193,26 @@ async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client, master_key: &[u
                 .await;
             continue;
         }
-        let Some(plain_secret) = crate::auth::open_secret(master_key, &job.webhook_secret) else {
-            let _ = db
-                .mark_webhook_result(job.id, job.lease_token, job.attempts, None, true, Some("failed to decrypt webhook secret"))
-                .await;
-            continue;
+        // Resolve the webhook secret from the provider by reference;
+        // fail closed (no unsigned delivery) if it is unavailable.
+        let plain_secret = match job
+            .webhook_secret_ref
+            .as_deref()
+            .ok_or_else(|| "webhook secret reference missing (fail-closed)".to_string())
+            .and_then(SecretRef::parse)
+            .and_then(|reference| secrets.get(&reference))
+        {
+            Ok(secret) => secret,
+            Err(e) => {
+                let _ = db
+                    .mark_webhook_result(job.id, job.lease_token, job.attempts, None, true, Some(&e))
+                    .await;
+                continue;
+            }
         };
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let body = build_delivery_body(job.id, &job.event_type, &job.payload);
-        let sig = build_signature_header(&plain_secret, ts, &body);
+        let sig = build_signature_header(plain_secret.expose_secret(), ts, &body);
 
         match http
             .post(url)

@@ -254,7 +254,10 @@ impl RateLimiter {
     }
 }
 
-/// Encrypts a secret (TOTP seed or webhook secret) at rest using HMAC-SHA256-CTR + Encrypt-then-MAC.
+/// LEGACY ONLY: encrypts a secret for the pre-C13 sealed-in-database format.
+/// New code must store values in the secret provider (`crate::secrets`) and
+/// keep only a `secret://` reference in the database. Retained so the
+/// startup migration can open (and tests can fabricate) legacy sealed rows.
 pub fn seal_secret(master_key: &[u8], plaintext: &str) -> String {
     let mut nonce = [0u8; 16];
     OsRng.fill_bytes(&mut nonce);
@@ -275,7 +278,8 @@ pub fn seal_secret(master_key: &[u8], plaintext: &str) -> String {
     format!("enc:v1:{}:{}:{}", hex::encode(nonce), hex::encode(ct), tag)
 }
 
-/// Decrypts an at-rest secret sealed by `seal_secret`. Rejects tampered ciphertexts or wrong keys.
+/// LEGACY ONLY: decrypts a pre-C13 sealed database value during the startup
+/// migration into the secret provider. Rejects tampered ciphertexts or wrong keys.
 pub fn open_secret(master_key: &[u8], stored: &str) -> Option<String> {
     if !stored.starts_with("enc:v1:") {
         // Legacy plaintext row compatibility; re-sealed on next write.

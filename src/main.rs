@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod cloud;
 mod db;
+mod secrets;
 mod sweeper;
 mod watcher;
 mod webhooks;
@@ -45,6 +46,23 @@ async fn main() {
         })
         .into_bytes();
 
+    // Secret provider: credential values live here, never in the database
+    // (CONTRACTS.md C13). Fail closed if the directory is unusable or a
+    // legacy sealed value cannot be moved and verified.
+    let secret_dir = env_non_empty("SECRET_DIR").unwrap_or_else(|| {
+        match env_non_empty("DATA_DIR") {
+            Some(data) => format!("{data}/secrets"),
+            None => "secrets".to_string(),
+        }
+    });
+    let secret_provider = std::sync::Arc::new(
+        secrets::FileSecretProvider::new(&secret_dir)
+            .unwrap_or_else(|e| panic!("FATAL: secret provider unavailable (fail-closed): {e}")),
+    );
+    migrate_legacy_secrets(&db, &secret_provider, &session_secret)
+        .await
+        .unwrap_or_else(|e| panic!("FATAL: legacy secret migration failed (fail-closed): {e}"));
+
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
     let allow_dev = env::var("ALLOW_DEV_DEFAULTS").map(|v| v == "true").unwrap_or(false);
     let mut factories = HashMap::new();
@@ -73,11 +91,12 @@ async fn main() {
     let worker_handles = vec![
         tokio::spawn(watcher::run_watcher_loop(db.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
         tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
-        tokio::spawn(webhooks::run_webhook_loop(db.clone(), session_secret.clone(), shutdown_rx.clone())),
+        tokio::spawn(webhooks::run_webhook_loop(db.clone(), secret_provider.clone(), shutdown_rx.clone())),
     ];
 
     let state = Arc::new(NodeState {
         db,
+        secrets: secret_provider,
         valkey_url: env_non_empty("VALKEY_URL"),
         setup_token: env_non_empty("SETUP_TOKEN"),
         allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
@@ -120,4 +139,54 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
     let _ = shutdown_tx.send(true);
     info!("graceful shutdown signal broadcast to workers");
+}
+
+/// One-time move of legacy sealed TOTP/webhook values out of the database
+/// into the secret provider (CONTRACTS.md C13.E2). Each value is opened,
+/// stored, read back and fingerprint-verified before its database cell is
+/// wiped. Any failure aborts startup rather than serving with credential
+/// values in the database or silently losing them.
+async fn migrate_legacy_secrets(
+    db: &NodeDb,
+    provider: &secrets::FileSecretProvider,
+    master_key: &[u8],
+) -> Result<(), String> {
+    let totp_rows = db
+        .list_legacy_totp_secrets()
+        .await
+        .map_err(|e| e.to_string())?;
+    for (user_id, sealed) in &totp_rows {
+        let (reference, fingerprint) = secrets::migrate_legacy_sealed_value(
+            provider,
+            &format!("totp-{user_id}"),
+            master_key,
+            sealed,
+        )?;
+        db.apply_totp_secret_ref_and_wipe(*user_id, reference.as_str(), &fingerprint)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let webhook_rows = db
+        .list_legacy_webhook_secrets()
+        .await
+        .map_err(|e| e.to_string())?;
+    for (project_id, sealed) in &webhook_rows {
+        let (reference, fingerprint) = secrets::migrate_legacy_sealed_value(
+            provider,
+            &format!("webhook-{project_id}"),
+            master_key,
+            sealed,
+        )?;
+        db.apply_webhook_secret_ref_and_wipe(*project_id, reference.as_str(), &fingerprint)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    if !totp_rows.is_empty() || !webhook_rows.is_empty() {
+        info!(
+            totp = totp_rows.len(),
+            webhook = webhook_rows.len(),
+            "legacy sealed secrets moved to provider; database copies wiped"
+        );
+    }
+    Ok(())
 }

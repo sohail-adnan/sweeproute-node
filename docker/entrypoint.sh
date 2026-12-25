@@ -9,6 +9,13 @@ SESSION_FILE="${DATA_DIR}/.session_secret"
 PG_BIN="$(dirname "$(find /usr/lib/postgresql -name initdb | head -n1)")"
 
 mkdir -p "$PG_DATA" "$VK_DATA"
+# Secret provider directory: TOTP/webhook values live here (0700, app user),
+# never in PostgreSQL; the database stores only secret:// references.
+SECRET_DIR="${SECRET_DIR:-${DATA_DIR}/secrets}"
+mkdir -p "$SECRET_DIR"
+chown sweeproute:sweeproute "$SECRET_DIR"
+chmod 700 "$SECRET_DIR"
+export SECRET_DIR
 chown -R postgres:postgres "$PG_DATA"
 chmod 700 "$PG_DATA"
 
