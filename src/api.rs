@@ -370,7 +370,7 @@ async fn check_valkey(url: Option<&str>) -> bool {
     redis::cmd("PING").query_async::<String>(&mut conn).await.map(|s| s == "PONG").unwrap_or(false)
 }
 
-/// C12: public health is exactly `{"status":"ok"}` (minimal 503 body when
+/// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
 /// the database is down). Component detail requires a valid session;
 /// supplied-but-invalid credentials are rejected, never downgraded.
 async fn health(
@@ -403,7 +403,7 @@ async fn health(
     Ok((code, Json(body)))
 }
 
-/// C12: cloud endpoint URLs are internal topology; authenticated only.
+/// C15: cloud endpoint URLs are internal topology; authenticated only.
 async fn cloud_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,

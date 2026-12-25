@@ -146,11 +146,11 @@ def probe_setup_token_and_password_policy():
 
 
 def probe_health_minimal_unauthenticated(root_token):
-    # C12.E1: public health is exactly {"status": "ok"} — no service,
+    # C15.E1: public health is exactly {"status": "ok"} — no service,
     # version, worker, database, cache, custody, chain or URL detail.
     st, _, data = req("GET", "/health")
     assert st == 200 and data == {"status": "ok"}, (st, data)
-    # C12.E2: supplied-but-invalid credentials are rejected, not downgraded.
+    # C15.E2: supplied-but-invalid credentials are rejected, not downgraded.
     st, _, data = req("GET", "/health", headers={"Authorization": "Bearer invalid-token"})
     assert st == 401, (st, data)
     assert not ({"postgres", "valkey", "chains", "custody", "service"} & set(data)), data

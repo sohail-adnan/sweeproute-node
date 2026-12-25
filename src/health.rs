@@ -1,4 +1,4 @@
-//! Health/status response shaping (CONTRACTS.md C12).
+//! Health/status response shaping (CONTRACTS.md C15).
 //!
 //! Public health must disclose nothing about internal topology: no
 //! service/version, worker, database, cache, custody, chain, or
