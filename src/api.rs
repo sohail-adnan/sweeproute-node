@@ -974,7 +974,13 @@ async fn requeue_sweep(
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let ok = state.db.requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
+    if !ok {
+        let exists = state.db.sweep_batch_exists_for_tenant(claims.tenant_id, batch_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if exists {
+            return Err(err(StatusCode::CONFLICT, "batch cannot be manually requeued after broadcast"));
+        }
+        return Err(err(StatusCode::NOT_FOUND, "batch not found"));
+    }
     Ok(Json(json!({ "status": "failed_requeued", "batchId": batch_id })))
 }
 

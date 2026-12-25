@@ -122,17 +122,17 @@ specified behaviour) is **superseded** by C8 below. Manual unverified
 confirmation is a defect, not the design.
 
 ### C8. Sweep submission is automated and chain-verified `[OPEN]`
-- **Ensures:** `C8.E1`: a confirmed payment is submitted on-chain by a
-  gas-only relayer (cannot redirect funds) or equivalent automated path
-  → `test_sweep_submitted_by_relayer`
+- **Ensures:** `C8.E1`: a confirmed payment is claimed once and submitted once on-chain by a
+  gas-only relayer (cannot redirect funds) with batch `idempotency_key` + optional Bearer `RELAYER_AUTH_TOKEN`, and auto-confirmed by receipt poller
+  → `test_sweep_submitted_by_relayer`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 - **Ensures:** `C8.E2`: `confirmed` requires the batch's exact stored `submitted` tx hash (never `queued`→`confirmed` or reused across batches), verified on-chain with matching `chainId`, pinned `factory` target, exact `sweepMany` calldata, `BatchSweepCompleted` log from that factory whose counts prove every batch item swept (`sweptCount == totalItems == batch item count`, zero empty/skipped/failed — the factory emits this event even when items fail), tx/receipt hash fields equal to the stored hash, `status == 0x1`, and `>= required_confirmations`; confirm-without-tx and UI `{}` payloads are impossible
   → `test_confirm_without_tx_rejected`, `test_p0_1_confirm_verifies_exact_submitted_tx`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
   broadcast cannot corrupt accounting → `test_sweep_exactly_once`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity
   → `test_confirm_without_tx_rejected`
-- **Failure/Rollback:** `C8.F1`: failed/reverted sweep returns payments to a
-  retryable state with evidence → `test_failed_sweep_requeues_safely`
+- **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
+  retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `test_failed_sweep_requeues_safely`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 
 ### C9. Deposit address binds project; reorg safety `[OPEN]`
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never

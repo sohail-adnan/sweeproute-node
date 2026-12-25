@@ -1082,8 +1082,8 @@ impl NodeDb {
         let item_count = candidates.len() as i32;
 
         let brow = sqlx::query(
-            "INSERT INTO sweep_batches (id, tenant_id, chain_id, status, factory_address, calldata, total_gross, trigger_mode, item_count)
-             VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8)
+            "INSERT INTO sweep_batches (id, tenant_id, chain_id, status, factory_address, calldata, total_gross, trigger_mode, item_count, idempotency_key)
+             VALUES ($1,$2,$3,'queued',$4,$5,$6,$7,$8,$9)
              RETURNING created_at",
         )
         .bind(batch_id)
@@ -1094,6 +1094,7 @@ impl NodeDb {
         .bind(total_gross.to_string())
         .bind(trigger_mode)
         .bind(item_count)
+        .bind(batch_id.to_string())
         .fetch_one(&mut *tx)
         .await?;
 
@@ -1227,13 +1228,161 @@ impl NodeDb {
         Ok(true)
     }
 
-    /// Marks a failed batch and unlocks its payments so they are NEVER permanently trapped.
-    pub async fn requeue_failed_batch(&self, tenant_id: Uuid, batch_id: Uuid, reason: Option<&str>) -> Result<bool, sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
+    /// Transitions a batch to `submission_unknown` on ambiguous relayer timeout/5xx/network drop.
+    /// Keeps `payments.sweep_batch_id` LOCKED so funds are NEVER double-queued!
+    pub async fn mark_batch_submission_unknown(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, sqlx::Error> {
         let res = sqlx::query(
-            "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
-             WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
+            "UPDATE sweep_batches
+             SET status = 'submission_unknown', last_error = $3,
+                 submission_attempted_at = COALESCE(submission_attempted_at, now()),
+                 updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
         )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .bind(reason)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn list_batches_for_polling(&self, tenant_id: Uuid) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, tenant_id, chain_id, status, factory_address, calldata, total_gross,
+                    trigger_mode, tx_hash, item_count, confirmed_at, created_at
+             FROM sweep_batches
+             WHERE tenant_id = $1 AND status IN ('submitted', 'submission_unknown')
+             ORDER BY created_at ASC LIMIT 100",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepBatchRecord {
+                id: r.get("id"),
+                tenant_id: r.get("tenant_id"),
+                chain_id: r.get("chain_id"),
+                status: r.get("status"),
+                factory_address: r.get("factory_address"),
+                calldata: r.get("calldata"),
+                total_gross: r.get("total_gross"),
+                trigger_mode: r.get("trigger_mode"),
+                tx_hash: r.get("tx_hash"),
+                item_count: r.get("item_count"),
+                confirmed_at: r.get("confirmed_at"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    pub async fn sweep_batch_exists_for_tenant(&self, tenant_id: Uuid, batch_id: Uuid) -> Result<bool, sqlx::Error> {
+        let row = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM sweep_batches WHERE id = $1 AND tenant_id = $2)",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn record_batch_submission_attempt(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        idempotency_key: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE sweep_batches
+             SET idempotency_key = COALESCE(idempotency_key, $3),
+                 submission_attempted_at = COALESCE(submission_attempted_at, now()),
+                 updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .bind(idempotency_key)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn list_queued_batches_for_submission(&self, tenant_id: Uuid) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, tenant_id, chain_id, status, factory_address, calldata, total_gross,
+                    trigger_mode, tx_hash, item_count, confirmed_at, created_at
+             FROM sweep_batches
+             WHERE tenant_id = $1 AND status = 'queued' AND calldata IS NOT NULL AND factory_address IS NOT NULL
+             ORDER BY created_at ASC LIMIT 25",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepBatchRecord {
+                id: r.get("id"),
+                tenant_id: r.get("tenant_id"),
+                chain_id: r.get("chain_id"),
+                status: r.get("status"),
+                factory_address: r.get("factory_address"),
+                calldata: r.get("calldata"),
+                total_gross: r.get("total_gross"),
+                trigger_mode: r.get("trigger_mode"),
+                tx_hash: r.get("tx_hash"),
+                item_count: r.get("item_count"),
+                confirmed_at: r.get("confirmed_at"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    /// Marks a failed batch and unlocks its payments so they are NEVER permanently trapped.
+    /// Manual requeue after broadcast (`submitted`/`submission_unknown`) is blocked unless
+    /// `verified_reverted` is true (on-chain receipt returned status `0x0`).
+    pub async fn requeue_failed_batch(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, false).await
+    }
+
+    pub async fn requeue_reverted_batch(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, sqlx::Error> {
+        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), true).await
+    }
+
+    async fn requeue_failed_batch_inner(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: Option<&str>,
+        allow_submitted_revert: bool,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let res = if allow_submitted_revert {
+            sqlx::query(
+                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
+                 WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
+            )
+        } else {
+            sqlx::query(
+                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
+                 WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
+            )
+        }
         .bind(batch_id)
         .bind(tenant_id)
         .bind(reason)

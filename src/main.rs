@@ -73,7 +73,7 @@ async fn main() {
 
     let worker_handles = vec![
         tokio::spawn(watcher::run_watcher_loop(db.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
-        tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), shutdown_rx.clone())),
+        tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
         tokio::spawn(webhooks::run_webhook_loop(db.clone(), session_secret.clone(), shutdown_rx.clone())),
     ];
 

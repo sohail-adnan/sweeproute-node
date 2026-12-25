@@ -227,6 +227,8 @@ def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
     wrong_tx = "0x" + "cd" * 32
     assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": wrong_tx}, auth)[0] == 409
     assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": tx_hash}, auth)[0] in (409, 503)
+    # P0-2: manual requeue after broadcast MUST be rejected (409)
+    assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "manual after submit"}, auth)[0] == 409
     # Still locked — second trigger must NOT double-queue
     assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]["queued"] is False
 
