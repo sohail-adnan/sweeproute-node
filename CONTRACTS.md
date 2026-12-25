@@ -178,7 +178,7 @@ confirmation is a defect, not the design.
   is rebuilt fresh.
 - Every story: contract clause first, failing production-path test second,
   fix third, one pull request per issue, independent re-audit before merge,
-  testnet only, no `[OPEN]` removal without proof at the exact head.
+  testnet only, no open-marker removal without proof at the exact head.
 - Gates are machine-enforced in CI (formatting, Clippy, cargo deny/audit,
   quality ratchet, contract checker). A red gate blocks Done; claimed fixed
   is not fixed.
