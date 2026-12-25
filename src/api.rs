@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use rust_embed::Embed;
@@ -81,6 +81,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/users", post(invite_user))
         .route("/api/overview", get(overview))
         .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/{id}/webhook", put(update_project_webhook))
         .route(
             "/api/projects/{id}/sweep-settings",
             get(list_sweep_settings).put(upsert_sweep_setting),
@@ -999,9 +1000,101 @@ async fn retry_webhook_delivery(
     Path(webhook_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let ok = state.db.retry_webhook(claims.tenant_id, webhook_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok { return Err(err(StatusCode::NOT_FOUND, "webhook delivery not found")); }
-    Ok(Json(json!({ "requeued": true, "id": webhook_id })))
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    use crate::db::RetryWebhookOutcome;
+    match state.db.retry_webhook(claims.tenant_id, webhook_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        RetryWebhookOutcome::Requeued => Ok(Json(json!({ "requeued": true, "id": webhook_id }))),
+        RetryWebhookOutcome::NotFound => Err(err(StatusCode::NOT_FOUND, "webhook delivery not found")),
+        RetryWebhookOutcome::NotRetryable => Err(err(
+            StatusCode::CONFLICT,
+            "only a dead-lettered (failed) webhook delivery can be retried",
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProjectWebhookReq {
+    /// Present (string or null) sets/clears the URL; absent leaves it unchanged.
+    #[serde(default, deserialize_with = "double_option")]
+    webhook_url: Option<Option<String>>,
+    /// Caller-chosen secret (sealed at rest, never echoed back).
+    #[serde(default)]
+    webhook_secret: Option<String>,
+    /// Generate a fresh secret and return it once.
+    #[serde(default)]
+    rotate_secret: bool,
+}
+
+fn double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::deserialize(deserializer)?))
+}
+
+/// Merchant webhook configuration after project creation (P0-5): set/clear
+/// the delivery URL and set/rotate the signing secret, tenant-scoped,
+/// SSRF-validated, secret sealed at rest.
+async fn update_project_webhook(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+    Json(body): Json<UpdateProjectWebhookReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    if body.webhook_url.is_none() && body.webhook_secret.is_none() && !body.rotate_secret {
+        return Err(err(StatusCode::BAD_REQUEST, "nothing to update: provide webhookUrl, webhookSecret, or rotateSecret"));
+    }
+    if body.webhook_secret.is_some() && body.rotate_secret {
+        return Err(err(StatusCode::BAD_REQUEST, "provide webhookSecret or rotateSecret, not both"));
+    }
+    let webhook_url: Option<Option<&str>> = match &body.webhook_url {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(url)) => {
+            let url = url.trim();
+            if url.is_empty() {
+                Some(None)
+            } else if !is_safe_webhook_url(url) {
+                return Err(err(StatusCode::BAD_REQUEST, "webhookUrl rejected by SSRF policy"));
+            } else {
+                Some(Some(url))
+            }
+        }
+    };
+    let (sealed_secret, returned_secret) = if body.rotate_secret {
+        let secret = format!("whsec_{}", random_hex(24));
+        (Some(seal_secret(&state.session_secret, &secret)), Some(secret))
+    } else if let Some(secret) = body.webhook_secret.as_deref() {
+        if !(16..=256).contains(&secret.len()) {
+            return Err(err(StatusCode::BAD_REQUEST, "webhookSecret must be 16..=256 characters"));
+        }
+        (Some(seal_secret(&state.session_secret, secret)), None)
+    } else {
+        (None, None)
+    };
+    let project = state
+        .db
+        .update_project_webhook(claims.tenant_id, project_id, webhook_url, sealed_secret.as_deref())
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
+    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.webhook_updated", json!({
+        "projectId": project_id,
+        "urlChanged": body.webhook_url.is_some(),
+        "secretChanged": sealed_secret.is_some(),
+    })).await;
+    let mut resp = json!({ "project": project });
+    if let Some(secret) = returned_secret {
+        resp["webhookSecret"] = json!(secret);
+    }
+    Ok(Json(resp))
 }
 
 async fn serve_spa(uri: Uri) -> Response {

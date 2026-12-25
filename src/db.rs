@@ -131,8 +131,55 @@ pub struct WebhookJob {
     pub event_type: String,
     pub payload: serde_json::Value,
     pub attempts: i32,
+    /// Lease token stamped at claim time; only this holder may record a result.
+    pub lease_token: Uuid,
     pub webhook_url: Option<String>,
     pub webhook_secret: String,
+}
+
+/// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
+/// not yet due, delivered, or dead-lettered are never claimed, so one stuck
+/// or permanently failing delivery cannot block the others.
+pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
+    SELECT w.id FROM webhook_deliveries w \
+    WHERE w.status = 'pending' AND w.next_retry_at <= now() \
+      AND (w.lease_expires_at IS NULL OR w.lease_expires_at <= now()) \
+    ORDER BY w.created_at ASC LIMIT $1 FOR UPDATE OF w SKIP LOCKED) \
+    UPDATE webhook_deliveries w \
+    SET lease_token = gen_random_uuid(), \
+        lease_expires_at = now() + interval '180 seconds', updated_at = now() \
+    FROM due, projects p \
+    WHERE w.id = due.id AND p.id = w.project_id \
+    RETURNING w.id, w.event_type, w.payload, w.attempts, w.lease_token, \
+              p.webhook_url, p.webhook_secret";
+
+/// Record one attempt outcome. Guarded by the lease token and `pending`
+/// status, and increments `attempts` atomically, so a stale worker whose
+/// lease expired (and was reclaimed) affects zero rows.
+pub const MARK_WEBHOOK_RESULT_SQL: &str = "UPDATE webhook_deliveries SET \
+    attempts = attempts + 1, status = $3, last_http_status = $4, last_error = $5, \
+    delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END, \
+    dead_lettered_at = CASE WHEN $3 = 'failed' THEN now() ELSE NULL END, \
+    next_retry_at = CASE WHEN $3 = 'pending' \
+        THEN now() + ($6 || ' seconds')::interval ELSE next_retry_at END, \
+    lease_token = NULL, lease_expires_at = NULL, updated_at = now() \
+    WHERE id = $1 AND lease_token = $2 AND status = 'pending'";
+
+/// Manual retry: only a dead-lettered delivery may be requeued, with its
+/// attempts and lease reset. Delivered/pending rows are never resurrected.
+pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
+    SET status = 'pending', attempts = 0, next_retry_at = now(), \
+        lease_token = NULL, lease_expires_at = NULL, dead_lettered_at = NULL, \
+        last_error = NULL, updated_at = now() \
+    FROM projects p \
+    WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2 \
+      AND w.status = 'failed'";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryWebhookOutcome {
+    Requeued,
+    NotFound,
+    NotRetryable,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,6 +194,8 @@ pub struct WebhookDeliveryRecord {
     pub last_error: Option<String>,
     pub next_retry_at: DateTime<Utc>,
     pub delivered_at: Option<DateTime<Utc>>,
+    pub dead_lettered_at: Option<DateTime<Utc>>,
+    pub lease_expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -1201,7 +1250,38 @@ impl NodeDb {
             .collect())
     }
 
+    /// Enqueues exactly one deduped webhook delivery per project in a sweep
+    /// batch, inside the caller's transaction, so the event exists if and
+    /// only if the batch transition commits. `dedupe_suffix` distinguishes
+    /// repeatable transitions (e.g. resubmission with a new tx hash).
+    async fn enqueue_sweep_webhooks(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        batch_id: Uuid,
+        event_type: &str,
+        payload: serde_json::Value,
+        dedupe_suffix: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO webhook_deliveries (id, project_id, event_type, payload, dedupe_key)
+             SELECT gen_random_uuid(), sp.project_id, $2,
+                    $3::jsonb || jsonb_build_object('projectId', sp.project_id),
+                    $2 || ':' || $1::text || ':' || sp.project_id::text || ':' || $4
+             FROM (SELECT DISTINCT p.project_id
+                   FROM sweep_items i JOIN payments p ON p.id = i.payment_id
+                   WHERE i.batch_id = $1) sp
+             ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING",
+        )
+        .bind(batch_id)
+        .bind(event_type)
+        .bind(payload)
+        .bind(dedupe_suffix)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     pub async fn mark_batch_submitted(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: &str) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE sweep_batches SET status = 'submitted', tx_hash = $3, updated_at = now()
              WHERE id = $1 AND tenant_id = $2
@@ -1210,9 +1290,22 @@ impl NodeDb {
         .bind(batch_id)
         .bind(tenant_id)
         .bind(tx_hash.trim().to_lowercase())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(res.rows_affected() > 0)
+        if res.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Self::enqueue_sweep_webhooks(
+            &mut tx,
+            batch_id,
+            "sweep.submitted",
+            serde_json::json!({ "event": "sweep.submitted", "batchId": batch_id, "txHash": tx_hash }),
+            tx_hash,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn mark_batch_confirmed(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: Option<&str>) -> Result<bool, sqlx::Error> {
@@ -1257,6 +1350,23 @@ impl NodeDb {
         )
         .bind(batch_id)
         .execute(&mut *tx)
+        .await?;
+        let brow = sqlx::query("SELECT chain_id, tx_hash FROM sweep_batches WHERE id = $1")
+            .bind(batch_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        Self::enqueue_sweep_webhooks(
+            &mut tx,
+            batch_id,
+            "sweep.confirmed",
+            serde_json::json!({
+                "event": "sweep.confirmed",
+                "batchId": batch_id,
+                "chainId": brow.get::<i64, _>("chain_id"),
+                "txHash": brow.get::<Option<String>, _>("tx_hash"),
+            }),
+            "",
+        )
         .await?;
 
         tx.commit().await?;
@@ -1460,107 +1570,80 @@ impl NodeDb {
             .bind(batch_id)
             .execute(&mut *tx)
             .await?;
+        Self::enqueue_sweep_webhooks(
+            &mut tx,
+            batch_id,
+            "sweep.failed",
+            serde_json::json!({ "event": "sweep.failed", "batchId": batch_id, "reason": reason }),
+            "",
+        )
+        .await?;
         tx.commit().await?;
         Ok(true)
     }
 
     // -------------------------------------------------------------------------
-    // Locked Webhook Claiming (`FOR UPDATE OF w SKIP LOCKED`)
+    // Leased Webhook Claiming / Result / Dead-Letter Retry (P0-5)
     // -------------------------------------------------------------------------
 
     pub async fn claim_due_webhooks(&self, limit: i64) -> Result<Vec<WebhookJob>, sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-        let rows = sqlx::query(
-            "SELECT w.id, w.event_type, w.payload, w.attempts, p.webhook_url, p.webhook_secret
-             FROM webhook_deliveries w
-             JOIN projects p ON p.id = w.project_id
-             WHERE w.status = 'pending' AND w.next_retry_at <= now()
-             ORDER BY w.created_at ASC
-             LIMIT $1
-             FOR UPDATE OF w SKIP LOCKED",
-        )
-        .bind(limit.clamp(1, 50))
-        .fetch_all(&mut *tx)
-        .await?;
-
-        let mut jobs = Vec::with_capacity(rows.len());
-        for r in rows {
-            let id: Uuid = r.get("id");
-            // Push next_retry_at out briefly while in flight to prevent duplicate delivery.
-            sqlx::query("UPDATE webhook_deliveries SET next_retry_at = now() + interval '60 seconds' WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            jobs.push(WebhookJob {
-                id,
+        let rows = sqlx::query(CLAIM_DUE_WEBHOOKS_SQL)
+            .bind(limit.clamp(1, 50))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| WebhookJob {
+                id: r.get("id"),
                 event_type: r.get("event_type"),
                 payload: r.get("payload"),
                 attempts: r.get("attempts"),
+                lease_token: r.get("lease_token"),
                 webhook_url: r.get("webhook_url"),
                 webhook_secret: r.get("webhook_secret"),
-            });
-        }
-        tx.commit().await?;
-        Ok(jobs)
+            })
+            .collect())
     }
 
+    /// Records the outcome of one leased attempt. Returns `false` when the
+    /// lease was lost (expired and reclaimed, or already resolved), in which
+    /// case nothing is overwritten. `prior_attempts` is the count read at
+    /// claim time and is only used to classify/back off; the stored count is
+    /// incremented atomically in SQL.
     pub async fn mark_webhook_result(
         &self,
         id: Uuid,
-        attempts: i32,
-        ok: bool,
+        lease_token: Uuid,
+        prior_attempts: i32,
         http_status: Option<i32>,
+        permanent: bool,
         error_msg: Option<&str>,
-    ) -> Result<(), sqlx::Error> {
-        if ok {
-            sqlx::query(
-                "UPDATE webhook_deliveries
-                 SET status = 'delivered', attempts = $2, last_http_status = $3,
-                     last_error = NULL, delivered_at = now(), updated_at = now()
-                 WHERE id = $1",
-            )
+    ) -> Result<bool, sqlx::Error> {
+        use crate::webhooks::{classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome};
+        let outcome = classify_delivery_outcome(prior_attempts, http_status, permanent);
+        let (status, delay_secs) = match outcome {
+            DeliveryOutcome::Delivered => ("delivered", 0),
+            DeliveryOutcome::DeadLetter => ("failed", 0),
+            DeliveryOutcome::Retry => ("pending", next_retry_delay_secs(prior_attempts + 1)),
+        };
+        let last_error = if outcome == DeliveryOutcome::Delivered { None } else { error_msg };
+        let res = sqlx::query(MARK_WEBHOOK_RESULT_SQL)
             .bind(id)
-            .bind(attempts)
+            .bind(lease_token)
+            .bind(status)
             .bind(http_status)
+            .bind(last_error)
+            .bind(delay_secs.to_string())
             .execute(&self.pool)
             .await?;
-        } else if attempts >= crate::webhooks::MAX_WEBHOOK_ATTEMPTS {
-            sqlx::query(
-                "UPDATE webhook_deliveries
-                 SET status = 'failed', attempts = $2, last_http_status = $3,
-                     last_error = $4, updated_at = now()
-                 WHERE id = $1",
-            )
-            .bind(id)
-            .bind(attempts)
-            .bind(http_status)
-            .bind(error_msg)
-            .execute(&self.pool)
-            .await?;
-        } else {
-            let delay = crate::webhooks::next_retry_delay_secs(attempts);
-            let next_at = Utc::now() + Duration::seconds(delay);
-            sqlx::query(
-                "UPDATE webhook_deliveries
-                 SET attempts = $2, last_http_status = $3, last_error = $4,
-                     next_retry_at = $5, updated_at = now()
-                 WHERE id = $1",
-            )
-            .bind(id)
-            .bind(attempts)
-            .bind(http_status)
-            .bind(error_msg)
-            .bind(next_at)
-            .execute(&self.pool)
-            .await?;
-        }
-        Ok(())
+        Ok(res.rows_affected() > 0)
     }
 
     pub async fn list_webhook_deliveries(&self, tenant_id: Uuid, limit: i64) -> Result<Vec<WebhookDeliveryRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT w.id, w.project_id, w.event_type, w.attempts, w.status,
-                    w.last_http_status, w.last_error, w.next_retry_at, w.delivered_at, w.created_at
+                    w.last_http_status, w.last_error, w.next_retry_at, w.delivered_at,
+                    w.dead_lettered_at, w.lease_expires_at, w.created_at
              FROM webhook_deliveries w
              JOIN projects p ON p.id = w.project_id
              WHERE p.tenant_id = $1
@@ -1582,26 +1665,75 @@ impl NodeDb {
                 last_error: r.get("last_error"),
                 next_retry_at: r.get("next_retry_at"),
                 delivered_at: r.get("delivered_at"),
+                dead_lettered_at: r.get("dead_lettered_at"),
+                lease_expires_at: r.get("lease_expires_at"),
                 created_at: r.get("created_at"),
             })
             .collect())
     }
 
-    pub async fn retry_webhook(&self, tenant_id: Uuid, webhook_id: Uuid) -> Result<bool, sqlx::Error> {
-        let res = sqlx::query(
-            "UPDATE webhook_deliveries w
-             SET status = 'pending', next_retry_at = now(), updated_at = now()
-             FROM projects p
-             WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2",
+    pub async fn retry_webhook(&self, tenant_id: Uuid, webhook_id: Uuid) -> Result<RetryWebhookOutcome, sqlx::Error> {
+        let res = sqlx::query(RETRY_WEBHOOK_SQL)
+            .bind(webhook_id)
+            .bind(tenant_id)
+            .execute(&self.pool)
+            .await?;
+        if res.rows_affected() > 0 {
+            return Ok(RetryWebhookOutcome::Requeued);
+        }
+        let exists = sqlx::query(
+            "SELECT w.id FROM webhook_deliveries w
+             JOIN projects p ON p.id = w.project_id
+             WHERE w.id = $1 AND p.tenant_id = $2",
         )
         .bind(webhook_id)
         .bind(tenant_id)
-        .execute(&self.pool)
+        .fetch_optional(&self.pool)
         .await?;
-        Ok(res.rows_affected() > 0)
+        Ok(if exists.is_some() {
+            RetryWebhookOutcome::NotRetryable
+        } else {
+            RetryWebhookOutcome::NotFound
+        })
+    }
+
+    /// Sets/clears a project's webhook URL and/or replaces its sealed secret,
+    /// tenant-scoped. `webhook_url: None` leaves the URL unchanged;
+    /// `Some(None)` clears it. Returns `None` for an unknown/cross-tenant project.
+    pub async fn update_project_webhook(
+        &self,
+        tenant_id: Uuid,
+        project_id: Uuid,
+        webhook_url: Option<Option<&str>>,
+        sealed_webhook_secret: Option<&str>,
+    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+        let row = sqlx::query(
+            "UPDATE projects SET
+                webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
+                webhook_secret = COALESCE($5, webhook_secret)
+             WHERE id = $1 AND tenant_id = $2
+             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
+                       webhook_url, operator_fee_bps, created_at",
+        )
+        .bind(project_id)
+        .bind(tenant_id)
+        .bind(webhook_url.is_some())
+        .bind(webhook_url.flatten())
+        .bind(sealed_webhook_secret)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| ProjectRecord {
+            id: r.get("id"),
+            tenant_id: r.get("tenant_id"),
+            name: r.get("name"),
+            recipient_address: r.get("recipient_address"),
+            fee_payer_mode: r.get("fee_payer_mode"),
+            webhook_url: r.get("webhook_url"),
+            operator_fee_bps: r.get("operator_fee_bps"),
+            created_at: r.get("created_at"),
+        }))
     }
 }
-
 
 #[cfg(test)]
 mod webhook_lease_tests {
