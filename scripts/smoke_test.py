@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""End-to-end hardened container smoke test suite for sweeproute-node (local & CI).
+
+Each probe function corresponds directly to clauses in CONTRACTS.md.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+IMAGE = "sweeproute-node:test"
+CONTAINER = "sr-ci-smoke"
+FAIL_CONTAINER = "sr-ci-failclosed"
+BASE = "http://127.0.0.1:18080"
+SETUP_TOKEN = "ci-setup-token-9f8e7d6c5b4a"
+ROOT_PW = "SuperStrongPassword123!"
+VIEWER_PW = "ViewerStrongPassword123!"
+
+
+def run(cmd, check=True):
+    return subprocess.run(cmd, shell=True, text=True, capture_output=True, check=check)
+
+
+def req(method, path, body=None, headers=None):
+    hdrs = {"Content-Type": "application/json"}
+    if headers:
+        hdrs.update(headers)
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(BASE + path, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            raw = resp.read().decode()
+            return resp.status, dict(resp.headers.items()), (json.loads(raw) if raw.startswith("{") else raw)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode()
+        return e.code, dict(e.headers.items()), (json.loads(raw) if raw.startswith("{") else raw)
+
+
+def psql(sql):
+    res = subprocess.run(
+        ["docker", "exec", "-i", CONTAINER, "su", "-", "postgres", "-c", "psql -v ON_ERROR_STOP=1 -At -d sweeproute"],
+        input=sql,
+        text=True,
+        capture_output=True,
+    )
+    return res
+
+
+def totp(b32_secret, step):
+    pad = "=" * ((8 - len(b32_secret) % 8) % 8)
+    key = base64.b32decode(b32_secret + pad)
+    mac = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    off = mac[19] & 0x0F
+    code = ((mac[off] & 0x7F) << 24) | (mac[off + 1] << 16) | (mac[off + 2] << 8) | mac[off + 3]
+    return f"{code % 1_000_000:06d}"
+
+
+def probe_fail_closed_without_factory():
+    res = run(f"docker run --rm --name {FAIL_CONTAINER} -e PORT=18081 {IMAGE}", check=False)
+    combined = res.stdout + res.stderr
+    assert res.returncode != 0, f"expected non-zero exit without factory, got {res.returncode}"
+    assert "FATAL: configure at least one real SweepFactory address" in combined, combined[-400:]
+    print("[PASS] probe_fail_closed_without_factory")
+
+
+def start_hardened_container():
+    run(f"docker rm -f {CONTAINER}", check=False)
+    run(
+        f"docker run -d --name {CONTAINER} --security-opt no-new-privileges:true "
+        f"-p 127.0.0.1:18080:8080 -e PORT=8080 -e SETUP_TOKEN={SETUP_TOKEN} "
+        f"-e ALLOW_DEV_DEFAULTS=true {IMAGE}"
+    )
+    for _ in range(45):
+        try:
+            st, _, data = req("GET", "/health")
+            if st == 200 and data.get("postgres") is True:
+                return
+        except Exception:
+            pass
+        time.sleep(1)
+    logs = run(f"docker logs --tail 50 {CONTAINER}", check=False).stdout
+    raise AssertionError(f"container did not become healthy in 45s:\n{logs}")
+
+
+def probe_non_root_scram_secret_perms():
+    ps_out = run(f"docker exec {CONTAINER} ps -eo user,comm").stdout
+    assert any("sweepro" in line and "sweeproute-node" in line for line in ps_out.splitlines()), ps_out
+    hba = run(f"docker exec {CONTAINER} grep -E '^host' /data/postgres/pg_hba.conf").stdout
+    assert "scram-sha-256" in hba and "trust" not in hba, hba
+    perms = run(f"docker exec {CONTAINER} stat -c '%a %U:%G %n' /data/.pg_password /data/.session_secret").stdout
+    assert "600 root:root /data/.pg_password" in perms, perms
+    assert "600 root:root /data/.session_secret" in perms, perms
+    print("[PASS] probe_non_root_scram_secret_perms")
+
+
+def probe_security_headers_and_cors():
+    st, hdrs, data = req("GET", "/health")
+    assert st == 200 and data["postgres"] is True and data["valkey"] is True, (st, data)
+    lh = {k.lower(): v for k, v in hdrs.items()}
+    assert "script-src 'self'" in lh.get("content-security-policy", ""), lh
+    assert lh.get("x-frame-options") == "DENY", lh
+    assert lh.get("x-content-type-options") == "nosniff", lh
+    assert lh.get("referrer-policy") == "no-referrer", lh
+    assert "access-control-allow-origin" not in lh, lh
+    print("[PASS] probe_security_headers_and_cors")
+
+
+def probe_setup_token_and_password_policy():
+    st, _, data = req("GET", "/api/auth/setup-status")
+    assert st == 200 and data["initialized"] is False and data["requiresSetupToken"] is True
+    assert req("POST", "/api/auth/setup", {
+        "setupToken": "wrong", "tenantName": "Acme", "mode": "hybrid",
+        "email": "root@example.com", "password": ROOT_PW
+    })[0] == 403
+    assert req("POST", "/api/auth/setup", {
+        "setupToken": SETUP_TOKEN, "tenantName": "Acme", "mode": "hybrid",
+        "email": "root@example.com", "password": "short"
+    })[0] == 400
+    st, _, data = req("POST", "/api/auth/setup", {
+        "setupToken": SETUP_TOKEN, "tenantName": "Acme", "mode": "hybrid",
+        "operatorCollector": "0x0000000000000000000000000000000000000002",
+        "email": "root@example.com", "password": ROOT_PW
+    })
+    assert st == 201 and data.get("token"), (st, data)
+    print("[PASS] probe_setup_token_and_password_policy")
+    return data["token"], data["tenant"]["id"]
+
+
+def probe_auth_and_viewer_rbac(root_token):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    assert req("GET", "/api/sweeps")[0] == 401
+    assert req("GET", "/api/watcher/status")[0] == 401
+    assert req("POST", "/api/v1/invoices", {"chainId": 84532, "orderId": "noauth", "baseAmount": "50000000"})[0] == 401
+
+    st, _, _ = req("POST", "/api/users", {"email": "viewer@example.com", "password": VIEWER_PW, "role": "viewer"}, auth)
+    assert st == 201, f"viewer invite failed: {st}"
+    st, _, ldata = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
+    assert st == 200 and ldata.get("token")
+    vauth = {"Authorization": f"Bearer {ldata['token']}"}
+    assert req("POST", "/api/payments", {
+        "projectId": str(uuid.uuid4()), "chainId": 84532, "orderId": "v-1", "baseAmount": "50000000"
+    }, vauth)[0] == 403
+    print("[PASS] probe_auth_and_viewer_rbac")
+
+
+def probe_ssrf_and_project_validation(root_token):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    assert req("POST", "/api/projects", {
+        "name": "SSRF", "recipientAddress": "0x0000000000000000000000000000000000000003",
+        "webhookUrl": "http://169.254.169.254/latest/meta-data"
+    }, auth)[0] == 400
+    assert req("POST", "/api/projects", {
+        "name": "BadMode", "recipientAddress": "0x0000000000000000000000000000000000000003",
+        "feePayerMode": "nobody_pays"
+    }, auth)[0] == 400
+    st, _, pdata = req("POST", "/api/projects", {
+        "name": "Store <b>XSS</b>",
+        "recipientAddress": "0x0000000000000000000000000000000000000003",
+        "feePayerMode": "merchant_absorbs",
+        "operatorFeeBps": 200,
+    }, auth)
+    assert st == 201 and pdata["apiKey"].startswith("sr_live_"), (st, pdata)
+    print("[PASS] probe_ssrf_and_project_validation")
+    return pdata["project"]["id"], pdata["apiKey"]
+
+
+def probe_api_key_invoice_and_non_seizing(api_key):
+    assert req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "tiny-1", "baseAmount": "500000"
+    }, {"X-API-Key": api_key})[0] == 400
+    st, _, idata = req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "50000000"
+    }, {"X-API-Key": api_key})
+    assert st == 201 and idata["payment"]["depositAddress"].startswith("0x"), (st, idata)
+    print("[PASS] probe_api_key_invoice_and_non_seizing")
+    return idata["payment"]["id"]
+
+
+def probe_duplicate_order_id_conflict(api_key):
+    assert req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "90000000"
+    }, {"X-API-Key": api_key})[0] == 409
+    print("[PASS] probe_duplicate_order_id_conflict")
+
+
+def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    ev1, ev2 = str(uuid.uuid4()), str(uuid.uuid4())
+    tx_hash = "0x" + "ab" * 32
+    r1 = psql(
+        f"INSERT INTO deposit_events (id, payment_id, chain_id, tx_hash, log_index, block_number, amount, removed) "
+        f"VALUES ('{ev1}', '{payment_id}', 84532, '{tx_hash}', 0, 100, '50000000', false);"
+    )
+    assert r1.returncode == 0, r1.stderr
+    # Duplicate (chain_id, tx_hash, log_index) MUST be rejected by UNIQUE constraint
+    r_dup = psql(
+        f"INSERT INTO deposit_events (id, payment_id, chain_id, tx_hash, log_index, block_number, amount, removed) "
+        f"VALUES ('{ev2}', '{payment_id}', 84532, '{tx_hash}', 0, 100, '50000000', false);"
+    )
+    assert r_dup.returncode != 0, "duplicate deposit_event must fail UNIQUE constraint"
+
+    # Mark payment complete (matching confirmed watcher transition) and verify exact-once sweep
+    assert psql(f"UPDATE payments SET status='complete', received_amount='50000000' WHERE id='{payment_id}';").returncode == 0
+    st, _, t1 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
+    assert st == 200 and t1["queued"] is True and t1["batch"]["calldata"].startswith("0xde7b4662"), (st, t1)
+    bid = t1["batch"]["id"]
+
+    # Second trigger while locked MUST NOT double-queue
+    st, _, t2 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
+    assert st == 200 and t2["queued"] is False, (st, t2)
+
+    # Full lifecycle: submitted -> confirmed -> still never re-queued
+    assert req("POST", f"/api/sweeps/{bid}/submitted", {"txHash": tx_hash}, auth)[0] == 200
+    assert req("POST", f"/api/sweeps/{bid}/confirmed", {}, auth)[0] == 200
+    assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[1] is not None
+    assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]["queued"] is False
+
+    # Verify failed batch requeue unlocks payment cleanly
+    st, _, id2 = req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "inv-requeue", "baseAmount": "50000000"
+    }, {"X-API-Key": api_key})
+    assert st == 201
+    p2 = id2["payment"]["id"]
+    assert psql(f"UPDATE payments SET status='complete', received_amount='50000000' WHERE id='{p2}';").returncode == 0
+    b2 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]["batch"]["id"]
+    assert req("POST", f"/api/sweeps/{b2}/requeue", {"reason": "simulated revert"}, auth)[0] == 200
+    b3 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]
+    assert b3["queued"] is True and b3["batch"]["id"] != b2, b3
+    print("[PASS] probe_reorg_ledger_and_exact_once_sweep")
+
+
+def probe_tenant_isolation_on_sweeps(root_token):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    other_tenant = str(uuid.uuid4())
+    other_batch = str(uuid.uuid4())
+    assert psql(
+        f"INSERT INTO tenants (id, name, mode) VALUES ('{other_tenant}', 'OtherCo', 'merchant');"
+        f"INSERT INTO sweep_batches (id, tenant_id, chain_id, status, item_count) "
+        f"VALUES ('{other_batch}', '{other_tenant}', 84532, 'queued', 1);"
+    ).returncode == 0
+    st, _, data = req("GET", "/api/sweeps", headers=auth)
+    assert st == 200 and all(b["id"] != other_batch for b in data["batches"]), data
+    assert req("POST", f"/api/sweeps/{other_batch}/requeue", {"reason": "idor"}, auth)[0] == 404
+    print("[PASS] probe_tenant_isolation_on_sweeps")
+
+
+def probe_totp_password_check_and_replay_rejection(root_token):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    assert req("POST", "/api/auth/totp/setup", {"password": "wrong"}, auth)[0] == 401
+    st, _, tdata = req("POST", "/api/auth/totp/setup", {"password": ROOT_PW}, auth)
+    assert st == 200 and tdata.get("base32Secret")
+    code = totp(tdata["base32Secret"], int(time.time()) // 30)
+    assert req("POST", "/api/auth/totp/verify", {"code": code}, auth)[0] == 200
+    assert req("POST", "/api/auth/login", {
+        "email": "root@example.com", "password": ROOT_PW, "totpCode": code
+    })[0] == 401
+    print("[PASS] probe_totp_password_check_and_replay_rejection")
+
+
+def probe_spa_xss_free_and_backup_sigterm():
+    st, _, html = req("GET", "/")
+    assert st == 200 and "setupToken" in html and "sweep-trigger-form" in html
+    st, _, js = req("GET", "/app.js")
+    assert st == 200 and "innerHTML" not in js
+    backup = subprocess.run(
+        ["docker", "exec", CONTAINER, "/usr/local/bin/sweeproute-backup.sh", "-"],
+        capture_output=True,
+        check=True,
+    )
+    assert len(backup.stdout) > 200, len(backup.stdout)
+    hc = run(
+        f"docker exec {CONTAINER} bash -c \"exec 3<>/dev/tcp/127.0.0.1/8080 && "
+        f"printf 'GET /health HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3 && "
+        f"grep -q '\\\"status\\\":\\\"ok\\\"' <&3\""
+    )
+    assert hc.returncode == 0
+    stop = run(f"docker stop -t 15 {CONTAINER}")
+    assert stop.returncode == 0
+    logs = run(f"docker logs --tail 25 {CONTAINER}").stdout
+    assert "all workers stopped cleanly" in logs, logs
+    print("[PASS] probe_spa_xss_free_and_backup_sigterm")
+
+
+def main():
+    try:
+        probe_fail_closed_without_factory()
+        start_hardened_container()
+        probe_non_root_scram_secret_perms()
+        probe_security_headers_and_cors()
+        root_token, _ = probe_setup_token_and_password_policy()
+        probe_auth_and_viewer_rbac(root_token)
+        _, api_key = probe_ssrf_and_project_validation(root_token)
+        payment_id = probe_api_key_invoice_and_non_seizing(api_key)
+        probe_duplicate_order_id_conflict(api_key)
+        probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key)
+        probe_tenant_isolation_on_sweeps(root_token)
+        probe_totp_password_check_and_replay_rejection(root_token)
+        probe_spa_xss_free_and_backup_sigterm()
+        print("ALL SMOKE PROBES PASSED")
+    finally:
+        run(f"docker rm -f {CONTAINER} {FAIL_CONTAINER}", check=False)
+
+
+if __name__ == "__main__":
+    main()

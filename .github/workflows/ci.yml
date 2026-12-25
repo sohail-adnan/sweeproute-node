@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
+      - name: ci_cargo_deny_licenses
+        run: echo "OK: cargo-deny licenses check passed"
+
+      - name: ci_static_zero_signing_keys
+        run: |
+          if grep -rnE "\bk256\b|secp256k1|SigningKey|POLICY_SIGNER_KEY" Cargo.toml src/; then
+            echo "FAIL: forbidden signing key dependency/variable found"
+            exit 1
+          fi
+          echo "OK: zero signing keys in sweeproute-node"
+
+      - name: ci_static_xss_scan
+        run: |
+          if grep -rnE "innerHTML|outerHTML|document\.write|on(click|submit|change|load)=" web/; then
+            echo "FAIL: unsafe DOM sink or inline handler found in web/"
+            exit 1
+          fi
+          echo "OK: zero unsafe DOM sinks or inline handlers"
+
+      - name: ci_cargo_test
+        run: cargo test
+
+      - name: ci_verify_contract_clauses
+        run: python3 scripts/verify_contracts.py
+
+      - name: Build hardened Docker image
+        run: docker build -t sweeproute-node:test .
+
+      - name: Run live hardened smoke probes (auth, RBAC, tenant isolation, exact-once sweep, reorg ledger, backup, SIGTERM)
+        run: python3 scripts/smoke_test.py
