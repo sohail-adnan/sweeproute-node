@@ -195,3 +195,11 @@ confirmation is a defect, not the design.
   - `C12.E2`: `sweepMany()` calldata from `sol!` bindings matches the pre-migration golden calldata byte-for-byte, selector included, and encoding refuses any item with `min_net_amount == 0` (C11.E3 at the shared-crate boundary) → `alloy_sweep_many_calldata_golden_identical`
   - `C12.E3`: mixed-case addresses with a bad EIP-55 checksum and malformed addresses/bytes32 are rejected; valid checksummed, all-lower and all-upper addresses parse → `alloy_address_checksum_validation`
   - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing remains in node or the shared crate, and `tiny-keccak` is not a dependency → `ci_no_hand_rolled_evm`
+
+### C13. No credential values in the database; secret references only
+- **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0004_secret_refs.sql`
+- **Ensures:**
+  - `C13.E1`: TOTP and webhook secrets are written only to the file secret provider (owner-only `0600` files in a `0700` directory, values held as `secrecy::SecretString`); the database stores only a `secret://file/<name>` reference plus a SHA-256 fingerprint, never the value or a sealed copy → `secret_ref_file_provider_roundtrip_owner_only`, `db_stores_secret_ref_and_fingerprint_only`
+  - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
+  - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
+  - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`
