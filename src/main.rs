@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod cloud;
 mod db;
+mod health;
 mod secrets;
 mod sweeper;
 mod watcher;

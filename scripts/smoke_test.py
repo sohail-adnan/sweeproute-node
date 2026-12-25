@@ -90,7 +90,7 @@ def start_hardened_container():
     for _ in range(45):
         try:
             st, _, data = req("GET", "/health")
-            if st == 200 and data.get("postgres") is True:
+            if st == 200 and data == {"status": "ok"}:
                 return
         except Exception:
             pass
@@ -112,7 +112,7 @@ def probe_non_root_scram_secret_perms():
 
 def probe_security_headers_and_cors():
     st, hdrs, data = req("GET", "/health")
-    assert st == 200 and data["postgres"] is True and data["valkey"] is True, (st, data)
+    assert st == 200 and data == {"status": "ok"}, (st, data)
     lh = {k.lower(): v for k, v in hdrs.items()}
     assert "script-src 'self'" in lh.get("content-security-policy", ""), lh
     assert lh.get("x-frame-options") == "DENY", lh
@@ -143,6 +143,29 @@ def probe_setup_token_and_password_policy():
     assert "sr_session=" in sc and "HttpOnly" in sc and "SameSite=Strict" in sc, f"missing HttpOnly cookie: {sc}"
     print("[PASS] probe_setup_token_and_password_policy")
     return data["token"], data["tenant"]["id"]
+
+
+def probe_health_minimal_unauthenticated(root_token):
+    # C12.E1: public health is exactly {"status": "ok"} — no service,
+    # version, worker, database, cache, custody, chain or URL detail.
+    st, _, data = req("GET", "/health")
+    assert st == 200 and data == {"status": "ok"}, (st, data)
+    # C12.E2: supplied-but-invalid credentials are rejected, not downgraded.
+    st, _, data = req("GET", "/health", headers={"Authorization": "Bearer invalid-token"})
+    assert st == 401, (st, data)
+    assert not ({"postgres", "valkey", "chains", "custody", "service"} & set(data)), data
+    # Authenticated session gets component detail, still no version/service.
+    st, _, data = req("GET", "/health", headers={"Authorization": f"Bearer {root_token}"})
+    assert st == 200 and data["status"] == "ok", (st, data)
+    assert data["postgres"] is True and data["valkey"] is True, data
+    assert isinstance(data["chains"], list), data
+    assert "service" not in data and "version" not in data, data
+    # Internal cloud endpoint URLs require authentication.
+    assert req("GET", "/api/cloud/status")[0] == 401
+    assert req("GET", "/api/cloud/status", headers={"Authorization": "Bearer invalid-token"})[0] == 401
+    st, _, data = req("GET", "/api/cloud/status", headers={"Authorization": f"Bearer {root_token}"})
+    assert st == 200 and "endpoints" in data and "healthy" in data, (st, data)
+    print("[PASS] probe_health_minimal_unauthenticated")
 
 
 def probe_auth_and_viewer_rbac(root_token):
@@ -469,6 +492,7 @@ def main():
         probe_non_root_scram_secret_perms()
         probe_security_headers_and_cors()
         root_token, _ = probe_setup_token_and_password_policy()
+        probe_health_minimal_unauthenticated(root_token)
         probe_auth_and_viewer_rbac(root_token)
         probe_refresh_rotation_replay_revokes_family()
         project_id, api_key = probe_ssrf_and_project_validation(root_token)
