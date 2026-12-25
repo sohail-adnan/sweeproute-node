@@ -239,6 +239,62 @@ pub async fn run_sweeper_loop(
     }
 }
 
+/// Pure exact-once sweep batch guard enforcing locking, receipt-gated confirmation, and safe requeue.
+#[derive(Debug, Default)]
+pub struct SweepBatchGuard {
+    locked_payments: std::collections::HashSet<Uuid>,
+    batches: std::collections::HashMap<Uuid, (String, Vec<Uuid>, Option<String>)>, // id -> (status, payment_ids, last_error)
+}
+
+impl SweepBatchGuard {
+    pub fn queue(&mut self, batch_id: Uuid, payment_ids: Vec<Uuid>) -> Result<(), &'static str> {
+        if payment_ids.is_empty() {
+            return Err("empty batch");
+        }
+        if payment_ids.iter().any(|p| self.locked_payments.contains(p)) {
+            return Err("payment already locked in another batch");
+        }
+        for p in &payment_ids {
+            self.locked_payments.insert(*p);
+        }
+        self.batches.insert(batch_id, ("queued".to_string(), payment_ids, None));
+        Ok(())
+    }
+
+    pub fn mark_submitted(&mut self, batch_id: Uuid) -> Result<(), &'static str> {
+        let entry = self.batches.get_mut(&batch_id).ok_or("batch not found")?;
+        if entry.0 != "queued" {
+            return Err("only queued batches can be marked submitted");
+        }
+        entry.0 = "submitted".to_string();
+        Ok(())
+    }
+
+    pub fn confirm(&mut self, batch_id: Uuid, tx_hash: Option<&str>, receipt_status: Option<&str>) -> Result<String, String> {
+        let verified = validate_chain_confirmation(tx_hash, receipt_status)?;
+        let entry = self.batches.get_mut(&batch_id).ok_or("batch not found")?;
+        if entry.0 != "submitted" {
+            return Err("only submitted batches can be confirmed".to_string());
+        }
+        entry.0 = "confirmed".to_string();
+        Ok(verified)
+    }
+
+    pub fn requeue_on_failure(&mut self, batch_id: Uuid, reason: &str) -> Result<Vec<Uuid>, &'static str> {
+        let entry = self.batches.get_mut(&batch_id).ok_or("batch not found")?;
+        if entry.0 != "queued" && entry.0 != "submitted" {
+            return Err("confirmed or failed batches cannot be requeued");
+        }
+        entry.0 = "failed".to_string();
+        entry.2 = Some(reason.to_string());
+        let unlocked = std::mem::take(&mut entry.1);
+        for p in &unlocked {
+            self.locked_payments.remove(p);
+        }
+        Ok(unlocked)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,23 +402,43 @@ mod tests {
 
     #[test]
     fn test_sweep_exactly_once() {
-        // State transition model: queued/submitted/confirmed batches lock payment once; double-trigger returns None.
-        let mut locked = false;
-        let mut queue = || {
-            if locked { None } else { locked = true; Some("batch-1") }
-        };
-        assert_eq!(queue(), Some("batch-1"));
-        assert_eq!(queue(), None);
+        let mut guard = SweepBatchGuard::default();
+        let p1 = Uuid::new_v4();
+        let b1 = Uuid::new_v4();
+        let b2 = Uuid::new_v4();
+        let tx = format!("0x{}", "12".repeat(32));
+
+        guard.queue(b1, vec![p1]).unwrap();
+        assert!(guard.queue(b2, vec![p1]).is_err(), "double-queue of locked payment must fail");
+        assert!(guard.confirm(b1, Some(&tx), Some("0x1")).is_err(), "cannot confirm before submit");
+        guard.mark_submitted(b1).unwrap();
+        assert!(guard.mark_submitted(b1).is_err(), "cannot submit twice");
+        assert_eq!(guard.confirm(b1, Some(&tx), Some("0x1")).unwrap(), tx);
+        assert!(guard.requeue_on_failure(b1, "late-requeue").is_err(), "confirmed batch cannot be requeued");
+        assert!(guard.queue(b2, vec![p1]).is_err(), "confirmed payment stays locked");
     }
 
     #[test]
     fn test_failed_sweep_requeues_safely() {
-        let tx = format!("0x{}", "ef".repeat(32));
-        assert!(validate_chain_confirmation(Some(&tx), Some("0x0")).unwrap_err().contains("reverted"));
-        let mut sweep_batch_id: Option<&str> = Some("batch-1");
-        if validate_chain_confirmation(Some(&tx), Some("0x0")).is_err() {
-            sweep_batch_id = None; // unlocked for safe retry
-        }
-        assert!(sweep_batch_id.is_none());
+        let mut guard = SweepBatchGuard::default();
+        let p1 = Uuid::new_v4();
+        let b1 = Uuid::new_v4();
+        let b2 = Uuid::new_v4();
+        let tx_fail = format!("0x{}", "ef".repeat(32));
+        let tx_ok = format!("0x{}", "34".repeat(32));
+
+        guard.queue(b1, vec![p1]).unwrap();
+        guard.mark_submitted(b1).unwrap();
+        let err = guard.confirm(b1, Some(&tx_fail), Some("0x0")).unwrap_err();
+        assert!(err.contains("reverted"), "got: {err}");
+
+        let unlocked = guard.requeue_on_failure(b1, &err).unwrap();
+        assert_eq!(unlocked, vec![p1]);
+        assert!(guard.requeue_on_failure(b1, "duplicate").is_err());
+
+        // Payment can now be safely re-queued and confirmed in a fresh batch.
+        guard.queue(b2, vec![p1]).unwrap();
+        guard.mark_submitted(b2).unwrap();
+        assert_eq!(guard.confirm(b2, Some(&tx_ok), Some("0x1")).unwrap(), tx_ok);
     }
 }
