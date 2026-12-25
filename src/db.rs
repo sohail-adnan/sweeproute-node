@@ -751,17 +751,49 @@ impl NodeDb {
     }
 
     pub async fn list_watched_addresses(&self, chain_id: i64) -> Result<Vec<WatchedAddress>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT DISTINCT d.deposit_address
-             FROM deposit_addresses d
-             JOIN payments p ON p.deposit_address_id = d.id
-             WHERE d.chain_id = $1 AND p.status IN ('pending', 'scanning', 'confirming', 'expired')
-               AND p.sweep_batch_id IS NULL
-             LIMIT 1000",
-        )
-        .bind(chain_id)
-        .fetch_all(&self.pool)
-        .await?;
+        self.list_watched_addresses_page(chain_id, None, 1000).await
+    }
+
+    /// Keyset-paginated active + unswept-complete watched addresses so >1000/5000 invoices never starve.
+    pub async fn list_watched_addresses_page(
+        &self,
+        chain_id: i64,
+        after_address_lower: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<WatchedAddress>, sqlx::Error> {
+        let rows = if let Some(after) = after_address_lower {
+            sqlx::query(
+                "SELECT DISTINCT lower(d.deposit_address) AS deposit_address
+                 FROM deposit_addresses d
+                 JOIN payments p ON p.deposit_address_id = d.id
+                 WHERE d.chain_id = $1
+                   AND p.status IN ('pending', 'scanning', 'confirming', 'complete', 'expired')
+                   AND p.sweep_batch_id IS NULL
+                   AND lower(d.deposit_address) > $2
+                 ORDER BY deposit_address ASC
+                 LIMIT $3",
+            )
+            .bind(chain_id)
+            .bind(after)
+            .bind(limit.clamp(1, 1000))
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT DISTINCT lower(d.deposit_address) AS deposit_address
+                 FROM deposit_addresses d
+                 JOIN payments p ON p.deposit_address_id = d.id
+                 WHERE d.chain_id = $1
+                   AND p.status IN ('pending', 'scanning', 'confirming', 'complete', 'expired')
+                   AND p.sweep_batch_id IS NULL
+                 ORDER BY deposit_address ASC
+                 LIMIT $2",
+            )
+            .bind(chain_id)
+            .bind(limit.clamp(1, 1000))
+            .fetch_all(&self.pool)
+            .await?
+        };
         Ok(rows.into_iter().map(|r| WatchedAddress { deposit_address: r.get("deposit_address") }).collect())
     }
 
@@ -928,6 +960,7 @@ impl NodeDb {
 
         if next_status != prev_status {
             let ev_type = format!("payment.{next_status}");
+            let reorged = prev_status == "complete" && next_status != "complete";
             sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,$3,$4)")
                 .bind(Uuid::new_v4())
                 .bind(project_id)
@@ -938,7 +971,9 @@ impl NodeDb {
                     "chainId": chain_id,
                     "txHash": tx_hash,
                     "receivedAmount": total.to_string(),
-                    "confirmations": confs
+                    "confirmations": confs,
+                    "previousStatus": prev_status,
+                    "reorged": reorged
                 }))
                 .execute(&mut *tx)
                 .await?;

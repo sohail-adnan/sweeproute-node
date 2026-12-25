@@ -202,6 +202,91 @@ pub async fn run_watcher_loop(
     }
 }
 
+const MAX_CATCHUP_SPANS: usize = 20;
+const WATCH_PAGE_SIZE: i64 = 500;
+const LOG_ADDR_CHUNK_SIZE: usize = 100;
+
+/// Computes the next `[from_block, to_block]` scan window, honoring initial lookback or start-block override.
+pub fn compute_sync_window(
+    last_block: u64,
+    latest_block: u64,
+    overlap: u64,
+    initial_lookback: u64,
+    max_span: u64,
+    start_block_override: Option<u64>,
+) -> Option<(u64, u64)> {
+    let from_block = if last_block == 0 {
+        start_block_override.unwrap_or_else(|| latest_block.saturating_sub(initial_lookback.max(overlap.max(5))))
+    } else {
+        last_block.saturating_sub(overlap)
+    };
+    if from_block > latest_block {
+        return None;
+    }
+    let to_block = latest_block.min(from_block.saturating_add(max_span.max(1)));
+    Some((from_block, to_block))
+}
+
+/// Scans `eth_getLogs` across address chunks while isolating any failing chunk so healthy chunks still execute.
+pub async fn fetch_logs_chunks_isolated(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    from_block: u64,
+    to_block: u64,
+    ordered_addrs: &[String],
+    chunk_size: usize,
+) -> (Vec<(Vec<String>, Vec<ParsedTransferLog>)>, Vec<String>) {
+    let mut ok_chunks = Vec::new();
+    let mut errors = Vec::new();
+    for selected in ordered_addrs.chunks(chunk_size.max(1)) {
+        let selected_owned: Vec<String> = selected.to_vec();
+        let addr_topics: Vec<String> = selected_owned.iter().map(|a| address_to_topic(a)).collect();
+        let filter = json!([{
+            "fromBlock": format!("0x{from_block:x}"),
+            "toBlock": format!("0x{to_block:x}"),
+            "topics": [ERC20_TRANSFER_TOPIC, Value::Null, addr_topics]
+        }]);
+        match rpc_call(http, rpc_url, "eth_getLogs", filter).await {
+            Ok(logs) => {
+                let mut parsed = Vec::new();
+                if let Some(arr) = logs.as_array() {
+                    for raw in arr {
+                        if let Some(tx) = parse_transfer_log(raw) {
+                            parsed.push(tx);
+                        }
+                    }
+                }
+                ok_chunks.push((selected_owned, parsed));
+            }
+            Err(e) => {
+                errors.push(format!("eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): {e}", selected_owned.len()));
+            }
+        }
+    }
+    (ok_chunks, errors)
+}
+
+async fn load_all_watched_addresses(db: &NodeDb, chain_id: i64) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let page = db
+            .list_watched_addresses_page(chain_id, after.as_deref(), WATCH_PAGE_SIZE)
+            .await
+            .map_err(|e| format!("list_watched_addresses_page failed: {e}"))?;
+        if page.is_empty() {
+            break;
+        }
+        let fetched = page.len();
+        after = page.last().map(|w| w.deposit_address.clone());
+        out.extend(page.into_iter().map(|w| w.deposit_address));
+        if (fetched as i64) < WATCH_PAGE_SIZE {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 async fn sync_chain_once(
     db: &NodeDb,
     http: &reqwest::Client,
@@ -218,71 +303,97 @@ async fn sync_chain_once(
     let latest_hex = rpc_call(http, &cfg.rpc_url, "eth_blockNumber", json!([])).await?;
     let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
-    let last_block = db.get_last_processed_block(cfg.chain_id as i64).await.map_err(|e| e.to_string())? as u64;
-    // Re-scan a small overlap window on each poll to catch reorg `removed: true` and vanished logs.
-    let overlap = cfg.confirmations.min(20);
-    let from_block = if last_block == 0 {
-        latest_block.saturating_sub(overlap.max(5))
+    let initial_lookback: u64 = std::env::var("WATCHER_INITIAL_LOOKBACK_BLOCKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2000);
+    let start_block_override: Option<u64> = std::env::var(format!("WATCHER_START_BLOCK_{}", cfg.chain_id))
+        .ok()
+        .and_then(|v| v.parse().ok());
+    let overlap = cfg.confirmations.max(20);
+
+    let addrs = load_all_watched_addresses(db, cfg.chain_id as i64).await?;
+    let addr_refs: Vec<String> = if addrs.is_empty() {
+        Vec::new()
     } else {
-        last_block.saturating_sub(overlap)
+        let len = addrs.len();
+        let rot: Vec<String> = (0..len).map(|i| addrs[(*cursor + i) % len].clone()).collect();
+        *cursor = (*cursor + LOG_ADDR_CHUNK_SIZE.min(len)) % len;
+        rot
     };
 
-    if from_block <= latest_block {
-        let to_block = latest_block.min(from_block.saturating_add(cfg.max_block_span));
-        let watched = db.list_watched_addresses(cfg.chain_id as i64).await.map_err(|e| e.to_string())?;
-        let addrs: Vec<&str> = watched.iter().map(|w| w.deposit_address.as_str()).collect();
-        // Rotate starting offset fairly per tick, and scan every chunk before advancing last_processed_block.
-        let batch_size = 100usize;
-        let ordered = rotate_watched_fair(&addrs, *cursor, addrs.len());
-        if !addrs.is_empty() {
-            *cursor = (*cursor + batch_size.min(addrs.len())) % addrs.len();
-        }
-
-        for selected in ordered.chunks(batch_size) {
-            let selected_owned: Vec<String> = selected.iter().map(|s| (*s).to_string()).collect();
-            let addr_topics: Vec<String> = selected.iter().map(|a| address_to_topic(a)).collect();
-            let filter = json!([{
-                "fromBlock": format!("0x{from_block:x}"),
-                "toBlock": format!("0x{to_block:x}"),
-                "topics": [ERC20_TRANSFER_TOPIC, Value::Null, addr_topics]
-            }]);
-            let logs = rpc_call(http, &cfg.rpc_url, "eth_getLogs", filter).await?;
-            let mut seen_active: Vec<(String, i32)> = Vec::new();
-            if let Some(arr) = logs.as_array() {
-                for raw in arr {
-                    if let Some(tx) = parse_transfer_log(raw) {
-                        if !tx.removed {
-                            seen_active.push((tx.tx_hash.clone(), tx.log_index));
-                        }
-                        let _ = db
-                            .apply_deposit_event(
-                                cfg.chain_id as i64,
-                                &tx.to_address,
-                                &tx.token_address,
-                                tx.amount,
-                                &tx.tx_hash,
-                                tx.log_index,
-                                tx.block_number as i64,
-                                tx.removed,
-                                latest_block as i64,
-                                cfg.confirmations,
-                            )
-                            .await;
-                    }
-                }
+    let mut next_from_override: Option<u64> = None;
+    for _ in 0..MAX_CATCHUP_SPANS {
+        let Some((from_block, to_block)) = (if let Some(nf) = next_from_override {
+            if nf > latest_block {
+                None
+            } else {
+                Some((nf, latest_block.min(nf.saturating_add(cfg.max_block_span.max(1)))))
             }
-
-            // Reorg-absence reconciliation: any active event recorded in [from_block, to_block]
-            // for this queried batch that vanished from canonical eth_getLogs is marked removed.
-            if let Ok(recorded_full) = db
-                .list_active_events_in_window(
-                    cfg.chain_id as i64,
-                    from_block as i64,
-                    to_block as i64,
-                    &selected_owned,
-                )
+        } else {
+            let last_block = db
+                .get_last_processed_block(cfg.chain_id as i64)
                 .await
-            {
+                .map_err(|e| format!("get_last_processed_block failed: {e}"))? as u64;
+            compute_sync_window(
+                last_block,
+                latest_block,
+                overlap,
+                initial_lookback,
+                cfg.max_block_span,
+                start_block_override,
+            )
+        }) else {
+            break;
+        };
+
+        let mut span_errors: Vec<String> = Vec::new();
+        if !addr_refs.is_empty() {
+            let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
+                http,
+                &cfg.rpc_url,
+                from_block,
+                to_block,
+                &addr_refs,
+                LOG_ADDR_CHUNK_SIZE,
+            )
+            .await;
+            span_errors.extend(chunk_errs);
+
+            for (selected_owned, parsed_logs) in ok_chunks {
+                let mut seen_active: Vec<(String, i32)> = Vec::new();
+                for tx in parsed_logs {
+                    if !tx.removed {
+                        seen_active.push((tx.tx_hash.clone(), tx.log_index));
+                    }
+                    // Never swallow DB errors — propagate so last_processed_block does NOT advance.
+                    db.apply_deposit_event(
+                        cfg.chain_id as i64,
+                        &tx.to_address,
+                        &tx.token_address,
+                        tx.amount,
+                        &tx.tx_hash,
+                        tx.log_index,
+                        tx.block_number as i64,
+                        tx.removed,
+                        latest_block as i64,
+                        cfg.confirmations,
+                    )
+                    .await
+                    .map_err(|e| format!("apply_deposit_event failed: {e}"))?;
+                }
+
+                // Reorg-absence reconciliation: active events recorded in [from_block, to_block]
+                // that vanished from canonical eth_getLogs are marked removed (including complete payments).
+                let recorded_full = db
+                    .list_active_events_in_window(
+                        cfg.chain_id as i64,
+                        from_block as i64,
+                        to_block as i64,
+                        &selected_owned,
+                    )
+                    .await
+                    .map_err(|e| format!("list_active_events_in_window failed: {e}"))?;
                 let recorded_keys: Vec<(String, i32, u64)> = recorded_full
                     .iter()
                     .map(|(tx, idx, blk, _, _, _)| (tx.clone(), *idx, *blk))
@@ -292,33 +403,43 @@ async fn sync_chain_once(
                         .iter()
                         .find(|(tx, idx, _, _, _, _)| tx == &abs_tx && *idx == abs_idx)
                     {
-                        let _ = db
-                            .apply_deposit_event(
-                                cfg.chain_id as i64,
-                                to_addr,
-                                tok_addr,
-                                *amt,
-                                &abs_tx,
-                                abs_idx,
-                                *blk as i64,
-                                true,
-                                latest_block as i64,
-                                cfg.confirmations,
-                            )
-                            .await;
+                        db.apply_deposit_event(
+                            cfg.chain_id as i64,
+                            to_addr,
+                            tok_addr,
+                            *amt,
+                            &abs_tx,
+                            abs_idx,
+                            *blk as i64,
+                            true,
+                            latest_block as i64,
+                            cfg.confirmations,
+                        )
+                        .await
+                        .map_err(|e| format!("reorg apply_deposit_event failed: {e}"))?;
                     }
                 }
             }
         }
 
-        // Compute real block-based confirmations against `latest_block` (never per-poll!).
-        let _ = db
-            .reconcile_confirmations_by_block(cfg.chain_id as i64, latest_block as i64, cfg.confirmations as i64)
-            .await;
+        // Compute real block-based confirmations against `latest_block` (never swallow DB error!).
+        db.reconcile_confirmations_by_block(cfg.chain_id as i64, latest_block as i64, cfg.confirmations as i64)
+            .await
+            .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
+
+        if !span_errors.is_empty() {
+            // Do NOT advance cursor when any chunk failed — report error so it is retried next tick.
+            return Err(span_errors.join("; "));
+        }
 
         db.set_last_processed_block(cfg.chain_id as i64, to_block as i64)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("set_last_processed_block failed: {e}"))?;
+
+        if to_block >= latest_block {
+            break;
+        }
+        next_from_override = Some(to_block.saturating_add(1));
     }
 
     Ok(())
@@ -377,6 +498,86 @@ mod tests {
         assert_eq!(c1, vec!["a", "b"]);
         assert_eq!(c2, vec!["c", "d"]);
         assert_eq!(c3, vec!["e", "a"]);
+    }
+
+    #[tokio::test]
+    async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // 1. First run MUST honor initial_lookback / start_block_override (never skip right to head).
+        let w_init = compute_sync_window(0, 5000, 20, 2000, 200, None).unwrap();
+        assert_eq!(w_init, (3000, 3200));
+        let w_override = compute_sync_window(0, 5000, 20, 2000, 200, Some(4200)).unwrap();
+        assert_eq!(w_override, (4200, 4400));
+
+        // 2. Outage >200 blocks produces contiguous catch-up spans with zero skipped blocks.
+        let (f0, t0) = compute_sync_window(1000, 1500, 20, 2000, 200, None).unwrap();
+        assert_eq!((f0, t0), (980, 1180));
+        assert_eq!(t0 + 1, 1181);
+
+        // 3. >5000 addresses rotate cleanly with zero truncation.
+        let all_5200: Vec<usize> = (0..5200).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut cursor = 0;
+        while seen.len() < all_5200.len() {
+            for x in rotate_watched_fair(&all_5200, cursor, 100) {
+                seen.insert(x);
+            }
+            cursor = (cursor + 100) % all_5200.len();
+        }
+        assert_eq!(seen.len(), 5200);
+
+        // 4. Live mock RPC: failing chunk 0 is isolated; healthy chunk 1 still returns its log AND error blocks cursor.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let healthy_addr = "0x2222222222222222222222222222222222222222";
+        tokio::spawn(async move {
+            for step in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 8192];
+                let _ = sock.read(&mut buf).await.unwrap();
+                let body = if step == 0 {
+                    json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32000, "message": "poison chunk" } }).to_string()
+                } else {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": [{
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "topics": [
+                                ERC20_TRANSFER_TOPIC,
+                                "0x0000000000000000000000001111111111111111111111111111111111111111",
+                                "0x0000000000000000000000002222222222222222222222222222222222222222"
+                            ],
+                            "data": "0x0000000000000000000000000000000000000000000000000000000002faf080",
+                            "transactionHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                            "logIndex": "0x0",
+                            "blockNumber": "0x101",
+                            "removed": false
+                        }]
+                    }).to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let http = reqwest::Client::new();
+        let addrs = vec![
+            "0x1111111111111111111111111111111111111111".to_string(),
+            healthy_addr.to_string(),
+        ];
+        let (ok_chunks, errs) = fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
+        assert_eq!(errs.len(), 1, "poison chunk error must be captured so cursor cannot advance");
+        assert!(errs[0].contains("poison chunk"));
+        assert_eq!(ok_chunks.len(), 1, "healthy chunk must still be processed despite poison chunk");
+        assert_eq!(ok_chunks[0].1.len(), 1);
+        assert_eq!(ok_chunks[0].1[0].amount, 50_000_000);
+        assert_eq!(ok_chunks[0].1[0].to_address.to_lowercase(), healthy_addr);
     }
 }
 
