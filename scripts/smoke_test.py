@@ -291,6 +291,37 @@ def probe_spa_xss_free_and_backup_sigterm():
     print("[PASS] probe_spa_xss_free_and_backup_sigterm")
 
 
+def probe_c2_failure_rollback_no_row_mutation(root_token, api_key):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    pay_before = int(psql("SELECT count(*) FROM payments;").stdout.strip())
+    proj_before = int(psql("SELECT count(*) FROM projects;").stdout.strip())
+
+    # 1. Unsupported chain/token -> 400
+    assert req("POST", "/api/v1/invoices", {
+        "chainId": 1, "orderId": "bad-chain", "baseAmount": "50000000"
+    }, {"X-API-Key": api_key})[0] == 400
+    # 2. Tiny / dust invoice -> 400
+    assert req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "bad-dust", "baseAmount": "500000"
+    }, {"X-API-Key": api_key})[0] == 400
+    # 3. Invalid feePayerMode -> 400
+    assert req("POST", "/api/projects", {
+        "name": "BadFeeModeRollback",
+        "recipientAddress": "0x0000000000000000000000000000000000000003",
+        "feePayerMode": "nobody_pays"
+    }, auth)[0] == 400
+    # 4. Duplicate orderId -> 409
+    assert req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "90000000"
+    }, {"X-API-Key": api_key})[0] == 409
+
+    pay_after = int(psql("SELECT count(*) FROM payments;").stdout.strip())
+    proj_after = int(psql("SELECT count(*) FROM projects;").stdout.strip())
+    assert pay_after == pay_before, f"payments mutated on rejected requests: {pay_before} -> {pay_after}"
+    assert proj_after == proj_before, f"projects mutated on rejected request: {proj_before} -> {proj_after}"
+    print("[PASS] probe_c2_failure_rollback_no_row_mutation")
+
+
 def main():
     try:
         probe_fail_closed_without_factory()
@@ -302,6 +333,7 @@ def main():
         _, api_key = probe_ssrf_and_project_validation(root_token)
         payment_id = probe_api_key_invoice_and_non_seizing(api_key)
         probe_duplicate_order_id_conflict(api_key)
+        probe_c2_failure_rollback_no_row_mutation(root_token, api_key)
         probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key)
         probe_tenant_isolation_on_sweeps(root_token)
         probe_totp_password_check_and_replay_rejection(root_token)
