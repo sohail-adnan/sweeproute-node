@@ -43,6 +43,7 @@ pub struct NodeState {
     pub session_secret: Vec<u8>,
     pub init_code_hash: [u8; 32],
     pub factories: HashMap<u64, [u8; 20]>,
+    pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub cloud: CloudFailoverClient,
 }
 
@@ -50,6 +51,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/cloud/status", get(cloud_status))
+        .route("/api/watcher/status", get(watcher_status))
         .route("/api/auth/setup-status", get(setup_status))
         .route("/api/auth/setup", post(setup_root))
         .route("/api/auth/login", post(login))
@@ -62,6 +64,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             get(list_sweep_settings).put(upsert_sweep_setting),
         )
         .route("/api/payments", get(list_payments).post(create_payment))
+        .route("/api/sweeps", get(list_sweeps))
+        .route("/api/sweeps/trigger", post(trigger_sweep))
+        .route("/api/webhooks/deliveries", get(list_webhook_deliveries))
+        .route("/api/webhooks/deliveries/{id}/retry", post(retry_webhook_delivery))
         .route("/api/checkout/{id}", get(public_checkout))
         .fallback(serve_spa)
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
@@ -590,4 +596,102 @@ async fn serve_spa(uri: Uri) -> Response {
 pub fn load_init_code_hash(raw: Option<String>) -> [u8; 32] {
     let s = raw.unwrap_or_else(|| crate::create2::DEFAULT_INIT_CODE_HASH.to_string());
     parse_bytes32(&s).expect("invalid INIT_CODE_HASH")
+}
+
+async fn watcher_status(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _claims = require_auth(&state, &headers)?;
+    let db = require_db(&state)?;
+    let mut chains = Vec::new();
+    for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
+        let (last_block, last_error) = db
+            .get_chain_sync_row(chain_id as i64)
+            .await
+            .unwrap_or((0, None));
+        let rpc_cfg = state.chain_rpcs.get(&chain_id);
+        chains.push(crate::watcher::WatcherChainStatus {
+            chain_id,
+            rpc_configured: rpc_cfg.is_some(),
+            confirmations_required: rpc_cfg.map(|c| c.confirmations).unwrap_or(0),
+            last_processed_block: last_block,
+            last_error,
+        });
+    }
+    Ok(Json(json!({ "chains": chains })))
+}
+
+async fn list_sweeps(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _claims = require_auth(&state, &headers)?;
+    let db = require_db(&state)?;
+    let batches = db
+        .list_sweep_batches(50)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "batches": batches })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TriggerSweepReq {
+    chain_id: u64,
+}
+
+async fn trigger_sweep(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TriggerSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let db = require_db(&state)?;
+    let factory = state
+        .factories
+        .get(&body.chain_id)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no factory configured for chainId {}", body.chain_id)))?;
+    let factory_hex = format_eip55(factory);
+    let batch = db
+        .queue_due_sweep_batch(body.chain_id as i64, &factory_hex, Some(claims.tenant_id), true)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "queued": batch.is_some(),
+        "batch": batch
+    })))
+}
+
+async fn list_webhook_deliveries(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    let db = require_db(&state)?;
+    let deliveries = db
+        .list_webhook_deliveries(claims.tenant_id, 100)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "deliveries": deliveries })))
+}
+
+async fn retry_webhook_delivery(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(webhook_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    let db = require_db(&state)?;
+    let updated = db
+        .retry_webhook(claims.tenant_id, webhook_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !updated {
+        return Err(err(StatusCode::NOT_FOUND, "webhook delivery not found"));
+    }
+    Ok(Json(json!({ "requeued": true, "id": webhook_id })))
 }

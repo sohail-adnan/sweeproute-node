@@ -19,7 +19,7 @@ if [ ! -f "${PG_DATA}/PG_VERSION" ]; then
 fi
 
 # Start PostgreSQL
-su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -l '${DATA_DIR}/postgres.log' start"
+su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -l '${PG_DATA}/postgres.log' start"
 su - postgres -c "psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='sweeproute'\" | grep -q 1 || psql -c \"CREATE USER sweeproute WITH PASSWORD 'sweeproute';\""
 su - postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname='sweeproute'\" | grep -q 1 || psql -c \"CREATE DATABASE sweeproute OWNER sweeproute;\""
 

@@ -557,3 +557,597 @@ impl NodeDb {
         }))
     }
 }
+
+#[derive(Debug, Clone)]
+pub struct WatchedAddress {
+    pub deposit_address: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SweepCandidate {
+    pub payment_id: Uuid,
+    pub deposit_address_id: Uuid,
+    pub chain_id: i64,
+    pub token_address: String,
+    pub recipient_address: String,
+    pub operator_collector: String,
+    pub order_id_bytes32: String,
+    pub received_amount: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepBatchRecord {
+    pub id: Uuid,
+    pub chain_id: i64,
+    pub status: String,
+    pub factory_address: Option<String>,
+    pub calldata: Option<String>,
+    pub total_gross: String,
+    pub trigger_mode: String,
+    pub tx_hash: Option<String>,
+    pub item_count: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebhookJob {
+    pub id: Uuid,
+    pub event_type: String,
+    pub payload: serde_json::Value,
+    pub attempts: i32,
+    pub webhook_url: Option<String>,
+    pub webhook_secret: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookDeliveryRecord {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub event_type: String,
+    pub attempts: i32,
+    pub status: String,
+    pub last_http_status: Option<i32>,
+    pub last_error: Option<String>,
+    pub next_retry_at: DateTime<Utc>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl NodeDb {
+    pub async fn get_last_processed_block(&self, chain_id: i64) -> Result<i64, sqlx::Error> {
+        let row = sqlx::query("SELECT last_processed_block FROM chain_sync_state WHERE chain_id = $1")
+            .bind(chain_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| r.get("last_processed_block")).unwrap_or(0))
+    }
+
+    pub async fn set_last_processed_block(&self, chain_id: i64, block: i64) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
+             VALUES ($1, $2, NULL, now())
+             ON CONFLICT (chain_id) DO UPDATE SET
+                last_processed_block = EXCLUDED.last_processed_block,
+                last_error = NULL,
+                updated_at = now()",
+        )
+        .bind(chain_id)
+        .bind(block)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn record_chain_error(&self, chain_id: i64, err_msg: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
+             VALUES ($1, 0, $2, now())
+             ON CONFLICT (chain_id) DO UPDATE SET last_error = EXCLUDED.last_error, updated_at = now()",
+        )
+        .bind(chain_id)
+        .bind(err_msg)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_chain_sync_row(&self, chain_id: i64) -> Result<(i64, Option<String>), sqlx::Error> {
+        let row = sqlx::query("SELECT last_processed_block, last_error FROM chain_sync_state WHERE chain_id = $1")
+            .bind(chain_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row
+            .map(|r| (r.get("last_processed_block"), r.get("last_error")))
+            .unwrap_or((0, None)))
+    }
+
+    pub async fn list_watched_addresses(&self, chain_id: i64) -> Result<Vec<WatchedAddress>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT d.deposit_address
+             FROM deposit_addresses d
+             JOIN payments p ON p.deposit_address_id = d.id
+             WHERE d.chain_id = $1 AND p.status IN ('pending', 'scanning', 'confirming')
+             LIMIT 200",
+        )
+        .bind(chain_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| WatchedAddress { deposit_address: r.get("deposit_address") })
+            .collect())
+    }
+
+    pub async fn expire_stale_payments(&self) -> Result<u64, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "UPDATE payments
+             SET status = 'expired', updated_at = now()
+             WHERE status = 'pending' AND expires_at < now()
+             RETURNING id, project_id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let count = rows.len() as u64;
+        for r in rows {
+            let pid: Uuid = r.get("id");
+            let proj: Uuid = r.get("project_id");
+            let payload = serde_json::json!({ "event": "payment.expired", "paymentId": pid });
+            sqlx::query(
+                "INSERT INTO webhook_deliveries (id, project_id, event_type, payload)
+                 VALUES ($1, $2, 'payment.expired', $3)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(proj)
+            .bind(payload)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(count)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn apply_deposit_log(
+        &self,
+        chain_id: i64,
+        to_address: &str,
+        token_address: &str,
+        amount: u128,
+        tx_hash: &str,
+        log_index: i32,
+        confirmations: u64,
+        required_confirmations: u64,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT p.id, p.project_id, p.expected_amount, p.received_amount, p.status
+             FROM payments p
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE p.chain_id = $1
+               AND lower(d.deposit_address) = lower($2)
+               AND lower(p.token_address) = lower($3)
+               AND p.status IN ('pending', 'scanning', 'confirming')
+             ORDER BY p.created_at DESC LIMIT 1
+             FOR UPDATE",
+        )
+        .bind(chain_id)
+        .bind(to_address)
+        .bind(token_address)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(r) = row else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+
+        let payment_id: Uuid = r.get("id");
+        let project_id: Uuid = r.get("project_id");
+        let expected: u128 = r.get::<String, _>("expected_amount").parse().unwrap_or(0);
+        let prev_received: u128 = r.get::<String, _>("received_amount").parse().unwrap_or(0);
+        let new_received = prev_received.saturating_add(amount);
+        let next_status = crate::watcher::next_payment_status(
+            new_received,
+            expected,
+            confirmations,
+            required_confirmations,
+        );
+
+        let updated = sqlx::query(
+            "UPDATE payments
+             SET received_amount = $2,
+                 status = $3,
+                 tx_hash = $4,
+                 log_index = $5,
+                 confirmations = $6,
+                 updated_at = now()
+             WHERE id = $1 AND (tx_hash IS DISTINCT FROM $4 OR log_index IS DISTINCT FROM $5)",
+        )
+        .bind(payment_id)
+        .bind(new_received.to_string())
+        .bind(next_status)
+        .bind(tx_hash)
+        .bind(log_index)
+        .bind(confirmations as i32)
+        .execute(&mut *tx)
+        .await;
+
+        let changed = match updated {
+            Ok(res) => res.rows_affected() > 0,
+            Err(_) => {
+                // Duplicate (chain_id, tx_hash, log_index) — idempotent skip.
+                tx.rollback().await?;
+                return Ok(false);
+            }
+        };
+
+        if changed {
+            let event_type = format!("payment.{next_status}");
+            let payload = serde_json::json!({
+                "event": event_type,
+                "paymentId": payment_id,
+                "chainId": chain_id,
+                "txHash": tx_hash,
+                "receivedAmount": new_received.to_string(),
+                "expectedAmount": expected.to_string(),
+                "confirmations": confirmations
+            });
+            sqlx::query(
+                "INSERT INTO webhook_deliveries (id, project_id, event_type, payload)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(project_id)
+            .bind(event_type)
+            .bind(payload)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+
+    pub async fn promote_confirming_payments(
+        &self,
+        chain_id: i64,
+        required_confirmations: i32,
+    ) -> Result<u64, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "UPDATE payments
+             SET confirmations = confirmations + 1,
+                 status = CASE WHEN confirmations + 1 >= $2 THEN 'complete' ELSE 'confirming' END,
+                 updated_at = now()
+             WHERE chain_id = $1 AND status = 'confirming'
+             RETURNING id, project_id, status, received_amount",
+        )
+        .bind(chain_id)
+        .bind(required_confirmations)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut completed = 0u64;
+        for r in rows {
+            let status: String = r.get("status");
+            if status == "complete" {
+                completed += 1;
+                let pid: Uuid = r.get("id");
+                let proj: Uuid = r.get("project_id");
+                let recv: String = r.get("received_amount");
+                let payload = serde_json::json!({
+                    "event": "payment.complete",
+                    "paymentId": pid,
+                    "chainId": chain_id,
+                    "receivedAmount": recv
+                });
+                sqlx::query(
+                    "INSERT INTO webhook_deliveries (id, project_id, event_type, payload)
+                     VALUES ($1, $2, 'payment.complete', $3)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(proj)
+                .bind(payload)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(completed)
+    }
+
+    pub async fn queue_due_sweep_batch(
+        &self,
+        chain_id: i64,
+        factory_address: &str,
+        tenant_filter: Option<Uuid>,
+        manual: bool,
+    ) -> Result<Option<SweepBatchRecord>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "SELECT p.id AS payment_id, p.deposit_address_id, p.chain_id, p.token_address,
+                    p.project_id, p.received_amount, p.expected_amount,
+                    d.recipient_address, d.operator_collector, d.order_id_bytes32,
+                    COALESCE(s.min_sweep_amount, '0') AS min_sweep_amount,
+                    COALESCE(s.max_sweep_wait_secs, 21600) AS max_sweep_wait_secs,
+                    s.last_swept_at
+             FROM payments p
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             JOIN projects pr ON pr.id = p.project_id
+             LEFT JOIN sweep_settings s
+               ON s.project_id = p.project_id
+              AND s.chain_id = p.chain_id
+              AND lower(s.token_address) = lower(p.token_address)
+             WHERE p.chain_id = $1
+               AND p.status = 'complete'
+               AND p.sweep_batch_id IS NULL
+               AND ($2::uuid IS NULL OR pr.tenant_id = $2)
+             ORDER BY p.created_at ASC
+             LIMIT 50
+             FOR UPDATE OF p SKIP LOCKED",
+        )
+        .bind(chain_id)
+        .bind(tenant_filter)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if rows.is_empty() {
+            tx.commit().await?;
+            return Ok(None);
+        }
+
+        let now = Utc::now();
+        let mut candidates = Vec::new();
+        for r in &rows {
+            let recv_str: String = r.get("received_amount");
+            let exp_str: String = r.get("expected_amount");
+            let effective_str = if recv_str == "0" { exp_str } else { recv_str };
+            let effective: u128 = effective_str.parse().unwrap_or(0);
+            let min_amt: u128 = r.get::<String, _>("min_sweep_amount").parse().unwrap_or(0);
+            let max_wait: i32 = r.get("max_sweep_wait_secs");
+            let last_swept: Option<DateTime<Utc>> = r.get("last_swept_at");
+
+            if crate::sweeper::should_trigger_sweep(
+                effective,
+                min_amt,
+                i64::from(max_wait),
+                last_swept,
+                now,
+                manual,
+            ) {
+                candidates.push(SweepCandidate {
+                    payment_id: r.get("payment_id"),
+                    deposit_address_id: r.get("deposit_address_id"),
+                    chain_id: r.get("chain_id"),
+                    token_address: r.get("token_address"),
+                    recipient_address: r.get("recipient_address"),
+                    operator_collector: r.get("operator_collector"),
+                    order_id_bytes32: r.get("order_id_bytes32"),
+                    received_amount: effective_str,
+                });
+            }
+        }
+
+        if candidates.is_empty() {
+            tx.commit().await?;
+            return Ok(None);
+        }
+
+        let Ok((calldata, total_gross)) = crate::sweeper::build_calldata_from_candidates(&candidates) else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+
+        let batch_id = Uuid::new_v4();
+        let trigger_mode = if manual { "manual" } else { "auto" };
+        let item_count = candidates.len() as i32;
+
+        let brow = sqlx::query(
+            "INSERT INTO sweep_batches (id, chain_id, status, factory_address, calldata, total_gross, trigger_mode, item_count)
+             VALUES ($1, $2, 'queued', $3, $4, $5, $6, $7)
+             RETURNING created_at",
+        )
+        .bind(batch_id)
+        .bind(chain_id)
+        .bind(factory_address)
+        .bind(&calldata)
+        .bind(total_gross.to_string())
+        .bind(trigger_mode)
+        .bind(item_count)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        for c in &candidates {
+            sqlx::query(
+                "INSERT INTO sweep_items (id, batch_id, payment_id, deposit_address_id, chain_id, token_address, gross_amount)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(batch_id)
+            .bind(c.payment_id)
+            .bind(c.deposit_address_id)
+            .bind(c.chain_id)
+            .bind(&c.token_address)
+            .bind(&c.received_amount)
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query("UPDATE payments SET sweep_batch_id = $2, updated_at = now() WHERE id = $1")
+                .bind(c.payment_id)
+                .bind(batch_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+        Ok(Some(SweepBatchRecord {
+            id: batch_id,
+            chain_id,
+            status: "queued".to_string(),
+            factory_address: Some(factory_address.to_string()),
+            calldata: Some(calldata),
+            total_gross: total_gross.to_string(),
+            trigger_mode: trigger_mode.to_string(),
+            tx_hash: None,
+            item_count,
+            created_at: brow.get("created_at"),
+        }))
+    }
+
+    pub async fn list_sweep_batches(&self, limit: i64) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, chain_id, status, factory_address, calldata, total_gross, trigger_mode, tx_hash, item_count, created_at
+             FROM sweep_batches ORDER BY created_at DESC LIMIT $1",
+        )
+        .bind(limit.clamp(1, 100))
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepBatchRecord {
+                id: r.get("id"),
+                chain_id: r.get("chain_id"),
+                status: r.get("status"),
+                factory_address: r.get("factory_address"),
+                calldata: r.get("calldata"),
+                total_gross: r.get("total_gross"),
+                trigger_mode: r.get("trigger_mode"),
+                tx_hash: r.get("tx_hash"),
+                item_count: r.get("item_count"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    pub async fn claim_due_webhooks(&self, limit: i64) -> Result<Vec<WebhookJob>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT w.id, w.event_type, w.payload, w.attempts, p.webhook_url, p.webhook_secret
+             FROM webhook_deliveries w
+             JOIN projects p ON p.id = w.project_id
+             WHERE w.status = 'pending' AND w.next_retry_at <= now()
+             ORDER BY w.created_at ASC
+             LIMIT $1",
+        )
+        .bind(limit.clamp(1, 50))
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| WebhookJob {
+                id: r.get("id"),
+                event_type: r.get("event_type"),
+                payload: r.get("payload"),
+                attempts: r.get("attempts"),
+                webhook_url: r.get("webhook_url"),
+                webhook_secret: r.get("webhook_secret"),
+            })
+            .collect())
+    }
+
+    pub async fn mark_webhook_result(
+        &self,
+        id: Uuid,
+        attempts: i32,
+        ok: bool,
+        http_status: Option<i32>,
+        error_msg: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        if ok {
+            sqlx::query(
+                "UPDATE webhook_deliveries
+                 SET status = 'delivered', attempts = $2, last_http_status = $3,
+                     last_error = NULL, delivered_at = now(), updated_at = now()
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(attempts)
+            .bind(http_status)
+            .execute(&self.pool)
+            .await?;
+        } else if attempts >= crate::webhooks::MAX_WEBHOOK_ATTEMPTS {
+            sqlx::query(
+                "UPDATE webhook_deliveries
+                 SET status = 'failed', attempts = $2, last_http_status = $3,
+                     last_error = $4, updated_at = now()
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(attempts)
+            .bind(http_status)
+            .bind(error_msg)
+            .execute(&self.pool)
+            .await?;
+        } else {
+            let delay = crate::webhooks::next_retry_delay_secs(attempts);
+            let next_at = Utc::now() + Duration::seconds(delay);
+            sqlx::query(
+                "UPDATE webhook_deliveries
+                 SET attempts = $2, last_http_status = $3, last_error = $4,
+                     next_retry_at = $5, updated_at = now()
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .bind(attempts)
+            .bind(http_status)
+            .bind(error_msg)
+            .bind(next_at)
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn list_webhook_deliveries(
+        &self,
+        tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<WebhookDeliveryRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT w.id, w.project_id, w.event_type, w.attempts, w.status,
+                    w.last_http_status, w.last_error, w.next_retry_at, w.delivered_at, w.created_at
+             FROM webhook_deliveries w
+             JOIN projects p ON p.id = w.project_id
+             WHERE p.tenant_id = $1
+             ORDER BY w.created_at DESC LIMIT $2",
+        )
+        .bind(tenant_id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| WebhookDeliveryRecord {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                event_type: r.get("event_type"),
+                attempts: r.get("attempts"),
+                status: r.get("status"),
+                last_http_status: r.get("last_http_status"),
+                last_error: r.get("last_error"),
+                next_retry_at: r.get("next_retry_at"),
+                delivered_at: r.get("delivered_at"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    pub async fn retry_webhook(&self, tenant_id: Uuid, webhook_id: Uuid) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(
+            "UPDATE webhook_deliveries w
+             SET status = 'pending', next_retry_at = now(), updated_at = now()
+             FROM projects p
+             WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2",
+        )
+        .bind(webhook_id)
+        .bind(tenant_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+}

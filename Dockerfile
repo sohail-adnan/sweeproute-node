@@ -1,22 +1,23 @@
-# All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL + Valkey)
-FROM rust:1.100-alpine AS builder
+# All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL + Valkey/Redis)
+FROM rust:alpine AS builder
 RUN apk add --no-cache musl-dev
 WORKDIR /src
-COPY . .
-RUN cargo build --release --target x86_64-unknown-linux-musl
+COPY Cargo.toml Cargo.lock ./
+COPY migrations ./migrations
+COPY web ./web
+COPY src ./src
+RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target x86_64-unknown-linux-musl \
+    && cp target/x86_64-unknown-linux-musl/release/sweeproute-node /sweeproute-node
 
 FROM debian:bookworm-slim
-ARG S6_OVERLAY_VERSION=3.2.0.2
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl xz-utils postgresql valkey-server || \
-      apt-get install -y --no-install-recommends ca-certificates curl xz-utils postgresql redis-server \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL "https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz" | tar -C / -Jxpf - \
-    && curl -fsSL "https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-x86_64.tar.xz" | tar -C / -Jxpf -
+      ca-certificates procps tini postgresql \
+    && (apt-get install -y --no-install-recommends valkey-server || apt-get install -y --no-install-recommends redis-server) \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /src/target/x86_64-unknown-linux-musl/release/sweeproute-node /usr/local/bin/sweeproute-node
+COPY --from=builder /sweeproute-node /usr/local/bin/sweeproute-node
 COPY docker/entrypoint.sh /usr/local/bin/sweeproute-entrypoint.sh
 RUN chmod +x /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoint.sh
 
@@ -27,4 +28,4 @@ ENV PORT=8080 \
 
 VOLUME ["/data"]
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/sweeproute-entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/sweeproute-entrypoint.sh"]

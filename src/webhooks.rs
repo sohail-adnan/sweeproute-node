@@ -1,0 +1,128 @@
+//! Outbound HMAC-SHA256 signed webhook delivery worker with exponential backoff retries.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::sync::watch;
+use tracing::{info, warn};
+
+use crate::{auth::sign_hmac_sha256_hex, db::NodeDb};
+
+pub const MAX_WEBHOOK_ATTEMPTS: i32 = 6;
+
+/// Exponential retry schedule: 30s, 2m, 10m, 1h, 6h.
+pub fn next_retry_delay_secs(attempts: i32) -> i64 {
+    match attempts {
+        1 => 30,
+        2 => 120,
+        3 => 600,
+        4 => 3600,
+        _ => 21600,
+    }
+}
+
+pub fn build_signature_header(secret: &str, timestamp: u64, body: &[u8]) -> String {
+    let mut signed = Vec::with_capacity(32 + body.len());
+    signed.extend_from_slice(timestamp.to_string().as_bytes());
+    signed.push(b'.');
+    signed.extend_from_slice(body);
+    let mac = sign_hmac_sha256_hex(secret.as_bytes(), &signed);
+    format!("t={timestamp},v1={mac}")
+}
+
+pub async fn run_webhook_loop(db: NodeDb, mut shutdown: watch::Receiver<bool>) {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .pool_max_idle_per_host(8)
+        .build()
+        .expect("webhook http client");
+
+    let poll_secs: u64 = std::env::var("WEBHOOK_POLL_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5)
+        .clamp(2, 120);
+
+    info!(poll_secs, "outbound HMAC webhook worker started");
+    let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
+
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                if let Err(e) = dispatch_due_batch(&db, &http).await {
+                    warn!(error = %e, "webhook dispatch error");
+                }
+            }
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    info!("outbound HMAC webhook worker stopped");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client) -> Result<(), sqlx::Error> {
+    let jobs = db.claim_due_webhooks(10).await?;
+    for job in jobs {
+        let Some(url) = job.webhook_url.as_deref().filter(|u| !u.trim().is_empty()) else {
+            let _ = db
+                .mark_webhook_result(job.id, job.attempts + 1, false, None, Some("missing webhook_url"))
+                .await;
+            continue;
+        };
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let body = serde_json::to_vec(&job.payload).unwrap_or_default();
+        let sig = build_signature_header(&job.webhook_secret, ts, &body);
+
+        match http
+            .post(url)
+            .header("Content-Type", "application/json")
+            .header("X-SweepRoute-Signature", sig)
+            .header("X-SweepRoute-Event", &job.event_type)
+            .header("X-SweepRoute-Delivery-Id", job.id.to_string())
+            .body(body)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let code = resp.status().as_u16() as i32;
+                let ok = resp.status().is_success();
+                let err_msg = if ok { None } else { Some(format!("HTTP {code}")) };
+                let _ = db
+                    .mark_webhook_result(job.id, job.attempts + 1, ok, Some(code), err_msg.as_deref())
+                    .await;
+            }
+            Err(e) => {
+                let _ = db
+                    .mark_webhook_result(job.id, job.attempts + 1, false, None, Some(&e.to_string()))
+                    .await;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signature_header_is_deterministic_and_formatted() {
+        let sig = build_signature_header("whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
+        assert!(sig.starts_with("t=1700000000,v1="));
+        assert_eq!(sig.len(), "t=1700000000,v1=".len() + 64);
+    }
+
+    #[test]
+    fn retry_backoff_escalates() {
+        assert_eq!(next_retry_delay_secs(1), 30);
+        assert_eq!(next_retry_delay_secs(2), 120);
+        assert_eq!(next_retry_delay_secs(3), 600);
+        assert_eq!(next_retry_delay_secs(4), 3600);
+        assert_eq!(next_retry_delay_secs(5), 21600);
+    }
+}

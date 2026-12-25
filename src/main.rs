@@ -3,6 +3,9 @@ mod auth;
 mod cloud;
 mod create2;
 mod db;
+mod sweeper;
+mod watcher;
+mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
@@ -11,6 +14,7 @@ use auth::random_hex;
 use cloud::CloudFailoverClient;
 use create2::parse_address;
 use db::NodeDb;
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 fn env_non_empty(key: &str) -> Option<String> {
@@ -66,6 +70,28 @@ async fn main() {
         }
     }
 
+    let chain_rpcs = watcher::load_chain_rpcs();
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    // Spawn Stage 4 background workers when PostgreSQL is connected.
+    let mut worker_handles = Vec::new();
+    if let Some(ref store) = db {
+        worker_handles.push(tokio::spawn(watcher::run_watcher_loop(
+            store.clone(),
+            chain_rpcs.clone(),
+            shutdown_rx.clone(),
+        )));
+        worker_handles.push(tokio::spawn(sweeper::run_sweeper_loop(
+            store.clone(),
+            factories.clone(),
+            shutdown_rx.clone(),
+        )));
+        worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(
+            store.clone(),
+            shutdown_rx.clone(),
+        )));
+    }
+
     let cloud_urls = env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default();
     let state = Arc::new(NodeState {
         db,
@@ -73,6 +99,7 @@ async fn main() {
         session_secret,
         init_code_hash: load_init_code_hash(env_non_empty("INIT_CODE_HASH")),
         factories,
+        chain_rpcs,
         cloud: CloudFailoverClient::from_csv(&cloud_urls),
     });
 
@@ -84,15 +111,20 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .expect("failed to bind TCP listener");
-    info!(%bind, "sweeproute-node listening (UI + API)");
+    info!(%bind, "sweeproute-node listening (UI + API + Stage 4 workers)");
 
     axum::serve(listener, build_router(state))
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown_signal(shutdown_tx))
         .await
         .expect("server error");
+
+    for handle in worker_handles {
+        let _ = handle.await;
+    }
+    info!("all workers stopped cleanly");
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -110,5 +142,6 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
-    info!("graceful shutdown initiated");
+    let _ = shutdown_tx.send(true);
+    info!("graceful shutdown signal broadcast to workers");
 }
