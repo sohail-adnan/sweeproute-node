@@ -21,6 +21,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
+use sweeproute_evm::{
+    compute_stablecoin_split, derive_deposit_address, derive_project_order_id, format_eip55,
+    parse_address, parse_bytes32, pinned_token_for_chain, DepositTerms, EvmAddress, EvmB256,
+    EvmU256, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -31,11 +36,6 @@ use crate::{
         RateLimiter, SessionClaims,
     },
     cloud::CloudFailoverClient,
-    create2::{
-        compute_stablecoin_split, derive_deposit_address, derive_project_order_id, format_eip55,
-        parse_address, parse_bytes32, pinned_token_for_chain, DepositTermsRaw,
-        MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, ZERO_ADDRESS,
-    },
     db::NodeDb,
     webhooks::is_safe_webhook_url,
 };
@@ -50,8 +50,8 @@ pub struct NodeState {
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,
-    pub init_code_hash: [u8; 32],
-    pub factories: HashMap<u64, [u8; 20]>,
+    pub init_code_hash: EvmB256,
+    pub factories: HashMap<u64, EvmAddress>,
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub cloud: CloudFailoverClient,
@@ -254,7 +254,7 @@ async fn setup_root(
     }
     let op_addr = match body.operator_collector.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(s) => format_eip55(&parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e))?),
-        None => format_eip55(&ZERO_ADDRESS),
+        None => format_eip55(&EvmAddress::ZERO),
     };
     let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let (tenant, user) = state
@@ -671,7 +671,7 @@ async fn create_payment_inner(
         return Err(err(StatusCode::BAD_REQUEST, "invoice amount is too small to cover fees (merchant net must be > 0)"));
     }
 
-    let terms = DepositTermsRaw {
+    let terms = DepositTerms {
         recipient,
         operator_collector: op_collector,
         order_id: order_b32,
@@ -680,7 +680,7 @@ async fn create_payment_inner(
         flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
         platform_fee_bps: MAX_PLATFORM_FEE_BPS,
         operator_fee_bps: op_bps,
-        min_gross_amount: split.gross_amount,
+        min_gross_amount: EvmU256::from(split.gross_amount),
     };
     let (salt, deposit) = derive_deposit_address(chain_id, factory, &state.init_code_hash, &terms);
 
@@ -690,8 +690,8 @@ async fn create_payment_inner(
             proj.id,
             chain_id as i64,
             order_id.trim(),
-            &format!("0x{}", hex::encode(order_b32)),
-            &format!("0x{}", hex::encode(salt)),
+            &order_b32.to_string(),
+            &salt.to_string(),
             &format_eip55(&recipient),
             &format_eip55(&op_collector),
             &format_eip55(&deposit),
@@ -1117,7 +1117,7 @@ async fn serve_spa(uri: Uri) -> Response {
     }
 }
 
-pub fn load_init_code_hash(raw: Option<String>) -> [u8; 32] {
-    let s = raw.unwrap_or_else(|| crate::create2::VERIFIED_INIT_CODE_HASH.to_string());
+pub fn load_init_code_hash(raw: Option<String>) -> EvmB256 {
+    let s = raw.unwrap_or_else(|| sweeproute_evm::VERIFIED_INIT_CODE_HASH.to_string());
     parse_bytes32(&s).expect("invalid INIT_CODE_HASH")
 }

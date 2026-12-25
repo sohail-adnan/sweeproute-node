@@ -9,7 +9,9 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::{create2::parse_bytes32, db::NodeDb};
+use sweeproute_evm::parse_bytes32;
+
+use crate::db::NodeDb;
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -73,7 +75,7 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     if topics[0].as_str()?.to_lowercase() != ERC20_TRANSFER_TOPIC { return None; }
 
     let to_bytes = parse_bytes32(topics[2].as_str()?).ok()?;
-    let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
+    let to_address = format!("0x{}", hex::encode(&to_bytes.0[12..32]));
     let token_address = log.get("address")?.as_str()?.to_lowercase();
     let amount = parse_hex_u128(log.get("data")?.as_str()?).ok()?;
     let tx_hash = log.get("transactionHash")?.as_str()?.to_lowercase();

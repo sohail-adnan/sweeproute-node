@@ -1,60 +1,19 @@
 //! Automated SmartSweep batcher & unsigned `SweepFactory.sweepMany()` calldata builder.
-//! Matches upgraded immutable `SweepFactory.sol` byte-for-byte.
+//! Calldata encoding lives in the shared `sweeproute-evm` Alloy crate (`sol!`
+//! bindings, issue #58); this module only builds batch items from candidates.
 
 use std::{collections::HashMap, time::Duration};
 
 use chrono::{DateTime, Utc};
+use sweeproute_evm::{
+    compute_stablecoin_split, encode_sweep_many_calldata, format_eip55, parse_address,
+    parse_bytes32, DepositTerms, EvmAddress, EvmU256, SweepBatchItem,
+};
 use tokio::sync::watch;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::{
-    create2::{keccak256, parse_address, parse_bytes32, push_addr, push_u128, push_u64, DepositTermsRaw, MAX_BATCH_SIZE},
-    db::{NodeDb, SweepCandidate},
-};
-
-const SWEEP_TERMS_SIG: &str =
-    "(address,address,bytes32,address,uint8,uint32,uint16,uint16,uint256)";
-
-#[derive(Debug, Clone)]
-pub struct SweepBatchItem {
-    pub terms: DepositTermsRaw,
-    pub min_net_amount: u128,
-}
-
-fn push_item(buf: &mut Vec<u8>, item: &SweepBatchItem) {
-    let t = &item.terms;
-    push_addr(buf, &t.recipient);
-    push_addr(buf, &t.operator_collector);
-    buf.extend_from_slice(&t.order_id);
-    push_addr(buf, &t.token);
-    push_u64(buf, u64::from(t.expected_decimals));
-    push_u64(buf, u64::from(t.flat_fee_usd_micros));
-    push_u64(buf, u64::from(t.platform_fee_bps));
-    push_u64(buf, u64::from(t.operator_fee_bps));
-    push_u128(buf, t.min_gross_amount);
-    push_u128(buf, item.min_net_amount);
-}
-
-/// Encodes `SweepFactory.sweepMany((DepositTerms,uint256)[])`.
-pub fn encode_sweep_many_calldata(items: &[SweepBatchItem]) -> Result<String, String> {
-    if items.is_empty() {
-        return Err("empty batch".to_string());
-    }
-    if items.len() > MAX_BATCH_SIZE {
-        return Err(format!("batch exceeds MAX_BATCH_SIZE={MAX_BATCH_SIZE}"));
-    }
-    let sig = format!("sweepMany(({SWEEP_TERMS_SIG},uint256)[])");
-    let hash = keccak256(sig.as_bytes());
-    let mut out = Vec::with_capacity(4 + 64 + items.len() * 10 * 32);
-    out.extend_from_slice(&hash[0..4]);
-    push_u64(&mut out, 32);
-    push_u64(&mut out, items.len() as u64);
-    for item in items {
-        push_item(&mut out, item);
-    }
-    Ok(format!("0x{}", hex::encode(out)))
-}
+use crate::db::{NodeDb, SweepCandidate};
 
 pub fn should_trigger_sweep(
     waiting_total: u128,
@@ -91,7 +50,7 @@ pub fn build_calldata_from_candidates(candidates: &[SweepCandidate]) -> Result<(
             .min_gross_amount
             .parse()
             .map_err(|_| format!("invalid min_gross_amount: {}", c.min_gross_amount))?;
-        let split = crate::create2::compute_stablecoin_split(
+        let split = compute_stablecoin_split(
             amt,
             c.expected_decimals as u8,
             c.flat_fee_usd_micros as u32,
@@ -104,7 +63,7 @@ pub fn build_calldata_from_candidates(candidates: &[SweepCandidate]) -> Result<(
         }
         total = total.saturating_add(amt);
         items.push(SweepBatchItem {
-            terms: DepositTermsRaw {
+            terms: DepositTerms {
                 recipient: parse_address(&c.recipient_address)?,
                 operator_collector: parse_address(&c.operator_collector)?,
                 order_id: parse_bytes32(&c.order_id_bytes32)?,
@@ -113,9 +72,9 @@ pub fn build_calldata_from_candidates(candidates: &[SweepCandidate]) -> Result<(
                 flat_fee_usd_micros: c.flat_fee_usd_micros as u32,
                 platform_fee_bps: c.platform_fee_bps as u16,
                 operator_fee_bps: c.operator_fee_bps as u16,
-                min_gross_amount: min_gross,
+                min_gross_amount: EvmU256::from(min_gross),
             },
-            min_net_amount: split.net_amount,
+            min_net_amount: EvmU256::from(split.net_amount),
         });
     }
     Ok((encode_sweep_many_calldata(&items)?, total))
@@ -403,7 +362,7 @@ pub async fn submit_batch_via_relayer(
 
 pub async fn run_sweeper_loop(
     db: NodeDb,
-    factories: HashMap<u64, [u8; 20]>,
+    factories: HashMap<u64, EvmAddress>,
     chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -476,7 +435,7 @@ pub async fn run_sweeper_loop(
 
                 // 2. Claim newly confirmed payments into durable queued batches (idempotency_key = batch.id).
                 for (&chain_id, factory) in &factories {
-                    let factory_hex = crate::create2::format_eip55(factory);
+                    let factory_hex = format_eip55(factory);
                     for &tid in &tenants {
                         match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, tid, false).await {
                             Ok(Some(batch)) => {
@@ -619,12 +578,12 @@ impl SweepBatchGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::create2::normalize_order_id;
+    use sweeproute_evm::{keccak256, normalize_order_id, MAX_BATCH_SIZE};
 
     #[test]
     fn golden_calldata_matches_solidity_byte_for_byte() {
         let item = SweepBatchItem {
-            terms: DepositTermsRaw {
+            terms: DepositTerms {
                 recipient: parse_address("0x000000000000000000000000000000000000A001").unwrap(),
                 operator_collector: parse_address("0x00000000000000000000000000000000000009E2").unwrap(),
                 order_id: normalize_order_id("golden-order-1").unwrap(),
@@ -633,9 +592,9 @@ mod tests {
                 flat_fee_usd_micros: 1_000_000,
                 platform_fee_bps: 100,
                 operator_fee_bps: 200,
-                min_gross_amount: 50_000_000,
+                min_gross_amount: EvmU256::from(50_000_000u64),
             },
-            min_net_amount: 0,
+            min_net_amount: EvmU256::ZERO,
         };
         let calldata = encode_sweep_many_calldata(&[item]).unwrap();
         assert_eq!(
@@ -647,18 +606,18 @@ mod tests {
     #[test]
     fn enforces_max_batch_size() {
         let item = SweepBatchItem {
-            terms: DepositTermsRaw {
-                recipient: [1u8; 20],
-                operator_collector: [0u8; 20],
-                order_id: [2u8; 32],
-                token: [3u8; 20],
+            terms: DepositTerms {
+                recipient: EvmAddress::from([1u8; 20]),
+                operator_collector: EvmAddress::ZERO,
+                order_id: sweeproute_evm::EvmB256::from([2u8; 32]),
+                token: EvmAddress::from([3u8; 20]),
                 expected_decimals: 6,
                 flat_fee_usd_micros: 1_000_000,
                 platform_fee_bps: 100,
                 operator_fee_bps: 0,
-                min_gross_amount: 50_000_000,
+                min_gross_amount: EvmU256::from(50_000_000u64),
             },
-            min_net_amount: 48_500_000,
+            min_net_amount: EvmU256::from(48_500_000u64),
         };
         let too_many = vec![item; MAX_BATCH_SIZE + 1];
         assert!(encode_sweep_many_calldata(&too_many).is_err());
@@ -783,9 +742,9 @@ mod tests {
             BATCH_SWEEP_COMPLETED_TOPIC,
             format!(
                 "0x{}",
-                hex::encode(keccak256(
-                    b"BatchSweepCompleted(uint256,uint256,uint256,uint256,uint256)"
-                ))
+                hex::encode(
+                    keccak256(b"BatchSweepCompleted(uint256,uint256,uint256,uint256,uint256)").0
+                )
             )
         );
         let counts = |total: u64, swept: u64, empty: u64, skipped: u64, failed: u64| {

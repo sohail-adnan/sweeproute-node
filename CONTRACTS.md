@@ -17,7 +17,7 @@
 ---
 
 ## C2. CREATE2 Full-Terms Salt, Token Allowlist & Non-Seizing Invoices
-- **Path:** `src/create2.rs`, `src/api.rs` (`create_payment_inner`)
+- **Path:** `crates/sweeproute-evm/src/lib.rs`, `src/api.rs` (`create_payment_inner`)
 - **Requires:**
   - `C2.R1`: Only server-pinned v1 tokens (Base USDC `6` dec, BSC Binance-Peg USDT `18` dec, env-configured BSC Testnet USDT) are permitted → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.R2`: Invoice creation rejects amounts where `total_fees >= gross_amount` (`sweepable == false`) → `small_deposit_is_never_seized`, `probe_api_key_invoice_and_non_seizing`
