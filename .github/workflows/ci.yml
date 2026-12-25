@@ -62,11 +62,11 @@ jobs:
       - name: ci_cargo_test
         run: cargo test
 
-      - name: ci_verify_contract_clauses
-        run: python3 scripts/verify_contracts.py --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
-
       - name: Build hardened Docker image
         run: docker build -t sweeproute-node:test .
 
       - name: Run live hardened smoke probes (auth, RBAC, tenant isolation, exact-once sweep, reorg ledger, backup, SIGTERM)
         run: python3 scripts/smoke_test.py
+
+      - name: ci_verify_contract_clauses
+        run: python3 scripts/verify_contracts.py --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
