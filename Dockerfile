@@ -13,19 +13,27 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates procps tini postgresql \
+      ca-certificates openssl procps tini postgresql \
     && (apt-get install -y --no-install-recommends valkey-server || apt-get install -y --no-install-recommends redis-server) \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system sweeproute \
+    && useradd --system --gid sweeproute --no-create-home --shell /usr/sbin/nologin sweeproute
 
 COPY --from=builder /sweeproute-node /usr/local/bin/sweeproute-node
 COPY docker/entrypoint.sh /usr/local/bin/sweeproute-entrypoint.sh
-RUN chmod +x /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoint.sh
+COPY docker/backup.sh /usr/local/bin/sweeproute-backup.sh
+COPY docker/restore.sh /usr/local/bin/sweeproute-restore.sh
+RUN chmod 755 /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoint.sh \
+              /usr/local/bin/sweeproute-backup.sh /usr/local/bin/sweeproute-restore.sh
 
 ENV PORT=8080 \
     DATA_DIR=/data \
-    DATABASE_URL=postgres://sweeproute:sweeproute@127.0.0.1:5432/sweeproute \
     VALKEY_URL=redis://127.0.0.1:6379
 
 VOLUME ["/data"]
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT:-8080} && printf 'GET /health HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"ok\"' <&3"]
+
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/sweeproute-entrypoint.sh"]

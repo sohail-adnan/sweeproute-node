@@ -1,16 +1,24 @@
-SWEEPROUTE NODE — COMMERCIAL EULA PLACEHOLDER
+SWEEPROUTE NODE — PROPRIETARY COMMERCIAL EULA (DRAFT)
 
 Copyright (c) 2026 SweepRoute. All rights reserved.
 
-Replace this placeholder with counsel-reviewed Proprietary Commercial EULA
-(or Elastic License 2.0 / ELv2) before public container distribution.
+Status: Draft pending formal legal counsel review before public container
+distribution. This software is licensed under a Proprietary Commercial End-User
+License Agreement (EULA), NOT an open-source license and NOT ELv2.
 
-Intended grant:
-- Limited, non-exclusive, revocable license to deploy and run the unmodified
-  container image as a self-hosted Merchant or Operator node.
-- No modification, derivative works, sublicensing, or bypassing fee/license
-  enforcement mechanisms.
-- Compliance responsibility (KYC/AML, sanctions screening, tax reporting) for
-  sub-merchants belongs solely to the self-hosted Operator / Merchant.
-- Note: On-chain SweepFactory.sol remains MIT-licensed and permissionless;
-  license termination never freezes already-deposited funds.
+Summary of Intended License Terms:
+- Grant: Limited, non-exclusive, non-transferable, revocable license to deploy
+  and operate the unmodified SweepRoute Node container image solely as a
+  self-hosted Merchant or Operator payment gateway node.
+- Restrictions: No modification, reverse engineering, decompilation, derivative
+  works, redistribution, sublicensing, or bypassing fee/license enforcement
+  mechanisms, except to the extent permitted by applicable law or required by
+  third-party open-source licenses bundled in the container image (see
+  THIRD_PARTY_NOTICES.md).
+- Non-Custodial Scope: SweepRoute Node does not custody user funds or hold
+  private signing keys. Operators and Merchants retain sole responsibility for
+  KYC/AML compliance, sanctions screening, tax reporting, and securing their
+  own wallet infrastructure and external sweep signers.
+- On-Chain Freedom: The smart contracts in `sweeproute-contracts` are licensed
+  separately under the MIT License and are immutable and permissionless; EULA
+  termination never freezes or confiscates funds deposited to CREATE2 addresses.

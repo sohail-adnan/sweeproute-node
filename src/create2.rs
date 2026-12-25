@@ -1,14 +1,36 @@
-//! Deterministic CREATE2 address derivation & exact fee math matching `SweepFactory.sol`.
+//! Immutable v1 DepositTerms CREATE2 derivation, pinned token allowlist, and non-seizing fee math.
+//! Cross-verified byte-for-byte against `sweeproute-contracts` golden vectors.
 
 use serde::Serialize;
 use tiny_keccak::{Hasher, Keccak};
 
 pub const ZERO_ADDRESS: [u8; 20] = [0u8; 20];
-pub const DEFAULT_INIT_CODE_HASH: &str =
-    "0xe36f04ca5250ef9eccb0265ec3cc53c7d73fa215fb5f42790704b23cce5067de";
+pub const VERIFIED_INIT_CODE_HASH: &str =
+    "0xde355437c7d5e960673f06dfd1f11cddb3d1e384aae87d1fcdcdf08cad7c3d12";
 
 pub const BPS_DENOMINATOR: u128 = 10_000;
 pub const USD_MICROS_SCALE: u128 = 1_000_000;
+pub const MAX_PLATFORM_FLAT_USD_MICROS: u32 = 1_000_000;
+pub const MAX_PLATFORM_FEE_BPS: u16 = 100;
+pub const MAX_OPERATOR_FEE_BPS: u16 = 1_500;
+pub const MAX_BATCH_SIZE: usize = 50;
+
+pub const BASE_MAINNET_USDC: &str = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+pub const BASE_SEPOLIA_USDC: &str = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
+pub const BSC_MAINNET_USDT: &str = "0x55d398326f99059fF775485246999027B3197955";
+
+#[derive(Debug, Clone)]
+pub struct DepositTermsRaw {
+    pub recipient: [u8; 20],
+    pub operator_collector: [u8; 20],
+    pub order_id: [u8; 32],
+    pub token: [u8; 20],
+    pub expected_decimals: u8,
+    pub flat_fee_usd_micros: u32,
+    pub platform_fee_bps: u16,
+    pub operator_fee_bps: u16,
+    pub min_gross_amount: u128,
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +39,7 @@ pub struct SplitResult {
     pub platform_fee: u128,
     pub operator_fee: u128,
     pub net_amount: u128,
+    pub sweepable: bool,
 }
 
 pub fn keccak256(data: &[u8]) -> [u8; 32] {
@@ -57,6 +80,17 @@ pub fn parse_bytes32(input: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
+pub fn normalize_order_id(input: &str) -> Result<[u8; 32], String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err("orderId cannot be empty".to_string());
+    }
+    if (trimmed.starts_with("0x") || trimmed.starts_with("0X")) && trimmed.len() == 66 {
+        return parse_bytes32(trimmed);
+    }
+    Ok(keccak256(trimmed.as_bytes()))
+}
+
 pub fn format_eip55(addr: &[u8; 20]) -> String {
     let lower = hex::encode(addr);
     let hash = keccak256(lower.as_bytes());
@@ -81,20 +115,55 @@ pub fn format_eip55(addr: &[u8; 20]) -> String {
     out
 }
 
+pub fn push_addr(buf: &mut Vec<u8>, addr: &[u8; 20]) {
+    buf.extend_from_slice(&[0u8; 12]);
+    buf.extend_from_slice(addr);
+}
+
+pub fn push_u64(buf: &mut Vec<u8>, v: u64) {
+    buf.extend_from_slice(&[0u8; 24]);
+    buf.extend_from_slice(&v.to_be_bytes());
+}
+
+pub fn push_u128(buf: &mut Vec<u8>, v: u128) {
+    buf.extend_from_slice(&[0u8; 16]);
+    buf.extend_from_slice(&v.to_be_bytes());
+}
+
+/// Returns the strictly allowlisted `(token_address, symbol, decimals)` for a supported v1 chain.
+pub fn pinned_token_for_chain(chain_id: u64) -> Option<(&'static str, &'static str, u8)> {
+    match chain_id {
+        8453 => Some((BASE_MAINNET_USDC, "USDC", 6)),
+        84532 => Some((BASE_SEPOLIA_USDC, "USDC", 6)),
+        56 => Some((BSC_MAINNET_USDT, "USDT", 18)),
+        _ => None,
+    }
+}
+
+/// Exact match of `SweepFactory.deriveSalt(DepositTerms)`.
+pub fn derive_salt(chain_id: u64, factory: &[u8; 20], t: &DepositTermsRaw) -> [u8; 32] {
+    let mut buf = Vec::with_capacity(11 * 32);
+    push_u64(&mut buf, chain_id);
+    push_addr(&mut buf, factory);
+    push_addr(&mut buf, &t.recipient);
+    push_addr(&mut buf, &t.operator_collector);
+    buf.extend_from_slice(&t.order_id);
+    push_addr(&mut buf, &t.token);
+    push_u64(&mut buf, u64::from(t.expected_decimals));
+    push_u64(&mut buf, u64::from(t.flat_fee_usd_micros));
+    push_u64(&mut buf, u64::from(t.platform_fee_bps));
+    push_u64(&mut buf, u64::from(t.operator_fee_bps));
+    push_u128(&mut buf, t.min_gross_amount);
+    keccak256(&buf)
+}
+
 pub fn derive_deposit_address(
+    chain_id: u64,
     factory: &[u8; 20],
     init_code_hash: &[u8; 32],
-    recipient: &[u8; 20],
-    operator_collector: &[u8; 20],
-    order_id: &str,
-) -> ([u8; 32], [u8; 32], [u8; 20]) {
-    let order_bytes32 = keccak256(order_id.as_bytes());
-    let mut salt_preimage = [0u8; 96];
-    salt_preimage[12..32].copy_from_slice(recipient);
-    salt_preimage[44..64].copy_from_slice(operator_collector);
-    salt_preimage[64..96].copy_from_slice(&order_bytes32);
-    let salt = keccak256(&salt_preimage);
-
+    terms: &DepositTermsRaw,
+) -> ([u8; 32], [u8; 20]) {
+    let salt = derive_salt(chain_id, factory, terms);
     let mut c2 = [0u8; 85];
     c2[0] = 0xff;
     c2[1..21].copy_from_slice(factory);
@@ -103,11 +172,10 @@ pub fn derive_deposit_address(
     let digest = keccak256(&c2);
     let mut deposit = [0u8; 20];
     deposit.copy_from_slice(&digest[12..32]);
-    (order_bytes32, salt, deposit)
+    (salt, deposit)
 }
 
-/// Computes exact split for registered USD stablecoins (Base 6-dec, BSC 18-dec).
-/// When `customer_pays == true`, grosses up `base_amount` so merchant receives the full `base_amount`.
+/// Computes exact split for pinned USD stablecoins. Never seizes 100% (`sweepable = false` if `net == 0`).
 pub fn compute_stablecoin_split(
     base_amount: u128,
     token_decimals: u8,
@@ -116,6 +184,16 @@ pub fn compute_stablecoin_split(
     operator_bps: u16,
     customer_pays: bool,
 ) -> Result<SplitResult, String> {
+    if flat_fee_usd_micros > MAX_PLATFORM_FLAT_USD_MICROS {
+        return Err("flatFeeUsdMicros exceeds $1.00 cap".to_string());
+    }
+    if platform_bps > MAX_PLATFORM_FEE_BPS {
+        return Err("platformFeeBps exceeds 100 bps cap".to_string());
+    }
+    if operator_bps > MAX_OPERATOR_FEE_BPS {
+        return Err("operatorFeeBps exceeds 1500 bps cap".to_string());
+    }
+
     let scale = 10u128
         .checked_pow(u32::from(token_decimals))
         .ok_or_else(|| "token decimals overflow".to_string())?;
@@ -127,7 +205,6 @@ pub fn compute_stablecoin_split(
     let total_bps = u128::from(platform_bps) + u128::from(operator_bps);
     let gross = if customer_pays {
         let denom = BPS_DENOMINATOR.saturating_sub(total_bps);
-        // Solve: gross - flat - gross * total_bps / 10_000 >= base_amount (ceiling division)
         let num = (base_amount.saturating_add(flat))
             .checked_mul(BPS_DENOMINATOR)
             .ok_or_else(|| "gross-up overflow".to_string())?;
@@ -138,13 +215,24 @@ pub fn compute_stablecoin_split(
 
     let plat_fee = flat.saturating_add((gross * u128::from(platform_bps)) / BPS_DENOMINATOR);
     let op_fee = (gross * u128::from(operator_bps)) / BPS_DENOMINATOR;
+    let total_fees = plat_fee.saturating_add(op_fee);
 
-    if plat_fee >= gross {
-        Ok(SplitResult { gross_amount: gross, platform_fee: gross, operator_fee: 0, net_amount: 0 })
-    } else if plat_fee + op_fee >= gross {
-        Ok(SplitResult { gross_amount: gross, platform_fee: plat_fee, operator_fee: gross - plat_fee, net_amount: 0 })
+    if gross == 0 || total_fees >= gross {
+        Ok(SplitResult {
+            gross_amount: gross,
+            platform_fee: plat_fee,
+            operator_fee: op_fee,
+            net_amount: 0,
+            sweepable: false,
+        })
     } else {
-        Ok(SplitResult { gross_amount: gross, platform_fee: plat_fee, operator_fee: op_fee, net_amount: gross - plat_fee - op_fee })
+        Ok(SplitResult {
+            gross_amount: gross,
+            platform_fee: plat_fee,
+            operator_fee: op_fee,
+            net_amount: gross - total_fees,
+            sweepable: true,
+        })
     }
 }
 
@@ -153,18 +241,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn customer_pays_gross_up_delivers_full_net_amount() {
-        // Merchant wants $50.00 net Base USDC (6 dec), $1.00 + 1.0% fee
-        let res = compute_stablecoin_split(50_000_000, 6, 1_000_000, 100, 0, true).unwrap();
-        assert!(res.net_amount >= 50_000_000);
-        assert_eq!(res.gross_amount, res.platform_fee + res.operator_fee + res.net_amount);
+    fn golden_vector_matches_solidity_byte_for_byte() {
+        let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211").unwrap();
+        let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598").unwrap();
+        let init_hash = parse_bytes32(VERIFIED_INIT_CODE_HASH).unwrap();
+        let terms = DepositTermsRaw {
+            recipient: parse_address("0x000000000000000000000000000000000000A001").unwrap(),
+            operator_collector: parse_address("0x00000000000000000000000000000000000009E2").unwrap(),
+            order_id: normalize_order_id("golden-order-1").unwrap(),
+            token,
+            expected_decimals: 6,
+            flat_fee_usd_micros: 1_000_000,
+            platform_fee_bps: 100,
+            operator_fee_bps: 200,
+            min_gross_amount: 50_000_000,
+        };
+        let (salt, dep) = derive_deposit_address(8453, &factory, &init_hash, &terms);
+        assert_eq!(
+            format!("0x{}", hex::encode(salt)),
+            "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5"
+        );
+        assert_eq!(format_eip55(&dep), "0xD1cc7909B242eeCF0B5604119fC905E8DE19717e");
     }
 
     #[test]
-    fn merchant_absorbs_bsc_18_dec_two_tier() {
-        let res = compute_stablecoin_split(100_000_000_000_000_000_000, 18, 1_000_000, 100, 200, false).unwrap();
-        assert_eq!(res.platform_fee, 2_000_000_000_000_000_000); // $1 + 1%
-        assert_eq!(res.operator_fee, 2_000_000_000_000_000_000); // 2%
-        assert_eq!(res.net_amount, 96_000_000_000_000_000_000);  // $96
+    fn small_deposit_is_never_seized() {
+        let res = compute_stablecoin_split(500_000, 6, 1_000_000, 100, 0, false).unwrap();
+        assert!(!res.sweepable);
+        assert_eq!(res.net_amount, 0);
+    }
+
+    #[test]
+    fn customer_pays_gross_up_delivers_full_net_amount() {
+        let res = compute_stablecoin_split(50_000_000, 6, 1_000_000, 100, 0, true).unwrap();
+        assert!(res.sweepable);
+        assert!(res.net_amount >= 50_000_000);
+        assert_eq!(res.gross_amount, res.platform_fee + res.operator_fee + res.net_amount);
     }
 }

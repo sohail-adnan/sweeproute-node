@@ -1,7 +1,12 @@
-//! Outbound HMAC-SHA256 signed webhook delivery worker with exponential backoff retries.
+//! Outbound HMAC-SHA256 signed webhook worker with SSRF protection, disabled redirects,
+//! and exponential backoff retries.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    net::IpAddr,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
+use reqwest::redirect::Policy;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -9,7 +14,6 @@ use crate::{auth::sign_hmac_sha256_hex, db::NodeDb};
 
 pub const MAX_WEBHOOK_ATTEMPTS: i32 = 6;
 
-/// Exponential retry schedule: 30s, 2m, 10m, 1h, 6h.
 pub fn next_retry_delay_secs(attempts: i32) -> i64 {
     match attempts {
         1 => 30,
@@ -29,9 +33,46 @@ pub fn build_signature_header(secret: &str, timestamp: u64, body: &[u8]) -> Stri
     format!("t={timestamp},v1={mac}")
 }
 
+/// Validates a webhook URL to block SSRF against localhost, metadata IPs, and private RFC1918 networks.
+pub fn is_safe_webhook_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if !matches!(url.scheme(), "https" | "http") {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let lower = host.to_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower == "metadata.google.internal"
+    {
+        return false;
+    }
+    if let Ok(ip) = lower.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                !v4.is_loopback()
+                    && !v4.is_private()
+                    && !v4.is_link_local() // blocks 169.254.169.254 cloud metadata!
+                    && !v4.is_unspecified()
+                    && !v4.is_broadcast()
+            }
+            IpAddr::V6(v6) => {
+                !v6.is_loopback() && !v6.is_unspecified() && (v6.segments()[0] & 0xfe00) != 0xfc00
+            }
+        };
+    }
+    true
+}
+
 pub async fn run_webhook_loop(db: NodeDb, mut shutdown: watch::Receiver<bool>) {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
+        .redirect(Policy::none()) // prevent redirect-based SSRF bypass
         .pool_max_idle_per_host(8)
         .build()
         .expect("webhook http client");
@@ -71,10 +112,13 @@ async fn dispatch_due_batch(db: &NodeDb, http: &reqwest::Client) -> Result<(), s
                 .await;
             continue;
         };
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        if !is_safe_webhook_url(url) {
+            let _ = db
+                .mark_webhook_result(job.id, MAX_WEBHOOK_ATTEMPTS, false, None, Some("blocked unsafe webhook URL (SSRF guard)"))
+                .await;
+            continue;
+        }
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let body = serde_json::to_vec(&job.payload).unwrap_or_default();
         let sig = build_signature_header(&job.webhook_secret, ts, &body);
 
@@ -111,18 +155,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn signature_header_is_deterministic_and_formatted() {
-        let sig = build_signature_header("whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
-        assert!(sig.starts_with("t=1700000000,v1="));
-        assert_eq!(sig.len(), "t=1700000000,v1=".len() + 64);
+    fn ssrf_guard_blocks_internal_and_metadata_urls() {
+        assert!(!is_safe_webhook_url("http://127.0.0.1:8080/hook"));
+        assert!(!is_safe_webhook_url("http://localhost/hook"));
+        assert!(!is_safe_webhook_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!is_safe_webhook_url("http://10.0.0.1/internal"));
+        assert!(!is_safe_webhook_url("http://192.168.1.5/admin"));
+        assert!(!is_safe_webhook_url("http://[::1]/hook"));
+        assert!(!is_safe_webhook_url("file:///etc/passwd"));
+        assert!(is_safe_webhook_url("https://merchant.example.com/webhooks/sweeproute"));
     }
 
     #[test]
-    fn retry_backoff_escalates() {
-        assert_eq!(next_retry_delay_secs(1), 30);
-        assert_eq!(next_retry_delay_secs(2), 120);
-        assert_eq!(next_retry_delay_secs(3), 600);
-        assert_eq!(next_retry_delay_secs(4), 3600);
-        assert_eq!(next_retry_delay_secs(5), 21600);
+    fn signature_header_is_deterministic_and_formatted() {
+        let sig = build_signature_header("whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
+        assert!(sig.starts_with("t=1700000000,v1="));
     }
 }

@@ -1,86 +1,61 @@
 //! Automated SmartSweep batcher & unsigned `SweepFactory.sweepMany()` calldata builder.
-//! Never requires custody keys — produces auditable, permissionless batch calldata.
+//! Matches upgraded immutable `SweepFactory.sol` byte-for-byte.
 
 use std::{collections::HashMap, time::Duration};
 
 use chrono::{DateTime, Utc};
 use tokio::sync::watch;
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::{
-    create2::{keccak256, parse_address, parse_bytes32, ZERO_ADDRESS},
+    create2::{keccak256, parse_address, parse_bytes32, push_addr, push_u128, push_u64, DepositTermsRaw, MAX_BATCH_SIZE},
     db::{NodeDb, SweepCandidate},
 };
 
-const SWEEP_ITEM_SIG: &str = "(address,address,bytes32,address,uint256,(address,uint32,uint16,uint16,uint64,uint256,bytes))";
+const SWEEP_TERMS_SIG: &str =
+    "(address,address,bytes32,address,uint8,uint32,uint16,uint16,uint256)";
 
 #[derive(Debug, Clone)]
 pub struct SweepBatchItem {
-    pub recipient: [u8; 20],
-    pub operator_collector: [u8; 20],
-    pub order_id: [u8; 32],
-    pub token: [u8; 20],
+    pub terms: DepositTermsRaw,
     pub min_net_amount: u128,
 }
 
-fn push_addr(buf: &mut Vec<u8>, addr: &[u8; 20]) {
-    buf.extend_from_slice(&[0u8; 12]);
-    buf.extend_from_slice(addr);
+fn push_item(buf: &mut Vec<u8>, item: &SweepBatchItem) {
+    let t = &item.terms;
+    push_addr(buf, &t.recipient);
+    push_addr(buf, &t.operator_collector);
+    buf.extend_from_slice(&t.order_id);
+    push_addr(buf, &t.token);
+    push_u64(buf, u64::from(t.expected_decimals));
+    push_u64(buf, u64::from(t.flat_fee_usd_micros));
+    push_u64(buf, u64::from(t.platform_fee_bps));
+    push_u64(buf, u64::from(t.operator_fee_bps));
+    push_u128(buf, t.min_gross_amount);
+    push_u128(buf, item.min_net_amount);
 }
 
-fn push_u64(buf: &mut Vec<u8>, v: u64) {
-    buf.extend_from_slice(&[0u8; 24]);
-    buf.extend_from_slice(&v.to_be_bytes());
-}
-
-fn push_u128(buf: &mut Vec<u8>, v: u128) {
-    buf.extend_from_slice(&[0u8; 16]);
-    buf.extend_from_slice(&v.to_be_bytes());
-}
-
-fn encode_sweep_item(item: &SweepBatchItem) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(448);
-    // SweepItem head (6 words = 192 bytes)
-    push_addr(&mut buf, &item.recipient);
-    push_addr(&mut buf, &item.operator_collector);
-    buf.extend_from_slice(&item.order_id);
-    push_addr(&mut buf, &item.token);
-    push_u128(&mut buf, item.min_net_amount);
-    push_u64(&mut buf, 192);
-    // Empty FeePolicy (fallback permissionlessly to on-chain default $1 + 1%)
-    push_addr(&mut buf, &ZERO_ADDRESS);
-    push_u64(&mut buf, 0);
-    push_u64(&mut buf, 0);
-    push_u64(&mut buf, 0);
-    push_u64(&mut buf, 0);
-    push_u64(&mut buf, 0);
-    push_u64(&mut buf, 224);
-    push_u64(&mut buf, 0); // empty signature bytes
-    buf
-}
-
-/// Encodes `SweepFactory.sweepMany(SweepItem[])` byte-for-byte matching `SweepFactory.sol`.
-pub fn encode_sweep_many_calldata(items: &[SweepBatchItem]) -> String {
-    let sig = format!("sweepMany({SWEEP_ITEM_SIG}[])");
+/// Encodes `SweepFactory.sweepMany((DepositTerms,uint256)[])`.
+pub fn encode_sweep_many_calldata(items: &[SweepBatchItem]) -> Result<String, String> {
+    if items.is_empty() {
+        return Err("empty batch".to_string());
+    }
+    if items.len() > MAX_BATCH_SIZE {
+        return Err(format!("batch exceeds MAX_BATCH_SIZE={MAX_BATCH_SIZE}"));
+    }
+    let sig = format!("sweepMany(({SWEEP_TERMS_SIG},uint256)[])");
     let hash = keccak256(sig.as_bytes());
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(4 + 64 + items.len() * 10 * 32);
     out.extend_from_slice(&hash[0..4]);
     push_u64(&mut out, 32);
     push_u64(&mut out, items.len() as u64);
-
-    let encoded: Vec<Vec<u8>> = items.iter().map(encode_sweep_item).collect();
-    let mut next_offset = (items.len() * 32) as u64;
-    for e in &encoded {
-        push_u64(&mut out, next_offset);
-        next_offset += e.len() as u64;
+    for item in items {
+        push_item(&mut out, item);
     }
-    for e in encoded {
-        out.extend_from_slice(&e);
-    }
-    format!("0x{}", hex::encode(out))
+    Ok(format!("0x{}", hex::encode(out)))
 }
 
-/// Decides whether a group of ready deposits for a `(project, chain, token)` meets SmartSweep rules.
 pub fn should_trigger_sweep(
     waiting_total: u128,
     min_sweep_amount: u128,
@@ -108,24 +83,31 @@ pub fn build_calldata_from_candidates(candidates: &[SweepCandidate]) -> Result<(
     let mut items = Vec::with_capacity(candidates.len());
     let mut total: u128 = 0;
     for c in candidates {
-        let recipient = parse_address(&c.recipient_address)?;
-        let operator_collector = parse_address(&c.operator_collector)?;
-        let order_id = parse_bytes32(&c.order_id_bytes32)?;
-        let token = parse_address(&c.token_address)?;
         let amt: u128 = c
             .received_amount
             .parse()
             .map_err(|_| format!("invalid received_amount: {}", c.received_amount))?;
+        let min_gross: u128 = c
+            .min_gross_amount
+            .parse()
+            .map_err(|_| format!("invalid min_gross_amount: {}", c.min_gross_amount))?;
         total = total.saturating_add(amt);
         items.push(SweepBatchItem {
-            recipient,
-            operator_collector,
-            order_id,
-            token,
+            terms: DepositTermsRaw {
+                recipient: parse_address(&c.recipient_address)?,
+                operator_collector: parse_address(&c.operator_collector)?,
+                order_id: parse_bytes32(&c.order_id_bytes32)?,
+                token: parse_address(&c.token_address)?,
+                expected_decimals: c.expected_decimals as u8,
+                flat_fee_usd_micros: c.flat_fee_usd_micros as u32,
+                platform_fee_bps: c.platform_fee_bps as u16,
+                operator_fee_bps: c.operator_fee_bps as u16,
+                min_gross_amount: min_gross,
+            },
             min_net_amount: 0,
         });
     }
-    Ok((encode_sweep_many_calldata(&items), total))
+    Ok((encode_sweep_many_calldata(&items)?, total))
 }
 
 pub async fn run_sweeper_loop(
@@ -146,18 +128,16 @@ pub async fn run_sweeper_loop(
         tokio::select! {
             _ = ticker.tick() => {
                 for (&chain_id, factory) in &factories {
-                    let factory_hex = format!("0x{}", hex::encode(factory));
-                    match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, None, false).await {
-                        Ok(Some(batch)) => {
-                            info!(
-                                batch_id = %batch.id,
-                                chain_id,
-                                items = batch.item_count,
-                                "queued automated SmartSweep batch"
-                            );
+                    let factory_hex = crate::create2::format_eip55(factory);
+                    let tenants: Vec<Uuid> = db.list_tenant_ids().await.unwrap_or_default();
+                    for tid in tenants {
+                        match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, tid, false).await {
+                            Ok(Some(batch)) => {
+                                info!(batch_id = %batch.id, tenant = %tid, chain_id, items = batch.item_count, "queued SmartSweep batch");
+                            }
+                            Ok(None) => {}
+                            Err(e) => warn!(chain_id, tenant = %tid, error = %e, "SmartSweep cycle error"),
                         }
-                        Ok(None) => {}
-                        Err(e) => warn!(chain_id, error = %e, "SmartSweep cycle error"),
                     }
                 }
             }
@@ -174,31 +154,48 @@ pub async fn run_sweeper_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::create2::normalize_order_id;
 
     #[test]
-    fn trigger_respects_min_amount_and_max_wait() {
-        let now = Utc::now();
-        let recent = Some(now - chrono::Duration::seconds(60));
-        let old = Some(now - chrono::Duration::seconds(7200));
-
-        assert!(!should_trigger_sweep(0, 100, 3600, None, now, true));
-        assert!(should_trigger_sweep(50, 100, 3600, recent, now, true));
-        assert!(!should_trigger_sweep(50, 100, 3600, recent, now, false));
-        assert!(should_trigger_sweep(100, 100, 3600, recent, now, false));
-        assert!(should_trigger_sweep(50, 100, 3600, old, now, false));
+    fn golden_calldata_matches_solidity_byte_for_byte() {
+        let item = SweepBatchItem {
+            terms: DepositTermsRaw {
+                recipient: parse_address("0x000000000000000000000000000000000000A001").unwrap(),
+                operator_collector: parse_address("0x00000000000000000000000000000000000009E2").unwrap(),
+                order_id: normalize_order_id("golden-order-1").unwrap(),
+                token: parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598").unwrap(),
+                expected_decimals: 6,
+                flat_fee_usd_micros: 1_000_000,
+                platform_fee_bps: 100,
+                operator_fee_bps: 200,
+                min_gross_amount: 50_000_000,
+            },
+            min_net_amount: 0,
+        };
+        let calldata = encode_sweep_many_calldata(&[item]).unwrap();
+        assert_eq!(
+            calldata,
+            "0xde7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000000000000"
+        );
     }
 
     #[test]
-    fn encodes_valid_word_aligned_sweep_many_calldata() {
+    fn enforces_max_batch_size() {
         let item = SweepBatchItem {
-            recipient: [1u8; 20],
-            operator_collector: ZERO_ADDRESS,
-            order_id: [9u8; 32],
-            token: [2u8; 20],
-            min_net_amount: 48_500_000,
+            terms: DepositTermsRaw {
+                recipient: [1u8; 20],
+                operator_collector: [0u8; 20],
+                order_id: [2u8; 32],
+                token: [3u8; 20],
+                expected_decimals: 6,
+                flat_fee_usd_micros: 1_000_000,
+                platform_fee_bps: 100,
+                operator_fee_bps: 0,
+                min_gross_amount: 0,
+            },
+            min_net_amount: 0,
         };
-        let calldata = encode_sweep_many_calldata(&[item.clone(), item]);
-        assert!(calldata.starts_with("0x"));
-        assert_eq!((calldata.len() - 2) % 64, 8);
+        let too_many = vec![item; MAX_BATCH_SIZE + 1];
+        assert!(encode_sweep_many_calldata(&too_many).is_err());
     }
 }

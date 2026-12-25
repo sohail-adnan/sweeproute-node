@@ -1,4 +1,7 @@
-//! HTTP API + embedded SPA (`rust-embed`) for unified Merchant & Operator `sweeproute-node`.
+//! Hardened HTTP API + embedded SPA (`rust-embed`) for `sweeproute-node`.
+//! Fixes Issue #1: setup token, strict RBAC, API key auth, TOTP replay prevention, pinned token
+//! allowlist, non-seizing invoice validation, tenant-isolated sweep lifecycle, webhook SSRF guard,
+//! CSP/security headers, and restricted CORS.
 
 use std::{
     collections::HashMap,
@@ -8,7 +11,7 @@ use std::{
 
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -16,21 +19,24 @@ use axum::{
 use rust_embed::Embed;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 use crate::{
     auth::{
-        can_manage_projects, encode_base32_nopad, hash_password, issue_session_token, random_hex,
-        sha256_hex, verify_password, verify_session_token, verify_totp_hex, SessionClaims,
+        can_create_invoices, can_manage_projects, constant_time_eq, encode_base32_nopad,
+        hash_password, issue_session_token, random_hex, sha256_hex, verify_password,
+        verify_session_token, verify_totp_hex_step, SessionClaims,
     },
     cloud::CloudFailoverClient,
     create2::{
-        compute_stablecoin_split, derive_deposit_address, format_eip55, parse_address,
-        parse_bytes32, ZERO_ADDRESS,
+        compute_stablecoin_split, derive_deposit_address, format_eip55, normalize_order_id,
+        parse_address, parse_bytes32, pinned_token_for_chain, DepositTermsRaw,
+        MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, ZERO_ADDRESS,
     },
     db::NodeDb,
+    webhooks::is_safe_webhook_url,
 };
 
 #[derive(Embed)]
@@ -38,16 +44,27 @@ use crate::{
 struct WebAssets;
 
 pub struct NodeState {
-    pub db: Option<NodeDb>,
+    pub db: NodeDb,
     pub valkey_url: Option<String>,
+    pub setup_token: Option<String>,
+    pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,
     pub init_code_hash: [u8; 32],
     pub factories: HashMap<u64, [u8; 20]>,
+    pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub cloud: CloudFailoverClient,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
+    let cors = match state.allowed_origin.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(o) => o
+            .parse::<HeaderValue>()
+            .map(|hv| CorsLayer::new().allow_origin(hv))
+            .unwrap_or_else(|_| CorsLayer::new()),
+        None => CorsLayer::new(), // No wildcard CORS `*`
+    };
+
     Router::new()
         .route("/health", get(health))
         .route("/api/cloud/status", get(cloud_status))
@@ -57,6 +74,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/login", post(login))
         .route("/api/auth/totp/setup", post(totp_setup))
         .route("/api/auth/totp/verify", post(totp_verify))
+        .route("/api/users", post(invite_user))
         .route("/api/overview", get(overview))
         .route("/api/projects", get(list_projects).post(create_project))
         .route(
@@ -64,26 +82,36 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             get(list_sweep_settings).put(upsert_sweep_setting),
         )
         .route("/api/payments", get(list_payments).post(create_payment))
+        .route("/api/v1/invoices", post(create_payment_via_api_key))
         .route("/api/sweeps", get(list_sweeps))
         .route("/api/sweeps/trigger", post(trigger_sweep))
+        .route("/api/sweeps/{id}/submitted", post(mark_sweep_submitted))
+        .route("/api/sweeps/{id}/confirmed", post(mark_sweep_confirmed))
+        .route("/api/sweeps/{id}/requeue", post(requeue_sweep))
         .route("/api/webhooks/deliveries", get(list_webhook_deliveries))
         .route("/api/webhooks/deliveries/{id}/retry", post(retry_webhook_delivery))
         .route("/api/checkout/{id}", get(public_checkout))
         .fallback(serve_spa)
-        .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
+        .layer(cors)
+        .layer(axum::middleware::map_response(add_security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
-fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({ "error": msg.into() })))
+async fn add_security_headers(mut resp: Response) -> Response {
+    let h = resp.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
+    );
+    resp
 }
 
-fn require_db(state: &NodeState) -> Result<&NodeDb, (StatusCode, Json<Value>)> {
-    state
-        .db
-        .as_ref()
-        .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "PostgreSQL not connected"))
+fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
+    (status, Json(json!({ "error": msg.into() })))
 }
 
 fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
@@ -96,31 +124,39 @@ fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims,
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))
 }
 
+fn resolve_chain_token(state: &NodeState, chain_id: u64) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
+    if let Some((addr, sym, dec)) = pinned_token_for_chain(chain_id) {
+        return Ok((addr.to_string(), sym, dec));
+    }
+    if chain_id == 97 {
+        if let Some(addr) = state.bsc_testnet_usdt.as_deref().filter(|s| !s.trim().is_empty()) {
+            let norm = format_eip55(&parse_address(addr).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?);
+            return Ok((norm, "USDT", 18));
+        }
+    }
+    Err(err(StatusCode::BAD_REQUEST, format!("chainId {chain_id} has no allowlisted v1 token configured")))
+}
+
 async fn check_valkey(url: Option<&str>) -> bool {
     let Some(u) = url else { return false };
     let Ok(client) = redis::Client::open(u) else { return false };
     let Ok(mut conn) = client.get_connection_manager().await else { return false };
-    redis::cmd("PING")
-        .query_async::<String>(&mut conn)
-        .await
-        .map(|s| s == "PONG")
-        .unwrap_or(false)
+    redis::cmd("PING").query_async::<String>(&mut conn).await.map(|s| s == "PONG").unwrap_or(false)
 }
 
-async fn health(State(state): State<Arc<NodeState>>) -> Json<Value> {
-    let pg = match &state.db {
-        Some(db) => db.health().await,
-        None => false,
-    };
+async fn health(State(state): State<Arc<NodeState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !state.db.health().await {
+        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "PostgreSQL unavailable"));
+    }
     let vk = check_valkey(state.valkey_url.as_deref()).await;
-    Json(json!({
+    Ok(Json(json!({
         "status": "ok",
         "service": "sweeproute-node",
-        "postgres": pg,
+        "postgres": true,
         "valkey": vk,
         "custody": "none",
         "chains": state.factories.keys().collect::<Vec<_>>()
-    }))
+    })))
 }
 
 async fn cloud_status(State(state): State<Arc<NodeState>>) -> Json<Value> {
@@ -128,19 +164,16 @@ async fn cloud_status(State(state): State<Arc<NodeState>>) -> Json<Value> {
 }
 
 async fn setup_status(State(state): State<Arc<NodeState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let db = require_db(&state)?;
-    let initialized = db
-        .has_root_user()
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "initialized": initialized })))
+    let initialized = state.db.has_root_user().await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "initialized": initialized, "requiresSetupToken": state.setup_token.is_some() })))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetupReq {
+    setup_token: String,
     tenant_name: String,
-    mode: String, // "merchant" | "operator" | "hybrid"
+    mode: String,
     #[serde(default)]
     operator_collector: Option<String>,
     email: String,
@@ -151,43 +184,41 @@ async fn setup_root(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<SetupReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let db = require_db(&state)?;
-    if db
-        .has_root_user()
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    {
+    let expected = state
+        .setup_token
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "SETUP_TOKEN not configured on server"))?;
+    if !constant_time_eq(body.setup_token.trim().as_bytes(), expected.as_bytes()) {
+        return Err(err(StatusCode::FORBIDDEN, "invalid setup token"));
+    }
+    if state.db.has_root_user().await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
         return Err(err(StatusCode::CONFLICT, "root account already initialized"));
     }
     if !matches!(body.mode.as_str(), "merchant" | "operator" | "hybrid") {
         return Err(err(StatusCode::BAD_REQUEST, "mode must be merchant, operator, or hybrid"));
     }
-    if body.password.len() < 10 {
-        return Err(err(StatusCode::BAD_REQUEST, "password must be at least 10 characters"));
+    if body.password.len() < 12 {
+        return Err(err(StatusCode::BAD_REQUEST, "password must be at least 12 characters"));
     }
     let op_addr = match body.operator_collector.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(s) => format_eip55(&parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e))?),
         None => format_eip55(&ZERO_ADDRESS),
     };
     let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let (tenant, user) = db
+    let (tenant, user) = state
+        .db
         .create_initial_setup(body.tenant_name.trim(), &body.mode, &op_addr, body.email.trim(), &hash)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    state.db.write_audit(tenant.id, Some(user.id), "root.initialized", json!({ "mode": body.mode })).await;
     let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
     let token = issue_session_token(
         &state.session_secret,
-        &SessionClaims {
-            user_id: user.id,
-            tenant_id: tenant.id,
-            email: user.email,
-            role: user.role,
-            exp,
-        },
+        &SessionClaims { user_id: user.id, tenant_id: tenant.id, email: user.email, role: user.role, exp },
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
     Ok((StatusCode::CREATED, Json(json!({ "token": token, "tenant": tenant }))))
 }
 
@@ -204,8 +235,8 @@ async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let db = require_db(&state)?;
-    let user = db
+    let user = state
+        .db
         .find_user_by_email(body.email.trim())
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -217,9 +248,9 @@ async fn login(
     if user.totp_enabled {
         let code = body.totp_code.as_deref().unwrap_or("");
         let secret = user.totp_secret_hex.as_deref().unwrap_or("");
-        if !verify_totp_hex(secret, code) {
-            return Err(err(StatusCode::UNAUTHORIZED, "valid 6-digit TOTP code required"));
-        }
+        let matched_step = verify_totp_hex_step(secret, code, user.last_totp_step)
+            .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required"))?;
+        let _ = state.db.update_last_totp_step(user.id, matched_step).await;
     }
 
     let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
@@ -234,29 +265,40 @@ async fn login(
         },
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
     Ok(Json(json!({
         "token": token,
         "user": { "id": user.id, "email": user.email, "role": user.role, "totpEnabled": user.totp_enabled }
     })))
 }
 
+#[derive(Deserialize)]
+struct TotpSetupReq {
+    password: String,
+}
+
 async fn totp_setup(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
+    Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if !verify_password(&body.password, &user.password_hash) {
+        return Err(err(StatusCode::UNAUTHORIZED, "current password required to configure 2FA"));
+    }
     let secret_hex = random_hex(20);
-    let secret_bytes = hex::decode(&secret_hex).unwrap();
-    let base32 = encode_base32_nopad(&secret_bytes);
-    db.save_totp_secret(claims.user_id, &secret_hex, false)
+    let base32 = encode_base32_nopad(&hex::decode(&secret_hex).unwrap());
+    state
+        .db
+        .save_totp_secret(claims.user_id, &secret_hex, false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let otpauth = format!(
-        "otpauth://totp/SweepRoute:{}?secret={}&issuer=SweepRoute",
-        claims.email, base32
-    );
+    let otpauth = format!("otpauth://totp/SweepRoute:{}?secret={}&issuer=SweepRoute", claims.email, base32);
     Ok(Json(json!({ "base32Secret": base32, "otpauthUri": otpauth })))
 }
 
@@ -271,23 +313,51 @@ async fn totp_verify(
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let user = db
+    let user = state
+        .db
         .find_user_by_email(&claims.email)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
-    let secret_hex = user
-        .totp_secret_hex
-        .as_deref()
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "run /api/auth/totp/setup first"))?;
-    if !verify_totp_hex(secret_hex, &body.code) {
-        return Err(err(StatusCode::BAD_REQUEST, "invalid TOTP code"));
+    let secret_hex = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
+    let step = verify_totp_hex_step(secret_hex, &body.code, user.last_totp_step)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.save_totp_secret(claims.user_id, secret_hex, true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.enabled", json!({})).await;
+    Ok(Json(json!({ "totpEnabled": true })))
+}
+
+#[derive(Deserialize)]
+struct InviteUserReq {
+    email: String,
+    password: String,
+    role: String,
+}
+
+async fn invite_user(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<InviteUserReq>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+        return Err(err(StatusCode::FORBIDDEN, "only root/operator_admin can invite users"));
     }
-    db.save_totp_secret(claims.user_id, secret_hex, true)
+    if !matches!(body.role.as_str(), "operator_admin" | "merchant_admin" | "project_lead" | "viewer") {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid role"));
+    }
+    if body.password.len() < 12 {
+        return Err(err(StatusCode::BAD_REQUEST, "password must be at least 12 characters"));
+    }
+    let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let uid = state
+        .db
+        .create_user(claims.tenant_id, body.email.trim(), &hash, &body.role)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "totpEnabled": true })))
+    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "user.invited", json!({ "userId": uid, "role": body.role })).await;
+    Ok((StatusCode::CREATED, Json(json!({ "userId": uid, "email": body.email, "role": body.role }))))
 }
 
 async fn overview(
@@ -295,27 +365,15 @@ async fn overview(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let tenant = db
-        .get_tenant(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let projects = db
-        .list_projects(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let payments = db
-        .list_payments(claims.tenant_id, 50)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let cloud = state.cloud.probe().await;
-
+    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let payments = state.db.list_payments(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({
         "tenant": tenant,
         "projectCount": projects.len(),
         "recentPaymentCount": payments.len(),
-        "cloud": cloud,
-        "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (dynamic-decimal)"
+        "cloud": state.cloud.probe().await,
+        "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (salt-committed)"
     })))
 }
 
@@ -331,10 +389,7 @@ struct CreateProjectReq {
     #[serde(default)]
     operator_fee_bps: i16,
 }
-
-fn default_fee_payer() -> String {
-    "merchant_absorbs".to_string()
-}
+fn default_fee_payer() -> String { "merchant_absorbs".to_string() }
 
 async fn create_project(
     State(state): State<Arc<NodeState>>,
@@ -345,15 +400,31 @@ async fn create_project(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
+    if !matches!(body.fee_payer_mode.as_str(), "merchant_absorbs" | "customer_pays") {
+        return Err(err(StatusCode::BAD_REQUEST, "feePayerMode must be merchant_absorbs or customer_pays"));
+    }
     if !(0..=1500).contains(&body.operator_fee_bps) {
         return Err(err(StatusCode::BAD_REQUEST, "operatorFeeBps must be 0..=1500"));
     }
+    if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty()) {
+        if !is_safe_webhook_url(url) {
+            return Err(err(StatusCode::BAD_REQUEST, "webhookUrl rejected by SSRF policy"));
+        }
+    }
+    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let op_zero = tenant.operator_collector.to_lowercase() == "0x0000000000000000000000000000000000000000";
+    if op_zero && body.operator_fee_bps != 0 {
+        return Err(err(StatusCode::BAD_REQUEST, "cannot set operatorFeeBps without a tenant operatorCollector"));
+    }
     let recipient = format_eip55(&parse_address(&body.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?);
+    if recipient.to_lowercase() == "0x0000000000000000000000000000000000000000" {
+        return Err(err(StatusCode::BAD_REQUEST, "recipientAddress cannot be zero"));
+    }
     let api_key = format!("sr_live_{}", random_hex(24));
     let webhook_secret = format!("whsec_{}", random_hex(24));
 
-    let db = require_db(&state)?;
-    let proj = db
+    let proj = state
+        .db
         .create_project(
             claims.tenant_id,
             body.name.trim(),
@@ -367,14 +438,8 @@ async fn create_project(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "project": proj,
-            "apiKey": api_key,
-            "webhookSecret": webhook_secret
-        })),
-    ))
+    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.created", json!({ "projectId": proj.id })).await;
+    Ok((StatusCode::CREATED, Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret }))))
 }
 
 async fn list_projects(
@@ -382,11 +447,7 @@ async fn list_projects(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let list = db
-        .list_projects(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let list = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "projects": list })))
 }
 
@@ -396,40 +457,32 @@ async fn list_sweep_settings(
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    if db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
+    if state.db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
         return Err(err(StatusCode::NOT_FOUND, "project not found"));
     }
-    let settings = db
-        .list_sweep_settings(project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let settings = state.db.list_sweep_settings(project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "settings": settings })))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpsertSweepSettingReq {
-    chain_id: i64,
-    token_address: String,
-    token_symbol: String,
-    token_decimals: i16,
-    #[serde(default = "default_zero_str")]
+    chain_id: u64,
+    #[serde(default = "default_zero")]
     address_activation_balance: String,
-    #[serde(default = "default_zero_str")]
+    #[serde(default = "default_zero")]
     min_sweep_amount: String,
     #[serde(default = "default_wait")]
     max_sweep_wait_secs: i32,
     #[serde(default = "default_status")]
     fee_status: String,
-    #[serde(default = "default_rate_bps")]
+    #[serde(default = "default_rate")]
     contract_rate_bps: i16,
 }
-
-fn default_zero_str() -> String { "0".to_string() }
+fn default_zero() -> String { "0".to_string() }
 fn default_wait() -> i32 { 21600 }
 fn default_status() -> String { "planned".to_string() }
-fn default_rate_bps() -> i16 { 100 }
+fn default_rate() -> i16 { 100 }
 
 async fn upsert_sweep_setting(
     State(state): State<Arc<NodeState>>,
@@ -441,18 +494,21 @@ async fn upsert_sweep_setting(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    let db = require_db(&state)?;
-    if db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
+    if !matches!(body.fee_status.trim(), "planned" | "pending" | "live") {
+        return Err(err(StatusCode::BAD_REQUEST, "feeStatus must be planned, pending, or live"));
+    }
+    if state.db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
         return Err(err(StatusCode::NOT_FOUND, "project not found"));
     }
-    let token = format_eip55(&parse_address(&body.token_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?);
-    let rec = db
+    let (token_addr, token_sym, token_dec) = resolve_chain_token(&state, body.chain_id)?;
+    let rec = state
+        .db
         .upsert_sweep_setting(
             project_id,
-            body.chain_id,
-            &token,
-            body.token_symbol.trim(),
-            body.token_decimals,
+            body.chain_id as i64,
+            &token_addr,
+            token_sym,
+            token_dec as i16,
             body.address_activation_balance.trim(),
             body.min_sweep_amount.trim(),
             body.max_sweep_wait_secs,
@@ -470,14 +526,83 @@ struct CreatePaymentReq {
     project_id: Uuid,
     chain_id: u64,
     order_id: String,
-    token_address: String,
-    token_symbol: String,
-    token_decimals: u8,
     base_amount: String,
     #[serde(default = "default_exp")]
     expires_minutes: i64,
 }
 fn default_exp() -> i64 { 30 }
+
+async fn create_payment_inner(
+    state: &NodeState,
+    tenant_id: Uuid,
+    proj: crate::db::ProjectRecord,
+    chain_id: u64,
+    order_id: &str,
+    base_amount_str: &str,
+    expires_minutes: i64,
+) -> Result<Value, (StatusCode, Json<Value>)> {
+    let tenant = state.db.get_tenant(tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let factory = state.factories.get(&chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no SweepFactory configured for chainId {chain_id}")))?;
+    let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
+
+    let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let op_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let token_bytes = parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let order_b32 = normalize_order_id(order_id).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+
+    let base_amt: u128 = base_amount_str.trim().parse().map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
+    let customer_pays = proj.fee_payer_mode == "customer_pays";
+    let op_bps = proj.operator_fee_bps.max(0) as u16;
+    let split = compute_stablecoin_split(base_amt, token_dec, MAX_PLATFORM_FLAT_USD_MICROS, MAX_PLATFORM_FEE_BPS, op_bps, customer_pays)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+
+    if !split.sweepable {
+        return Err(err(StatusCode::BAD_REQUEST, "invoice amount is too small to cover fees (merchant net must be > 0)"));
+    }
+
+    let terms = DepositTermsRaw {
+        recipient,
+        operator_collector: op_collector,
+        order_id: order_b32,
+        token: token_bytes,
+        expected_decimals: token_dec,
+        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
+        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
+        operator_fee_bps: op_bps,
+        min_gross_amount: split.gross_amount,
+    };
+    let (salt, deposit) = derive_deposit_address(chain_id, factory, &state.init_code_hash, &terms);
+
+    let payment = state
+        .db
+        .create_payment_with_deposit(
+            proj.id,
+            chain_id as i64,
+            order_id.trim(),
+            &format!("0x{}", hex::encode(order_b32)),
+            &format!("0x{}", hex::encode(salt)),
+            &format_eip55(&recipient),
+            &format_eip55(&op_collector),
+            &format_eip55(&deposit),
+            &token_addr,
+            token_sym,
+            token_dec as i16,
+            MAX_PLATFORM_FLAT_USD_MICROS as i32,
+            MAX_PLATFORM_FEE_BPS as i16,
+            op_bps as i16,
+            &base_amt.to_string(),
+            &split.gross_amount.to_string(),
+            &split.platform_fee.to_string(),
+            &split.operator_fee.to_string(),
+            &split.net_amount.to_string(),
+            &proj.fee_payer_mode,
+            expires_minutes,
+        )
+        .await
+        .map_err(|e| err(StatusCode::CONFLICT, format!("order creation failed (duplicate orderId?): {e}")))?;
+
+    Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
+}
 
 async fn create_payment(
     State(state): State<Arc<NodeState>>,
@@ -485,66 +610,48 @@ async fn create_payment(
     Json(body): Json<CreatePaymentReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let proj = db
+    if !can_create_invoices(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "viewer role cannot create invoices"));
+    }
+    let proj = state
+        .db
         .get_project(claims.tenant_id, body.project_id)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
-    let tenant = db
-        .get_tenant(claims.tenant_id)
+    let res = create_payment_inner(&state, claims.tenant_id, proj, body.chain_id, &body.order_id, &body.base_amount, body.expires_minutes).await?;
+    Ok((StatusCode::CREATED, Json(res)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiInvoiceReq {
+    chain_id: u64,
+    order_id: String,
+    base_amount: String,
+    #[serde(default = "default_exp")]
+    expires_minutes: i64,
+}
+
+async fn create_payment_via_api_key(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<ApiInvoiceReq>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing X-API-Key header"))?;
+    let proj = state
+        .db
+        .find_project_by_api_key_hash(&sha256_hex(key))
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
-
-    let factory = state
-        .factories
-        .get(&body.chain_id)
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no SweepFactory configured for chainId {}", body.chain_id)))?;
-    let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let op_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let token_addr = format_eip55(&parse_address(&body.token_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?);
-
-    let (order_b32, salt, deposit) =
-        derive_deposit_address(factory, &state.init_code_hash, &recipient, &op_collector, body.order_id.trim());
-
-    let base_amt: u128 = body.base_amount.trim().parse().map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
-    let customer_pays = proj.fee_payer_mode == "customer_pays";
-    let split = compute_stablecoin_split(
-        base_amt,
-        body.token_decimals,
-        1_000_000, // default $1.00 USDT/USDC
-        100,       // default 1.00%
-        proj.operator_fee_bps.max(0) as u16,
-        customer_pays,
-    )
-    .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-
-    let payment = db
-        .create_payment_with_deposit(
-            proj.id,
-            body.chain_id as i64,
-            body.order_id.trim(),
-            &format!("0x{}", hex::encode(order_b32)),
-            &format!("0x{}", hex::encode(salt)),
-            &format_eip55(&recipient),
-            &format_eip55(&op_collector),
-            &format_eip55(&deposit),
-            &token_addr,
-            body.token_symbol.trim(),
-            body.token_decimals as i16,
-            &base_amt.to_string(),
-            &split.gross_amount.to_string(),
-            &split.platform_fee.to_string(),
-            &split.operator_fee.to_string(),
-            &split.net_amount.to_string(),
-            &proj.fee_payer_mode,
-            body.expires_minutes,
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    Ok((StatusCode::CREATED, Json(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))))
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid API key"))?;
+    let res = create_payment_inner(&state, proj.tenant_id, proj, body.chain_id, &body.order_id, &body.base_amount, body.expires_minutes).await?;
+    Ok((StatusCode::CREATED, Json(res)))
 }
 
 async fn list_payments(
@@ -552,11 +659,7 @@ async fn list_payments(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let list = db
-        .list_payments(claims.tenant_id, 100)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let list = state.db.list_payments(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "payments": list })))
 }
 
@@ -564,13 +667,154 @@ async fn public_checkout(
     State(state): State<Arc<NodeState>>,
     Path(payment_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let db = require_db(&state)?;
-    let payment = db
+    let payment = state
+        .db
         .get_public_checkout(payment_id)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
     Ok(Json(json!({ "payment": payment })))
+}
+
+async fn watcher_status(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _claims = require_auth(&state, &headers)?;
+    let mut chains = Vec::new();
+    for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
+        let (last_block, last_error) = state.db.get_chain_sync_row(chain_id as i64).await.unwrap_or((0, None));
+        let rpc_cfg = state.chain_rpcs.get(&chain_id);
+        chains.push(crate::watcher::WatcherChainStatus {
+            chain_id,
+            rpc_configured: rpc_cfg.is_some(),
+            confirmations_required: rpc_cfg.map(|c| c.confirmations).unwrap_or(0),
+            last_processed_block: last_block,
+            last_error,
+        });
+    }
+    Ok(Json(json!({ "chains": chains })))
+}
+
+async fn list_sweeps(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    let batches = state.db.list_sweep_batches(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "batches": batches })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TriggerSweepReq {
+    chain_id: u64,
+}
+
+async fn trigger_sweep(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TriggerSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let factory = state.factories.get(&body.chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, "no factory for chainId"))?;
+    let batch = state
+        .db
+        .queue_due_sweep_batch(body.chain_id as i64, &format_eip55(factory), claims.tenant_id, true)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "queued": batch.is_some(), "batch": batch })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SubmitSweepReq {
+    tx_hash: String,
+}
+
+async fn mark_sweep_submitted(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(batch_id): Path<Uuid>,
+    Json(body): Json<SubmitSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let ok = state.db.mark_batch_submitted(claims.tenant_id, batch_id, body.tx_hash.trim()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
+    Ok(Json(json!({ "status": "submitted", "batchId": batch_id, "txHash": body.tx_hash })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfirmSweepReq {
+    #[serde(default)]
+    tx_hash: Option<String>,
+}
+
+async fn mark_sweep_confirmed(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(batch_id): Path<Uuid>,
+    Json(body): Json<ConfirmSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    if let Some(ref h) = body.tx_hash {
+        parse_bytes32(h).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    }
+    let ok = state.db.mark_batch_confirmed(claims.tenant_id, batch_id, body.tx_hash.as_deref()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
+    Ok(Json(json!({ "status": "confirmed", "batchId": batch_id })))
+}
+
+#[derive(Deserialize)]
+struct RequeueSweepReq {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn requeue_sweep(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(batch_id): Path<Uuid>,
+    Json(body): Json<RequeueSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let ok = state.db.requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
+    Ok(Json(json!({ "status": "failed_requeued", "batchId": batch_id })))
+}
+
+async fn list_webhook_deliveries(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    let list = state.db.list_webhook_deliveries(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "deliveries": list })))
+}
+
+async fn retry_webhook_delivery(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(webhook_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers)?;
+    let ok = state.db.retry_webhook(claims.tenant_id, webhook_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok { return Err(err(StatusCode::NOT_FOUND, "webhook delivery not found")); }
+    Ok(Json(json!({ "requeued": true, "id": webhook_id })))
 }
 
 async fn serve_spa(uri: Uri) -> Response {
@@ -594,104 +838,6 @@ async fn serve_spa(uri: Uri) -> Response {
 }
 
 pub fn load_init_code_hash(raw: Option<String>) -> [u8; 32] {
-    let s = raw.unwrap_or_else(|| crate::create2::DEFAULT_INIT_CODE_HASH.to_string());
+    let s = raw.unwrap_or_else(|| crate::create2::VERIFIED_INIT_CODE_HASH.to_string());
     parse_bytes32(&s).expect("invalid INIT_CODE_HASH")
-}
-
-async fn watcher_status(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let _claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let mut chains = Vec::new();
-    for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
-        let (last_block, last_error) = db
-            .get_chain_sync_row(chain_id as i64)
-            .await
-            .unwrap_or((0, None));
-        let rpc_cfg = state.chain_rpcs.get(&chain_id);
-        chains.push(crate::watcher::WatcherChainStatus {
-            chain_id,
-            rpc_configured: rpc_cfg.is_some(),
-            confirmations_required: rpc_cfg.map(|c| c.confirmations).unwrap_or(0),
-            last_processed_block: last_block,
-            last_error,
-        });
-    }
-    Ok(Json(json!({ "chains": chains })))
-}
-
-async fn list_sweeps(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let _claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let batches = db
-        .list_sweep_batches(50)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "batches": batches })))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TriggerSweepReq {
-    chain_id: u64,
-}
-
-async fn trigger_sweep(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Json(body): Json<TriggerSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    let db = require_db(&state)?;
-    let factory = state
-        .factories
-        .get(&body.chain_id)
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no factory configured for chainId {}", body.chain_id)))?;
-    let factory_hex = format_eip55(factory);
-    let batch = db
-        .queue_due_sweep_batch(body.chain_id as i64, &factory_hex, Some(claims.tenant_id), true)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({
-        "queued": batch.is_some(),
-        "batch": batch
-    })))
-}
-
-async fn list_webhook_deliveries(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let deliveries = db
-        .list_webhook_deliveries(claims.tenant_id, 100)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deliveries": deliveries })))
-}
-
-async fn retry_webhook_delivery(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(webhook_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
-    let db = require_db(&state)?;
-    let updated = db
-        .retry_webhook(claims.tenant_id, webhook_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !updated {
-        return Err(err(StatusCode::NOT_FOUND, "webhook delivery not found"));
-    }
-    Ok(Json(json!({ "requeued": true, "id": webhook_id })))
 }

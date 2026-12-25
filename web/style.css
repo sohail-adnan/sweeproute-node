@@ -65,4 +65,12 @@ input, select {
 .step.active { background: #1d4ed855; color: #bfdbfe; border: 1px solid var(--accent); }
 .kv { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .addr-box { margin: 16px 0; padding: 12px; background: #0b101b; border: 1px dashed var(--border); border-radius: 8px; word-break: break-all; }
-.checkout-head { display: flex; justify-content: space-between; align-items: center; }
+.checkout-head, .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inline-form { display: flex; align-items: center; gap: 8px; }
+.btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn-sm { padding: 6px 10px; font-size: 12px; }
+.badge-ok { background: #064e3b88; color: #6ee7b7; }
+.badge-err { background: #7f1d1d88; color: #fca5a5; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.wrap { word-break: break-all; }
+

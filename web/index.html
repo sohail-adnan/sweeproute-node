@@ -25,6 +25,7 @@
       <h1>Initialize Node</h1>
       <p class="muted">Create your root account in Merchant, Operator, or unified Hybrid mode. Zero custody keys are stored on this node.</p>
       <form id="setup-form">
+        <label>Setup Token (from server SETUP_TOKEN env) <input name="setupToken" type="password" required autocomplete="off" placeholder="Enter one-time setup token" /></label>
         <label>Organization / Brand Name <input name="tenantName" required placeholder="Acme Payments" /></label>
         <label>Mode
           <select name="mode">
@@ -35,7 +36,7 @@
         </label>
         <label>Operator Fee Collector (0x, optional) <input name="operatorCollector" placeholder="0x0000000000000000000000000000000000000000" /></label>
         <label>Root Email <input name="email" type="email" required placeholder="root@example.com" /></label>
-        <label>Password (min 10 chars) <input name="password" type="password" required minlength="10" /></label>
+        <label>Password (min 12 chars) <input name="password" type="password" required minlength="12" /></label>
         <button class="btn btn-primary" type="submit">Create Root Account</button>
         <p id="setup-err" class="err"></p>
       </form>
@@ -46,7 +47,7 @@
       <form id="login-form">
         <label>Email <input name="email" type="email" required /></label>
         <label>Password <input name="password" type="password" required /></label>
-        <label>2FA Code (if enabled) <input name="totpCode" maxlength="6" placeholder="123456" /></label>
+        <label>2FA Code (if enabled) <input name="totpCode" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="123456" /></label>
         <button class="btn btn-primary" type="submit">Sign in</button>
         <p id="login-err" class="err"></p>
       </form>
@@ -70,8 +71,10 @@
         <div class="muted small">Unique CREATE2 Deposit Address (Non-Custodial)</div>
         <code id="co-address"></code>
       </div>
-      <button id="co-copy" class="btn btn-primary">Copy Address</button>
-      <a href="/" class="btn btn-ghost">Back to Dashboard</a>
+      <div class="btn-row">
+        <button id="co-copy" class="btn btn-primary" type="button">Copy Address</button>
+        <a href="/" class="btn btn-ghost">Back to Dashboard</a>
+      </div>
     </section>
 
     <section id="view-dashboard" class="hidden">
@@ -88,6 +91,7 @@
           <form id="project-form">
             <label>Project Name <input name="name" required placeholder="Online Store" /></label>
             <label>Cold Wallet Recipient (0x) <input name="recipientAddress" required placeholder="0x..." /></label>
+            <label>Webhook URL (https, optional) <input name="webhookUrl" type="url" placeholder="https://example.com/webhooks/sweeproute" /></label>
             <label>Fee Payer
               <select name="feePayerMode">
                 <option value="merchant_absorbs">Merchant absorbs fee</option>
@@ -96,7 +100,7 @@
             </label>
             <label>Operator Markup (bps, 0–1500) <input name="operatorFeeBps" type="number" min="0" max="1500" value="0" /></label>
             <button class="btn btn-primary" type="submit">Create Project</button>
-            <p id="proj-msg" class="muted small"></p>
+            <p id="proj-msg" class="muted small wrap"></p>
           </form>
         </div>
 
@@ -104,19 +108,20 @@
           <h3>Create Invoice / Deposit Address</h3>
           <form id="payment-form">
             <label>Project <select id="pay-project" name="projectId" required></select></label>
-            <label>Chain
-              <select name="chainId">
-                <option value="8453">Base Mainnet (USDC 6 dec)</option>
-                <option value="84532">Base Sepolia (Testnet)</option>
-                <option value="56">BSC Mainnet (BEP-20 USDT 18 dec)</option>
-                <option value="97">BSC Testnet</option>
+            <label>Chain (Token pinned by server allowlist)
+              <select id="pay-chain" name="chainId">
+                <option value="8453">Base Mainnet (USDC · 6 dec)</option>
+                <option value="84532">Base Sepolia (USDC · 6 dec)</option>
+                <option value="56">BSC Mainnet (BEP-20 USDT · 18 dec)</option>
+                <option value="97">BSC Testnet (USDT · 18 dec)</option>
               </select>
             </label>
             <label>Order ID <input name="orderId" required placeholder="inv-1001" /></label>
-            <label>Token Address (0x) <input name="tokenAddress" required value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" /></label>
-            <label>Base Amount (smallest units) <input name="baseAmount" required value="50000000" /></label>
+            <label>Base Amount (<span id="pay-unit-hint">smallest units, 6 decimals = 1 USDC is 1000000</span>)
+              <input name="baseAmount" required value="50000000" inputmode="numeric" />
+            </label>
             <button class="btn btn-primary" type="submit">Generate Deposit Address</button>
-            <p id="pay-msg" class="muted small"></p>
+            <p id="pay-msg" class="muted small wrap"></p>
           </form>
         </div>
       </div>
@@ -129,6 +134,47 @@
       <div class="card">
         <h3>Recent Payments</h3>
         <div id="payments-list" class="list muted">No payments yet.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Sweep Batches <span class="muted small">(Unsigned sweepMany() calldata — non-custodial)</span></h3>
+          <form id="sweep-trigger-form" class="inline-form">
+            <select name="chainId" aria-label="Sweep Chain">
+              <option value="8453">Base (8453)</option>
+              <option value="84532">Base Sepolia (84532)</option>
+              <option value="56">BSC (56)</option>
+              <option value="97">BSC Testnet (97)</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" type="submit">Queue Batch</button>
+          </form>
+        </div>
+        <p id="sweep-msg" class="muted small wrap"></p>
+        <div id="sweeps-list" class="list muted">No sweep batches yet.</div>
+      </div>
+
+      <div class="grid two-col">
+        <div class="card">
+          <h3>Chain Watcher Status</h3>
+          <div id="watcher-list" class="list muted">Loading watcher status...</div>
+        </div>
+
+        <div class="card">
+          <h3>Security — TOTP 2FA</h3>
+          <form id="totp-setup-form">
+            <label>Confirm Current Password <input name="password" type="password" required autocomplete="current-password" /></label>
+            <button class="btn btn-ghost btn-sm" type="submit">Generate 2FA Secret</button>
+          </form>
+          <div id="totp-secret-box" class="addr-box hidden">
+            <div class="muted small">Save this secret in your authenticator app:</div>
+            <code id="totp-secret-val" class="mono wrap"></code>
+          </div>
+          <form id="totp-verify-form" class="hidden">
+            <label>Enter 6-digit code to enable <input name="code" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" required placeholder="123456" /></label>
+            <button class="btn btn-primary btn-sm" type="submit">Verify &amp; Enable 2FA</button>
+          </form>
+          <p id="totp-msg" class="muted small wrap"></p>
+        </div>
       </div>
     </section>
   </main>

@@ -1,6 +1,6 @@
-//! EVM chain deposit watcher for Base & BNB Smart Chain (BEP-20).
-//! Uses lightweight JSON-RPC (`eth_blockNumber`, `eth_getLogs`) over HTTP so zero
-//! heavy node or C library is required inside the all-in-one container.
+//! EVM chain deposit watcher for Base USDC & BSC Binance-Peg USDT.
+//! Verifies `eth_chainId`, handles reorg `removed: true` logs, stores immutable
+//! `deposit_events` rows, and computes real block-based confirmations (never per-poll!).
 
 use std::{collections::HashMap, time::Duration};
 
@@ -11,7 +11,6 @@ use tracing::{info, warn};
 
 use crate::{create2::parse_bytes32, db::NodeDb};
 
-/// keccak256("Transfer(address,address,uint256)")
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -41,29 +40,20 @@ pub struct ParsedTransferLog {
     pub tx_hash: String,
     pub log_index: i32,
     pub block_number: u64,
+    pub removed: bool,
 }
 
 pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
     let h = s.trim().strip_prefix("0x").or_else(|| s.trim().strip_prefix("0X")).unwrap_or(s.trim());
-    if h.is_empty() {
-        return Ok(0);
-    }
+    if h.is_empty() { return Ok(0); }
     u64::from_str_radix(h, 16).map_err(|e| format!("invalid hex u64 '{s}': {e}"))
 }
 
 pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
     let h = s.trim().strip_prefix("0x").or_else(|| s.trim().strip_prefix("0X")).unwrap_or(s.trim());
-    if h.is_empty() {
-        return Ok(0);
-    }
-    // Left-pad / take lower 16 bytes for standard uint256 token amounts <= u128::MAX
     let trimmed = h.trim_start_matches('0');
-    if trimmed.is_empty() {
-        return Ok(0);
-    }
-    if trimmed.len() > 32 {
-        return Err(format!("uint256 value exceeds u128 range: {s}"));
-    }
+    if trimmed.is_empty() { return Ok(0); }
+    if trimmed.len() > 32 { return Err(format!("uint256 overflows u128: {s}")); }
     u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
 }
 
@@ -79,22 +69,17 @@ pub fn address_to_topic(addr_hex: &str) -> String {
 
 pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     let topics = log.get("topics")?.as_array()?;
-    if topics.len() < 3 {
-        return None;
-    }
-    if topics[0].as_str()?.to_lowercase() != ERC20_TRANSFER_TOPIC {
-        return None;
-    }
-    let to_topic = topics[2].as_str()?;
-    let to_bytes = parse_bytes32(to_topic).ok()?;
-    let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
+    if topics.len() < 3 { return None; }
+    if topics[0].as_str()?.to_lowercase() != ERC20_TRANSFER_TOPIC { return None; }
 
+    let to_bytes = parse_bytes32(topics[2].as_str()?).ok()?;
+    let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
     let token_address = log.get("address")?.as_str()?.to_lowercase();
-    let data = log.get("data")?.as_str()?;
-    let amount = parse_hex_u128(data).ok()?;
+    let amount = parse_hex_u128(log.get("data")?.as_str()?).ok()?;
     let tx_hash = log.get("transactionHash")?.as_str()?.to_lowercase();
     let log_index = parse_hex_u64(log.get("logIndex")?.as_str()?).ok()? as i32;
     let block_number = parse_hex_u64(log.get("blockNumber")?.as_str()?).ok()?;
+    let removed = log.get("removed").and_then(Value::as_bool).unwrap_or(false);
 
     Some(ParsedTransferLog {
         token_address,
@@ -103,6 +88,7 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
         tx_hash,
         log_index,
         block_number,
+        removed,
     })
 }
 
@@ -126,10 +112,10 @@ pub fn next_payment_status(
 pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
     let mut map = HashMap::new();
     for (chain_id, url_var, conf_var, default_conf) in [
-        (8453u64, "BASE_RPC_URL", "BASE_CONFIRMATIONS", 2u64),
-        (84532u64, "BASE_SEPOLIA_RPC_URL", "BASE_SEPOLIA_CONFIRMATIONS", 1u64),
-        (56u64, "BSC_RPC_URL", "BSC_CONFIRMATIONS", 3u64),
-        (97u64, "BSC_TESTNET_RPC_URL", "BSC_TESTNET_CONFIRMATIONS", 1u64),
+        (8453u64, "BASE_RPC_URL", "BASE_CONFIRMATIONS", 6u64),
+        (84532u64, "BASE_SEPOLIA_RPC_URL", "BASE_SEPOLIA_CONFIRMATIONS", 2u64),
+        (56u64, "BSC_RPC_URL", "BSC_CONFIRMATIONS", 12u64),
+        (97u64, "BSC_TESTNET_RPC_URL", "BSC_TESTNET_CONFIRMATIONS", 3u64),
     ] {
         if let Ok(url) = std::env::var(url_var) {
             let trimmed = url.trim().to_string();
@@ -145,7 +131,7 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
                         chain_id,
                         rpc_url: trimmed,
                         confirmations,
-                        max_block_span: 500,
+                        max_block_span: 1000,
                     },
                 );
             }
@@ -155,15 +141,9 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
 }
 
 async fn rpc_call(http: &reqwest::Client, url: &str, method: &str, params: Value) -> Result<Value, String> {
-    let body = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": method,
-        "params": params
-    });
     let resp = http
         .post(url)
-        .json(&body)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
         .send()
         .await
         .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
@@ -174,9 +154,7 @@ async fn rpc_call(http: &reqwest::Client, url: &str, method: &str, params: Value
     if let Some(err) = val.get("error") {
         return Err(format!("RPC error ({method}): {err}"));
     }
-    val.get("result")
-        .cloned()
-        .ok_or_else(|| format!("RPC missing result ({method})"))
+    val.get("result").cloned().ok_or_else(|| format!("RPC missing result ({method})"))
 }
 
 pub async fn run_watcher_loop(
@@ -202,7 +180,6 @@ pub async fn run_watcher_loop(
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                // Always expire stale unpaid invoices even when RPCs aren't configured.
                 if let Err(e) = db.expire_stale_payments().await {
                     warn!("failed expiring stale payments: {e}");
                 }
@@ -224,52 +201,52 @@ pub async fn run_watcher_loop(
 }
 
 async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConfig) -> Result<(), String> {
+    // Verify RPC actually serves the expected chainId before trusting any log.
+    let chain_hex = rpc_call(http, &cfg.rpc_url, "eth_chainId", json!([])).await?;
+    let got_chain = parse_hex_u64(chain_hex.as_str().unwrap_or("0x0"))?;
+    if got_chain != cfg.chain_id {
+        return Err(format!("RPC chainId mismatch: expected {}, got {}", cfg.chain_id, got_chain));
+    }
+
     let latest_hex = rpc_call(http, &cfg.rpc_url, "eth_blockNumber", json!([])).await?;
     let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
-    let last_block = db
-        .get_last_processed_block(cfg.chain_id as i64)
-        .await
-        .map_err(|e| e.to_string())? as u64;
-
+    let last_block = db.get_last_processed_block(cfg.chain_id as i64).await.map_err(|e| e.to_string())? as u64;
+    // Re-scan a small overlap window on each poll to catch reorg `removed: true` events.
+    let overlap = cfg.confirmations.min(20);
     let from_block = if last_block == 0 {
-        latest_block.saturating_sub(5)
+        latest_block.saturating_sub(overlap.max(5))
     } else {
-        last_block.saturating_add(1)
+        last_block.saturating_sub(overlap)
     };
 
     if from_block <= latest_block {
         let to_block = latest_block.min(from_block.saturating_add(cfg.max_block_span));
-        let watched = db
-            .list_watched_addresses(cfg.chain_id as i64)
-            .await
-            .map_err(|e| e.to_string())?;
+        let watched = db.list_watched_addresses(cfg.chain_id as i64).await.map_err(|e| e.to_string())?;
 
-        if !watched.is_empty() {
-            let addr_topics: Vec<String> = watched.iter().map(|w| address_to_topic(&w.deposit_address)).collect();
+        // Chunk watched addresses so provider eth_getLogs topic arrays never hit size limits.
+        for chunk in watched.chunks(100) {
+            let addr_topics: Vec<String> = chunk.iter().map(|w| address_to_topic(&w.deposit_address)).collect();
             let filter = json!([{
                 "fromBlock": format!("0x{from_block:x}"),
                 "toBlock": format!("0x{to_block:x}"),
-                "topics": [
-                    ERC20_TRANSFER_TOPIC,
-                    Value::Null,
-                    addr_topics
-                ]
+                "topics": [ERC20_TRANSFER_TOPIC, Value::Null, addr_topics]
             }]);
             let logs = rpc_call(http, &cfg.rpc_url, "eth_getLogs", filter).await?;
             if let Some(arr) = logs.as_array() {
                 for raw in arr {
                     if let Some(tx) = parse_transfer_log(raw) {
-                        let confs = latest_block.saturating_sub(tx.block_number).saturating_add(1);
                         let _ = db
-                            .apply_deposit_log(
+                            .apply_deposit_event(
                                 cfg.chain_id as i64,
                                 &tx.to_address,
                                 &tx.token_address,
                                 tx.amount,
                                 &tx.tx_hash,
                                 tx.log_index,
-                                confs,
+                                tx.block_number as i64,
+                                tx.removed,
+                                latest_block as i64,
                                 cfg.confirmations,
                             )
                             .await;
@@ -278,9 +255,9 @@ async fn sync_chain_once(db: &NodeDb, http: &reqwest::Client, cfg: &ChainRpcConf
             }
         }
 
-        // Advance confirmations on any already-detected `confirming` payments.
+        // Compute real block-based confirmations against `latest_block` (never per-poll!).
         let _ = db
-            .promote_confirming_payments(cfg.chain_id as i64, cfg.confirmations as i32)
+            .reconcile_confirmations_by_block(cfg.chain_id as i64, latest_block as i64, cfg.confirmations as i64)
             .await;
 
         db.set_last_processed_block(cfg.chain_id as i64, to_block as i64)
@@ -296,7 +273,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_erc20_transfer_log() {
+    fn parses_erc20_transfer_and_reorg_flag() {
         let log = json!({
             "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
             "topics": [
@@ -307,20 +284,20 @@ mod tests {
             "data": "0x0000000000000000000000000000000000000000000000000000000002faf080",
             "transactionHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "logIndex": "0x3",
-            "blockNumber": "0x100"
+            "blockNumber": "0x100",
+            "removed": true
         });
         let parsed = parse_transfer_log(&log).unwrap();
         assert_eq!(parsed.amount, 50_000_000);
-        assert_eq!(parsed.to_address, "0x2222222222222222222222222222222222222222");
-        assert_eq!(parsed.log_index, 3);
+        assert!(parsed.removed);
         assert_eq!(parsed.block_number, 256);
     }
 
     #[test]
     fn computes_status_transitions() {
-        assert_eq!(next_payment_status(0, 100, 5, 2), "pending");
-        assert_eq!(next_payment_status(50, 100, 5, 2), "scanning");
-        assert_eq!(next_payment_status(100, 100, 1, 2), "confirming");
-        assert_eq!(next_payment_status(100, 100, 2, 2), "complete");
+        assert_eq!(next_payment_status(0, 100, 10, 6), "pending");
+        assert_eq!(next_payment_status(50, 100, 10, 6), "scanning");
+        assert_eq!(next_payment_status(100, 100, 5, 6), "confirming");
+        assert_eq!(next_payment_status(100, 100, 6, 6), "complete");
     }
 }

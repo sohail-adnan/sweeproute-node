@@ -12,13 +12,13 @@ use std::{collections::HashMap, env, sync::Arc};
 use api::{build_router, load_init_code_hash, NodeState};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
-use create2::parse_address;
+use create2::{parse_address, ZERO_ADDRESS};
 use db::NodeDb;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
 fn env_non_empty(key: &str) -> Option<String> {
-    env::var(key).ok().filter(|v| !v.trim().is_empty())
+    env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
 #[tokio::main]
@@ -30,25 +30,14 @@ async fn main() {
         )
         .init();
 
-    let db = match env_non_empty("DATABASE_URL") {
-        Some(url) => match NodeDb::connect(&url, 12).await {
-            Ok(store) => {
-                if let Err(e) = store.migrate().await {
-                    warn!("migration warning: {e}");
-                }
-                info!("PostgreSQL connected & migrated");
-                Some(store)
-            }
-            Err(e) => {
-                warn!("PostgreSQL unavailable ({e}); running degraded");
-                None
-            }
-        },
-        None => {
-            warn!("DATABASE_URL not set; running UI/health mode only");
-            None
-        }
-    };
+    // Fail closed if DATABASE_URL is missing or unreachable.
+    let db_url = env_non_empty("DATABASE_URL")
+        .expect("FATAL: DATABASE_URL must be set (fail-closed)");
+    let db = NodeDb::connect(&db_url, 12)
+        .await
+        .expect("FATAL: failed to connect to PostgreSQL");
+    db.migrate().await.expect("FATAL: PostgreSQL migration failed");
+    info!("PostgreSQL connected & migrated");
 
     let session_secret = env_non_empty("SESSION_SECRET")
         .unwrap_or_else(|| {
@@ -57,61 +46,54 @@ async fn main() {
         })
         .into_bytes();
 
+    // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
+    let allow_dev = env::var("ALLOW_DEV_DEFAULTS").map(|v| v == "true").unwrap_or(false);
     let mut factories = HashMap::new();
-    for (chain_id, var, fallback) in [
-        (8453u64, "BASE_FACTORY", "0x1000000000000000000000000000000000000001"),
-        (84532u64, "BASE_SEPOLIA_FACTORY", "0x1000000000000000000000000000000000000001"),
-        (56u64, "BSC_FACTORY", "0x1000000000000000000000000000000000000001"),
-        (97u64, "BSC_TESTNET_FACTORY", "0x1000000000000000000000000000000000000001"),
+    for (chain_id, var) in [
+        (8453u64, "BASE_FACTORY"),
+        (84532u64, "BASE_SEPOLIA_FACTORY"),
+        (56u64, "BSC_FACTORY"),
+        (97u64, "BSC_TESTNET_FACTORY"),
     ] {
-        let raw = env_non_empty(var).unwrap_or_else(|| fallback.to_string());
-        if let Ok(addr) = parse_address(&raw) {
-            factories.insert(chain_id, addr);
+        if let Some(raw) = env_non_empty(var) {
+            let addr = parse_address(&raw).expect("invalid factory address format");
+            if addr != ZERO_ADDRESS {
+                factories.insert(chain_id, addr);
+            }
+        } else if allow_dev && chain_id == 84532 {
+            factories.insert(chain_id, parse_address("0x1000000000000000000000000000000000000001").unwrap());
         }
+    }
+    if factories.is_empty() {
+        panic!("FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
     }
 
     let chain_rpcs = watcher::load_chain_rpcs();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // Spawn Stage 4 background workers when PostgreSQL is connected.
-    let mut worker_handles = Vec::new();
-    if let Some(ref store) = db {
-        worker_handles.push(tokio::spawn(watcher::run_watcher_loop(
-            store.clone(),
-            chain_rpcs.clone(),
-            shutdown_rx.clone(),
-        )));
-        worker_handles.push(tokio::spawn(sweeper::run_sweeper_loop(
-            store.clone(),
-            factories.clone(),
-            shutdown_rx.clone(),
-        )));
-        worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(
-            store.clone(),
-            shutdown_rx.clone(),
-        )));
-    }
+    let worker_handles = vec![
+        tokio::spawn(watcher::run_watcher_loop(db.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
+        tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), shutdown_rx.clone())),
+        tokio::spawn(webhooks::run_webhook_loop(db.clone(), shutdown_rx.clone())),
+    ];
 
-    let cloud_urls = env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default();
     let state = Arc::new(NodeState {
         db,
         valkey_url: env_non_empty("VALKEY_URL"),
+        setup_token: env_non_empty("SETUP_TOKEN"),
+        allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
         session_secret,
         init_code_hash: load_init_code_hash(env_non_empty("INIT_CODE_HASH")),
         factories,
+        bsc_testnet_usdt: env_non_empty("BSC_TESTNET_USDT"),
         chain_rpcs,
-        cloud: CloudFailoverClient::from_csv(&cloud_urls),
+        cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
     });
 
-    let port: u16 = env::var("PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8080);
+    let port: u16 = env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);
     let bind = format!("0.0.0.0:{port}");
-    let listener = tokio::net::TcpListener::bind(&bind)
-        .await
-        .expect("failed to bind TCP listener");
-    info!(%bind, "sweeproute-node listening (UI + API + Stage 4 workers)");
+    let listener = tokio::net::TcpListener::bind(&bind).await.expect("bind failed");
+    info!(%bind, "sweeproute-node listening (hardened, fail-closed)");
 
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown_signal(shutdown_tx))
@@ -125,9 +107,7 @@ async fn main() {
 }
 
 async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
+    let ctrl_c = async { let _ = tokio::signal::ctrl_c().await; };
     #[cfg(unix)]
     let terminate = async {
         let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -137,11 +117,7 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     };
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
+    tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
     let _ = shutdown_tx.send(true);
     info!("graceful shutdown signal broadcast to workers");
 }

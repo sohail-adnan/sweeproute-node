@@ -104,30 +104,6 @@ pub fn totp_code_at(secret: &[u8], counter: u64) -> String {
     format!("{:06}", bin % 1_000_000)
 }
 
-/// Verifies a 6-digit TOTP code allowing ±1 30-second clock drift window.
-pub fn verify_totp_hex(secret_hex: &str, code: &str) -> bool {
-    let secret = match hex::decode(secret_hex) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let trimmed = code.trim();
-    if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs() / 30,
-        Err(_) => return false,
-    };
-    for delta in [-1i64, 0, 1] {
-        let step = (now as i64 + delta).max(0) as u64;
-        let expected = totp_code_at(&secret, step);
-        if constant_time_eq(expected.as_bytes(), trimmed.as_bytes()) {
-            return true;
-        }
-    }
-    false
-}
-
 /// Encodes raw bytes as RFC 4648 Base32 (no padding) for standard authenticator apps.
 pub fn encode_base32_nopad(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -150,6 +126,31 @@ pub fn encode_base32_nopad(bytes: &[u8]) -> String {
 
 pub fn can_manage_projects(role: &str) -> bool {
     matches!(role, "root" | "operator_admin" | "merchant_admin")
+}
+
+pub fn can_create_invoices(role: &str) -> bool {
+    matches!(role, "root" | "operator_admin" | "merchant_admin" | "project_lead")
+}
+
+/// Verifies a 6-digit TOTP code and returns the matched 30s time step for replay prevention.
+pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Option<i64> {
+    let secret = hex::decode(secret_hex).ok()?;
+    let trimmed = code.trim();
+    if trimmed.len() != 6 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() / 30;
+    for delta in [-1i64, 0, 1] {
+        let step = (now as i64 + delta).max(0);
+        if step <= last_step {
+            continue; // reject replay of an already-used step!
+        }
+        let expected = totp_code_at(&secret, step as u64);
+        if constant_time_eq(expected.as_bytes(), trimmed.as_bytes()) {
+            return Some(step);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -181,5 +182,15 @@ mod tests {
         // RFC 6238 test secret "12345678901234567890", T=59 => step 1 => 287082
         let code = totp_code_at(b"12345678901234567890", 1);
         assert_eq!(code, "287082");
+    }
+
+    #[test]
+    fn totp_replay_is_rejected() {
+        let secret = b"12345678901234567890";
+        let secret_hex = hex::encode(secret);
+        let now_step = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 30;
+        let code = totp_code_at(secret, now_step);
+        let matched = verify_totp_hex_step(&secret_hex, &code, 0).expect("first use accepted");
+        assert!(verify_totp_hex_step(&secret_hex, &code, matched).is_none(), "replayed step must be rejected");
     }
 }

@@ -5,8 +5,11 @@ services:
     container_name: sweeproute-node
     restart: unless-stopped
     stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "8080:8080"
+      # Bind to loopback only; terminate TLS with Caddy/Nginx reverse proxy.
+      - "127.0.0.1:8080:8080"
     volumes:
       - sweeproute_data:/data
     env_file:
@@ -14,6 +17,12 @@ services:
     environment:
       - PORT=8080
       - DATA_DIR=/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"ok\"' <&3"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
 volumes:
   sweeproute_data:
