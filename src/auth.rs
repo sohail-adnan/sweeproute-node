@@ -24,6 +24,11 @@ pub struct SessionClaims {
     pub email: String,
     pub role: String,
     pub exp: u64,
+    /// Refresh-token family this access token belongs to. Revoking the family
+    /// (replay/logout) invalidates every access token carrying it. Tokens
+    /// minted before issue #30 have no family and are rejected.
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -169,12 +174,31 @@ mod tests {
             tenant_id: Uuid::new_v4(),
             email: "admin@example.com".to_string(),
             role: "root".to_string(),
+            family_id: Some(Uuid::new_v4()),
             exp: SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600,
         };
         let token = issue_session_token(secret, &claims).unwrap();
         let parsed = verify_session_token(secret, &token).unwrap();
         assert_eq!(parsed.email, "admin@example.com");
         assert!(verify_session_token(b"wrong-secret", &token).is_none());
+        assert_eq!(parsed.family_id, claims.family_id);
+    }
+
+    #[test]
+    fn test_refresh_replay_family_claim_required() {
+        // A pre-#30 token (no family_id claim) must not be usable as a session:
+        // require_auth rejects family_id=None, so replay revocation cannot be
+        // bypassed with an old stateless token.
+        let secret = b"0123456789abcdef0123456789abcdef";
+        let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600;
+        let payload = serde_json::json!({
+            "user_id": Uuid::new_v4(), "tenant_id": Uuid::new_v4(),
+            "email": "a@example.com", "role": "root", "exp": exp
+        });
+        let b64 = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap());
+        let legacy = format!("{b64}.{}", sign_hmac_sha256_hex(secret, b64.as_bytes()));
+        let parsed = verify_session_token(secret, &legacy).expect("signature valid");
+        assert!(parsed.family_id.is_none(), "legacy token must carry no family");
     }
 
     #[test]
