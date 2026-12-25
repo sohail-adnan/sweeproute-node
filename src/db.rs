@@ -1168,7 +1168,7 @@ impl NodeDb {
     pub async fn mark_batch_submitted(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: &str) -> Result<bool, sqlx::Error> {
         let res = sqlx::query(
             "UPDATE sweep_batches SET status = 'submitted', tx_hash = lower($3), updated_at = now()
-             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
+             WHERE id = $1 AND tenant_id = $2 AND status IN ('queued','submitting','submission_unknown')
                AND NOT EXISTS (SELECT 1 FROM sweep_batches o WHERE o.id <> $1 AND lower(o.tx_hash) = lower($3))",
         )
         .bind(batch_id)
@@ -1222,6 +1222,35 @@ impl NodeDb {
         .execute(&mut *tx)
         .await?;
 
+        tx.commit().await?;
+        Ok(true)
+    }
+
+
+    /// Atomic claim queued -> submitting; exactly one submitter wins.
+    pub async fn claim_batch_for_submission(&self, tenant_id: Uuid, batch_id: Uuid) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("UPDATE sweep_batches SET status='submitting', updated_at=now() WHERE id=$1 AND tenant_id=$2 AND status='queued'")
+            .bind(batch_id).bind(tenant_id).execute(&self.pool).await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn release_batch_claim(&self, tenant_id: Uuid, batch_id: Uuid, reason: Option<&str>) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("UPDATE sweep_batches SET status='queued', last_error=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2 AND status='submitting'")
+            .bind(batch_id).bind(tenant_id).bind(reason).execute(&self.pool).await?;
+        Ok(res.rows_affected() > 0)
+    }
+    pub async fn mark_submission_unknown(&self, tenant_id: Uuid, batch_id: Uuid, reason: Option<&str>) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("UPDATE sweep_batches SET status='submission_unknown', last_error=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2 AND status='submitting'")
+            .bind(batch_id).bind(tenant_id).bind(reason).execute(&self.pool).await?;
+        Ok(res.rows_affected() > 0)
+    }
+    /// Proven reverted receipt only: submitted -> failed, unlock payments.
+    pub async fn fail_reverted_batch(&self, tenant_id: Uuid, batch_id: Uuid, reason: Option<&str>) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let res = sqlx::query("UPDATE sweep_batches SET status='failed', last_error=$3, updated_at=now() WHERE id=$1 AND tenant_id=$2 AND status='submitted'")
+            .bind(batch_id).bind(tenant_id).bind(reason).execute(&mut *tx).await?;
+        if res.rows_affected() == 0 { tx.rollback().await?; return Ok(false); }
+        sqlx::query("UPDATE payments SET sweep_batch_id=NULL, updated_at=now() WHERE sweep_batch_id=$1").bind(batch_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE sweep_items SET status='failed' WHERE batch_id=$1").bind(batch_id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(true)
     }

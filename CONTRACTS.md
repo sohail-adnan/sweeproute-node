@@ -133,6 +133,10 @@ confirmation is a defect, not the design.
   confirmations) can confirm a submitted batch, once; unrelated,
   other-batch, wrong-factory, reused or queued-batch confirmation is
   rejected → `test_confirm_only_exact_submitted_tx`
+- **Ensures:** `C8.E4`: a batch is claimed once before submission, submitted
+  with its batch idempotency key, auto-confirmed from receipt, and an
+  ambiguous relayer outcome becomes `submission_unknown`, never a payable
+  requeue → `test_ambiguous_relayer_outcome_never_requeues`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
   broadcast cannot corrupt accounting → `test_sweep_exactly_once`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity

@@ -345,7 +345,7 @@ function renderSweeps(batches) {
         },
       }));
     }
-    if (b.status === "queued" || b.status === "pending_submission" || b.status === "submitted") {
+    if (b.status === "queued") {
       actions.appendChild(el("button", {
         type: "button",
         class: "btn btn-ghost btn-sm",

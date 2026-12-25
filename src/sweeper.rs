@@ -229,8 +229,63 @@ pub async fn fetch_and_validate_exact_sweep(
     validate_exact_sweep_confirmation(evidence, provided_tx_hash, &tx, &receipt, current_block, required_confirmations)
 }
 
-/// Submits unsigned `sweepMany()` calldata to an external gas-only relayer service (`RELAYER_URL`).
-/// The relayer pays gas only; `SweepFactory.sol` enforces salt-committed recipients and fees on-chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RelayerOutcome {
+    Submitted(String),
+    /// Definite rejection before broadcast (4xx): safe to release claim.
+    Rejected(String),
+    /// Timeout/network/5xx/malformed success: broadcast may have happened.
+    Ambiguous(String),
+}
+
+/// Pure classification used by the production sweeper loop (P0-2).
+pub fn classify_relayer_http(status: u16, body: Option<&serde_json::Value>) -> RelayerOutcome {
+    if (400..500).contains(&status) {
+        return RelayerOutcome::Rejected(format!("relayer rejected batch: HTTP {status}"));
+    }
+    if !(200..300).contains(&status) {
+        return RelayerOutcome::Ambiguous(format!("relayer ambiguous HTTP {status}"));
+    }
+    match body.and_then(|v| v.get("txHash")).and_then(|v| v.as_str()) {
+        Some(h) if parse_bytes32(h).is_ok() => RelayerOutcome::Submitted(h.to_lowercase()),
+        _ => RelayerOutcome::Ambiguous("relayer success response missing/invalid txHash".to_string()),
+    }
+}
+
+/// Submits with batch idempotency key + optional bearer auth. Retry with the
+/// same batch id must return the same tx from a conforming relayer.
+pub async fn submit_batch_via_relayer_idempotent(
+    http: &reqwest::Client,
+    relayer_url: &str,
+    chain_id: u64,
+    factory_address: &str,
+    calldata: &str,
+    batch_id: Uuid,
+    auth_token: Option<&str>,
+) -> RelayerOutcome {
+    let mut req = http.post(relayer_url)
+        .header("Idempotency-Key", batch_id.to_string())
+        .json(&serde_json::json!({
+            "chainId": chain_id,
+            "to": factory_address,
+            "value": "0",
+            "data": calldata,
+            "idempotencyKey": batch_id.to_string(),
+            "batchId": batch_id.to_string(),
+        }));
+    if let Some(t) = auth_token.filter(|v| !v.trim().is_empty()) {
+        req = req.bearer_auth(t.trim());
+    }
+    match req.send().await {
+        Err(e) => RelayerOutcome::Ambiguous(format!("relayer HTTP error (broadcast unknown): {e}")),
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let body = resp.json::<serde_json::Value>().await.ok();
+            classify_relayer_http(status, body.as_ref())
+        }
+    }
+}
+
 pub async fn submit_batch_via_relayer(
     http: &reqwest::Client,
     relayer_url: &str,
@@ -238,27 +293,10 @@ pub async fn submit_batch_via_relayer(
     factory_address: &str,
     calldata: &str,
 ) -> Result<String, String> {
-    let resp = http
-        .post(relayer_url)
-        .json(&serde_json::json!({
-            "chainId": chain_id,
-            "to": factory_address,
-            "value": "0",
-            "data": calldata,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("relayer HTTP error: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("relayer rejected batch: HTTP {}", resp.status()));
+    match submit_batch_via_relayer_idempotent(http, relayer_url, chain_id, factory_address, calldata, Uuid::new_v4(), None).await {
+        RelayerOutcome::Submitted(h) => Ok(h),
+        RelayerOutcome::Rejected(e) | RelayerOutcome::Ambiguous(e) => Err(e),
     }
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("relayer JSON error: {e}"))?;
-    let tx_hash = val
-        .get("txHash")
-        .and_then(|v| v.as_str())
-        .ok_or("relayer response missing txHash")?;
-    parse_bytes32(tx_hash)?;
-    Ok(tx_hash.to_lowercase())
 }
 
 pub async fn run_sweeper_loop(
@@ -272,6 +310,8 @@ pub async fn run_sweeper_loop(
         .unwrap_or(60)
         .clamp(10, 3600);
     let relayer_url = std::env::var("RELAYER_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let relayer_auth = std::env::var("RELAYER_AUTH_TOKEN").ok().filter(|v| !v.trim().is_empty());
+    let chain_rpcs = crate::watcher::load_chain_rpcs();
     let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("sweeper http client");
 
     info!(interval_secs, relayer = relayer_url.is_some(), "SmartSweep batcher worker started");
@@ -284,18 +324,43 @@ pub async fn run_sweeper_loop(
                     let factory_hex = crate::create2::format_eip55(factory);
                     let tenants: Vec<Uuid> = db.list_tenant_ids().await.unwrap_or_default();
                     for tid in tenants {
+                        // Receipt poller: auto-confirm exact submitted tx; reverted unlocks.
+                        if let Some(rpc) = chain_rpcs.get(&chain_id) {
+                            for b in db.list_sweep_batches(tid, 100).await.unwrap_or_default() {
+                                if b.chain_id != chain_id as i64 { continue; }
+                                if b.status == "submission_unknown" {
+                                    warn!(batch_id = %b.id, "ALERT stuck submission_unknown batch needs operator resolution");
+                                }
+                                if b.status != "submitted" { continue; }
+                                if let Some(hash) = b.tx_hash.as_deref() {
+                                    let ev = ExactSweepEvidence { batch_status: b.status.clone(), stored_tx_hash: b.tx_hash.clone(), factory_address: b.factory_address.clone(), calldata: b.calldata.clone() };
+                                    match fetch_and_validate_exact_sweep(&http, &rpc.rpc_url, &ev, hash, rpc.confirmations).await {
+                                        Ok(h) => { let _ = db.mark_batch_confirmed(tid, b.id, &h).await; info!(batch_id=%b.id, tx_hash=%h, "sweep auto-confirmed from receipt"); }
+                                        Err(e) if e.contains("reverted") => { let _ = db.fail_reverted_batch(tid, b.id, Some(&e)).await; warn!(batch_id=%b.id, "sweep reverted; payments unlocked"); }
+                                        Err(_) => {}
+                                    }
+                                }
+                            }
+                        }
                         match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, tid, false).await {
                             Ok(Some(batch)) => {
                                 info!(batch_id = %batch.id, tenant = %tid, chain_id, items = batch.item_count, "queued SmartSweep batch");
                                 if let (Some(url), Some(calldata)) = (relayer_url.as_deref(), batch.calldata.as_deref()) {
-                                    match submit_batch_via_relayer(&http, url, chain_id, &factory_hex, calldata).await {
-                                        Ok(tx_hash) => {
-                                            let _ = db.mark_batch_submitted(tid, batch.id, &tx_hash).await;
-                                            info!(batch_id = %batch.id, %tx_hash, "relayer submitted sweepMany()");
-                                        }
-                                        Err(e) => {
-                                            warn!(batch_id = %batch.id, error = %e, "relayer submission failed; requeuing");
-                                            let _ = db.requeue_failed_batch(tid, batch.id, Some(&e)).await;
+                                    // Atomic claim: exactly one submitter wins.
+                                    if db.claim_batch_for_submission(tid, batch.id).await.unwrap_or(false) {
+                                        match submit_batch_via_relayer_idempotent(&http, url, chain_id, &factory_hex, calldata, batch.id, relayer_auth.as_deref()).await {
+                                            RelayerOutcome::Submitted(tx_hash) => {
+                                                let _ = db.mark_batch_submitted(tid, batch.id, &tx_hash).await;
+                                                info!(batch_id = %batch.id, %tx_hash, "relayer submitted sweepMany()");
+                                            }
+                                            RelayerOutcome::Rejected(e) => {
+                                                warn!(batch_id = %batch.id, error = %e, "relayer definite rejection; releasing claim");
+                                                let _ = db.release_batch_claim(tid, batch.id, Some(&e)).await;
+                                            }
+                                            RelayerOutcome::Ambiguous(e) => {
+                                                warn!(batch_id = %batch.id, error = %e, "ALERT submission_unknown; never requeue");
+                                                let _ = db.mark_submission_unknown(tid, batch.id, Some(&e)).await;
+                                            }
                                         }
                                     }
                                 }
@@ -527,6 +592,21 @@ mod tests {
         // reverted
         let reverted = serde_json::json!({"transactionHash":hash,"to":factory,"status":"0x0","blockNumber":"0x64"});
         assert!(validate_exact_sweep_confirmation(&ev,&hash,&tx,&reverted,110,12).is_err());
+    }
+
+
+    #[test]
+    fn test_ambiguous_relayer_outcome_never_requeues() {
+        // definite 4xx rejection is the only safe release
+        assert!(matches!(classify_relayer_http(400, None), RelayerOutcome::Rejected(_)));
+        assert!(matches!(classify_relayer_http(422, None), RelayerOutcome::Rejected(_)));
+        // 5xx / malformed success may have broadcast: ambiguous, never payable requeue
+        assert!(matches!(classify_relayer_http(500, None), RelayerOutcome::Ambiguous(_)));
+        assert!(matches!(classify_relayer_http(502, None), RelayerOutcome::Ambiguous(_)));
+        assert!(matches!(classify_relayer_http(200, Some(&serde_json::json!({}))), RelayerOutcome::Ambiguous(_)));
+        assert!(matches!(classify_relayer_http(200, Some(&serde_json::json!({"txHash":"0xzz"}))), RelayerOutcome::Ambiguous(_)));
+        let h = format!("0x{}", "ef".repeat(32));
+        assert_eq!(classify_relayer_http(200, Some(&serde_json::json!({"txHash":h}))), RelayerOutcome::Submitted(h));
     }
 
     #[test]
