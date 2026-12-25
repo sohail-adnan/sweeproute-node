@@ -220,6 +220,9 @@ pub fn encode_sweep_many_calldata(items: &[SweepBatchItem]) -> Result<String, St
     if items.len() > MAX_BATCH_SIZE {
         return Err(format!("batch exceeds MAX_BATCH_SIZE={MAX_BATCH_SIZE}"));
     }
+    if items.iter().any(|item| item.min_net_amount.is_zero()) {
+        return Err("min_net_amount must be > 0 for every sweep item".to_string());
+    }
     let call = bindings::sweepManyCall {
         items: items
             .iter()
@@ -275,9 +278,23 @@ pub fn compute_stablecoin_split(
         base_amount
     };
 
-    let plat_fee = flat.saturating_add((gross * u128::from(platform_bps)) / BPS_DENOMINATOR);
-    let op_fee = (gross * u128::from(operator_bps)) / BPS_DENOMINATOR;
-    let total_fees = plat_fee.saturating_add(op_fee);
+    // Checked ops only: gross * bps can overflow u128 for adversarial
+    // amounts (wrap in release / panic in debug on the money path).
+    let plat_fee = flat
+        .checked_add(
+            gross
+                .checked_mul(u128::from(platform_bps))
+                .ok_or_else(|| "platform fee overflow".to_string())?
+                / BPS_DENOMINATOR,
+        )
+        .ok_or_else(|| "platform fee overflow".to_string())?;
+    let op_fee = gross
+        .checked_mul(u128::from(operator_bps))
+        .ok_or_else(|| "operator fee overflow".to_string())?
+        / BPS_DENOMINATOR;
+    let total_fees = plat_fee
+        .checked_add(op_fee)
+        .ok_or_else(|| "total fee overflow".to_string())?;
 
     if gross == 0 || total_fees >= gross {
         Ok(SplitResult {
@@ -336,11 +353,11 @@ mod tests {
     fn golden_calldata_matches_solidity_byte_for_byte() {
         let item = SweepBatchItem {
             terms: golden_terms(),
-            min_net_amount: U256::ZERO,
+            min_net_amount: U256::from(48_500_000u64),
         };
         assert_eq!(
             encode_sweep_many_calldata(&[item]).unwrap(),
-            "0xde7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000000000000"
+            "0xde7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000002e40d20"
         );
     }
 
@@ -388,5 +405,22 @@ mod tests {
             derive_deposit_address(8453, &factory, &init_hash, &base_terms(oid_b));
         assert_ne!(salt_a, salt_b);
         assert_ne!(dep_a, dep_b);
+    }
+
+    #[test]
+    fn test_min_net_amount_positive() {
+        let mut item = SweepBatchItem {
+            terms: golden_terms(),
+            min_net_amount: U256::ZERO,
+        };
+        assert!(encode_sweep_many_calldata(&[item.clone()]).is_err());
+        item.min_net_amount = U256::from(1u64);
+        assert!(encode_sweep_many_calldata(&[item]).is_ok());
+    }
+
+    #[test]
+    fn fee_maths_overflow_is_error_not_wrap() {
+        assert!(compute_stablecoin_split(u128::MAX, 6, 0, 100, 200, false).is_err());
+        assert!(compute_stablecoin_split(u128::MAX, 18, 1_000_000, 100, 200, true).is_err());
     }
 }
