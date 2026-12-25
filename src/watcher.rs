@@ -223,7 +223,11 @@ pub fn compute_sync_window(
     if from_block > latest_block {
         return None;
     }
-    let to_block = latest_block.min(from_block.saturating_add(max_span.max(1)));
+    // Span must exceed the reorg overlap, otherwise to_block <= last_block
+    // and the persisted cursor regresses/stalls forever (e.g. a large
+    // confirmations/overlap env value with a small max span).
+    let effective_span = max_span.max(overlap.saturating_add(1)).max(1);
+    let to_block = latest_block.min(from_block.saturating_add(effective_span));
     Some((from_block, to_block))
 }
 
@@ -509,6 +513,11 @@ mod tests {
         assert_eq!(w_init, (3000, 3200));
         let w_override = compute_sync_window(0, 5000, 20, 2000, 200, Some(4200)).unwrap();
         assert_eq!(w_override, (4200, 4400));
+
+        // Span smaller than overlap must still advance past last_block.
+        let (f_stall, t_stall) = compute_sync_window(1000, 5000, 64, 2000, 10, None).unwrap();
+        assert_eq!(f_stall, 936);
+        assert!(t_stall > 1000, "cursor must advance, got to_block={t_stall}");
 
         // 2. Outage >200 blocks produces contiguous catch-up spans with zero skipped blocks.
         let (f0, t0) = compute_sync_window(1000, 1500, 20, 2000, 200, None).unwrap();
