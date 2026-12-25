@@ -128,6 +128,11 @@ confirmation is a defect, not the design.
 - **Ensures:** `C8.E2`: `confirmed` requires a real tx hash AND a successful
   on-chain receipt check; confirm-without-tx is impossible
   → `test_confirm_without_tx_rejected`
+- **Ensures:** `C8.E3`: only the exact submitted factory tx (stored hash,
+  factory recipient, exact calldata, successful receipt, enough
+  confirmations) can confirm a submitted batch, once; unrelated,
+  other-batch, wrong-factory, reused or queued-batch confirmation is
+  rejected → `test_confirm_only_exact_submitted_tx`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
   broadcast cannot corrupt accounting → `test_sweep_exactly_once`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity

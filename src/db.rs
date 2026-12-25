@@ -1167,8 +1167,9 @@ impl NodeDb {
 
     pub async fn mark_batch_submitted(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: &str) -> Result<bool, sqlx::Error> {
         let res = sqlx::query(
-            "UPDATE sweep_batches SET status = 'submitted', tx_hash = $3, updated_at = now()
-             WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
+            "UPDATE sweep_batches SET status = 'submitted', tx_hash = lower($3), updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
+               AND NOT EXISTS (SELECT 1 FROM sweep_batches o WHERE o.id <> $1 AND lower(o.tx_hash) = lower($3))",
         )
         .bind(batch_id)
         .bind(tenant_id)
@@ -1178,12 +1179,14 @@ impl NodeDb {
         Ok(res.rows_affected() > 0)
     }
 
-    pub async fn mark_batch_confirmed(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: Option<&str>) -> Result<bool, sqlx::Error> {
+    pub async fn mark_batch_confirmed(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: &str) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE sweep_batches
-             SET status = 'confirmed', tx_hash = COALESCE($3, tx_hash), confirmed_at = now(), updated_at = now()
-             WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
+             SET status = 'confirmed', confirmed_at = now(), updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status = 'submitted'
+               AND lower(tx_hash) = lower($3)
+               AND NOT EXISTS (SELECT 1 FROM sweep_batches o WHERE o.id <> $1 AND lower(o.tx_hash) = lower($3) AND o.status = 'confirmed')",
         )
         .bind(batch_id)
         .bind(tenant_id)

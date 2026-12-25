@@ -326,16 +326,16 @@ function renderSweeps(batches) {
         },
       }));
     }
-    if (b.status === "submitted") {
+    if (b.status === "submitted" && b.txHash) {
       actions.appendChild(el("button", {
         type: "button",
         class: "btn btn-primary btn-sm",
-        text: "Mark Confirmed",
+        text: "Verify & Confirm",
         onclick: async () => {
           try {
             await api(`/api/sweeps/${encodeURIComponent(b.id)}/confirmed`, {
               method: "POST",
-              body: JSON.stringify({}),
+              body: JSON.stringify({ txHash: b.txHash }),
             });
             msg.textContent = `Marked batch ${b.id} confirmed.`;
             await loadDashboard();

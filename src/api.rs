@@ -37,7 +37,7 @@ use crate::{
         MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, ZERO_ADDRESS,
     },
     db::NodeDb,
-    sweeper::{fetch_receipt_status, validate_chain_confirmation},
+    sweeper::{fetch_and_validate_exact_sweep, ExactSweepEvidence},
     webhooks::is_safe_webhook_url,
 };
 
@@ -906,15 +906,19 @@ async fn mark_sweep_confirmed(
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let receipt_status = fetch_receipt_status(&http, &rpc_cfg.rpc_url, tx_hash_raw)
+    let evidence = ExactSweepEvidence {
+        batch_status: batch.status.clone(),
+        stored_tx_hash: batch.tx_hash.clone(),
+        factory_address: batch.factory_address.clone(),
+        calldata: batch.calldata.clone(),
+    };
+    let verified_tx = fetch_and_validate_exact_sweep(&http, &rpc_cfg.rpc_url, &evidence, tx_hash_raw, rpc_cfg.confirmations)
         .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, e))?;
-    let verified_tx = validate_chain_confirmation(Some(tx_hash_raw), receipt_status.as_deref())
         .map_err(|e| err(StatusCode::CONFLICT, e))?;
 
     let ok = state
         .db
-        .mark_batch_confirmed(claims.tenant_id, batch_id, Some(&verified_tx))
+        .mark_batch_confirmed(claims.tenant_id, batch_id, &verified_tx)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if !ok {

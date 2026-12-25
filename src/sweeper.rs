@@ -132,24 +132,101 @@ pub fn validate_chain_confirmation(tx_hash: Option<&str>, receipt_status_hex: Op
     }
 }
 
-/// Queries an EVM JSON-RPC node for `eth_getTransactionReceipt` and verifies `status`.
-pub async fn fetch_receipt_status(http: &reqwest::Client, rpc_url: &str, tx_hash: &str) -> Result<Option<String>, String> {
-    let resp = http
-        .post(rpc_url)
-        .json(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "eth_getTransactionReceipt",
-            "params": [tx_hash]
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("receipt RPC error: {e}"))?;
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("receipt JSON error: {e}"))?;
-    if let Some(err) = val.get("error") {
-        return Err(format!("receipt RPC error: {err}"));
+
+#[derive(Debug, Clone)]
+pub struct ExactSweepEvidence {
+    pub batch_status: String,
+    pub stored_tx_hash: Option<String>,
+    pub factory_address: Option<String>,
+    pub calldata: Option<String>,
+}
+
+/// Production-path guard for P0-1: a batch may be confirmed only by the
+/// exact transaction that was submitted for it. Checks stored hash, state,
+/// factory recipient, exact calldata, receipt success and confirmations.
+pub fn validate_exact_sweep_confirmation(
+    evidence: &ExactSweepEvidence,
+    provided_tx_hash: &str,
+    tx: &serde_json::Value,
+    receipt: &serde_json::Value,
+    current_block: u64,
+    required_confirmations: u64,
+) -> Result<String, String> {
+    if evidence.batch_status != "submitted" {
+        return Err(format!("only submitted batches can be confirmed (status={})", evidence.batch_status));
     }
-    Ok(val.get("result").and_then(|r| r.get("status")).and_then(|s| s.as_str()).map(ToString::to_string))
+    let stored = evidence.stored_tx_hash.as_deref().map(str::trim).filter(|v| !v.is_empty())
+        .ok_or("batch has no stored submitted txHash")?;
+    parse_bytes32(stored)?;
+    parse_bytes32(provided_tx_hash)?;
+    if !stored.eq_ignore_ascii_case(provided_tx_hash.trim()) {
+        return Err("txHash does not match the exact submitted sweep transaction".to_string());
+    }
+    let factory = evidence.factory_address.as_deref().ok_or("batch has no factory address")?;
+    let calldata = evidence.calldata.as_deref().ok_or("batch has no stored calldata")?;
+    let tx_hash = tx.get("hash").and_then(|v| v.as_str()).ok_or("transaction hash missing")?;
+    if !tx_hash.eq_ignore_ascii_case(stored) {
+        return Err("fetched transaction hash mismatch".to_string());
+    }
+    let to = tx.get("to").and_then(|v| v.as_str()).ok_or("transaction recipient missing")?;
+    if !to.eq_ignore_ascii_case(factory) {
+        return Err("transaction recipient is not the batch factory".to_string());
+    }
+    let input = tx.get("input").and_then(|v| v.as_str()).ok_or("transaction calldata missing")?;
+    if !input.eq_ignore_ascii_case(calldata) {
+        return Err("transaction calldata does not match the exact submitted batch".to_string());
+    }
+    let receipt_hash = receipt.get("transactionHash").and_then(|v| v.as_str()).ok_or("receipt transaction hash missing")?;
+    if !receipt_hash.eq_ignore_ascii_case(stored) {
+        return Err("receipt transaction hash mismatch".to_string());
+    }
+    let receipt_to = receipt.get("to").and_then(|v| v.as_str()).ok_or("receipt recipient missing")?;
+    if !receipt_to.eq_ignore_ascii_case(factory) {
+        return Err("receipt recipient is not the batch factory".to_string());
+    }
+    match receipt.get("status").and_then(|v| v.as_str()) {
+        Some("0x1") | Some("0x01") => {}
+        Some("0x0") | Some("0x00") => return Err("on-chain transaction reverted (status 0x0)".to_string()),
+        _ => return Err("on-chain receipt missing or unconfirmed (expected status 0x1)".to_string()),
+    }
+    let block_hex = receipt.get("blockNumber").and_then(|v| v.as_str()).ok_or("receipt block number missing")?;
+    let block = u64::from_str_radix(block_hex.trim_start_matches("0x"), 16)
+        .map_err(|_| "invalid receipt block number".to_string())?;
+    let confs = current_block.saturating_sub(block).saturating_add(1);
+    if confs < required_confirmations.max(1) {
+        return Err(format!("sweep has {confs} confirmations, requires {}", required_confirmations.max(1)));
+    }
+    Ok(stored.to_lowercase())
+}
+
+async fn rpc_call(http: &reqwest::Client, rpc_url: &str, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+    let resp = http.post(rpc_url)
+        .json(&serde_json::json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+        .send().await.map_err(|e| format!("{method} RPC error: {e}"))?;
+    let val: serde_json::Value = resp.json().await.map_err(|e| format!("{method} JSON error: {e}"))?;
+    if let Some(err) = val.get("error") {
+        return Err(format!("{method} RPC error: {err}"));
+    }
+    Ok(val.get("result").cloned().unwrap_or(serde_json::Value::Null))
+}
+
+/// Fetches tx + receipt + head and applies `validate_exact_sweep_confirmation`.
+pub async fn fetch_and_validate_exact_sweep(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    evidence: &ExactSweepEvidence,
+    provided_tx_hash: &str,
+    required_confirmations: u64,
+) -> Result<String, String> {
+    let tx = rpc_call(http, rpc_url, "eth_getTransactionByHash", serde_json::json!([provided_tx_hash])).await?;
+    if tx.is_null() { return Err("submitted sweep transaction not found on chain".to_string()); }
+    let receipt = rpc_call(http, rpc_url, "eth_getTransactionReceipt", serde_json::json!([provided_tx_hash])).await?;
+    if receipt.is_null() { return Err("sweep receipt not yet available".to_string()); }
+    let head = rpc_call(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
+    let head_hex = head.as_str().ok_or("chain head missing")?;
+    let current_block = u64::from_str_radix(head_hex.trim_start_matches("0x"), 16)
+        .map_err(|_| "invalid chain head".to_string())?;
+    validate_exact_sweep_confirmation(evidence, provided_tx_hash, &tx, &receipt, current_block, required_confirmations)
 }
 
 /// Submits unsigned `sweepMany()` calldata to an external gas-only relayer service (`RELAYER_URL`).
@@ -416,6 +493,40 @@ mod tests {
         assert_eq!(guard.confirm(b1, Some(&tx), Some("0x1")).unwrap(), tx);
         assert!(guard.requeue_on_failure(b1, "late-requeue").is_err(), "confirmed batch cannot be requeued");
         assert!(guard.queue(b2, vec![p1]).is_err(), "confirmed payment stays locked");
+    }
+
+
+    #[test]
+    fn test_confirm_only_exact_submitted_tx() {
+        let hash = format!("0x{}", "ab".repeat(32));
+        let other = format!("0x{}", "cd".repeat(32));
+        let factory = "0x1000000000000000000000000000000000000001";
+        let calldata = "0xde7b46620000";
+        let ev = ExactSweepEvidence {
+            batch_status: "submitted".into(),
+            stored_tx_hash: Some(hash.clone()),
+            factory_address: Some(factory.into()),
+            calldata: Some(calldata.into()),
+        };
+        let tx = serde_json::json!({"hash":hash,"to":factory,"input":calldata});
+        let receipt = serde_json::json!({"transactionHash":hash,"to":factory,"status":"0x1","blockNumber":"0x64"});
+        assert_eq!(validate_exact_sweep_confirmation(&ev,&hash,&tx,&receipt,111,12).unwrap(), hash);
+        // unrelated / other-batch hash
+        assert!(validate_exact_sweep_confirmation(&ev,&other,&tx,&receipt,111,12).is_err());
+        // queued cannot jump to confirmed
+        let mut queued = ev.clone(); queued.batch_status = "queued".into();
+        assert!(validate_exact_sweep_confirmation(&queued,&hash,&tx,&receipt,111,12).is_err());
+        // wrong factory
+        let bad_tx = serde_json::json!({"hash":hash,"to":"0x2000000000000000000000000000000000000002","input":calldata});
+        assert!(validate_exact_sweep_confirmation(&ev,&hash,&bad_tx,&receipt,111,12).is_err());
+        // wrong calldata (other batch)
+        let bad_input = serde_json::json!({"hash":hash,"to":factory,"input":"0xde7b4662ffff"});
+        assert!(validate_exact_sweep_confirmation(&ev,&hash,&bad_input,&receipt,111,12).is_err());
+        // insufficient confirmations
+        assert!(validate_exact_sweep_confirmation(&ev,&hash,&tx,&receipt,105,12).is_err());
+        // reverted
+        let reverted = serde_json::json!({"transactionHash":hash,"to":factory,"status":"0x0","blockNumber":"0x64"});
+        assert!(validate_exact_sweep_confirmation(&ev,&hash,&tx,&reverted,110,12).is_err());
     }
 
     #[test]
