@@ -211,7 +211,8 @@ async fn issue_auth_pair(
 fn auth_response(status: StatusCode, mut body: Value, access: &str, refresh: &str) -> Response {
     if let Some(obj) = body.as_object_mut() {
         obj.insert("token".to_string(), json!(access));
-        obj.insert("refreshToken".to_string(), json!(refresh));
+        // Refresh token is cookie-only (HttpOnly): putting the long-lived
+        // token in JSON defeats httpOnly against XSS/log capture.
         obj.insert("expiresIn".to_string(), json!(ACCESS_TOKEN_TTL_SECS));
     }
     let mut resp = (status, Json(body)).into_response();
@@ -256,9 +257,9 @@ async fn refresh_session(
     headers: HeaderMap,
     body: Option<Json<RefreshReq>>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    check_rate_limit(&state, "auth:refresh")?;
     let presented = presented_refresh_token(&headers, &body)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
+    check_rate_limit(&state, &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]))?;
     let next_refresh = new_refresh_token();
     let outcome = state
         .db

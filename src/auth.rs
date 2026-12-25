@@ -227,6 +227,13 @@ mod tests {
         assert!(!rl.allow("login:1.2.3.4", 1003));
         assert!(rl.allow("login:5.6.7.8", 1003));
         assert!(rl.allow("login:1.2.3.4", 1060));
+        // Stale buckets are evicted instead of growing forever.
+        let mut rl2 = RateLimiter::new(60, 60);
+        for i in 0..10_001 {
+            assert!(rl2.allow(&format!("k{i}"), 1000));
+        }
+        assert!(rl2.allow("fresh", 1000 + 3600));
+        assert!(rl2.buckets.len() < 10_001, "stale buckets retained: {}", rl2.buckets.len());
     }
 
     #[test]
@@ -266,6 +273,11 @@ impl RateLimiter {
 
     pub fn allow(&mut self, key: &str, now_secs: u64) -> bool {
         let win = now_secs / self.window_secs;
+        // Keys are attacker-influenced (emails, token hashes): evict stale
+        // windows so the bucket map cannot grow without bound.
+        if self.buckets.len() > 10_000 {
+            self.buckets.retain(|_, (w, _)| *w >= win.saturating_sub(1));
+        }
         let entry = self.buckets.entry(key.to_string()).or_insert((win, 0));
         if entry.0 != win {
             *entry = (win, 0);

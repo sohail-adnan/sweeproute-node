@@ -162,12 +162,22 @@ def probe_auth_and_viewer_rbac(root_token):
     print("[PASS] probe_auth_and_viewer_rbac")
 
 
+def _refresh_cookie(headers):
+    # Refresh token is HttpOnly-cookie-only, never in the JSON body.
+    raw = "\n".join(v for k, v in headers.items() if k.lower() == "set-cookie")
+    for line in raw.splitlines():
+        if line.startswith("sr_refresh="):
+            assert "HttpOnly" in line, line
+            return line.split(";", 1)[0].split("=", 1)[1]
+    raise AssertionError(f"sr_refresh cookie missing: {raw!r}")
+
+
 def probe_refresh_rotation_replay_revokes_family():
     # Unknown refresh token: 401, revokes nothing (checked again below via a live family).
     assert req("POST", "/api/auth/refresh", {"refreshToken": "sr_refresh_" + "00" * 32})[0] == 401
-    st, _, ldata = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
-    assert st == 200 and ldata.get("token") and ldata.get("refreshToken"), (st, ldata)
-    access1, refresh1 = ldata["token"], ldata["refreshToken"]
+    st, hdrs, ldata = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
+    assert st == 200 and ldata.get("token") and "refreshToken" not in ldata, (st, ldata)
+    access1, refresh1 = ldata["token"], _refresh_cookie(hdrs)
     assert refresh1 != access1 and len(refresh1) >= 64, refresh1
     # Only the SHA-256 hash is stored, never the plaintext refresh token.
     digest = hashlib.sha256(refresh1.encode()).hexdigest()
@@ -176,9 +186,9 @@ def probe_refresh_rotation_replay_revokes_family():
     assert stored == "1" and plain == "0", (stored, plain)
     assert req("GET", "/api/overview", headers={"Authorization": f"Bearer {access1}"})[0] == 200
     # Normal rotation: single use, new pair, same family still usable.
-    st, _, rdata = req("POST", "/api/auth/refresh", {"refreshToken": refresh1})
-    assert st == 200 and rdata.get("token") and rdata.get("refreshToken"), (st, rdata)
-    access2, refresh2 = rdata["token"], rdata["refreshToken"]
+    st, hdrs, rdata = req("POST", "/api/auth/refresh", {"refreshToken": refresh1})
+    assert st == 200 and rdata.get("token") and "refreshToken" not in rdata, (st, rdata)
+    access2, refresh2 = rdata["token"], _refresh_cookie(hdrs)
     assert refresh2 != refresh1
     assert req("GET", "/api/overview", headers={"Authorization": f"Bearer {access2}"})[0] == 200
     # Replay of the rotated token revokes the whole family + writes an audit row.
@@ -189,11 +199,12 @@ def probe_refresh_rotation_replay_revokes_family():
     audits = psql("SELECT count(*) FROM audit_logs WHERE action = 'auth.refresh_replay_revoked';").stdout.strip()
     assert int(audits) >= 1, audits
     # A fresh login is a new family and works; logout revokes it.
-    st, _, l2 = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
-    assert st == 200 and l2.get("refreshToken"), (st, l2)
-    assert req("POST", "/api/auth/logout", {"refreshToken": l2["refreshToken"]},
+    st, hdrs, l2 = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
+    assert st == 200 and "refreshToken" not in l2, (st, l2)
+    refresh3 = _refresh_cookie(hdrs)
+    assert req("POST", "/api/auth/logout", {"refreshToken": refresh3},
                {"Authorization": f"Bearer {l2['token']}"})[0] == 200
-    assert req("POST", "/api/auth/refresh", {"refreshToken": l2["refreshToken"]})[0] == 401
+    assert req("POST", "/api/auth/refresh", {"refreshToken": refresh3})[0] == 401
     assert req("GET", "/api/overview", headers={"Authorization": f"Bearer {l2['token']}"})[0] == 401
     print("[PASS] probe_refresh_rotation_replay_revokes_family")
 
