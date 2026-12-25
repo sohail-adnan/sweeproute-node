@@ -1,0 +1,9 @@
+/target
+/data
+.env
+.env.*
+!.env.example
+dist/
+*.key
+*.log
+.DS_Store

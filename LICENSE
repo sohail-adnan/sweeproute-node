@@ -1,0 +1,16 @@
+SWEEPROUTE NODE — COMMERCIAL EULA PLACEHOLDER
+
+Copyright (c) 2026 SweepRoute. All rights reserved.
+
+Replace this placeholder with counsel-reviewed Proprietary Commercial EULA
+(or Elastic License 2.0 / ELv2) before public container distribution.
+
+Intended grant:
+- Limited, non-exclusive, revocable license to deploy and run the unmodified
+  container image as a self-hosted Merchant or Operator node.
+- No modification, derivative works, sublicensing, or bypassing fee/license
+  enforcement mechanisms.
+- Compliance responsibility (KYC/AML, sanctions screening, tax reporting) for
+  sub-merchants belongs solely to the self-hosted Operator / Merchant.
+- Note: On-chain SweepFactory.sol remains MIT-licensed and permissionless;
+  license termination never freezes already-deposited funds.
