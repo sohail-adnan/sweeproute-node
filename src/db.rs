@@ -1292,25 +1292,50 @@ impl NodeDb {
         Ok(row)
     }
 
+    /// Records a submission attempt before broadcast. Returns true only
+    /// for the FIRST attempt: a queued batch that already has
+    /// `submission_attempted_at` survived a crash/restart mid-submission,
+    /// so a later rejection cannot prove the first attempt never
+    /// broadcast and must not unlock payments.
     pub async fn record_batch_submission_attempt(
         &self,
         tenant_id: Uuid,
         batch_id: Uuid,
         idempotency_key: &str,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
+    ) -> Result<bool, sqlx::Error> {
+        let first = sqlx::query(
             "UPDATE sweep_batches
              SET idempotency_key = COALESCE(idempotency_key, $3),
-                 submission_attempted_at = COALESCE(submission_attempted_at, now()),
+                 submission_attempted_at = now(),
                  updated_at = now()
-             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
+             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
+               AND submission_attempted_at IS NULL",
         )
         .bind(batch_id)
         .bind(tenant_id)
         .bind(idempotency_key)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        if first.rows_affected() > 0 {
+            return Ok(true);
+        }
+        // Not first attempt only if the batch is still queued with a prior
+        // attempt recorded; otherwise it left the queued state and the
+        // caller must not broadcast at all.
+        let still_queued_attempted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sweep_batches
+                           WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
+                             AND submission_attempted_at IS NOT NULL)",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if still_queued_attempted {
+            Ok(false)
+        } else {
+            Err(sqlx::Error::RowNotFound)
+        }
     }
 
     pub async fn list_queued_batches_for_submission(&self, tenant_id: Uuid) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
