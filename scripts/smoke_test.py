@@ -218,9 +218,14 @@ def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
     st, _, t2 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
     assert st == 200 and t2["queued"] is False, (st, t2)
 
-    # Full lifecycle: submitted -> confirm-without-tx MUST be rejected (400) -> unverified confirm MUST fail closed (503/409)
+    # P0-1: queued -> confirmed MUST be rejected (409) before submission
+    assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": tx_hash}, auth)[0] == 409
+
+    # Full lifecycle: submitted -> confirm-without-tx MUST be rejected (400) -> wrong txHash (409) -> unverified confirm (503/409)
     assert req("POST", f"/api/sweeps/{bid}/submitted", {"txHash": tx_hash}, auth)[0] == 200
     assert req("POST", f"/api/sweeps/{bid}/confirmed", {}, auth)[0] == 400
+    wrong_tx = "0x" + "cd" * 32
+    assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": wrong_tx}, auth)[0] == 409
     assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": tx_hash}, auth)[0] in (409, 503)
     # Still locked — second trigger must NOT double-queue
     assert req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]["queued"] is False
