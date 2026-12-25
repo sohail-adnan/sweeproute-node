@@ -91,3 +91,74 @@
 - External Gas Station / relayer service (kept outside `sweeproute-node` to preserve zero signing keys inside the container).
 - Legal counsel review of `LICENSE` (Proprietary Commercial EULA draft) before public distribution.
 - Follow-on hardening/UX: rate limiting, image digest pinning, `httpOnly` cookie session option, secrets encryption at rest, checkout QR/wallet button/formatted decimals, and refunds/payouts.
+
+
+---
+
+## Owner Amendment 2026-12-25 (Sohail, via Muse re-audit) — binding
+
+This amendment is owner-approved contract text. It supersedes any earlier clause or
+"External Gate" that conflicts with it. Rules:
+
+1. **No weakening by omission.** A known blocker without a clause is a contract
+   defect. Every blocker below is now a clause. Moving a clause to External
+   Gates, deleting it, or rewording it to match current defective behaviour
+   requires explicit owner approval in the commit message.
+2. **OPEN clauses block Done.** Each clause below is marked `[OPEN]` until its
+   named test/probe exists, asserts the clause (not merely exists by name),
+   and passes in CI at the exact commit. Issue #1 cannot close while any
+   `[OPEN]` clause remains in this file.
+3. **Verifier honesty.** `scripts/verify_contracts.py` must count only real
+   tests (`#[test]` in Rust, `function test` in Solidity, named CI steps that
+   execute a probe), must fail on an `[OPEN]` clause whose test is missing,
+   and must number/map Failure/Rollback lines like every other clause.
+   Name-existence alone is not proof.
+4. **Contract before code.** For each clause: write/keep the clause first,
+   then the failing test, then the fix. Do not edit the clause to fit the fix.
+
+### Supersession
+Clause `C1.E2` (manual operator-controlled submission/confirmation as
+specified behaviour) is **superseded** by C8 below. Manual unverified
+confirmation is a defect, not the design.
+
+### C8. Sweep submission is automated and chain-verified `[OPEN]`
+- **Ensures:** `C8.E1`: a confirmed payment is submitted on-chain by a
+  gas-only relayer (cannot redirect funds) or equivalent automated path
+  → `test_sweep_submitted_by_relayer`
+- **Ensures:** `C8.E2`: `confirmed` requires a real tx hash AND a successful
+  on-chain receipt check; confirm-without-tx is impossible
+  → `test_confirm_without_tx_rejected`
+- **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
+  broadcast cannot corrupt accounting → `test_sweep_exactly_once`
+- **Forbidden:** batch marked confirmed/swept with zero on-chain activity
+  → `test_confirm_without_tx_rejected`
+- **Failure/Rollback:** `C8.F1`: failed/reverted sweep returns payments to a
+  retryable state with evidence → `test_failed_sweep_requeues_safely`
+
+### C9. Deposit address binds project; reorg safety `[OPEN]`
+- **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
+  derive the same deposit address → `test_salt_binds_project`
+- **Ensures:** `C9.E1`: a deposit removed by chain reorganisation is
+  reconciled on rescan and cannot stay `complete` forever
+  → `test_reorg_absence_reconciles`
+- **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`
+
+### C10. Auth hardening `[OPEN]`
+- **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
+  routes → `test_auth_rate_limit_enforced`
+- **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
+  code; TOTP and webhook secrets are encrypted at rest
+  → `test_totp_disable_requires_current_code`
+- **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
+  `localStorage` → `ci_session_storage_probe`
+
+### C11. Webhook and watcher safety `[OPEN]`
+- **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
+  to private/loopback/link-local/metadata addresses is refused at dispatch
+  → `test_webhook_dns_rebinding_refused`
+- **Ensures:** `C11.E2`: watcher queue cannot starve due payments behind
+  not-due ones → `test_watcher_no_starvation`
+- **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
+  → `test_min_net_amount_positive`
+- **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
+  alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
