@@ -1601,3 +1601,22 @@ impl NodeDb {
         Ok(res.rows_affected() > 0)
     }
 }
+
+
+#[cfg(test)]
+mod webhook_lease_tests {
+    use super::*;
+
+    #[test]
+    fn test_webhook_lease_sql_guards_stale_worker() {
+        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("lease_expires_at"));
+        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("lease_token = gen_random_uuid()"));
+        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("SKIP LOCKED"));
+        assert!(MARK_WEBHOOK_RESULT_SQL.contains("lease_token = $2"));
+        assert!(MARK_WEBHOOK_RESULT_SQL.contains("attempts = attempts + 1"));
+        assert!(MARK_WEBHOOK_RESULT_SQL.contains("status = 'pending'"));
+        assert!(RETRY_WEBHOOK_SQL.contains("w.status = 'failed'"));
+        assert!(RETRY_WEBHOOK_SQL.contains("attempts = 0"));
+        assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
+    }
+}

@@ -228,4 +228,43 @@ mod tests {
         let sig = build_signature_header("whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
         assert!(sig.starts_with("t=1700000000,v1="));
     }
+
+    #[test]
+    fn test_webhook_signature_verify_rejects_tamper_and_stale() {
+        let body = br#"{"event":"payment.complete","paymentId":"p1"}"#;
+        let sig = build_signature_header("whsec_test", 1_700_000_000, body);
+        assert!(verify_signature_header("whsec_test", &sig, body, 1_700_000_100, 300));
+        assert!(!verify_signature_header("whsec_test", &sig, br#"{"event":"payment.complete","paymentId":"p2"}"#, 1_700_000_100, 300));
+        assert!(!verify_signature_header("whsec_other", &sig, body, 1_700_000_100, 300));
+        assert!(!verify_signature_header("whsec_test", &sig, body, 1_700_000_000 + 301, 300));
+        assert!(!verify_signature_header("whsec_test", &sig, body, 1_700_000_000 - 301, 300));
+        assert!(!verify_signature_header("whsec_test", "garbage", body, 1_700_000_100, 300));
+    }
+
+    #[test]
+    fn test_webhook_envelope_event_id_is_stable() {
+        let id = uuid::Uuid::new_v4();
+        let payload = serde_json::json!({ "event": "sweep.confirmed", "batchId": "b1" });
+        let first = build_delivery_body(id, "sweep.confirmed", &payload);
+        let retry = build_delivery_body(id, "sweep.confirmed", &payload);
+        assert_eq!(first, retry, "retry of one logical event must send identical body/event id");
+        let parsed: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        assert_eq!(parsed["id"], id.to_string());
+        assert_eq!(parsed["eventId"], id.to_string());
+        assert_eq!(parsed["event"], "sweep.confirmed");
+        assert_eq!(parsed["batchId"], "b1");
+    }
+
+    #[test]
+    fn test_webhook_outcome_dead_letters_after_max_attempts() {
+        assert_eq!(classify_delivery_outcome(0, Some(500), false), DeliveryOutcome::Retry);
+        assert_eq!(classify_delivery_outcome(1, Some(200), false), DeliveryOutcome::Delivered);
+        assert_eq!(classify_delivery_outcome(0, None, false), DeliveryOutcome::Retry);
+        assert_eq!(
+            classify_delivery_outcome(MAX_WEBHOOK_ATTEMPTS - 1, Some(500), false),
+            DeliveryOutcome::DeadLetter
+        );
+        assert_eq!(classify_delivery_outcome(0, Some(400), true), DeliveryOutcome::DeadLetter);
+        assert!(next_retry_delay_secs(1) < next_retry_delay_secs(2));
+    }
 }
