@@ -219,7 +219,7 @@ confirmation is a defect, not the design.
   revokes nothing; logout revokes the caller's session family
   → `probe_refresh_rotation_replay_revokes_family`
 
-### C12. Health disclosure `[OPEN]`
+### C12. Health disclosure
 - **Ensures:** `C12.E1`: unauthenticated `GET /health` returns exactly
   `{"status":"ok"}` when healthy (minimal `{"status":"unavailable"}` with
   `503` when not) — no service, version, worker, database, cache, custody,

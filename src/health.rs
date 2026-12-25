@@ -6,6 +6,49 @@
 //! only, and supplied-but-invalid credentials are rejected rather than
 //! silently downgraded to the public body.
 
+use serde_json::{json, Value};
+
+/// What a health request is entitled to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HealthAccess {
+    /// No credentials supplied: minimal public body.
+    Public,
+    /// Valid session: component detail.
+    Detailed,
+    /// Credentials supplied but invalid: reject, never downgrade.
+    Reject,
+}
+
+pub fn health_access(has_credentials: bool, credentials_valid: bool) -> HealthAccess {
+    match (has_credentials, credentials_valid) {
+        (false, _) => HealthAccess::Public,
+        (true, true) => HealthAccess::Detailed,
+        (true, false) => HealthAccess::Reject,
+    }
+}
+
+/// The entire unauthenticated health body: status and nothing else.
+pub fn public_health_body(db_ok: bool) -> Value {
+    if db_ok {
+        json!({ "status": "ok" })
+    } else {
+        json!({ "status": "unavailable" })
+    }
+}
+
+/// Authenticated component detail. Still no service/version or URLs.
+pub fn detailed_health_body(db_ok: bool, valkey_ok: bool, chains: &[u64]) -> Value {
+    let mut chains: Vec<u64> = chains.to_vec();
+    chains.sort_unstable();
+    json!({
+        "status": if db_ok { "ok" } else { "unavailable" },
+        "postgres": db_ok,
+        "valkey": valkey_ok,
+        "custody": "none",
+        "chains": chains,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{detailed_health_body, health_access, public_health_body, HealthAccess};
