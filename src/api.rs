@@ -326,7 +326,10 @@ async fn login(
         let secret = resolve_totp_secret(&state, &user)?;
         let matched_step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret), code, user.last_totp_step)
             .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required"))?;
-        let _ = state.db.update_last_totp_step(user.id, matched_step).await;
+        // Atomic step claim: concurrent replay of the same code loses here.
+        if !state.db.update_last_totp_step(user.id, matched_step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
     }
 
     let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
@@ -377,7 +380,9 @@ async fn totp_setup(
         let existing = resolve_totp_secret(&state, &user)?;
         let step = verify_totp_disable(true, secrecy::ExposeSecret::expose_secret(&existing), body.current_code.as_deref(), user.last_totp_step)
             .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "current valid 6-digit TOTP code required to replace enabled 2FA"))?;
-        let _ = state.db.update_last_totp_step(user.id, step).await;
+        if !state.db.update_last_totp_step(user.id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
     }
     let secret_hex = random_hex(20);
     let base32 = encode_base32_nopad(&hex::decode(&secret_hex).unwrap());
@@ -419,7 +424,9 @@ async fn totp_verify(
     let secret_hex = resolve_totp_secret(&state, &user)?;
     let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret_hex), &body.code, user.last_totp_step)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
-    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
     let fingerprint = crate::secrets::fingerprint_of(secrecy::ExposeSecret::expose_secret(&secret_hex));
     state.db.save_totp_secret_ref(claims.user_id, Some((&reference, &fingerprint)), true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.enabled", json!({})).await;
@@ -452,7 +459,9 @@ async fn totp_disable(
     let secret_hex = resolve_totp_secret(&state, &user)?;
     let step = verify_totp_disable(user.totp_enabled, secrecy::ExposeSecret::expose_secret(&secret_hex), Some(&body.code), user.last_totp_step)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required to disable 2FA"))?;
-    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
     state.db.save_totp_secret_ref(claims.user_id, None, false).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if let Ok(parsed) = SecretRef::parse(&reference) {
         let _ = state.secrets.delete(&parsed);

@@ -410,13 +410,16 @@ impl NodeDb {
         Ok(())
     }
 
-    pub async fn update_last_totp_step(&self, user_id: Uuid, step: i64) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2")
+    /// Atomically claims a TOTP step. Returns false when the step was
+    /// already claimed (concurrent replay): exactly one caller wins.
+    /// Callers must reject on false, not ignore it.
+    pub async fn update_last_totp_step(&self, user_id: Uuid, step: i64) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2")
             .bind(user_id)
             .bind(step)
             .execute(&self.pool)
             .await?;
-        Ok(())
+        Ok(res.rows_affected() > 0)
     }
 
     pub async fn get_tenant(&self, tenant_id: Uuid) -> Result<Option<TenantRecord>, sqlx::Error> {

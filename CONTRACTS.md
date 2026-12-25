@@ -53,7 +53,7 @@
   - `C4.R3`: Configuring TOTP 2FA requires current password verification → `probe_totp_password_check_and_replay_rejection`
 - **Ensures:**
   - `C4.E1`: RFC 6238 SHA-1 TOTP code generation matches the standard test vector → `rfc6238_totp_sha1_vector`
-  - `C4.E2`: Reusing a previously accepted 30-second TOTP step is rejected both in unit tests and on live login → `totp_replay_is_rejected`, `probe_totp_password_check_and_replay_rejection`
+  - `C4.E2`: Reusing a previously accepted 30-second TOTP step is rejected both in unit tests and on live login; the step claim is atomic in the database so concurrent presentation of the same code succeeds exactly once → `totp_replay_is_rejected`, `probe_totp_password_check_and_replay_rejection`
   - `C4.E3`: `GET /api/sweeps` and `POST /api/sweeps/{id}/*` enforce strict `tenant_id` scoping (cross-tenant access returns `404` / filtered list) → `probe_tenant_isolation_on_sweeps`
 
 ---
@@ -197,7 +197,7 @@ confirmation is a defect, not the design.
   - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing remains in node or the shared crate, and `tiny-keccak` is not a dependency → `ci_no_hand_rolled_evm`
 
 ### C13. No credential values in the database; secret references only
-- **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0004_secret_refs.sql`
+- **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0007_secret_refs.sql`
 - **Ensures:**
   - `C13.E1`: TOTP and webhook secrets are written only to the file secret provider (owner-only `0600` files in a `0700` directory, values held as `secrecy::SecretString`); the database stores only a `secret://file/<name>` reference plus a SHA-256 fingerprint, never the value or a sealed copy → `secret_ref_file_provider_roundtrip_owner_only`, `db_stores_secret_ref_and_fingerprint_only`
   - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`

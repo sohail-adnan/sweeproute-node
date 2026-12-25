@@ -103,10 +103,15 @@ impl FileSecretProvider {
     pub fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
         let reference = SecretRef::for_name(name)?;
         let path = self.path_for(&reference);
-        let tmp = self.dir.join(format!(".{name}.tmp-{}", std::process::id()));
+        // Unpredictable tmp name + create_new: a pre-planted symlink or a
+        // concurrent put() for the same name must never be followed or
+        // truncated (predictable .tmp-<pid> + truncate did both).
+        let tmp = self
+            .dir
+            .join(format!(".{name}.tmp-{}", crate::auth::random_hex(8)));
         {
             let mut opts = fs::OpenOptions::new();
-            opts.write(true).create(true).truncate(true);
+            opts.write(true).create_new(true);
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
@@ -125,8 +130,10 @@ impl FileSecretProvider {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
         }
-        fs::rename(&tmp, &path)
-            .map_err(|e| format!("cannot store secret {}: {e}", reference.as_str()))?;
+        if let Err(e) = fs::rename(&tmp, &path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("cannot store secret {}: {e}", reference.as_str()));
+        }
         Ok((reference, fingerprint_of(value.expose_secret())))
     }
 
@@ -237,7 +244,7 @@ mod tests {
         // The migration adds reference+fingerprint columns with a format
         // check, and no code path writes a secret value column any more:
         // new TOTP/webhook writes bind only the reference and fingerprint.
-        let migration = include_str!("../migrations/0004_secret_refs.sql");
+        let migration = include_str!("../migrations/0007_secret_refs.sql");
         assert!(migration.contains("totp_secret_ref"));
         assert!(migration.contains("totp_secret_fingerprint"));
         assert!(migration.contains("webhook_secret_ref"));
