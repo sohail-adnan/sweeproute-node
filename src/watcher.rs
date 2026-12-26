@@ -563,6 +563,7 @@ fn rotate_watched_addresses<T: Clone>(
     (rotated, (cursor % len + chunk_size.min(len)) % len)
 }
 
+#[cfg(test)]
 /// First `chunk_size` addresses of the fair rotation starting at `cursor`
 /// (wraps around; never starves later chunks across cycles).
 fn rotate_watched_fair<T: Clone>(items: &[T], cursor: usize, chunk_size: usize) -> Vec<T> {
