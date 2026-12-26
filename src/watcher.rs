@@ -257,20 +257,18 @@ pub fn compute_sync_window(
     max_span: u64,
     start_block_override: Option<u64>,
 ) -> Option<(u64, u64)> {
+    let span = max_span.max(1);
+    let effective_overlap = overlap.min(span.saturating_sub(1));
     let from_block = if last_block == 0 {
         start_block_override
             .unwrap_or_else(|| latest_block.saturating_sub(initial_lookback.max(overlap.max(5))))
     } else {
-        last_block.saturating_sub(overlap)
+        last_block.saturating_sub(effective_overlap)
     };
     if from_block > latest_block {
         return None;
     }
-    // Span must exceed the reorg overlap, otherwise to_block <= last_block
-    // and the persisted cursor regresses/stalls forever (e.g. a large
-    // confirmations/overlap env value with a small max span).
-    let effective_span = max_span.max(overlap.saturating_add(1)).max(1);
-    let to_block = latest_block.min(from_block.saturating_add(effective_span));
+    let to_block = latest_block.min(from_block.saturating_add(span));
     Some((from_block, to_block))
 }
 
@@ -295,15 +293,40 @@ pub async fn fetch_logs_chunks_isolated(
         }]);
         match rpc_call(http, rpc_url, "eth_getLogs", filter).await {
             Ok(logs) => {
-                let mut parsed = Vec::new();
-                if let Some(arr) = logs.as_array() {
-                    for raw in arr {
-                        if let Some(tx) = parse_transfer_log(raw) {
-                            parsed.push(tx);
-                        }
+                let Some(arr) = logs.as_array() else {
+                    errors.push(format!(
+                        "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): result is not an array",
+                        selected_owned.len()
+                    ));
+                    continue;
+                };
+                let mut parsed = Vec::with_capacity(arr.len());
+                let mut malformed = false;
+                for raw in arr {
+                    let is_transfer = raw
+                        .get("topics")
+                        .and_then(Value::as_array)
+                        .and_then(|topics| topics.first())
+                        .and_then(Value::as_str)
+                        .is_none_or(|topic| topic.eq_ignore_ascii_case(ERC20_TRANSFER_TOPIC));
+                    if !is_transfer {
+                        continue;
+                    }
+                    if let Some(tx) = parse_transfer_log(raw) {
+                        parsed.push(tx);
+                    } else {
+                        malformed = true;
+                        break;
                     }
                 }
-                ok_chunks.push((selected_owned, parsed));
+                if malformed {
+                    errors.push(format!(
+                        "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): malformed transfer log",
+                        selected_owned.len()
+                    ));
+                } else {
+                    ok_chunks.push((selected_owned, parsed));
+                }
             }
             Err(e) => {
                 errors.push(format!(
@@ -367,16 +390,8 @@ async fn sync_chain_once(
     let overlap = cfg.confirmations.max(20);
 
     let addrs = load_all_watched_addresses(db, cfg.chain_id as i64).await?;
-    let addr_refs: Vec<String> = if addrs.is_empty() {
-        Vec::new()
-    } else {
-        let len = addrs.len();
-        let rot: Vec<String> = (0..len)
-            .map(|i| addrs[(*cursor + i) % len].clone())
-            .collect();
-        *cursor = (*cursor + LOG_ADDR_CHUNK_SIZE.min(len)) % len;
-        rot
-    };
+    let (addr_refs, next_cursor) = rotate_watched_addresses(&addrs, *cursor, LOG_ADDR_CHUNK_SIZE);
+    *cursor = next_cursor;
 
     let mut next_from_override: Option<u64> = None;
     for _ in 0..MAX_CATCHUP_SPANS {
@@ -532,15 +547,20 @@ pub fn find_absent_events_in_window(
         .collect()
 }
 
-/// Round-robin slice helper ensuring due watched addresses never starve behind not-due ones.
-#[cfg(test)]
-pub fn rotate_watched_fair<T: Copy>(items: &[T], cursor: usize, batch_size: usize) -> Vec<T> {
-    if items.is_empty() || batch_size == 0 {
-        return Vec::new();
+/// Rotates the full watch list while advancing the next cycle's starting chunk.
+fn rotate_watched_addresses<T: Clone>(
+    items: &[T],
+    cursor: usize,
+    chunk_size: usize,
+) -> (Vec<T>, usize) {
+    if items.is_empty() {
+        return (Vec::new(), 0);
     }
     let len = items.len();
-    let take = batch_size.min(len);
-    (0..take).map(|i| items[(cursor + i) % len]).collect()
+    let rotated = (0..len)
+        .map(|i| items[(cursor % len + i) % len].clone())
+        .collect();
+    (rotated, (cursor % len + chunk_size.min(len)) % len)
 }
 
 #[cfg(test)]
@@ -610,11 +630,12 @@ mod tests {
 
         // Span smaller than overlap must still advance past last_block.
         let (f_stall, t_stall) = compute_sync_window(1000, 5000, 64, 2000, 10, None).unwrap();
-        assert_eq!(f_stall, 936);
+        assert_eq!(f_stall, 991);
         assert!(
             t_stall > 1000,
             "cursor must advance, got to_block={t_stall}"
         );
+        assert_eq!(t_stall - f_stall, 10, "configured span is a hard bound");
 
         // 2. Outage >200 blocks produces contiguous catch-up spans with zero skipped blocks.
         let (f0, t0) = compute_sync_window(1000, 1500, 20, 2000, 200, None).unwrap();
@@ -623,28 +644,28 @@ mod tests {
 
         // 3. >5000 addresses rotate cleanly with zero truncation.
         let all_5200: Vec<usize> = (0..5200).collect();
-        let mut seen = std::collections::HashSet::new();
-        let mut cursor = 0;
-        while seen.len() < all_5200.len() {
-            for x in rotate_watched_fair(&all_5200, cursor, 100) {
-                seen.insert(x);
-            }
-            cursor = (cursor + 100) % all_5200.len();
-        }
-        assert_eq!(seen.len(), 5200);
+        let (rotated, cursor) = rotate_watched_addresses(&all_5200, 0, 100);
+        assert_eq!(rotated.len(), 5200);
+        assert_eq!(rotated, all_5200);
+        assert_eq!(cursor, 100);
+        let (rotated, next_cursor) = rotate_watched_addresses(&all_5200, cursor, 100);
+        assert_eq!(rotated[0], 100);
+        assert_eq!(rotated[100], 200);
+        assert_eq!(rotated[5199], 99);
+        assert_eq!(next_cursor, 200);
 
-        // 4. Live mock RPC: failing chunk 0 is isolated; healthy chunk 1 still returns its log AND error blocks cursor.
+        // 4. Live mock RPC: chunk failures are isolated; malformed responses are not treated as empty logs.
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let healthy_addr = "0x2222222222222222222222222222222222222222";
         tokio::spawn(async move {
-            for step in 0..2 {
+            for step in 0..4 {
                 let (mut sock, _) = listener.accept().await.unwrap();
                 let mut buf = [0u8; 8192];
                 let _ = sock.read(&mut buf).await.unwrap();
                 let body = if step == 0 {
                     json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32000, "message": "poison chunk" } }).to_string()
-                } else {
+                } else if step == 1 {
                     json!({
                         "jsonrpc": "2.0",
                         "id": 1,
@@ -662,6 +683,15 @@ mod tests {
                             "removed": false
                         }]
                     }).to_string()
+                } else if step == 2 {
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": null }).to_string()
+                } else {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": [{ "topics": [ERC20_TRANSFER_TOPIC] }]
+                    })
+                    .to_string()
                 };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -693,5 +723,20 @@ mod tests {
         assert_eq!(ok_chunks[0].1.len(), 1);
         assert_eq!(ok_chunks[0].1[0].amount, 50_000_000);
         assert_eq!(ok_chunks[0].1[0].to_address.to_lowercase(), healthy_addr);
+
+        for expected_error in ["not an array", "malformed transfer log"] {
+            let (ok_chunks, errs) = fetch_logs_chunks_isolated(
+                &http,
+                &format!("http://{addr}"),
+                250,
+                300,
+                &addrs[..1],
+                1,
+            )
+            .await;
+            assert!(ok_chunks.is_empty());
+            assert_eq!(errs.len(), 1);
+            assert!(errs[0].contains(expected_error));
+        }
     }
 }
