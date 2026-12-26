@@ -47,7 +47,7 @@ pub(super) async fn public_checkout(
 }
 
 #[derive(Deserialize)]
-struct QrQuery {
+pub(crate) struct QrQuery {
     #[serde(default)]
     mode: Option<String>,
 }

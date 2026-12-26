@@ -120,6 +120,7 @@ pub fn validate_qr_chain_token(payment: &PaymentRecord, allowed_token: &str) -> 
     Ok(())
 }
 
+#[cfg(test)]
 fn validate_default_qr_chain_token(payment: &PaymentRecord) -> Result<(), String> {
     if payment.chain_id <= 0 {
         return Err("invalid payment chain id".to_string());
@@ -163,7 +164,8 @@ fn render_payload(payload: &str) -> Result<String, (QrRenderError, String)> {
 }
 
 /// Renders an SVG QR code for a payable checkout invoice (default: EIP-681 Pay URI).
-pub fn render_checkout_qr_svg(
+#[cfg(test)]
+fn render_checkout_qr_svg(
     payment: &PaymentRecord,
     mode: QrMode,
     now: OffsetDateTime,
