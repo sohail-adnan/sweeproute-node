@@ -13,13 +13,13 @@ mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
-use api::{build_router, NodeState};
+use api::{NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS, build_router};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
-use integrity::{load_init_code_hash_strict, verify_chain_factory_on_rpc, ChainIntegrityStatus};
+use integrity::{ChainIntegrityStatus, load_init_code_hash_strict, verify_chain_factory_on_rpc};
 use sweeproute_core::constants::{BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT};
-use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+use sweeproute_core::evm::{ZERO_ADDRESS, format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -94,7 +94,10 @@ async fn main() {
             );
         }
     }
-    assert!(!factories.is_empty(), "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
+    assert!(
+        !factories.is_empty(),
+        "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)"
+    );
 
     let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
@@ -213,6 +216,12 @@ async fn main() {
         ),
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),
+        )),
+        sensitive_auth_rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+            sweeproute_core::ratelimit::RateLimiter::new(
+                SENSITIVE_AUTH_MAX_ATTEMPTS,
+                SENSITIVE_AUTH_WINDOW_SECS,
+            ),
         )),
     });
 

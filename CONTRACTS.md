@@ -149,9 +149,12 @@ confirmation is a defect, not the design.
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 
 ### C10. Auth hardening
-- **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
-  routes → `test_auth_rate_limit_enforced`,
-  `c10_auth_route_rate_limits_are_enforced_over_http`
+- **Ensures:** `C10.E1`: login and TOTP endpoints allow at most five attempts
+  per normalized account/user per 60 seconds; setup and API-key routes remain
+  rate-limited → `test_auth_rate_limit_enforced`,
+  `c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute`,
+  `c10_auth_route_rate_limits_are_enforced_over_http`,
+  `probe_login_rate_limit`
 - **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +

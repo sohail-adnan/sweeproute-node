@@ -10,23 +10,23 @@ use std::{
 };
 
 use axum::{
+    Json, Router,
     extract::{Path, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
-    Json, Router,
 };
 use rust_embed::Embed;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sweeproute_core::constants::{
-    pinned_token_for_chain, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
+    MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, pinned_token_for_chain,
 };
 use sweeproute_core::evm::{
-    derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
-    parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
+    Address, Bytes32, DepositTerms, ZERO_ADDRESS, derive_deposit_address, derive_invoice_order_id,
+    format_bytes32, format_eip55, parse_address, parse_bytes32,
 };
-use sweeproute_core::fees::{quote_split, SplitRequest};
+use sweeproute_core::fees::{SplitRequest, quote_split};
 use sweeproute_core::ratelimit::RateLimiter;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -36,17 +36,20 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     auth::{
-        can_create_invoices, can_manage_projects, hash_password, issue_session_token, random_hex,
-        sha256_hex, totp_enrollment, verify_password, verify_session_token, verify_totp_disable,
-        verify_totp_hex_step, SessionClaims,
+        SessionClaims, can_create_invoices, can_manage_projects, hash_password,
+        issue_session_token, random_hex, sha256_hex, totp_enrollment, verify_password,
+        verify_session_token, verify_totp_disable, verify_totp_hex_step,
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},
     escrow::fetch_pending_escrow,
-    health::{detailed_health_body, health_access, public_health_body, HealthAccess},
+    health::{HealthAccess, detailed_health_body, health_access, public_health_body},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
+
+pub const SENSITIVE_AUTH_MAX_ATTEMPTS: usize = 5;
+pub const SENSITIVE_AUTH_WINDOW_SECS: u64 = 60;
 
 #[derive(Embed)]
 #[folder = "web/"]
@@ -67,6 +70,7 @@ pub struct NodeState {
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
+    pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -146,14 +150,25 @@ fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) 
 }
 
 fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.rate_limiter, key)
+}
+
+fn check_sensitive_auth_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.sensitive_auth_rate_limiter, key)
+}
+
+fn check_rate_limit_with(
+    limiter: &Arc<std::sync::Mutex<RateLimiter>>,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let ok = state
-        .rate_limiter
-        .lock()
-        .is_ok_and(|mut rl| rl.allow(key, now));
+    let ok = limiter.lock().is_ok_and(|mut rl| rl.allow(key, now));
     if !ok {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
     }
@@ -177,7 +192,7 @@ fn check_totp_rate_limit(
         })?;
     let claims = verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    check_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
+    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
 }
 
 /// Access tokens are short-lived; the rotating refresh token (issue #30)
@@ -439,6 +454,19 @@ fn resolve_secret_ref(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
+fn delete_totp_secret_best_effort(state: &NodeState, raw: &str) {
+    match SecretRef::parse(raw) {
+        Ok(reference) => {
+            if let Err(error) = state.secrets.delete(&reference) {
+                tracing::warn!(error = %error, "failed to delete superseded TOTP secret");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup")
+        }
+    }
+}
+
 fn resolve_chain_token(
     state: &NodeState,
     chain_id: u64,
@@ -651,7 +679,7 @@ async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    check_rate_limit(
+    check_sensitive_auth_rate_limit(
         &state,
         &format!("auth:login:{}", body.email.trim().to_lowercase()),
     )?;
@@ -770,9 +798,7 @@ async fn totp_setup(
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         if let Some(old_pending) = user.totp_pending_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_pending) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_totp_secret_best_effort(&state, old_pending);
         }
         return Ok(Json(json!({
             "base32Secret": base32, "otpauthUri": otpauth,
@@ -841,9 +867,7 @@ async fn totp_verify(
             ));
         }
         if let Some(old_ref) = user.totp_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_ref) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_totp_secret_best_effort(&state, old_ref);
         }
         state
             .db
@@ -949,8 +973,9 @@ async fn totp_disable(
         .save_totp_secret_ref(claims.user_id, None, false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Ok(parsed) = SecretRef::parse(&reference) {
-        let _ = state.secrets.delete(&parsed);
+    delete_totp_secret_best_effort(&state, &reference);
+    if let Some(pending_ref) = user.totp_pending_secret_ref.as_deref() {
+        delete_totp_secret_best_effort(&state, pending_ref);
     }
     state
         .db
