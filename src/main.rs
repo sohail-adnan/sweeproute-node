@@ -1,7 +1,6 @@
 mod api;
 mod auth;
 mod cloud;
-mod create2;
 mod db;
 mod sweeper;
 mod watcher;
@@ -12,7 +11,7 @@ use std::{collections::HashMap, env, sync::Arc};
 use api::{build_router, load_init_code_hash, NodeState};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
-use create2::{parse_address, ZERO_ADDRESS};
+use sweeproute_evm::{parse_address, EvmAddress};
 use db::NodeDb;
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -57,7 +56,7 @@ async fn main() {
     ] {
         if let Some(raw) = env_non_empty(var) {
             let addr = parse_address(&raw).expect("invalid factory address format");
-            if addr != ZERO_ADDRESS {
+            if addr != EvmAddress::ZERO {
                 factories.insert(chain_id, addr);
             }
         } else if allow_dev && chain_id == 84532 {

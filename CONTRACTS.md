@@ -17,7 +17,7 @@
 ---
 
 ## C2. CREATE2 Full-Terms Salt, Token Allowlist & Non-Seizing Invoices
-- **Path:** `src/create2.rs`, `src/api.rs` (`create_payment_inner`)
+- **Path:** `crates/sweeproute-evm/src/lib.rs`, `src/api.rs` (`create_payment_inner`)
 - **Requires:**
   - `C2.R1`: Only server-pinned v1 tokens (Base USDC `6` dec, BSC Binance-Peg USDT `18` dec, env-configured BSC Testnet USDT) are permitted → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.R2`: Invoice creation rejects amounts where `total_fees >= gross_amount` (`sweepable == false`) → `small_deposit_is_never_seized`, `probe_api_key_invoice_and_non_seizing`
@@ -187,3 +187,11 @@ confirmation is a defect, not the design.
 - Gates are machine-enforced in CI (formatting, Clippy, cargo deny/audit,
   quality ratchet, contract checker). A red gate blocks Done; claimed fixed
   is not fixed.
+
+### C12. Shared Alloy EVM crate replaces hand-rolled CREATE2/EIP-55/ABI
+- **Path:** `crates/sweeproute-evm/`, `src/sweeper.rs`, `src/api.rs`
+- **Ensures:**
+  - `C12.E1`: CREATE2 salt and deposit address from the shared Alloy crate match the pre-migration golden vectors byte-for-byte → `alloy_create2_golden_vector_identical`
+  - `C12.E2`: `sweepMany()` calldata from `sol!` bindings matches the pre-migration golden calldata byte-for-byte, selector included, and encoding refuses any item with `min_net_amount == 0` (C11.E3 at the shared-crate boundary) → `alloy_sweep_many_calldata_golden_identical`
+  - `C12.E3`: mixed-case addresses with a bad EIP-55 checksum and malformed addresses/bytes32 are rejected; valid checksummed, all-lower and all-upper addresses parse → `alloy_address_checksum_validation`
+  - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing remains in node or the shared crate, and `tiny-keccak` is not a dependency → `ci_no_hand_rolled_evm`

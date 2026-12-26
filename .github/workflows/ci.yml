@@ -57,10 +57,20 @@ jobs:
           fi
           grep -q "0002_stage4.sql" README.md
           grep -q "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" .env.example
-          grep -q "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" src/create2.rs
+          grep -q "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" crates/sweeproute-evm/src/lib.rs
+
+      - name: ci_no_hand_rolled_evm
+        run: |
+          if grep -rnE "tiny[-_]keccak|fn push_addr|fn push_u64|fn push_u128|0xff;|c2\[0\]" Cargo.toml crates/ src/; then
+            echo "FAIL: hand-rolled keccak/CREATE2/ABI code found; use the shared Alloy crate"
+            exit 1
+          fi
+          grep -q "alloy-primitives" crates/sweeproute-evm/Cargo.toml
+          grep -q "alloy-sol-types" crates/sweeproute-evm/Cargo.toml
+          echo "OK: EVM derivation/encoding only via shared Alloy crate"
 
       - name: ci_cargo_test
-        run: cargo test
+        run: cargo test --workspace
 
       - name: Build hardened Docker image
         run: docker build -t sweeproute-node:test .
