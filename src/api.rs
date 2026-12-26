@@ -1578,6 +1578,20 @@ async fn public_checkout(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+    let remaining_amount =
+        crate::qr::compute_remaining_amount(&payment.expected_amount, &payment.received_amount);
+    let mut payment = serde_json::to_value(payment)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(fields) = payment.as_object_mut() else {
+        return Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid checkout response",
+        ));
+    };
+    fields.insert(
+        "remainingAmount".to_string(),
+        json!(remaining_amount.to_string()),
+    );
     Ok(Json(json!({ "payment": payment })))
 }
 
