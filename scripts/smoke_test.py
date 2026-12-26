@@ -168,7 +168,7 @@ def probe_health_minimal_unauthenticated(root_token):
     # Authenticated session gets component detail, still no version/service.
     st, _, data = req("GET", "/health", headers={"Authorization": f"Bearer {root_token}"})
     assert st == 200 and data["status"] == "ok", (st, data)
-    assert data["postgres"] is True and data["valkey"] is True, data
+    assert data["postgres"] is True and "valkey" not in data, data  # C26.E2
     assert isinstance(data["chains"], list), data
     assert "service" not in data and "version" not in data, data
     # Internal cloud endpoint URLs require authentication.
@@ -269,10 +269,22 @@ def probe_api_key_invoice_and_non_seizing(api_key):
         "chainId": 84532, "orderId": "tiny-1", "baseAmount": "500000"
     }, {"X-API-Key": api_key})[0] == 400
     st, _, idata = req("POST", "/api/v1/invoices", {
-        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "50000000"
+        "chainId": 84532, "orderId": " inv-1001 ", "baseAmount": "50000000",
+        "expiresMinutes": 60, "feePayerMode": "customer_pays",
+        "flatFeeUsdMicros": 0, "platformFeeBps": 0, "operatorFeeBps": 0,
     }, {"X-API-Key": api_key})
     assert st == 201 and idata["payment"]["depositAddress"].startswith("0x"), (st, idata)
     pid = idata["payment"]["id"]
+    assert idata["payment"]["orderId"] == "inv-1001", idata["payment"]
+    assert idata["payment"]["feePayerMode"] == "merchant_absorbs", idata["payment"]
+    assert int(idata["payment"]["platformFee"]) > 0, idata["payment"]
+    assert int(idata["payment"]["operatorFee"]) > 0, idata["payment"]
+    ttl = psql(
+        f"SELECT floor(extract(epoch FROM (expires_at-created_at)))::int "
+        f"FROM payments WHERE id='{pid}';"
+    )
+    assert ttl.returncode == 0, ttl.stderr
+    assert 3590 <= int(ttl.stdout.strip()) <= 3600, ttl.stdout
     qst, qhdrs, qbody = req("GET", f"/api/checkout/{pid}/qr.svg")
     qct = qhdrs.get("content-type", qhdrs.get("Content-Type", ""))
     qcc = qhdrs.get("cache-control", qhdrs.get("Cache-Control", ""))
@@ -526,6 +538,24 @@ def probe_escrow_claim_dashboard_and_calldata(root_token):
     print("[PASS] probe_escrow_claim_dashboard_and_calldata")
 
 
+def probe_backup_restore_drill():
+    # C25.E1/E2: backup to file, restore into scratch DB, verify, drop it.
+    # Live DB is never the drill target.
+    run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-backup.sh /data/backups/drill.sql.gz")
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.sha256")
+    # Live restore without confirm must refuse.
+    bad = run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz", check=False)
+    assert bad.returncode != 0 and "SWEEPROUTE_RESTORE_CONFIRM" in (bad.stdout + bad.stderr), bad.stdout + bad.stderr
+    run(f"docker exec -e SWEEPROUTE_RESTORE_DB=sweeproute_drill {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz")
+    res = subprocess.run(
+        ["docker", "exec", CONTAINER, "su", "-", "postgres", "-c",
+         "psql -v ON_ERROR_STOP=1 -At -d sweeproute_drill -c \"SELECT count(*) FROM payments\""],
+        text=True, capture_output=True)
+    assert res.returncode == 0 and res.stdout.strip().isdigit(), res.stderr
+    run(f"docker exec {CONTAINER} su - postgres -c \"dropdb sweeproute_drill\"")
+    print("[PASS] probe_backup_restore_drill")
+
+
 def probe_spa_xss_free_and_backup_sigterm():
     st, _, html = req("GET", "/")
     assert st == 200 and "setupToken" in html and "sweep-trigger-form" in html
@@ -690,6 +720,7 @@ def main():
         probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)
         probe_escrow_claim_dashboard_and_calldata(root_token)
+        probe_backup_restore_drill()
         probe_spa_xss_free_and_backup_sigterm()
         print("ALL SMOKE PROBES PASSED")
     finally:
