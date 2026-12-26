@@ -15,15 +15,18 @@ use tracing::{info, warn};
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
-use subtle::ConstantTimeEq;
+use sweeproute_core::webhook::sign_webhook;
+#[cfg(test)]
+use sweeproute_core::webhook::{
+    classify_delivery_outcome, next_retry_delay_secs, verify_webhook, DeliveryOutcome,
+    MAX_WEBHOOK_ATTEMPTS,
+};
 
 use crate::{
-    auth::sign_hmac_sha256_hex,
     db::NodeDb,
     secrets::{FileSecretProvider, SecretRef},
 };
 
-pub const MAX_WEBHOOK_ATTEMPTS: i32 = 6;
 const MAX_PINNED_CLIENTS: usize = 64;
 
 type PinnedClientKey = (String, Vec<SocketAddr>);
@@ -31,51 +34,6 @@ type PinnedClientKey = (String, Vec<SocketAddr>);
 fn pinned_client_cache() -> &'static Mutex<HashMap<PinnedClientKey, reqwest::Client>> {
     static CACHE: OnceLock<Mutex<HashMap<PinnedClientKey, reqwest::Client>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-pub fn next_retry_delay_secs(attempts: i32) -> i64 {
-    match attempts {
-        1 => 30,
-        2 => 120,
-        3 => 600,
-        4 => 3600,
-        _ => 21600,
-    }
-}
-
-pub fn build_signature_header(secret: &str, timestamp: u64, body: &[u8]) -> String {
-    let mut signed = Vec::with_capacity(32 + body.len());
-    signed.extend_from_slice(timestamp.to_string().as_bytes());
-    signed.push(b'.');
-    signed.extend_from_slice(body);
-    let mac = sign_hmac_sha256_hex(secret.as_bytes(), &signed);
-    format!("t={timestamp},v1={mac}")
-}
-
-/// Default receiver tolerance for signature timestamps, in seconds.
-pub const SIGNATURE_TOLERANCE_SECS: u64 = 300;
-
-/// Verifies an `X-SweepRoute-Signature` header (`t=<unix>,v1=<hmac hex>`)
-/// against the raw body. Rejects tampered bodies, wrong secrets, malformed
-/// headers, and timestamps outside `tolerance_secs` of `now_secs` (replay).
-pub fn verify_signature_header(secret: &str, header: &str, body: &[u8], now_secs: u64, tolerance_secs: u64) -> bool {
-    let mut timestamp: Option<u64> = None;
-    let mut signature: Option<&str> = None;
-    for part in header.split(',') {
-        let Some((k, v)) = part.trim().split_once('=') else { return false };
-        match k {
-            "t" => timestamp = v.parse().ok(),
-            "v1" => signature = Some(v),
-            _ => {}
-        }
-    }
-    let (Some(ts), Some(sig)) = (timestamp, signature) else { return false };
-    if ts.abs_diff(now_secs) > tolerance_secs {
-        return false;
-    }
-    let expected = build_signature_header(secret, ts, body);
-    let Some(expected_sig) = expected.split(",v1=").nth(1) else { return false };
-    bool::from(expected_sig.as_bytes().ct_eq(sig.as_bytes()))
 }
 
 /// Builds the exact signed body for a delivery. The stable event id (the
@@ -91,27 +49,6 @@ pub fn build_delivery_body(event_id: uuid::Uuid, event_type: &str, payload: &ser
     body.entry("event".to_string())
         .or_insert_with(|| serde_json::json!(event_type));
     serde_json::to_vec(&serde_json::Value::Object(body)).unwrap_or_default()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeliveryOutcome {
-    Delivered,
-    Retry,
-    DeadLetter,
-}
-
-/// Decides the fate of one attempt. `prior_attempts` is the attempt count
-/// before this attempt. Non-2xx/network failures retry with backoff until
-/// `MAX_WEBHOOK_ATTEMPTS` total attempts, then dead-letter; a permanent
-/// failure (unsafe URL, undecryptable secret) dead-letters immediately.
-pub fn classify_delivery_outcome(prior_attempts: i32, http_status: Option<i32>, permanent: bool) -> DeliveryOutcome {
-    if matches!(http_status, Some(code) if (200..300).contains(&code)) && !permanent {
-        return DeliveryOutcome::Delivered;
-    }
-    if permanent || prior_attempts + 1 >= MAX_WEBHOOK_ATTEMPTS {
-        return DeliveryOutcome::DeadLetter;
-    }
-    DeliveryOutcome::Retry
 }
 
 fn allow_insecure_http_webhooks() -> bool {
@@ -312,7 +249,7 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
         };
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let body = build_delivery_body(job.id, &job.event_type, &job.payload);
-        let sig = build_signature_header(plain_secret.expose_secret(), ts, &body);
+        let sig = sign_webhook(plain_secret.expose_secret().as_bytes(), ts, &body);
 
         match pinned_http
             .post(parsed_url)
@@ -612,20 +549,24 @@ mod tests {
 
     #[test]
     fn signature_header_is_deterministic_and_formatted() {
-        let sig = build_signature_header("whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
-        assert!(sig.starts_with("t=1700000000,v1="));
+        let sig = sign_webhook(b"whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
+        // Golden HMAC-SHA256 vector: byte-identical to the pre-core node copy.
+        assert_eq!(
+            sig,
+            "t=1700000000,v1=d2b4e5b262214cdd446377248e1f63eff03699cf5fd0b0a559c72af0b132ff80"
+        );
     }
 
     #[test]
     fn test_webhook_signature_verify_rejects_tamper_and_stale() {
         let body = br#"{"event":"payment.complete","paymentId":"p1"}"#;
-        let sig = build_signature_header("whsec_test", 1_700_000_000, body);
-        assert!(verify_signature_header("whsec_test", &sig, body, 1_700_000_100, 300));
-        assert!(!verify_signature_header("whsec_test", &sig, br#"{"event":"payment.complete","paymentId":"p2"}"#, 1_700_000_100, 300));
-        assert!(!verify_signature_header("whsec_other", &sig, body, 1_700_000_100, 300));
-        assert!(!verify_signature_header("whsec_test", &sig, body, 1_700_000_000 + 301, 300));
-        assert!(!verify_signature_header("whsec_test", &sig, body, 1_700_000_000 - 301, 300));
-        assert!(!verify_signature_header("whsec_test", "garbage", body, 1_700_000_100, 300));
+        let sig = sign_webhook(b"whsec_test", 1_700_000_000, body);
+        assert!(verify_webhook(b"whsec_test", &sig, body, 1_700_000_100, 300));
+        assert!(!verify_webhook(b"whsec_test", &sig, br#"{"event":"payment.complete","paymentId":"p2"}"#, 1_700_000_100, 300));
+        assert!(!verify_webhook(b"whsec_other", &sig, body, 1_700_000_100, 300));
+        assert!(!verify_webhook(b"whsec_test", &sig, body, 1_700_000_000 + 301, 300));
+        assert!(!verify_webhook(b"whsec_test", &sig, body, 1_700_000_000 - 301, 300));
+        assert!(!verify_webhook(b"whsec_test", "garbage", body, 1_700_000_100, 300));
     }
 
     #[test]
@@ -652,6 +593,9 @@ mod tests {
             DeliveryOutcome::DeadLetter
         );
         assert_eq!(classify_delivery_outcome(0, Some(400), true), DeliveryOutcome::DeadLetter);
-        assert!(next_retry_delay_secs(1) < next_retry_delay_secs(2));
+        assert_eq!(
+            [1, 2, 3, 4, 5].map(next_retry_delay_secs),
+            [30, 120, 600, 3600, 21600]
+        );
     }
 }

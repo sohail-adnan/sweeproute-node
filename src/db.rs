@@ -1928,7 +1928,7 @@ impl NodeDb {
         permanent: bool,
         error_msg: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
-        use crate::webhooks::{classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome};
+        use sweeproute_core::webhook::{classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome};
         let outcome = classify_delivery_outcome(prior_attempts, http_status, permanent);
         let (status, delay_secs) = match outcome {
             DeliveryOutcome::Delivered => ("delivered", 0),
