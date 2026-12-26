@@ -37,6 +37,7 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},
+    health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
@@ -369,23 +370,46 @@ async fn check_valkey(url: Option<&str>) -> bool {
     redis::cmd("PING").query_async::<String>(&mut conn).await.map(|s| s == "PONG").unwrap_or(false)
 }
 
-async fn health(State(state): State<Arc<NodeState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    if !state.db.health().await {
-        return Err(err(StatusCode::SERVICE_UNAVAILABLE, "PostgreSQL unavailable"));
+/// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
+/// the database is down). Component detail requires a valid session;
+/// supplied-but-invalid credentials are rejected, never downgraded.
+async fn health(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let has_credentials = headers.contains_key("authorization")
+        || extract_cookie(&headers, "sr_session").is_some();
+    let access = health_access(
+        has_credentials,
+        has_credentials && require_auth(&state, &headers).await.is_ok(),
+    );
+    if access == HealthAccess::Reject {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid or expired session token"));
     }
-    let vk = check_valkey(state.valkey_url.as_deref()).await;
-    Ok(Json(json!({
-        "status": "ok",
-        "service": "sweeproute-node",
-        "postgres": true,
-        "valkey": vk,
-        "custody": "none",
-        "chains": state.factories.keys().collect::<Vec<_>>()
-    })))
+    let db_ok = state.db.health().await;
+    let code = if db_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let body = match access {
+        HealthAccess::Detailed => {
+            let vk = check_valkey(state.valkey_url.as_deref()).await;
+            let chains: Vec<u64> = state.factories.keys().copied().collect();
+            detailed_health_body(db_ok, vk, &chains)
+        }
+        _ => public_health_body(db_ok),
+    };
+    Ok((code, Json(body)))
 }
 
-async fn cloud_status(State(state): State<Arc<NodeState>>) -> Json<Value> {
-    Json(json!(state.cloud.probe().await))
+/// C15: cloud endpoint URLs are internal topology; authenticated only.
+async fn cloud_status(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _claims = require_auth(&state, &headers).await?;
+    Ok(Json(json!(state.cloud.probe().await)))
 }
 
 async fn setup_status(State(state): State<Arc<NodeState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {

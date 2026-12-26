@@ -218,3 +218,19 @@ confirmation is a defect, not the design.
 - **Failure/Rollback:** `C14.F1`: an unknown refresh token returns `401` and
   revokes nothing; logout revokes the caller's session family
   → `probe_refresh_rotation_replay_revokes_family`
+
+
+### C15. Health disclosure
+- **Ensures:** `C15.E1`: unauthenticated `GET /health` returns exactly
+  `{"status":"ok"}` when healthy (minimal `{"status":"unavailable"}` with
+  `503` when not) — no service, version, worker, database, cache, custody,
+  chain, or internal-URL detail
+  → `test_health_unauthenticated_body_is_minimal`, `probe_health_minimal_unauthenticated`
+- **Ensures:** `C15.E2`: component detail is returned only with a valid
+  session; supplied-but-invalid credentials are rejected `401` rather than
+  downgraded, and internal cloud endpoint URLs (`GET /api/cloud/status`)
+  require authentication
+  → `test_health_detail_requires_valid_session`, `probe_health_minimal_unauthenticated`
+- **Forbidden:** public health/status responses disclosing internal
+  topology (component names, chain ids, endpoint URLs)
+  → `probe_health_minimal_unauthenticated`
