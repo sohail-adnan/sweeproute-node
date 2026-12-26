@@ -201,6 +201,30 @@ pub(super) async fn login(
     ))
 }
 
+/// Shared TOTP setup/disable prologue: rate limit, session, user row and
+/// current-password proof. Behaviour identical to the two inline copies
+/// it replaces; only the rate-limit bucket and password error differ.
+async fn require_totp_password_user(
+    state: &Arc<NodeState>,
+    headers: &HeaderMap,
+    bucket: &str,
+    password: &str,
+    password_error: &str,
+) -> Result<(crate::auth::SessionClaims, crate::db::UserRow), (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(state, headers, bucket)?;
+    let claims = require_auth(state, headers).await?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if !verify_password(password, &user.password_hash) {
+        return Err(err(StatusCode::UNAUTHORIZED, password_error));
+    }
+    Ok((claims, user))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct TotpSetupReq {
@@ -214,20 +238,14 @@ pub(super) async fn totp_setup(
     headers: HeaderMap,
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers, "setup")?;
-    let claims = require_auth(&state, &headers).await?;
-    let user = state
-        .db
-        .find_user_by_email(&claims.email)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
-    if !verify_password(&body.password, &user.password_hash) {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "current password required to configure 2FA",
-        ));
-    }
+    let (claims, user) = require_totp_password_user(
+        &state,
+        &headers,
+        "setup",
+        &body.password,
+        "current password required to configure 2FA",
+    )
+    .await?;
     if user.totp_enabled {
         let existing = resolve_totp_secret(&state, &user)?;
         let step = verify_totp_disable(
@@ -252,7 +270,11 @@ pub(super) async fn totp_setup(
         }
     }
     let secret_hex = random_hex(20);
-    let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email);
+    let (base32, otpauth) = totp_enrollment(
+        &hex::decode(&secret_hex)
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        &claims.email,
+    );
     // Unique provider name per generation: staging/promoting never
     // overwrites the file the active reference points at.
     let (reference, fingerprint) = state
@@ -408,20 +430,14 @@ pub(super) async fn totp_disable(
     headers: HeaderMap,
     Json(body): Json<TotpDisableReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers, "disable")?;
-    let claims = require_auth(&state, &headers).await?;
-    let user = state
-        .db
-        .find_user_by_email(&claims.email)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
-    if !verify_password(&body.password, &user.password_hash) {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "current password required to disable 2FA",
-        ));
-    }
+    let (claims, user) = require_totp_password_user(
+        &state,
+        &headers,
+        "disable",
+        &body.password,
+        "current password required to disable 2FA",
+    )
+    .await?;
     let reference = user
         .totp_secret_ref
         .clone()
