@@ -133,6 +133,8 @@ confirmation is a defect, not the design.
   → `test_sweep_submitted_by_relayer`, `test_p0_2_idempotent_relayer_and_submission_unknown`; live Base Sepolia proof 2026-12-26 in `docs/C8-C9-PROOF-EVIDENCE.md` (real deposit, auto-queued batch, relayer-submitted sweep tx `0x146ab87159ea0a085d002eab864d19f6539e38a12808f608457f7d405b0869b8`, receipt-verified auto-confirm, `BatchSweepCompleted` counts [1,1,0,0,0], exact split legs, no manual trigger/submit/confirm calls)
 - **Ensures:** `C8.E2`: `confirmed` requires the batch's exact stored `submitted` tx hash (never `queued`→`confirmed` or reused across batches), verified on-chain with matching `chainId`, pinned `factory` target, exact `sweepMany` calldata, `BatchSweepCompleted` log from that factory whose counts prove every batch item swept (`sweptCount == totalItems == batch item count`, zero empty/skipped/failed — the factory emits this event even when items fail), tx/receipt hash fields equal to the stored hash, `status == 0x1`, and `>= required_confirmations`; confirm-without-tx and UI `{}` payloads are impossible
   → `test_confirm_without_tx_rejected`, `test_p0_1_confirm_verifies_exact_submitted_tx`
+- **Ensures:** `C8.E3`: relayer liveness is alerted, not silent: when `RELAYER_ADDRESS` is set, the sweeper checks that gas-only wallet balance on every configured chain each tick through the outage-only failover RPC client and logs an `ALERT` when the balance is below `RELAYER_MIN_GAS_WEI` (default 1000000000000000 wei) or cannot be read; the manual sweep trigger (`POST /api/sweeps/trigger`, manual bypass in `should_trigger_sweep`) stays available when the relayer stalls, and no alert path can move funds
+  → `c8_relayer_gas_alert_threshold`, `test_sweep_submitted_by_relayer`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
   broadcast cannot corrupt accounting → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`, `sweep_claim_and_audit_are_transaction_safe`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity
@@ -182,6 +184,8 @@ confirmation is a defect, not the design.
   → `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`
 - **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`, `sweep_claim_and_audit_are_transaction_safe`
+- **Ensures:** `C11.E6`: watcher resume is streamed, never scan-then-reconcile: inside one bounded span each 100-address chunk is fetched, applied and absence-reconciled before the next chunk is fetched, and confirmation reconciliation runs after every span, so a paid invoice in an early chunk is never trapped behind a full 10,000-address scan; a chunk failure still stops the cursor advancing past that span
+  → `c11_large_backlog_resume_is_chunk_bounded`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (Alloy support was

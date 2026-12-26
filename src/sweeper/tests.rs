@@ -622,3 +622,19 @@ fn c8_only_a_verified_status_zero_is_a_requeueable_revert() {
         Err(SweepVerificationError::Other(_))
     ));
 }
+
+#[test]
+fn c8_relayer_gas_alert_threshold() {
+    assert!(relayer_gas_alert(0, 1_000_000_000_000_000));
+    assert!(relayer_gas_alert(
+        999_999_999_999_999,
+        1_000_000_000_000_000
+    ));
+    assert!(!relayer_gas_alert(
+        1_000_000_000_000_000,
+        1_000_000_000_000_000
+    ));
+    assert!(!relayer_gas_alert(u128::MAX, 1_000_000_000_000_000));
+    // A zero threshold disables the alert rather than alerting forever.
+    assert!(!relayer_gas_alert(0, 0));
+}

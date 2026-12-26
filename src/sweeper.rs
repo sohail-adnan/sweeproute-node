@@ -502,6 +502,52 @@ pub async fn submit_batch_via_relayer_idempotent(
     Ok(tx_hash.to_lowercase())
 }
 
+/// C8.E3: true when the relayer gas balance is below the operator
+/// threshold. A zero threshold disables the alert.
+pub fn relayer_gas_alert(balance_wei: u128, min_gas_wei: u128) -> bool {
+    min_gas_wei > 0 && balance_wei < min_gas_wei
+}
+
+/// C8.E3: read the relayer wallet balance on each configured chain and
+/// log an ALERT when it is low or unreadable. Read-only; moves no funds.
+async fn check_relayer_gas(
+    http: &reqwest::Client,
+    chain_rpcs: &HashMap<u64, crate::watcher::ChainRpcConfig>,
+    relayer_address: &str,
+    min_gas_wei: u128,
+) {
+    for (chain_id, cfg) in chain_rpcs {
+        let params = serde_json::json!([relayer_address, "latest"]);
+        match rpc::call(
+            http,
+            &cfg.rpc_urls,
+            Some(*chain_id),
+            "eth_getBalance",
+            params,
+        )
+        .await
+        {
+            Ok(value) => {
+                let balance = value
+                    .as_str()
+                    .and_then(|s| crate::watcher::parse_hex_u128(s).ok());
+                match balance {
+                    Some(balance) if relayer_gas_alert(balance, min_gas_wei) => {
+                        warn!(chain_id, balance_wei = %balance, min_gas_wei = %min_gas_wei, "ALERT: relayer gas balance low; sweeps will stall until the relayer wallet is funded (manual sweep trigger remains available)");
+                    }
+                    Some(_) => {}
+                    None => {
+                        warn!(chain_id, "ALERT: relayer gas balance unreadable (malformed eth_getBalance result)");
+                    }
+                }
+            }
+            Err(error) => {
+                warn!(chain_id, error = %error, "ALERT: relayer gas balance check failed on every RPC endpoint");
+            }
+        }
+    }
+}
+
 pub async fn run_sweeper_loop(
     db: NodeDb,
     factories: HashMap<u64, Address>,
@@ -526,6 +572,14 @@ pub async fn run_sweeper_loop(
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let relayer_address = std::env::var("RELAYER_ADDRESS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1_000_000_000_000_000);
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -542,6 +596,9 @@ pub async fn run_sweeper_loop(
     loop {
         tokio::select! {
             _ = ticker.tick() => {
+                if let Some(address) = relayer_address.as_deref() {
+                    check_relayer_gas(&http, &chain_rpcs, address, relayer_min_gas_wei).await;
+                }
                 let tenants: Vec<Uuid> = db.list_tenant_ids().await.unwrap_or_default();
 
                 // 1. Poll already-submitted batches for auto-confirmation / verified revert requeue, and alert on stuck ones.
