@@ -396,7 +396,7 @@ def probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key
     assert st == 200 and tdata["queued"] is True, (st, tdata)
     bid = tdata["batch"]["id"]
     assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "webhook probe"}, auth)[0] == 200
-    assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "again"}, auth)[0] == 404
+    assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "again"}, auth)[0] == 409  # exists but already failed (P0-2: 409, not 404)
     count = psql(
         f"SELECT count(*) FROM webhook_deliveries WHERE event_type='sweep.failed' "
         f"AND payload->>'batchId'='{bid}';"
