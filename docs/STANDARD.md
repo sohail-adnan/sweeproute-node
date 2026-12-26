@@ -90,9 +90,10 @@ Testnet only; nothing here authorises live money or mainnet deployment.
   limiting where a native library exists. One library choice per
   concern across node, cloud, and core, recorded in the matrix below;
   a different choice needs a written waiver in the PR that introduces it.
-- Matrix (target): EVM/keccak/ABI via core (tiny-keccak) with Alloy
-  (`alloy-primitives`/`alloy-sol-types`) only in node-side adapters
-  until core adopts it — node and cloud must not each hand-roll ABI;
+- Matrix: EVM/keccak/ABI via core (tiny-keccak); the earlier Alloy
+  implementation was replaced by the shared-core path, and its golden
+  test names remain for compatibility — node and cloud must not each
+  hand-roll ABI;
   HMAC/SHA-256 `hmac`+`sha2`; constant-time `subtle`; secrets
   `secrecy`+`zeroize`; errors `thiserror`; URL parsing `url`;
   time `time` (not `chrono`); TOTP `totp-rs`; QR `qrcode`;

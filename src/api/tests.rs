@@ -1,5 +1,163 @@
 use super::*;
 
+fn test_state(
+    rate_limiter: RateLimiter,
+    session_secret: Vec<u8>,
+) -> (Arc<NodeState>, std::path::PathBuf) {
+    let secrets_dir = std::env::temp_dir().join(format!("sweeproute-api-test-{}", Uuid::new_v4()));
+    let state = NodeState {
+        db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
+            .expect("lazy test database pool"),
+        secrets: Arc::new(FileSecretProvider::new(&secrets_dir).expect("test secret directory")),
+        valkey_url: None,
+        setup_token: Some("setup-test-token".to_string()),
+        allowed_origin: None,
+        session_secret,
+        init_code_hash: parse_bytes32(sweeproute_core::constants::VERIFIED_INIT_CODE_HASH)
+            .expect("verified init code hash"),
+        factories: HashMap::new(),
+        bsc_testnet_usdt: None,
+        chain_rpcs: HashMap::new(),
+        chain_integrity: HashMap::new(),
+        allow_dev_defaults: true,
+        cloud: CloudFailoverClient::from_csv(""),
+        rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
+    };
+    (Arc::new(state), secrets_dir)
+}
+
+async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("test listener");
+    let addr = listener.local_addr().expect("test listener address");
+    let server = tokio::spawn(async move {
+        axum::serve(listener, build_router(state))
+            .await
+            .expect("test server");
+    });
+    (format!("http://{addr}"), server)
+}
+
+#[tokio::test]
+async fn c10_auth_route_rate_limits_are_enforced_over_http() {
+    let user_id = Uuid::new_v4();
+    let tenant_id = Uuid::new_v4();
+    let family_id = Uuid::new_v4();
+    let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
+    let token = issue_session_token(
+        &session_secret,
+        &SessionClaims {
+            user_id,
+            tenant_id,
+            email: "admin@example.com".to_string(),
+            role: "root".to_string(),
+            family_id: Some(family_id),
+            exp: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system time")
+                .as_secs()
+                + 600,
+        },
+    )
+    .expect("session token");
+    let api_key = "sr_live_http_rate_limit_test";
+    let keys = [
+        "auth:setup".to_string(),
+        "auth:login:admin@example.com".to_string(),
+        format!("auth:totp:{user_id}"),
+        format!("apikey:{}", &sha256_hex(api_key)[..12]),
+    ];
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time")
+        .as_secs();
+    let mut limiter = RateLimiter::new(1, 60);
+    for key in keys {
+        assert!(limiter.allow(&key, now));
+    }
+    let (state, secrets_dir) = test_state(limiter, session_secret);
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    let requests = [
+        client.post(format!("{base}/api/auth/setup")).json(&json!({
+            "setupToken": "setup-test-token", "tenantName": "test", "mode": "hybrid",
+            "email": "admin@example.com", "password": "StrongPassword123!"
+        })),
+        client.post(format!("{base}/api/auth/login")).json(&json!({
+            "email": "admin@example.com", "password": "StrongPassword123!"
+        })),
+        client
+            .post(format!("{base}/api/auth/totp/setup"))
+            .bearer_auth(&token)
+            .json(&json!({"password": "StrongPassword123!"})),
+        client
+            .post(format!("{base}/api/auth/totp/verify"))
+            .bearer_auth(&token)
+            .json(&json!({"code": "123456"})),
+        client
+            .post(format!("{base}/api/auth/totp/disable"))
+            .bearer_auth(&token)
+            .json(&json!({"password": "StrongPassword123!", "code": "123456"})),
+        client
+            .post(format!("{base}/api/v1/invoices"))
+            .header("X-API-Key", api_key)
+            .json(&json!({"chainId": 84532, "orderId": "rate-limit", "baseAmount": "1"})),
+    ];
+    for request in requests {
+        let response = request.send().await.expect("HTTP request");
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
+#[tokio::test]
+async fn c20_session_signature_is_checked_on_the_http_auth_path() {
+    let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
+    let (state, secrets_dir) = test_state(RateLimiter::new(60, 60), session_secret.clone());
+    let (base, server) = start_test_server(state).await;
+    let claims = SessionClaims {
+        user_id: Uuid::new_v4(),
+        tenant_id: Uuid::new_v4(),
+        email: "auth@example.com".to_string(),
+        role: "root".to_string(),
+        family_id: Some(Uuid::new_v4()),
+        exp: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_secs()
+            + 600,
+    };
+    let valid = issue_session_token(&session_secret, &claims).expect("session token");
+    let (payload, signature) = valid.split_once('.').expect("token separator");
+    let replacement = if signature.starts_with('0') { '1' } else { '0' };
+    let tampered = format!("{payload}.{replacement}{}", &signature[1..]);
+    let client = reqwest::Client::new();
+    let invalid = client
+        .get(format!("{base}/api/cloud/status"))
+        .bearer_auth(tampered)
+        .send()
+        .await
+        .expect("invalid-token request");
+    let invalid_body: Value = invalid.json().await.expect("invalid-token response");
+    assert_eq!(invalid_body["error"], "invalid or expired session token");
+    let valid = client
+        .get(format!("{base}/api/cloud/status"))
+        .bearer_auth(valid)
+        .send()
+        .await
+        .expect("valid-token request");
+    let valid_body: Value = valid.json().await.expect("valid-token response");
+    assert_eq!(valid_body["error"], "session revoked");
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+    assert!(
+        include_str!("../auth.rs").contains("expected.as_bytes().ct_eq(sig_hex.as_bytes())"),
+        "session token verification must use subtle constant-time comparison"
+    );
+}
+
 #[test]
 fn cookie_headers_are_httponly_strict_and_scoped() {
     let session = session_cookie_header("tok123");

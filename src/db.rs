@@ -245,6 +245,12 @@ pub enum RefreshRotate {
 }
 
 impl NodeDb {
+    #[cfg(test)]
+    pub(crate) fn connect_lazy(database_url: &str) -> Result<Self, sqlx::Error> {
+        let pool = PgPoolOptions::new().connect_lazy(database_url)?;
+        Ok(Self { pool })
+    }
+
     pub async fn connect(database_url: &str, max_conns: u32) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
             .max_connections(max_conns)

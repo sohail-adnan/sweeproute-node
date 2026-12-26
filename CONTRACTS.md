@@ -134,23 +134,24 @@ confirmation is a defect, not the design.
 - **Ensures:** `C8.E2`: `confirmed` requires the batch's exact stored `submitted` tx hash (never `queued`→`confirmed` or reused across batches), verified on-chain with matching `chainId`, pinned `factory` target, exact `sweepMany` calldata, `BatchSweepCompleted` log from that factory whose counts prove every batch item swept (`sweptCount == totalItems == batch item count`, zero empty/skipped/failed — the factory emits this event even when items fail), tx/receipt hash fields equal to the stored hash, `status == 0x1`, and `>= required_confirmations`; confirm-without-tx and UI `{}` payloads are impossible
   → `test_confirm_without_tx_rejected`, `test_p0_1_confirm_verifies_exact_submitted_tx`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
-  broadcast cannot corrupt accounting → `test_sweep_exactly_once`
+  broadcast cannot corrupt accounting → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity
   → `test_confirm_without_tx_rejected`
 - **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
-  retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `test_failed_sweep_requeues_safely`, `test_p0_2_idempotent_relayer_and_submission_unknown`
+  retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 
 ### C9. Deposit address binds project; reorg safety `[OPEN]`
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
-  derive the same deposit address → `test_salt_binds_project`
+  derive the same deposit address → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 - **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
   reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
   → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`
-- **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`
+- **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 
-### C10. Auth hardening `[OPEN]`
+### C10. Auth hardening
 - **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
-  routes → `test_auth_rate_limit_enforced`
+  routes → `test_auth_rate_limit_enforced`,
+  `c10_auth_route_rate_limits_are_enforced_over_http`
 - **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +
@@ -159,7 +160,7 @@ confirmation is a defect, not the design.
   expired/wrong pending codes never replace the active secret
   → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
 - **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
-  `localStorage` → `ci_session_storage_probe`
+  `localStorage` → `ci_session_storage_probe`, `cookie_headers_are_httponly_strict_and_scoped`, `auth_response_keeps_refresh_token_cookie_only`, `extract_cookie_finds_named_nonempty_value`, `presented_refresh_token_prefers_body_then_cookie`
 
 ### C11. Webhook and watcher safety `[OPEN]`
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
@@ -178,8 +179,9 @@ confirmation is a defect, not the design.
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
-- **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
-  alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
+- **Ensures:** `C11.E4`: spec/docs claim only what exists (Alloy support was
+  implemented and its EVM path is now consumed from shared core; no s6-overlay,
+  Gas Station, or extra-token claims) → `ci_docs_match_code_probe`
 - **Ensures:** `C11.E5`: startup integrity seal fails closed on stale/wrong
   `INIT_CODE_HASH` (with plain-English upgrade error) and golden CREATE2
   prediction vector mismatch; per-chain RPC preflight verifies `eth_chainId`,
@@ -208,7 +210,7 @@ confirmation is a defect, not the design.
   warning; closed/expired/zero-remaining invoices return `409 Conflict`; client shows remaining amount, wallet-pay sends remaining only, and wallet/copy/QR controls disable on closed/expired and at countdown zero (folded from #121, superseded);
   CSP remains strict (`default-src 'self'; img-src 'self' data:`); test
   independently decodes rendered SVG matrices via `rqrr` back to the exact
-  URI byte-for-byte → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`
+  URI byte-for-byte → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`, `probe_checkout_qr_http_and_csp`
 - **Forbidden:** hand-rolled QR encoder retained, wrong amount/chain/token
   encoded, or closed/expired invoice serving a payable QR
   → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`
@@ -237,7 +239,7 @@ confirmation is a defect, not the design.
   claimable again to a clean address; no state is marked claimed on failure
   → `ci_escrow_claim_probe`
 
-### C19. Native `totp-rs` 2FA (`sha1` / hand-rolled TOTP removed) `[OPEN]`
+### C19. Native `totp-rs` 2FA (`sha1` / hand-rolled TOTP removed)
 - **Ensures:** `C19.E1`: RFC 6238 TOTP generation, verification, Base32 secret
   encoding, and `otpauth://` enrollment URIs use the native `totp-rs` crate
   (`sha1` direct dep, `totp_code_at`, and `encode_base32_nopad` deleted);
@@ -247,12 +249,16 @@ confirmation is a defect, not the design.
 - **Forbidden:** hand-rolled TOTP/HMAC-SHA1/Base32 retained in `src/`
   → `rfc6238_totp_sha1_vector`
 
-### C20. Native `subtle`, `secrecy`, and `zeroize` secret handling `[OPEN]`
+### C20. Native `subtle`, `secrecy`, and `zeroize` secret handling
 - **Ensures:** `C20.E1`: all secret/HMAC/token comparisons use
   `subtle::ConstantTimeEq` (hand-rolled `constant_time_eq` deleted);
   derived sealing subkeys and keystream blocks (seal and open) use `zeroize::Zeroizing`;
   `open_secret()` returns `secrecy::SecretString` (adopted at call sites, no plaintext `String` copy) whose `Debug`
-  never leaks plaintext → `test_subtle_constant_time_and_zeroize_redaction`
+  never leaks plaintext; production token auth and the core webhook HMAC path
+  have HTTP behavior probes and signer/verifier call-site assertions
+  → `test_subtle_constant_time_and_zeroize_redaction`,
+  `c20_session_signature_is_checked_on_the_http_auth_path`,
+  `c20_webhook_hmac_verification_behaves_over_http`
 - **Forbidden:** hand-rolled `constant_time_eq` retained or plaintext secret
   present in `Debug` output → `test_subtle_constant_time_and_zeroize_redaction`
 
