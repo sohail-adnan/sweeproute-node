@@ -87,6 +87,11 @@ const CHAIN_META = {
   56: { name: "BNB Smart Chain", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
   97: { name: "BSC Testnet", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
 };
+const ALLOWLISTED_CHAIN_TOKENS = {
+  8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  84532: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  56: "0x55d398326f99059ff775485246999027b3197955",
+};
 
 function formatTokenUnits(rawStr, decimals) {
   const dec = Number(decimals || 6);
@@ -115,7 +120,11 @@ function computeRemainingAmount(payment) {
 
 function isPaymentPayable(payment) {
   const st = String(payment.status || "pending").toLowerCase();
-  if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired") return false;
+  if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired" ||
+      st === "cancelled" || st === "closed" || st === "failed" || st === "failed_requeued") return false;
+  const chainId = Number(payment.chainId);
+  const allowedToken = ALLOWLISTED_CHAIN_TOKENS[chainId];
+  if (allowedToken && String(payment.tokenAddress || "").toLowerCase() !== allowedToken) return false;
   if (payment.expiresAt) {
     const expMs = Date.parse(payment.expiresAt);
     if (!Number.isNaN(expMs) && expMs <= Date.now()) return false;

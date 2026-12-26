@@ -28,6 +28,14 @@ pub struct ChainIntegrityStatus {
     pub error: Option<String>,
 }
 
+pub fn dev_mode_integrity_status(chain_id: u64) -> ChainIntegrityStatus {
+    ChainIntegrityStatus {
+        chain_id,
+        verified: false,
+        error: Some("ALLOW_DEV_DEFAULTS=true (integrity unproven in dev mode)".to_string()),
+    }
+}
+
 /// Strictly validates `INIT_CODE_HASH` against the proven bytecode hash and golden CREATE2 vector.
 /// Refuses stale/mismatched hashes even when `ALLOW_DEV_DEFAULTS=true` with a plain-English upgrade error.
 pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<Bytes32, String> {
@@ -111,17 +119,25 @@ async fn json_rpc(
         .send()
         .await
         .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("RPC HTTP error ({method}): {}", resp.status()));
+    }
     let val: serde_json::Value = resp
         .json()
         .await
         .map_err(|e| format!("RPC JSON error ({method}): {e}"))?;
+    if val.get("jsonrpc").and_then(serde_json::Value::as_str) != Some("2.0") {
+        return Err(format!("RPC response version invalid ({method})"));
+    }
+    if val.get("id") != Some(&json!(1)) {
+        return Err(format!("RPC response id mismatch ({method})"));
+    }
     if let Some(err) = val.get("error") {
         return Err(format!("RPC error ({method}): {err}"));
     }
-    Ok(val
-        .get("result")
+    val.get("result")
         .cloned()
-        .unwrap_or(serde_json::Value::Null))
+        .ok_or_else(|| format!("RPC response missing result ({method})"))
 }
 
 fn decode_abi_word_32(hex_val: &str, label: &str) -> Result<[u8; 32], String> {
@@ -153,8 +169,15 @@ pub async fn verify_chain_factory_on_rpc(
     expected_token: Option<&str>,
     expected_decimals: Option<u8>,
 ) -> Result<(), String> {
+    let expected_token = expected_token
+        .ok_or_else(|| "expected factory pinned token is not configured".to_string())?;
+    let expected_decimals = expected_decimals
+        .ok_or_else(|| "expected factory pinned decimals are not configured".to_string())?;
     let cid_val = json_rpc(http, rpc_url, "eth_chainId", json!([])).await?;
-    let got_cid = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
+    let cid = cid_val
+        .as_str()
+        .ok_or_else(|| "eth_chainId returned a non-string result".to_string())?;
+    let got_cid = crate::watcher::parse_hex_u64(cid)?;
     if got_cid != expected_chain_id {
         return Err(format!(
             "RPC eth_chainId mismatch: expected {expected_chain_id}, got {got_cid}"
@@ -168,10 +191,22 @@ pub async fn verify_chain_factory_on_rpc(
         json!([factory_address, "latest"]),
     )
     .await?;
-    let code = code_val.as_str().unwrap_or("0x").trim().to_lowercase();
-    if code == "0x" || code == "0x0" || code.len() <= 2 {
+    let code = code_val
+        .as_str()
+        .ok_or_else(|| "eth_getCode returned a non-string result".to_string())?
+        .trim();
+    let code = code
+        .strip_prefix("0x")
+        .or_else(|| code.strip_prefix("0X"))
+        .ok_or_else(|| "eth_getCode returned malformed bytecode".to_string())?;
+    if code.is_empty() {
         return Err(format!(
             "SweepFactory {factory_address} has no deployed bytecode on chain {expected_chain_id}"
+        ));
+    }
+    if code.len() % 2 != 0 || hex::decode(code).is_err() {
+        return Err(format!(
+            "SweepFactory {factory_address} returned malformed bytecode on chain {expected_chain_id}"
         ));
     }
 
@@ -192,46 +227,42 @@ pub async fn verify_chain_factory_on_rpc(
         ));
     }
 
-    // 2. Verify pinnedToken() matches expected chain token when known.
-    if let Some(exp_tok) = expected_token {
-        let tok_val = json_rpc(
-            http,
-            rpc_url,
-            "eth_call",
-            json!([{ "to": factory_address, "data": SEL_PINNED_TOKEN }, "latest"]),
-        )
-        .await?;
-        let word = decode_abi_word_32(tok_val.as_str().unwrap_or("0x"), "pinnedToken()")?;
-        if word[..12].iter().any(|&b| b != 0) {
-            return Err("factory pinnedToken() returned non-canonical address word".to_string());
-        }
-        let mut got_tok = [0u8; 20];
-        got_tok.copy_from_slice(&word[12..32]);
-        let exp_bytes = parse_address(exp_tok).map_err(|e| e.to_string())?;
-        if got_tok.as_slice() != exp_bytes.as_slice() {
-            return Err(format!(
-                "factory pinnedToken() mismatch: got 0x{}, expected {exp_tok}",
-                hex::encode(got_tok)
-            ));
-        }
+    // 2. Verify pinnedToken() matches the configured chain token.
+    let tok_val = json_rpc(
+        http,
+        rpc_url,
+        "eth_call",
+        json!([{ "to": factory_address, "data": SEL_PINNED_TOKEN }, "latest"]),
+    )
+    .await?;
+    let word = decode_abi_word_32(tok_val.as_str().unwrap_or("0x"), "pinnedToken()")?;
+    if word[..12].iter().any(|&b| b != 0) {
+        return Err("factory pinnedToken() returned non-canonical address word".to_string());
+    }
+    let mut got_tok = [0u8; 20];
+    got_tok.copy_from_slice(&word[12..32]);
+    let exp_bytes = parse_address(expected_token).map_err(|e| e.to_string())?;
+    if got_tok.as_slice() != exp_bytes.as_slice() {
+        return Err(format!(
+            "factory pinnedToken() mismatch: got 0x{}, expected {expected_token}",
+            hex::encode(got_tok)
+        ));
     }
 
-    // 3. Verify pinnedDecimals() matches expected token decimals when known.
-    if let Some(exp_dec) = expected_decimals {
-        let dec_val = json_rpc(
-            http,
-            rpc_url,
-            "eth_call",
-            json!([{ "to": factory_address, "data": SEL_PINNED_DECIMALS }, "latest"]),
-        )
-        .await?;
-        let word = decode_abi_word_32(dec_val.as_str().unwrap_or("0x"), "pinnedDecimals()")?;
-        let got_dec = word[31];
-        if word[..31].iter().any(|&b| b != 0) || got_dec != exp_dec {
-            return Err(format!(
-                "factory pinnedDecimals() mismatch: got {got_dec}, expected {exp_dec}"
-            ));
-        }
+    // 3. Verify pinnedDecimals() matches expected token decimals.
+    let dec_val = json_rpc(
+        http,
+        rpc_url,
+        "eth_call",
+        json!([{ "to": factory_address, "data": SEL_PINNED_DECIMALS }, "latest"]),
+    )
+    .await?;
+    let word = decode_abi_word_32(dec_val.as_str().unwrap_or("0x"), "pinnedDecimals()")?;
+    let got_dec = word[31];
+    if word[..31].iter().any(|&b| b != 0) || got_dec != expected_decimals {
+        return Err(format!(
+            "factory pinnedDecimals() mismatch: got {got_dec}, expected {expected_decimals}"
+        ));
     }
     Ok(())
 }
@@ -276,6 +307,11 @@ mod tests {
         );
         assert!(is_chain_proven(&map, 84532).is_err());
         assert!(is_chain_proven(&map, 8453).is_err());
+        let dev_status = dev_mode_integrity_status(84532);
+        assert!(!dev_status.verified);
+        assert!(dev_status.error.as_deref().unwrap().contains("dev mode"));
+        map.insert(84532, dev_status);
+        assert!(is_chain_proven(&map, 84532).is_err());
         map.insert(
             84532u64,
             ChainIntegrityStatus {
@@ -286,8 +322,8 @@ mod tests {
         );
         assert!(is_chain_proven(&map, 84532).is_ok());
 
-        // 5. Mock RPC preflight tests: wrong chainId, empty bytecode, wrong INIT_CODE_HASH() getter,
-        //    wrong pinnedDecimals(), and valid factory identity accepted.
+        // 5. Mock RPC preflight tests reject wrong chainId, empty/malformed bytecode, wrong
+        //    getters, and mismatched JSON-RPC ids; a valid factory identity is accepted.
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -295,6 +331,8 @@ mod tests {
             let ok_hash_word = VERIFIED_INIT_CODE_HASH.to_string();
             let bad_hash_word = format!("0x{}", "22".repeat(32));
             let tok_word = "0x000000000000000000000000036cbd53842c5426634e7929541ec2318f3dcf7e".to_string();
+            let bad_tok_word =
+                "0x0000000000000000000000000000000000000000000000000000000000000001".to_string();
             let dec_ok = format!("0x{:064x}", 6u64);
             let dec_bad = format!("0x{:064x}", 18u64);
             tokio::spawn(async move {
@@ -304,30 +342,47 @@ mod tests {
                     // Case B: empty bytecode
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x" }),
-                    // Case C: arbitrary bytecode with WRONG INIT_CODE_HASH()
+                    // Case C: malformed non-hex bytecode
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0xzz" }),
+                    // Case D: arbitrary bytecode with WRONG INIT_CODE_HASH()
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": bad_hash_word }),
-                    // Case D: right hash + right token + WRONG pinnedDecimals()
+                    // Case E: right hash + WRONG pinnedToken()
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": ok_hash_word }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": bad_tok_word }),
+                    // Case F: right hash + right token + WRONG pinnedDecimals()
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": ok_hash_word }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": tok_word }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": dec_bad }),
-                    // Case E: valid factory identity
+                    // Case G: valid factory identity
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": ok_hash_word }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": tok_word }),
                     json!({ "jsonrpc": "2.0", "id": 1, "result": dec_ok }),
-                ];
-                for result in responses {
+                    // Case H: mismatched JSON-RPC response id
+                    json!({ "jsonrpc": "2.0", "id": 2, "result": "0x14a34" }),
+                ]
+                .into_iter()
+                .map(|body| (200, body))
+                .chain(std::iter::once((
+                    503,
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                )))
+                .collect::<Vec<_>>();
+                for (status, result) in responses {
                     let (mut sock, _) = listener.accept().await.unwrap();
                     let mut buf = [0u8; 4096];
                     let _ = sock.read(&mut buf).await.unwrap();
                     let body = result.to_string();
                     let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        "HTTP/1.1 {status} RPC Mock\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                         body.len(),
                         body
                     );
@@ -342,9 +397,14 @@ mod tests {
 
             assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("eth_chainId mismatch"));
             assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("no deployed bytecode"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("malformed bytecode"));
             assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("factory identity mismatch"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("pinnedToken() mismatch"));
             assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("pinnedDecimals() mismatch"));
             assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.is_ok());
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("response id mismatch"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("RPC HTTP error (eth_chainId): 503"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, None, Some(6)).await.unwrap_err().contains("pinned token is not configured"));
         });
     }
 }

@@ -379,7 +379,7 @@ def probe_cross_project_same_order_distinct_deposit(root_token, api_key):
 
 
 def probe_checkout_qr_http_and_csp(api_key):
-    """C17 HTTP layer: QR 200 + CSP, address mode, expired/complete 409."""
+    """C17 HTTP/DB production path: QR 200 + CSP, exact branches, fail-closed 409/400."""
     st, _, idata = req("POST", "/api/v1/invoices", {
         "chainId": 84532, "orderId": "qr-http-1", "baseAmount": "50000000"
     }, {"X-API-Key": api_key})
@@ -391,12 +391,27 @@ def probe_checkout_qr_http_and_csp(api_key):
     assert "default-src 'self'" in csp and "img-src 'self' data:" in csp, csp
     st, _, body = req("GET", f"/api/checkout/{pid}/qr.svg?mode=address")
     assert st == 200 and "<svg" in body, st
-    # Expired by clock: no payable QR.
-    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute' WHERE id='{pid}';").returncode == 0
+    # Partial payment is payable and overpaid/zero are not.
+    assert psql(f"UPDATE payments SET received_amount='20000000', status='scanning' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 200
+    assert psql(f"UPDATE payments SET received_amount='60000000', status='pending' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
-    # Complete: no payable QR either.
+    assert psql(f"UPDATE payments SET received_amount='50000000', status='pending' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Expired by clock, distinct from closed status: neither serves QR.
+    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute', status='pending', received_amount='0' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Closed and cancelled statuses: no payable QR.
+    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute' WHERE id='{pid}';").returncode == 0
     assert psql(f"UPDATE payments SET status='complete', received_amount='50000000', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    assert psql(f"UPDATE payments SET status='cancelled', received_amount='0', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Wrong persisted chain/token cannot be injected into a payable QR.
+    assert psql(f"UPDATE payments SET status='pending', received_amount='0', chain_id=1, expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 400
+    assert psql(f"UPDATE payments SET chain_id=84532, token_address='0x0000000000000000000000000000000000000001' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 400
     assert req("GET", "/api/checkout/00000000-0000-0000-0000-000000000000/qr.svg")[0] == 404
     print("[PASS] probe_checkout_qr_http_and_csp")
 
