@@ -3,6 +3,7 @@ mod auth;
 mod cloud;
 mod db;
 mod health;
+mod qr;
 mod secrets;
 mod sweeper;
 mod watcher;

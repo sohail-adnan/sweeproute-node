@@ -75,6 +75,6 @@ input, select {
 .wrap { word-break: break-all; }
 .tight { margin: 0 0 2px 0; }
 .qr-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 14px 0; padding: 14px; background: #0b101b; border: 1px solid var(--border); border-radius: 12px; }
-.qr-panel canvas { border-radius: 8px; background: #fff; max-width: 220px; height: auto; }
+.qr-panel img { border-radius: 8px; background: #fff; width: 220px; max-width: 100%; height: auto; display: block; }
 .qr-toggle { display: flex; gap: 8px; }
 .amount-lg { font-size: 17px; color: #93c5fd; }
