@@ -59,7 +59,7 @@ async function refreshBadges() {
   try {
     const h = await api("/health");
     const hp = document.getElementById("health-pill");
-    hp.textContent = `PG: ${h.postgres ? "ok" : "off"} · Valkey: ${h.valkey ? "ok" : "off"}`;
+    hp.textContent = `PG: ${h.postgres ? "ok" : "off"}`;
     hp.className = "pill " + (h.postgres ? "pill-ok" : "pill-warn");
   } catch {
     const hp = document.getElementById("health-pill");

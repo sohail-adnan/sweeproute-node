@@ -19,7 +19,6 @@ fn test_state(
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
         secrets: Arc::new(FileSecretProvider::new(&secrets_dir).expect("test secret directory")),
-        valkey_url: None,
         setup_token: Some("setup-test-token".to_string()),
         allowed_origin: None,
         session_secret,

@@ -1,6 +1,6 @@
 # sweeproute-node (Public / Proprietary Commercial EULA — Draft)
 
-All-in-one self-hosted container for unified **Merchant + Operator** nodes (`Rust API + embedded SPA + PostgreSQL + Redis/Valkey`).
+All-in-one self-hosted container for unified **Merchant + Operator** nodes (`Rust API + embedded SPA + PostgreSQL`).
 
 ## One-Click Launch
 ```bash
@@ -38,7 +38,7 @@ pay.example.com {
 - Duplication gate: CI (`ci_core_duplication_gate`, ratchet zero) fails if core functions/types/constants are redefined in node. Platform adapters (Axum/Postgres, DNS pinning, JSON envelope) may differ from cloud; adapters never contain money rules.
 
 ## Contents
-- `src/` — Rust backend (`axum`, `sqlx` Postgres, `redis`, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
+- `src/` — Rust backend (`axum`, `sqlx` Postgres, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
 - `web/` — Embedded static SPA baked into the binary via `rust-embed` (zero Node.js runtime, zero inline scripts, zero `localStorage`).
 - `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`, `0004_p0_1_exact_sweep_confirm.sql`, `0005_p0_2_idempotent_sweep.sql`, `0006_webhook_lease.sql`, `0007_secret_refs.sql`, `0008_refresh_token_families.sql`, `0009_totp_pending_secret_ref.sql`).
 - `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/backup.sh`, `docker/restore.sh`.
