@@ -60,7 +60,6 @@ struct WebAssets;
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<FileSecretProvider>,
-    pub valkey_url: Option<String>,
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,
@@ -152,20 +151,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
     resp
 }
 
-async fn check_valkey(url: Option<&str>) -> bool {
-    let Some(u) = url else { return false };
-    let Ok(client) = redis::Client::open(u) else {
-        return false;
-    };
-    let Ok(mut conn) = client.get_connection_manager().await else {
-        return false;
-    };
-    redis::cmd("PING")
-        .query_async::<String>(&mut conn)
-        .await
-        .is_ok_and(|s| s == "PONG")
-}
-
 /// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
 /// the database is down). Component detail requires a valid session;
 /// supplied-but-invalid credentials are rejected, never downgraded.
@@ -193,9 +178,8 @@ async fn health(
     };
     let body = match access {
         HealthAccess::Detailed => {
-            let vk = check_valkey(state.valkey_url.as_deref()).await;
             let chains: Vec<u64> = state.factories.keys().copied().collect();
-            detailed_health_body(db_ok, vk, &chains)
+            detailed_health_body(db_ok, &chains)
         }
         _ => public_health_body(db_ok),
     };

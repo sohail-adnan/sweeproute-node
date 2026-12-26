@@ -25,7 +25,7 @@ anything not listed here is not a v1 feature.
   not sweepable (`min_net_amount > 0` enforced); funds are never seized.
 
 ## 3. Unified Merchant & Operator Mode (`sweeproute-node`)
-- Single all-in-one container: Rust API (`axum` + `sqlx` + `rust-embed` SPA), embedded PostgreSQL, optional Redis/Valkey.
+- Single all-in-one container: Rust API (`axum` + `sqlx` + `rust-embed` SPA), embedded PostgreSQL.
 - Multi-tenant `tenant_id` isolation supporting standalone Merchant, Operator (onboarding sub-merchants), or both.
 - RBAC roles: `root`, `operator_admin`, `merchant_admin`, `project_lead`, `viewer`.
 - Self-hosted TOTP 2FA for login and for disabling/replacing TOTP; pending

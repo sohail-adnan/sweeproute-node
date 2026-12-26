@@ -167,7 +167,7 @@ def probe_health_minimal_unauthenticated(root_token):
     # Authenticated session gets component detail, still no version/service.
     st, _, data = req("GET", "/health", headers={"Authorization": f"Bearer {root_token}"})
     assert st == 200 and data["status"] == "ok", (st, data)
-    assert data["postgres"] is True and data["valkey"] is True, data
+    assert data["postgres"] is True and "valkey" not in data, data  # C26.E2
     assert isinstance(data["chains"], list), data
     assert "service" not in data and "version" not in data, data
     # Internal cloud endpoint URLs require authentication.

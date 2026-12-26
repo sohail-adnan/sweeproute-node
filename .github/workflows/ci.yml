@@ -111,6 +111,20 @@ jobs:
           grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=6973276c08514d70d8dd02615e8b47ff5c1e1c23#6973276c08514d70d8dd02615e8b47ff5c1e1c23"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
 
+      - name: ci_no_valkey_dead_weight
+        run: |
+          # C26: no ping-only cache crate/process/config/health field.
+          # Bracket tricks keep the patterns from matching this step itself.
+          if grep -rniE "valke[y]|redi[s]" Cargo.toml Dockerfile docker/entrypoint.sh src/main.rs web/app.js; then
+            echo "FAIL: Valkey/Redis dead weight re-added; a cache needs a real job and a new clause (C26.E3)"
+            exit 1
+          fi
+          if grep -rnE "redi[s]::|valkey_ur[l]|check_valke[y]" src/; then
+            echo "FAIL: cache client code re-added in src/ (C26.E3)"
+            exit 1
+          fi
+          echo "OK: no Valkey/Redis crate, process, config or health field"
+
       - name: ci_cargo_test
         run: cargo test --locked --workspace
 
