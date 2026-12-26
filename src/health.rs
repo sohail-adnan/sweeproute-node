@@ -90,4 +90,13 @@ mod tests {
         assert_eq!(degraded["status"], "unavailable");
         assert_eq!(degraded["postgres"], false);
     }
+
+    #[test]
+    fn test_health_detail_has_no_valkey_component() {
+        // C26.E2: no ping-only cache component is reported, ever.
+        let detail = detailed_health_body(true, true, &[84532]);
+        assert!(detail.get("valkey").is_none(), "detail: {detail}");
+        assert_eq!(detail["postgres"], true);
+        assert_eq!(detail["custody"], "none");
+    }
 }
