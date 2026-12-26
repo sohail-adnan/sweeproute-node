@@ -70,7 +70,7 @@ pub struct NodeState {
     pub factories: HashMap<u64, Address>,
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
-    pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
+    pub chain_integrity: crate::integrity::ChainIntegrityMap,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
@@ -774,7 +774,7 @@ async fn escrow_rows(
     for chain_id in chains {
         let factory = state.factories[&chain_id];
         let rpc_chain_error = match state.chain_rpcs.get(&chain_id) {
-            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_url, chain_id)
+            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_urls, chain_id)
                 .await
                 .err(),
             None => None,
@@ -789,7 +789,15 @@ async fn escrow_rows(
             let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
                 Some(_) if rpc_chain_error.is_some() => (None, true, rpc_chain_error.clone()),
                 Some(cfg) => {
-                    match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
+                    match fetch_pending_escrow(
+                        &http,
+                        &cfg.rpc_urls,
+                        chain_id,
+                        &factory,
+                        &beneficiary,
+                    )
+                    .await
+                    {
                         Ok(v) => (Some(v), true, None),
                         Err(e) => (None, true, Some(e)),
                     }
@@ -1060,8 +1068,11 @@ async fn create_payment_inner(
         )
     })?;
     if !state.allow_dev_defaults {
-        crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
-            .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
+        crate::integrity::is_chain_proven(
+            &crate::integrity::read_chain_integrity(&state.chain_integrity),
+            chain_id,
+        )
+        .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     }
     let tenant = state
         .db
@@ -1252,14 +1263,16 @@ async fn watcher_status(
             .await
             .unwrap_or((0, None));
         let rpc_cfg = state.chain_rpcs.get(&chain_id);
-        let integrity = state.chain_integrity.get(&chain_id);
+        let integrity = crate::integrity::read_chain_integrity(&state.chain_integrity)
+            .get(&chain_id)
+            .cloned();
         chains.push(crate::watcher::WatcherChainStatus {
             chain_id,
             rpc_configured: rpc_cfg.is_some(),
             confirmations_required: rpc_cfg.map_or(0, |c| c.confirmations),
             last_processed_block: last_block,
             last_error,
-            integrity_verified: integrity.is_some_and(|i| i.verified),
+            integrity_verified: integrity.as_ref().is_some_and(|i| i.verified),
             integrity_error: integrity.and_then(|i| i.error.clone()),
         });
     }
@@ -1423,7 +1436,7 @@ async fn mark_sweep_confirmed(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let verified_tx = crate::sweeper::verify_sweep_tx_on_chain(
         &http,
-        &rpc_cfg.rpc_url,
+        &rpc_cfg.rpc_urls,
         batch.chain_id as u64,
         expected_factory,
         expected_calldata,

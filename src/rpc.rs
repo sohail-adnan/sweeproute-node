@@ -1,0 +1,482 @@
+//! Single strict typed JSON-RPC client for every node chain read (C27).
+//!
+//! This module replaces the four hand-rolled copies that used to live in
+//! the watcher, the sweeper, the integrity seal, and the escrow read path.
+//! Those copies disagreed about safety checks: only the integrity copy
+//! verified the HTTP status, the `jsonrpc` version, and the response id,
+//! while the sweeper copy silently turned a missing `result` into `null`.
+//! Now every path fails closed on the same strict envelope, and an
+//! explicit `result: null` stays valid so a not-yet-mined transaction is
+//! never confused with a malformed answer.
+//!
+//! Failover is outage-only. A semantic answer from an endpoint (an RPC
+//! `error` object, a malformed envelope, a wrong chain, or a factory
+//! identity mismatch) is terminal and is never shopped to another
+//! endpoint for a different answer. Only availability failures (transport
+//! error, timeout, HTTP 408, HTTP 429, or HTTP 5xx) move to the next
+//! configured endpoint, and that endpoint must first prove the expected
+//! `eth_chainId` before it serves any other call.
+
+use std::fmt;
+
+use serde_json::{json, Value};
+
+/// Maximum RPC endpoints kept per chain, so worst-case failover latency
+/// stays bounded by four client timeouts instead of growing with config.
+pub const MAX_RPC_ENDPOINTS: usize = 4;
+
+/// Typed JSON-RPC failure. The availability-versus-semantic split is the
+/// whole point: callers fail over and keep last proofs only on
+/// availability failures, and fail closed on semantic answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RpcError {
+    /// No endpoint was configured for the call.
+    NoEndpoints { method: String },
+    /// The request never produced an HTTP response (connect, timeout, TLS).
+    Transport { method: String, message: String },
+    /// The endpoint answered with a non-success HTTP status.
+    Http { method: String, status: u16 },
+    /// The HTTP body was not valid JSON.
+    Decode { method: String, message: String },
+    /// The `jsonrpc` field was not exactly `2.0`.
+    Version { method: String },
+    /// The response `id` did not match the request id.
+    IdMismatch { method: String },
+    /// The endpoint returned a JSON-RPC `error` object.
+    Rpc { method: String, error: Value },
+    /// The response had no `result` key at all.
+    MissingResult { method: String },
+    /// A failover endpoint proved a different chain than expected.
+    ChainMismatch { expected: u64, got: u64 },
+}
+
+impl RpcError {
+    /// True only for outage-style failures where trying the next
+    /// endpoint, or keeping a previously verified proof, is safe.
+    pub fn is_availability(&self) -> bool {
+        match self {
+            Self::Transport { .. } | Self::NoEndpoints { .. } => true,
+            Self::Http { status, .. } => *status == 408 || *status == 429 || *status >= 500,
+            Self::Decode { .. }
+            | Self::Version { .. }
+            | Self::IdMismatch { .. }
+            | Self::Rpc { .. }
+            | Self::MissingResult { .. }
+            | Self::ChainMismatch { .. } => false,
+        }
+    }
+}
+
+impl fmt::Display for RpcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoEndpoints { method } => {
+                write!(f, "RPC not configured for ({method})")
+            }
+            Self::Transport { method, message } => {
+                write!(f, "RPC transport error ({method}): {message}")
+            }
+            Self::Http { method, status } => {
+                write!(f, "RPC HTTP error ({method}): {status}")
+            }
+            Self::Decode { method, message } => {
+                write!(f, "RPC JSON error ({method}): {message}")
+            }
+            Self::Version { method } => {
+                write!(f, "RPC response version invalid ({method})")
+            }
+            Self::IdMismatch { method } => {
+                write!(f, "RPC response id mismatch ({method})")
+            }
+            Self::Rpc { method, error } => {
+                write!(f, "RPC error ({method}): {error}")
+            }
+            Self::MissingResult { method } => {
+                write!(f, "RPC response missing result ({method})")
+            }
+            Self::ChainMismatch { expected, got } => {
+                write!(
+                    f,
+                    "RPC eth_chainId mismatch: expected {expected}, got {got}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RpcError {}
+
+/// Parses a chain RPC environment value into an ordered endpoint list.
+/// A single URL keeps working unchanged, duplicates are dropped, and at
+/// most [`MAX_RPC_ENDPOINTS`] endpoints are kept.
+pub fn parse_rpc_urls(raw: &str) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let url = part.trim();
+        if !url.is_empty() && !urls.iter().any(|kept| kept == url) {
+            urls.push(url.to_string());
+        }
+        if urls.len() == MAX_RPC_ENDPOINTS {
+            break;
+        }
+    }
+    urls
+}
+
+/// Parses a `0x`-prefixed hex quantity into `u64`. An empty quantity is
+/// zero, matching the watcher behaviour this helper was moved from.
+pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
+    let h = s
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| s.trim().strip_prefix("0X"))
+        .unwrap_or(s.trim());
+    if h.is_empty() {
+        return Ok(0);
+    }
+    u64::from_str_radix(h, 16).map_err(|e| format!("invalid hex u64 '{s}': {e}"))
+}
+
+/// Parses a `0x`-prefixed hex quantity into `u128`, refusing values that
+/// overflow `u128` instead of truncating money amounts.
+pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
+    let h = s
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| s.trim().strip_prefix("0X"))
+        .unwrap_or(s.trim());
+    let trimmed = h.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    if trimmed.len() > 32 {
+        return Err(format!("uint256 overflows u128: {s}"));
+    }
+    u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
+}
+
+/// One strict JSON-RPC call pinned to a single endpoint. Multi-call
+/// proofs use this directly so their answers never mix two endpoints.
+pub async fn call_single(
+    http: &reqwest::Client,
+    url: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
+    let resp = http
+        .post(url)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+        .send()
+        .await
+        .map_err(|e| RpcError::Transport {
+            method: method.to_string(),
+            message: e.to_string(),
+        })?;
+    if !resp.status().is_success() {
+        return Err(RpcError::Http {
+            method: method.to_string(),
+            status: resp.status().as_u16(),
+        });
+    }
+    let val: Value = resp.json().await.map_err(|e| RpcError::Decode {
+        method: method.to_string(),
+        message: e.to_string(),
+    })?;
+    if val.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return Err(RpcError::Version {
+            method: method.to_string(),
+        });
+    }
+    if val.get("id") != Some(&json!(1)) {
+        return Err(RpcError::IdMismatch {
+            method: method.to_string(),
+        });
+    }
+    if let Some(error) = val.get("error") {
+        return Err(RpcError::Rpc {
+            method: method.to_string(),
+            error: error.clone(),
+        });
+    }
+    val.get("result")
+        .cloned()
+        .ok_or_else(|| RpcError::MissingResult {
+            method: method.to_string(),
+        })
+}
+
+/// Verifies that one endpoint serves the expected chain.
+pub async fn verify_chain_id_single(
+    http: &reqwest::Client,
+    url: &str,
+    expected_chain_id: u64,
+) -> Result<(), RpcError> {
+    let result = call_single(http, url, "eth_chainId", json!([])).await?;
+    let got = result
+        .as_str()
+        .ok_or_else(|| RpcError::MissingResult {
+            method: "eth_chainId".to_string(),
+        })
+        .and_then(|hex| {
+            parse_hex_u64(hex).map_err(|message| RpcError::Decode {
+                method: "eth_chainId".to_string(),
+                message,
+            })
+        })?;
+    if got != expected_chain_id {
+        return Err(RpcError::ChainMismatch {
+            expected: expected_chain_id,
+            got,
+        });
+    }
+    Ok(())
+}
+
+/// One JSON-RPC call with outage-only failover across `urls`.
+///
+/// The first endpoint is trusted as configured, exactly as before this
+/// change, and callers that need chain proof verify it themselves or
+/// pass `expected_chain_id`. Before any later endpoint serves a call
+/// other than `eth_chainId`, it must prove the expected chain, so a
+/// misconfigured backup can never silently serve another chain's data.
+pub async fn call(
+    http: &reqwest::Client,
+    urls: &[String],
+    expected_chain_id: Option<u64>,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
+    if urls.is_empty() {
+        return Err(RpcError::NoEndpoints {
+            method: method.to_string(),
+        });
+    }
+    let mut last_error = None;
+    for (index, url) in urls.iter().enumerate() {
+        if index > 0 {
+            if let Some(expected) = expected_chain_id {
+                if method != "eth_chainId" {
+                    match verify_chain_id_single(http, url, expected).await {
+                        Ok(()) => {}
+                        Err(error) if error.is_availability() => {
+                            last_error = Some(error);
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        match call_single(http, url, method, params.clone()).await {
+            Ok(result) => return Ok(result),
+            Err(error) if error.is_availability() => last_error = Some(error),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| RpcError::NoEndpoints {
+        method: method.to_string(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Spawns a mock RPC server that answers the queued
+    /// `(status, body)` responses in order and counts requests.
+    async fn spawn_mock(responses: Vec<(u16, Value)>) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        tokio::spawn(async move {
+            for (status, body) in responses {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
+                counter.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let text = body.to_string();
+                let resp = format!(
+                    "HTTP/1.1 {status} Mock\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        (format!("http://{addr}"), hits)
+    }
+
+    fn ok_result(result: Value) -> (u16, Value) {
+        (200, json!({ "jsonrpc": "2.0", "id": 1, "result": result }))
+    }
+
+    #[test]
+    fn c27_parse_rpc_urls_back_compat() {
+        assert_eq!(
+            parse_rpc_urls("https://rpc.example"),
+            vec!["https://rpc.example".to_string()]
+        );
+        assert_eq!(
+            parse_rpc_urls(" https://a.example ,https://b.example, https://a.example ,, "),
+            vec![
+                "https://a.example".to_string(),
+                "https://b.example".to_string()
+            ]
+        );
+        assert!(parse_rpc_urls(" , ,").is_empty());
+        let many = (0..9)
+            .map(|i| format!("https://rpc{i}.example"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(parse_rpc_urls(&many).len(), MAX_RPC_ENDPOINTS);
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_strict_envelope_fails_closed() {
+        let http = reqwest::Client::new();
+        let cases: Vec<((u16, Value), &str)> = vec![
+            (
+                (200, json!({ "jsonrpc": "1.0", "id": 1, "result": "0x1" })),
+                "version invalid",
+            ),
+            (
+                (200, json!({ "jsonrpc": "2.0", "id": 2, "result": "0x1" })),
+                "id mismatch",
+            ),
+            (
+                (
+                    200,
+                    json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32000 } }),
+                ),
+                "RPC error",
+            ),
+            (
+                (200, json!({ "jsonrpc": "2.0", "id": 1 })),
+                "missing result",
+            ),
+            (
+                (400, json!({ "jsonrpc": "2.0", "id": 1, "result": "0x1" })),
+                "HTTP error (eth_chainId): 400",
+            ),
+        ];
+        for (response, expected) in cases {
+            let (url, _hits) = spawn_mock(vec![response]).await;
+            let error = call_single(&http, &url, "eth_chainId", json!([]))
+                .await
+                .unwrap_err();
+            assert!(
+                error.to_string().contains(expected),
+                "expected {expected:?} in {error}"
+            );
+            assert!(
+                !error.is_availability(),
+                "semantic failure must not fail over: {error}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_explicit_null_result_is_valid() {
+        let http = reqwest::Client::new();
+        let (url, _hits) = spawn_mock(vec![ok_result(Value::Null)]).await;
+        let result = call_single(&http, &url, "eth_getTransactionByHash", json!(["0x00"]))
+            .await
+            .unwrap();
+        assert!(result.is_null());
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_failover_only_on_availability() {
+        let http = reqwest::Client::new();
+        // Primary is down with HTTP 503. The backup must prove the chain
+        // first and then serves the real call.
+        let (primary, primary_hits) = spawn_mock(vec![(503, json!({ "error": "down" }))]).await;
+        let (backup, backup_hits) =
+            spawn_mock(vec![ok_result(json!("0x14a34")), ok_result(json!("0x69"))]).await;
+        let result = call(
+            &http,
+            &[primary, backup],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, json!("0x69"));
+        assert_eq!(primary_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(backup_hits.load(Ordering::SeqCst), 2);
+
+        // Every endpoint down: the last availability error is returned
+        // and nothing is invented.
+        let (down_a, _a) = spawn_mock(vec![(503, json!({}))]).await;
+        let (down_b, _b) = spawn_mock(vec![(429, json!({}))]).await;
+        let error = call(
+            &http,
+            &[down_a, down_b],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.is_availability(), "{error}");
+        assert!(error.to_string().contains("429"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_semantic_answer_never_fails_over() {
+        let http = reqwest::Client::new();
+        let (primary, _p) = spawn_mock(vec![(
+            200,
+            json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32000, "message": "no" } }),
+        )])
+        .await;
+        let (backup, backup_hits) = spawn_mock(vec![ok_result(json!("0x69"))]).await;
+        let error = call(
+            &http,
+            &[primary, backup],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("RPC error"), "{error}");
+        assert_eq!(
+            backup_hits.load(Ordering::SeqCst),
+            0,
+            "a semantic answer must never be shopped to the backup"
+        );
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_failover_endpoint_must_prove_chain() {
+        let http = reqwest::Client::new();
+        let (primary, _p) = spawn_mock(vec![(503, json!({}))]).await;
+        // Backup serves the wrong chain, so its block number is refused.
+        let (backup, backup_hits) =
+            spawn_mock(vec![ok_result(json!("0x1")), ok_result(json!("0x69"))]).await;
+        let error = call(
+            &http,
+            &[primary, backup],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error,
+            RpcError::ChainMismatch {
+                expected: 84532,
+                got: 1
+            }
+        );
+        assert_eq!(backup_hits.load(Ordering::SeqCst), 1);
+    }
+}

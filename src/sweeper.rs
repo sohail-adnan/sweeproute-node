@@ -16,6 +16,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::db::{NodeDb, SweepCandidate};
+use crate::rpc::{self, RpcError};
 
 pub fn should_trigger_sweep(
     waiting_total: u128,
@@ -117,6 +118,9 @@ pub const BATCH_SWEEP_COMPLETED_TOPIC: &str =
 #[derive(Debug, PartialEq, Eq)]
 pub enum SweepVerificationError {
     Reverted,
+    /// Every configured RPC endpoint was unavailable, so the proof
+    /// could not be read. The batch stays locked exactly as it was.
+    Availability(String),
     Other(String),
 }
 
@@ -124,7 +128,7 @@ impl std::fmt::Display for SweepVerificationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Reverted => write!(f, "on-chain transaction reverted (status 0x0)"),
-            Self::Other(message) => f.write_str(message),
+            Self::Availability(message) | Self::Other(message) => f.write_str(message),
         }
     }
 }
@@ -135,35 +139,20 @@ impl From<String> for SweepVerificationError {
     }
 }
 
+impl From<RpcError> for SweepVerificationError {
+    fn from(error: RpcError) -> Self {
+        if error.is_availability() {
+            Self::Availability(error.to_string())
+        } else {
+            Self::Other(error.to_string())
+        }
+    }
+}
+
 impl From<&str> for SweepVerificationError {
     fn from(message: &str) -> Self {
         Self::Other(message.to_string())
     }
-}
-
-async fn sweeper_rpc_call(
-    http: &reqwest::Client,
-    rpc_url: &str,
-    method: &str,
-    params: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let resp = http
-        .post(rpc_url)
-        .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
-        .send()
-        .await
-        .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
-    let val: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("RPC JSON error ({method}): {e}"))?;
-    if let Some(err) = val.get("error") {
-        return Err(format!("RPC error ({method}): {err}"));
-    }
-    Ok(val
-        .get("result")
-        .cloned()
-        .unwrap_or(serde_json::Value::Null))
 }
 
 /// Pure validator verifying a sweep transaction & receipt exactly match the batch's submitted terms.
@@ -354,8 +343,53 @@ pub fn validate_sweep_tx_match(
     Ok(clean_tx)
 }
 
-/// Fetches chainId, blockNumber, tx, and receipt from RPC and verifies exact sweep batch match.
+/// Fetches chainId, blockNumber, tx, and receipt from RPC and verifies
+/// exact sweep batch match. The whole proof sequence stays pinned to one
+/// endpoint and is retried on the next endpoint only when it failed on
+/// availability, so answers from two endpoints never mix (C27.E3) and a
+/// semantic answer is never shopped for a different one.
+#[allow(clippy::too_many_arguments)]
 pub async fn verify_sweep_tx_on_chain(
+    http: &reqwest::Client,
+    rpc_urls: &[String],
+    expected_chain_id: u64,
+    expected_factory: &str,
+    expected_calldata: &str,
+    expected_tx_hash: &str,
+    required_confirmations: u64,
+) -> Result<String, SweepVerificationError> {
+    if rpc_urls.is_empty() {
+        return Err(SweepVerificationError::Availability(
+            "RPC not configured for sweep receipt verification".to_string(),
+        ));
+    }
+    let mut last_error = None;
+    for rpc_url in rpc_urls {
+        match verify_sweep_tx_on_endpoint(
+            http,
+            rpc_url,
+            expected_chain_id,
+            expected_factory,
+            expected_calldata,
+            expected_tx_hash,
+            required_confirmations,
+        )
+        .await
+        {
+            Ok(verified) => return Ok(verified),
+            Err(error @ SweepVerificationError::Availability(_)) => last_error = Some(error),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        SweepVerificationError::Availability(
+            "RPC not configured for sweep receipt verification".to_string(),
+        )
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn verify_sweep_tx_on_endpoint(
     http: &reqwest::Client,
     rpc_url: &str,
     expected_chain_id: u64,
@@ -364,18 +398,18 @@ pub async fn verify_sweep_tx_on_chain(
     expected_tx_hash: &str,
     required_confirmations: u64,
 ) -> Result<String, SweepVerificationError> {
-    let cid_val = sweeper_rpc_call(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
+    let cid_val = rpc::call_single(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
     let got_chain = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
-    let blk_val = sweeper_rpc_call(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
+    let blk_val = rpc::call_single(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
     let latest_block = crate::watcher::parse_hex_u64(blk_val.as_str().unwrap_or("0x0"))?;
-    let tx_obj = sweeper_rpc_call(
+    let tx_obj = rpc::call_single(
         http,
         rpc_url,
         "eth_getTransactionByHash",
         serde_json::json!([expected_tx_hash]),
     )
     .await?;
-    let receipt_obj = sweeper_rpc_call(
+    let receipt_obj = rpc::call_single(
         http,
         rpc_url,
         "eth_getTransactionReceipt",
@@ -528,7 +562,7 @@ pub async fn run_sweeper_loop(
                         ) {
                             match verify_sweep_tx_on_chain(
                                 &http,
-                                &rpc_cfg.rpc_url,
+                                &rpc_cfg.rpc_urls,
                                 b.chain_id as u64,
                                 fac,
                                 calldata,
@@ -552,7 +586,10 @@ pub async fn run_sweeper_loop(
                                         Err(e) => warn!(batch_id = %b.id, error = %e, "failed to persist verified revert; payments remain locked"),
                                     }
                                 }
-                                Err(SweepVerificationError::Other(e)) => {
+                                Err(
+                                    SweepVerificationError::Availability(e)
+                                    | SweepVerificationError::Other(e),
+                                ) => {
                                     if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }
