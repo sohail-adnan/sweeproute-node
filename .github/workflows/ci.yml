@@ -190,7 +190,7 @@ jobs:
       - name: ci_coverage_gate
         run: |
           cargo install --locked cargo-llvm-cov
-          cargo llvm-cov --locked --fail-under-lines 30 --summary-only
+          cargo llvm-cov --locked --fail-under-lines 40 --summary-only
 
       - name: ci_backup_restore_observability_probe
         run: python3 scripts/observability_probe.py
