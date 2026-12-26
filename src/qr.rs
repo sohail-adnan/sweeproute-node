@@ -120,6 +120,31 @@ pub fn validate_qr_chain_token(payment: &PaymentRecord, allowed_token: &str) -> 
     Ok(())
 }
 
+fn validate_default_qr_chain_token(payment: &PaymentRecord) -> Result<(), String> {
+    if payment.chain_id <= 0 {
+        return Err("invalid payment chain id".to_string());
+    }
+    let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
+        return Err("payment chain or token is not allowlisted".to_string());
+    };
+    validate_qr_chain_token(payment, allowed_token)
+}
+
+fn validate_qr_payability(
+    payment: &PaymentRecord,
+    now: OffsetDateTime,
+) -> Result<(), (QrRenderError, String)> {
+    parse_remaining_amount(&payment.expected_amount, &payment.received_amount)
+        .map_err(|e| (QrRenderError::InvalidInput, e))?;
+    if !is_payment_payable(payment, now) {
+        return Err((
+            QrRenderError::NotPayable,
+            "invoice is closed, expired, or already paid".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn render_payload(payload: &str) -> Result<String, (QrRenderError, String)> {
     let code =
         QrCode::with_error_correction_level(payload.as_bytes(), EcLevel::M).map_err(|e| {
@@ -143,12 +168,8 @@ pub fn render_checkout_qr_svg(
     mode: QrMode,
     now: OffsetDateTime,
 ) -> Result<String, (QrRenderError, String)> {
-    if !is_payment_payable(payment, now) {
-        return Err((
-            QrRenderError::NotPayable,
-            "invoice is closed, expired, or already paid".to_string(),
-        ));
-    }
+    validate_default_qr_chain_token(payment).map_err(|e| (QrRenderError::InvalidInput, e))?;
+    validate_qr_payability(payment, now)?;
     let payload = match mode {
         QrMode::Uri => build_eip681_uri(payment).map_err(|e| (QrRenderError::InvalidInput, e))?,
         QrMode::Address => {
@@ -173,14 +194,9 @@ pub fn render_checkout_qr_svg_for_allowed_token(
     now: OffsetDateTime,
     allowed_token: &str,
 ) -> Result<String, (QrRenderError, String)> {
-    if !is_payment_payable(payment, now) {
-        return Err((
-            QrRenderError::NotPayable,
-            "invoice is closed, expired, or already paid".to_string(),
-        ));
-    }
     validate_qr_chain_token(payment, allowed_token)
         .map_err(|e| (QrRenderError::InvalidInput, e))?;
+    validate_qr_payability(payment, now)?;
     let payload = match mode {
         QrMode::Uri => build_eip681_uri_for_allowed_token(payment, allowed_token)
             .map_err(|e| (QrRenderError::InvalidInput, e))?,
@@ -448,6 +464,12 @@ mod tests {
         let allowed = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
         assert_eq!(
             render_checkout_qr_svg_for_allowed_token(&p, QrMode::Uri, now, allowed)
+                .unwrap_err()
+                .0,
+            QrRenderError::InvalidInput
+        );
+        assert_eq!(
+            render_checkout_qr_svg_for_allowed_token(&p, QrMode::Address, now, allowed)
                 .unwrap_err()
                 .0,
             QrRenderError::InvalidInput
