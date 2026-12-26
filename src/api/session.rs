@@ -30,7 +30,10 @@ pub(super) fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Js
     (status, Json(json!({ "error": msg.into() })))
 }
 
-pub(super) fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
+pub(super) fn check_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -157,7 +160,12 @@ pub(super) async fn issue_auth_pair(
     Ok((access, refresh))
 }
 
-pub(super) fn auth_response(status: StatusCode, mut body: Value, access: &str, refresh: &str) -> Response {
+pub(super) fn auth_response(
+    status: StatusCode,
+    mut body: Value,
+    access: &str,
+    refresh: &str,
+) -> Response {
     if let Some(obj) = body.as_object_mut() {
         obj.insert("token".to_string(), json!(access));
         // Refresh token is cookie-only (HttpOnly): putting the long-lived
@@ -191,7 +199,10 @@ pub(super) struct RefreshReq {
     pub(super) refresh_token: Option<String>,
 }
 
-pub(super) fn presented_refresh_token(headers: &HeaderMap, body: Option<&Json<RefreshReq>>) -> Option<String> {
+pub(super) fn presented_refresh_token(
+    headers: &HeaderMap,
+    body: Option<&Json<RefreshReq>>,
+) -> Option<String> {
     body.and_then(|Json(b)| b.refresh_token.as_deref())
         .map(str::trim)
         .filter(|t| !t.is_empty())

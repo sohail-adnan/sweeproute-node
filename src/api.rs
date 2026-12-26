@@ -143,7 +143,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
     resp
 }
 
-
 async fn check_valkey(url: Option<&str>) -> bool {
     let Some(u) = url else { return false };
     let Ok(client) = redis::Client::open(u) else {
