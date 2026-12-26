@@ -703,6 +703,36 @@ def gate_required_step_failures(workflow, name, expected_commands, label):
     return failures
 
 
+def gate_on_event_lines(workflow, event):
+    """Return one top-level event's YAML lines under `on:`, or None."""
+    lines = workflow.splitlines()
+    on_starts = [i for i, line in enumerate(lines)
+                 if re.fullmatch(r"on:\s*(?:#.*)?", line)]
+    if len(on_starts) != 1:
+        return None
+    on_start = on_starts[0]
+    on_end = next(
+        (i for i in range(on_start + 1, len(lines))
+         if lines[i].strip()
+         and not lines[i].lstrip().startswith("#")
+         and not lines[i].startswith((" ", "\t"))),
+        len(lines),
+    )
+    event_starts = [
+        i for i in range(on_start + 1, on_end)
+        if re.match(r"^  " + re.escape(event) + r"\s*:", lines[i])
+    ]
+    if len(event_starts) != 1:
+        return None
+    event_start = event_starts[0]
+    event_end = next(
+        (i for i in range(event_start + 1, on_end)
+         if re.match(r"^  [A-Za-z0-9_-]+\s*:", lines[i])),
+        on_end,
+    )
+    return lines[event_start:event_end]
+
+
 def gate_open_fails(open_count, gate):
     return gate == "done" and open_count > 0
 
@@ -714,18 +744,15 @@ def gate_workflow_failures(root):
     wf = pathlib.Path(root) / ".github" / "workflows"
     ci_path, done_path = wf / "ci.yml", wf / "done-gate.yml"
     ci = ci_path.read_text(encoding="utf-8") if ci_path.is_file() else ""
-    if not re.search(r"(?m)^  pull_request:\s*(?:#.*)?$", ci):
+    pr_block = gate_on_event_lines(ci, "pull_request")
+    if pr_block is None:
         failures.append("ci.yml lacks a pull_request trigger")
     else:
-        lines = ci.splitlines()
-        pr_line = next(i for i, line in enumerate(lines)
-                       if re.fullmatch(r"  pull_request:\s*(?:#.*)?", line))
-        pr_block = []
-        for line in lines[pr_line + 1:]:
-            if line.strip() and len(line) - len(line.lstrip()) <= 2:
-                break
-            pr_block.append(line)
-        types_match = re.search(r"(?m)^ {4}types:\s*(.*)$", "\n".join(pr_block))
+        pr_text = "\n".join(pr_block)
+        if re.search(r"(?m)^ {4}(?:branches|branches-ignore|paths|paths-ignore)\s*:",
+                     pr_text):
+            failures.append("ci.yml pull_request trigger is filtered by branch/path")
+        types_match = re.search(r"(?m)^ {4}types:\s*(.*)$", pr_text)
         if types_match:
             types_line = next(i for i, line in enumerate(pr_block)
                               if re.match(r"^ {4}types:", line))
@@ -754,16 +781,32 @@ def gate_workflow_failures(root):
         failures.append(".github/workflows/done-gate.yml missing (Done gate deleted = weakening)")
         return failures
     done = done_path.read_text(encoding="utf-8")
-    if re.search(r"\bpull_request(_target)?\b", done):
+    if (gate_on_event_lines(done, "pull_request") is not None
+            or gate_on_event_lines(done, "pull_request_target") is not None):
         failures.append("done-gate.yml mentions a pull-request trigger (must not block PR merge)")
     if not re.search(r"(?m)^\s*push\s*:|^on:.*\bpush\b", done):
         failures.append("done-gate.yml lacks a push trigger")
-    push_m = re.search(r"(?m)^\s*push\s*:(.*)$", done)
-    push_block = done[push_m.start():push_m.start() + 300] if push_m else ""
+    push_lines = gate_on_event_lines(done, "push")
+    push_block = "\n".join(
+        line.split("#", 1)[0] for line in (push_lines or [])
+    )
     if not re.search(r"branches:\s*(\[\s*main\s*\]|\n\s*-\s*main\b)", push_block):
         failures.append("done-gate.yml push trigger is not restricted to main")
     if "--gate pr" in done or "--allow-open" in done:
         failures.append("done-gate.yml invokes a forbidden gate mode or --allow-open")
+    schedule_lines = gate_on_event_lines(done, "schedule")
+    daily_schedule = False
+    for line in schedule_lines or []:
+        cron = re.match(r"^\s{4}-\s+cron:\s*(.*?)\s*$", line.split("#", 1)[0])
+        if cron:
+            fields = cron.group(1).strip().strip("'\"").split()
+            if len(fields) == 5 and fields[2:] == ["*", "*", "*"]:
+                daily_schedule = True
+                break
+    if not daily_schedule:
+        failures.append("done-gate.yml lacks a daily schedule trigger")
+    if gate_on_event_lines(done, "workflow_dispatch") is None:
+        failures.append("done-gate.yml lacks a workflow_dispatch trigger")
     failures.extend(gate_required_step_failures(
         done,
         "done_gate_verify_contracts",
@@ -774,8 +817,6 @@ def gate_workflow_failures(root):
         ],
         "done-gate.yml",
     ))
-    if "workflow_dispatch" not in done or "schedule" not in done:
-        failures.append("done-gate.yml lacks schedule/workflow_dispatch triggers")
     return failures
 
 
@@ -877,6 +918,10 @@ jobs:
     checks.append(("workflow bypass: closed-only PR trigger rejected",
                    bool(check_workflows(ci_valid.replace(
                        "  pull_request:\n", "  pull_request:\n    types: [closed]\n")))))
+    checks.append(("workflow bypass: PR trigger branch/path filtering rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "  pull_request:\n",
+                       "  pull_request:\n    paths-ignore: [docs/**]\n")))))
     checks.append(("workflow bypass: PR gate || true rejected",
                    bool(check_workflows(ci_valid.replace(
                        "--gate pr --base-ref", "--gate pr || true --base-ref")))))
@@ -898,6 +943,20 @@ jobs:
     checks.append(("workflow bypass: Done continue-on-error rejected",
                    bool(check_workflows(done_text=done_valid.replace(
                        "        run: |", "        continue-on-error: true\n        run: |")))))
+    checks.append(("Done trigger bypass: schedule mention in comment rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       '  schedule:\n    - cron: "17 3 * * *"\n',
+                       "  # schedule trigger required\n")))))
+    checks.append(("Done trigger bypass: dispatch mention in comment rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       "  workflow_dispatch:\n",
+                       "  # workflow_dispatch trigger required\n")))))
+    checks.append(("Done trigger bypass: non-daily cron rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       "17 3 * * *", "17 3 * * 1")))))
+    checks.append(("Done trigger bypass: pull_request event rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       "  push:\n", "  pull_request:\n  push:\n")))))
     failed = [name for name, ok in checks if not ok]
     for name, ok in checks:
         print(f"  self-test {'ok' if ok else 'FAIL'}: {name}")
