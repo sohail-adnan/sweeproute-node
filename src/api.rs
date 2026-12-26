@@ -7,20 +7,24 @@ use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     extract::{Path, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::Response,
     routing::{get, post, put},
     Json, Router,
 };
+#[cfg(feature = "dashboard")]
+use axum::{http::Uri, response::IntoResponse};
+#[cfg(feature = "dashboard")]
 use rust_embed::Embed;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
-    parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
+    Address, Bytes32, DepositTerms, ZERO_ADDRESS,
 };
 use sweeproute_core::fees::{quote_split, SplitRequest};
 use sweeproute_core::ratelimit::RateLimiter;
+use sweeproute_modules::Module;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
@@ -34,20 +38,27 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::NodeDb,
-    escrow::fetch_pending_escrow,
     health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::FileSecretProvider,
     webhooks::is_safe_webhook_url,
 };
 
+#[cfg(feature = "escrow")]
+pub(crate) use crate::escrow::fetch_pending_escrow;
+
+mod dashboard;
 mod session;
 mod terms;
 mod webhook_config;
 use terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
 
+#[cfg(feature = "invoice")]
 mod checkout;
 mod sweep;
+#[cfg(test)]
 use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+#[cfg(test)]
+use sweeproute_core::evm::parse_bytes32;
 
 use session::{
     auth_response, check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
@@ -56,6 +67,7 @@ use session::{
 };
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
+#[cfg(feature = "dashboard")]
 #[derive(Embed)]
 #[folder = "web/"]
 struct WebAssets;
@@ -73,6 +85,7 @@ pub struct NodeState {
     pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
+    pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
@@ -88,11 +101,13 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             .map_or_else(|_| CorsLayer::new(), |hv| CorsLayer::new().allow_origin(hv)),
         None => CorsLayer::new(), // No wildcard CORS `*`
     };
+    let modules = state.modules;
 
-    Router::new()
+    // Core routes always mount: health, authentication and projects.
+    // Every optional module mounts its routes only while it is enabled
+    // (CONTRACTS.md C27); a disabled module answers 404, never a stub.
+    let mut router = Router::new()
         .route("/health", get(health))
-        .route("/api/cloud/status", get(cloud_status))
-        .route("/api/watcher/status", get(watcher_status))
         .route("/api/auth/setup-status", get(setup_status))
         .route("/api/auth/setup", post(setup_root))
         .route("/api/auth/login", post(login))
@@ -102,38 +117,74 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/totp/verify", post(totp_verify))
         .route("/api/auth/totp/disable", post(totp_disable))
         .route("/api/users", post(invite_user))
-        .route("/api/overview", get(overview))
-        .route("/api/escrow", get(escrow_rows))
-        .route("/api/projects", get(list_projects).post(create_project))
-        .route(
-            "/api/projects/{id}/webhook",
-            put(webhook_config::update_project_webhook),
-        )
-        .route(
-            "/api/projects/{id}/sweep-settings",
-            get(list_sweep_settings).put(upsert_sweep_setting),
-        )
-        .route(
-            "/api/payments",
-            get(checkout::list_payments).post(create_payment),
-        )
-        .route("/api/v1/invoices", post(create_payment_via_api_key))
-        .route("/api/sweeps", get(list_sweeps))
-        .route("/api/sweeps/trigger", post(trigger_sweep))
-        .route("/api/sweeps/{id}/submitted", post(mark_sweep_submitted))
-        .route("/api/sweeps/{id}/confirmed", post(mark_sweep_confirmed))
-        .route("/api/sweeps/{id}/requeue", post(requeue_sweep))
-        .route("/api/webhooks/deliveries", get(list_webhook_deliveries))
-        .route(
-            "/api/webhooks/deliveries/{id}/retry",
-            post(retry_webhook_delivery),
-        )
-        .route("/api/checkout/{id}", get(checkout::public_checkout))
-        .route(
-            "/api/checkout/{id}/qr.svg",
-            get(checkout::public_checkout_qr_svg),
-        )
-        .fallback(serve_spa)
+        .route("/api/projects", get(list_projects).post(create_project));
+    if modules.is_enabled(Module::ConfigSync) {
+        router = router.route("/api/cloud/status", get(cloud_status));
+    }
+    if modules.is_enabled(Module::Watcher) {
+        router = router.route("/api/watcher/status", get(watcher_status));
+    }
+    if modules.is_enabled(Module::Dashboard) {
+        router = router.route("/api/overview", get(dashboard::overview));
+    }
+    #[cfg(feature = "escrow")]
+    if modules.is_enabled(Module::Escrow) {
+        router = router.route("/api/escrow", get(dashboard::escrow_rows));
+    }
+    if modules.is_enabled(Module::Webhook) {
+        router = router
+            .route(
+                "/api/projects/{id}/webhook",
+                put(webhook_config::update_project_webhook),
+            )
+            .route(
+                "/api/webhooks/deliveries",
+                get(webhook_config::list_webhook_deliveries),
+            )
+            .route(
+                "/api/webhooks/deliveries/{id}/retry",
+                post(webhook_config::retry_webhook_delivery),
+            );
+    }
+    if modules.is_enabled(Module::Sweeper) {
+        router = router
+            .route(
+                "/api/projects/{id}/sweep-settings",
+                get(list_sweep_settings).put(upsert_sweep_setting),
+            )
+            .route("/api/sweeps", get(sweep::list_sweeps))
+            .route("/api/sweeps/trigger", post(sweep::trigger_sweep))
+            .route(
+                "/api/sweeps/{id}/submitted",
+                post(sweep::mark_sweep_submitted),
+            )
+            .route(
+                "/api/sweeps/{id}/confirmed",
+                post(sweep::mark_sweep_confirmed),
+            )
+            .route("/api/sweeps/{id}/requeue", post(sweep::requeue_sweep));
+    }
+    #[cfg(feature = "invoice")]
+    if modules.is_enabled(Module::Invoice) {
+        router = router
+            .route(
+                "/api/payments",
+                get(checkout::list_payments).post(create_payment),
+            )
+            .route("/api/checkout/{id}", get(checkout::public_checkout))
+            .route(
+                "/api/checkout/{id}/qr.svg",
+                get(checkout::public_checkout_qr_svg),
+            );
+    }
+    if modules.is_enabled(Module::MerchantApi) {
+        router = router.route("/api/v1/invoices", post(create_payment_via_api_key));
+    }
+    #[cfg(feature = "dashboard")]
+    if modules.is_enabled(Module::Dashboard) {
+        router = router.fallback(serve_spa);
+    }
+    router
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))
         .layer(TraceLayer::new_for_http())
@@ -194,6 +245,7 @@ async fn health(
 }
 
 /// C15: cloud endpoint URLs are internal topology; authenticated only.
+#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
 async fn cloud_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -701,117 +753,6 @@ async fn invite_user(
     ))
 }
 
-async fn overview(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let tenant = state
-        .db
-        .get_tenant(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let projects = state
-        .db
-        .list_projects(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let payments = state
-        .db
-        .list_payments(claims.tenant_id, 50)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({
-        "tenant": tenant,
-        "projectCount": projects.len(),
-        "recentPaymentCount": payments.len(),
-        "cloud": state.cloud.probe().await,
-        "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (salt-committed)"
-    })))
-}
-
-/// GET /api/escrow (issue #122, C18.E1): pendingEscrow[beneficiary] per
-/// configured chain/factory for tenant beneficiary wallets. Read-only
-/// eth_call via node-configured RPC; pending is null (never invented)
-/// when no RPC is configured or the read fails.
-async fn escrow_rows(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let tenant = state
-        .db
-        .get_tenant(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
-    let projects = state
-        .db
-        .list_projects(claims.tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut beneficiaries: Vec<(String, String)> = Vec::new();
-    for proj in &projects {
-        let addr = proj.recipient_address.to_lowercase();
-        if !beneficiaries.iter().any(|(a, _)| *a == addr) {
-            beneficiaries.push((addr, format!("Project {}", proj.name)));
-        }
-    }
-    let op = tenant.operator_collector.to_lowercase();
-    if op != "0x0000000000000000000000000000000000000000"
-        && !beneficiaries.iter().any(|(a, _)| *a == op)
-    {
-        beneficiaries.push((op, "Operator collector".to_string()));
-    }
-    beneficiaries.truncate(20);
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut chains: Vec<u64> = state.factories.keys().copied().collect();
-    chains.sort_unstable();
-    let mut rows = Vec::new();
-    for chain_id in chains {
-        let factory = state.factories[&chain_id];
-        let rpc_chain_error = match state.chain_rpcs.get(&chain_id) {
-            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_url, chain_id)
-                .await
-                .err(),
-            None => None,
-        };
-        let (symbol, decimals) = match resolve_chain_token(&state, chain_id) {
-            Ok((_, sym, dec)) => (sym, dec),
-            Err(_) => ("USDT", 18),
-        };
-        for (addr, label) in &beneficiaries {
-            let beneficiary = parse_address(addr)
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
-                Some(_) if rpc_chain_error.is_some() => (None, true, rpc_chain_error.clone()),
-                Some(cfg) => {
-                    match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
-                        Ok(v) => (Some(v), true, None),
-                        Err(e) => (None, true, Some(e)),
-                    }
-                }
-                None => (None, false, None),
-            };
-            rows.push(json!({
-                "chainId": chain_id,
-                "factory": format_eip55(&factory),
-                "beneficiary": format_eip55(&beneficiary),
-                "label": label,
-                "tokenSymbol": symbol,
-                "tokenDecimals": decimals,
-                "pending": pending,
-                "rpcConfigured": rpc_configured,
-                "readError": read_error,
-            }));
-        }
-    }
-    Ok(Json(json!({ "rows": rows })))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateProjectReq {
@@ -1167,6 +1108,7 @@ async fn create_payment_inner(
     Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
 }
 
+#[cfg_attr(not(feature = "invoice"), allow(dead_code))]
 async fn create_payment(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1208,6 +1150,7 @@ struct ApiInvoiceReq {
     expires_minutes: i64,
 }
 
+#[cfg_attr(not(feature = "merchant-api"), allow(dead_code))]
 async fn create_payment_via_api_key(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1239,6 +1182,7 @@ async fn create_payment_via_api_key(
     Ok((StatusCode::CREATED, Json(res)))
 }
 
+#[cfg_attr(not(feature = "watcher"), allow(dead_code))]
 async fn watcher_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1266,270 +1210,7 @@ async fn watcher_status(
     Ok(Json(json!({ "chains": chains })))
 }
 
-async fn list_sweeps(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let batches = state
-        .db
-        .list_sweep_batches(claims.tenant_id, 50)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "batches": batches })))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TriggerSweepReq {
-    chain_id: u64,
-}
-
-async fn trigger_sweep(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Json(body): Json<TriggerSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    let factory = state
-        .factories
-        .get(&body.chain_id)
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "no factory for chainId"))?;
-    let batch = state
-        .db
-        .queue_due_sweep_batch(
-            body.chain_id as i64,
-            &format_eip55(factory),
-            claims.tenant_id,
-            true,
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "queued": batch.is_some(), "batch": batch })))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SubmitSweepReq {
-    tx_hash: String,
-}
-
-async fn mark_sweep_submitted(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(batch_id): Path<Uuid>,
-    Json(body): Json<SubmitSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let ok = state
-        .db
-        .mark_batch_submitted(claims.tenant_id, batch_id, body.tx_hash.trim())
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok {
-        return Err(err(
-            StatusCode::NOT_FOUND,
-            "batch not found or invalid state",
-        ));
-    }
-    Ok(Json(
-        json!({ "status": "submitted", "batchId": batch_id, "txHash": body.tx_hash }),
-    ))
-}
-
-async fn mark_sweep_confirmed(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(batch_id): Path<Uuid>,
-    Json(body): Json<ConfirmSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    let tx_hash_raw = required_confirm_tx_hash(&body)?;
-
-    let batches = state
-        .db
-        .list_sweep_batches(claims.tenant_id, 100)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let batch = batches
-        .into_iter()
-        .find(|b| b.id == batch_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "batch not found"))?;
-    if batch.status != "submitted" {
-        return Err(err(
-            StatusCode::CONFLICT,
-            format!(
-                "batch must be in submitted state to confirm (current: {})",
-                batch.status
-            ),
-        ));
-    }
-    let stored_tx = batch
-        .tx_hash
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            err(
-                StatusCode::CONFLICT,
-                "batch has no recorded submitted txHash",
-            )
-        })?;
-    if !stored_tx.eq_ignore_ascii_case(tx_hash_raw) {
-        return Err(err(
-            StatusCode::CONFLICT,
-            "txHash does not match batch's recorded submitted txHash",
-        ));
-    }
-    let expected_factory = batch
-        .factory_address
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| {
-            err(
-                StatusCode::CONFLICT,
-                "batch missing recorded factory_address",
-            )
-        })?;
-    let expected_calldata = batch
-        .calldata
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| err(StatusCode::CONFLICT, "batch missing recorded calldata"))?;
-
-    let rpc_cfg = state
-        .chain_rpcs
-        .get(&(batch.chain_id as u64))
-        .ok_or_else(|| {
-            err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "chain RPC required to verify on-chain sweep receipt",
-            )
-        })?;
-
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let verified_tx = crate::sweeper::verify_sweep_tx_on_chain(
-        &http,
-        &rpc_cfg.rpc_url,
-        batch.chain_id as u64,
-        expected_factory,
-        expected_calldata,
-        stored_tx,
-        rpc_cfg.confirmations,
-    )
-    .await
-    .map_err(|e| err(StatusCode::CONFLICT, e.to_string()))?;
-
-    let ok = state
-        .db
-        .mark_batch_confirmed(claims.tenant_id, batch_id, Some(&verified_tx))
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok {
-        return Err(err(
-            StatusCode::CONFLICT,
-            "batch not found or invalid state",
-        ));
-    }
-    Ok(Json(
-        json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true }),
-    ))
-}
-
-#[derive(Deserialize)]
-struct RequeueSweepReq {
-    #[serde(default)]
-    reason: Option<String>,
-}
-
-async fn requeue_sweep(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(batch_id): Path<Uuid>,
-    Json(body): Json<RequeueSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    let ok = state
-        .db
-        .requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref())
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok {
-        let exists = state
-            .db
-            .sweep_batch_exists_for_tenant(claims.tenant_id, batch_id)
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if exists {
-            return Err(err(
-                StatusCode::CONFLICT,
-                "batch cannot be manually requeued after broadcast",
-            ));
-        }
-        return Err(err(StatusCode::NOT_FOUND, "batch not found"));
-    }
-    Ok(Json(
-        json!({ "status": "failed_requeued", "batchId": batch_id }),
-    ))
-}
-
-async fn list_webhook_deliveries(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let list = state
-        .db
-        .list_webhook_deliveries(claims.tenant_id, 100)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deliveries": list })))
-}
-
-async fn retry_webhook_delivery(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(webhook_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    match state
-        .db
-        .retry_webhook(claims.tenant_id, webhook_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    {
-        crate::db::RetryWebhookOutcome::Requeued => {
-            Ok(Json(json!({ "requeued": true, "id": webhook_id })))
-        }
-        crate::db::RetryWebhookOutcome::NotFound => {
-            Err(err(StatusCode::NOT_FOUND, "webhook delivery not found"))
-        }
-        crate::db::RetryWebhookOutcome::NotRetryable => Err(err(
-            StatusCode::CONFLICT,
-            "only a dead-lettered (failed) webhook delivery can be retried",
-        )),
-    }
-}
-
+#[cfg(feature = "dashboard")]
 async fn serve_spa(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let asset = if path.is_empty() {

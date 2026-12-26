@@ -763,7 +763,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "pin-project-lite",
- "socket2 0.6.7",
+ "socket2",
  "sync_wrapper",
  "tokio",
  "tower-service",
@@ -1285,7 +1285,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash",
  "rustls",
- "socket2 0.6.7",
+ "socket2",
  "thiserror",
  "tokio",
  "tracing",
@@ -1323,7 +1323,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.6.7",
+ "socket2",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -2042,6 +2042,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweeproute-modules"
+version = "0.1.0"
+
+[[package]]
 name = "sweeproute-node"
 version = "0.1.0"
 dependencies = [
@@ -2063,6 +2067,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "sweeproute-core",
+ "sweeproute-modules",
  "time",
  "tokio",
  "totp-rs",
@@ -2210,7 +2215,7 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "signal-hook-registry",
- "socket2 0.6.7",
+ "socket2",
  "tokio-macros",
  "windows-link 0.101.0",
 ]

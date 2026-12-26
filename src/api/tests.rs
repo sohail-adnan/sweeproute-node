@@ -31,6 +31,7 @@ fn test_state(
         chain_integrity: HashMap::new(),
         allow_dev_defaults: true,
         cloud: CloudFailoverClient::from_csv(""),
+        modules: sweeproute_modules::ModuleSet::all_compiled(),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
         sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
     };
@@ -458,4 +459,49 @@ fn invoice_expiry_defaults_to_thirty_minutes() {
     }))
     .expect("API-key invoice request");
     assert_eq!(request.expires_minutes, 30);
+}
+
+#[tokio::test]
+async fn c27_disabled_modules_answer_404_and_core_stays_mounted() {
+    let (mut state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        vec![0; 32],
+    );
+    Arc::get_mut(&mut state).expect("unique test state").modules =
+        sweeproute_modules::ModuleSet::minimal();
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    for path in [
+        "/api/overview",
+        "/api/escrow",
+        "/api/cloud/status",
+        "/api/watcher/status",
+        "/api/sweeps",
+        "/api/webhooks/deliveries",
+        "/api/payments",
+    ] {
+        let resp = client
+            .get(format!("{base}{path}"))
+            .send()
+            .await
+            .expect("disabled module request");
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let resp = client
+        .post(format!("{base}/api/v1/invoices"))
+        .send()
+        .await
+        .expect("merchant api request");
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    // Core health stays mounted; the lazy test database is down, so the
+    // honest answer is 503, never 404.
+    let resp = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .expect("health request");
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    server.abort();
+    let _ = std::fs::remove_dir_all(secrets_dir);
 }

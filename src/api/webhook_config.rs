@@ -158,3 +158,46 @@ pub(super) async fn update_project_webhook(
     }
     Ok(Json(resp))
 }
+
+#[cfg_attr(not(feature = "webhook"), allow(dead_code))]
+pub(super) async fn list_webhook_deliveries(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let list = state
+        .db
+        .list_webhook_deliveries(claims.tenant_id, 100)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "deliveries": list })))
+}
+
+#[cfg_attr(not(feature = "webhook"), allow(dead_code))]
+pub(super) async fn retry_webhook_delivery(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(webhook_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    match state
+        .db
+        .retry_webhook(claims.tenant_id, webhook_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        crate::db::RetryWebhookOutcome::Requeued => {
+            Ok(Json(json!({ "requeued": true, "id": webhook_id })))
+        }
+        crate::db::RetryWebhookOutcome::NotFound => {
+            Err(err(StatusCode::NOT_FOUND, "webhook delivery not found"))
+        }
+        crate::db::RetryWebhookOutcome::NotRetryable => Err(err(
+            StatusCode::CONFLICT,
+            "only a dead-lettered (failed) webhook delivery can be retried",
+        )),
+    }
+}

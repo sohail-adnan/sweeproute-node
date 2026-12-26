@@ -1,0 +1,130 @@
+//! Dashboard overview and escrow read handlers (split from `api.rs`
+//! for the C16 line-cap ratchet and the C27 modular rework; behaviour
+//! unchanged by the move). The overview route mounts only with the
+//! dashboard module and the escrow route only with the escrow module.
+
+use std::sync::Arc;
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use serde_json::{json, Value};
+
+use super::{err, require_auth, NodeState};
+#[cfg(feature = "escrow")]
+use super::{fetch_pending_escrow, format_eip55, parse_address, resolve_chain_token};
+
+#[cfg_attr(not(feature = "dashboard"), allow(dead_code))]
+pub(super) async fn overview(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let projects = state
+        .db
+        .list_projects(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let payments = state
+        .db
+        .list_payments(claims.tenant_id, 50)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "tenant": tenant,
+        "projectCount": projects.len(),
+        "recentPaymentCount": payments.len(),
+        "cloud": if state.modules.is_enabled(sweeproute_modules::Module::ConfigSync) { serde_json::to_value(state.cloud.probe().await).unwrap_or_else(|_| json!({"mode": "standalone", "healthy": false})) } else { json!({"mode": "standalone", "healthy": false, "activeEndpoint": null, "endpoints": []}) },
+        "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (salt-committed)"
+    })))
+}
+
+#[cfg(feature = "escrow")]
+/// GET /api/escrow (issue #122, C18.E1): pendingEscrow[beneficiary] per
+/// configured chain/factory for tenant beneficiary wallets. Read-only
+/// eth_call via node-configured RPC; pending is null (never invented)
+/// when no RPC is configured or the read fails.
+pub(super) async fn escrow_rows(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let projects = state
+        .db
+        .list_projects(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut beneficiaries: Vec<(String, String)> = Vec::new();
+    for proj in &projects {
+        let addr = proj.recipient_address.to_lowercase();
+        if !beneficiaries.iter().any(|(a, _)| *a == addr) {
+            beneficiaries.push((addr, format!("Project {}", proj.name)));
+        }
+    }
+    let op = tenant.operator_collector.to_lowercase();
+    if op != "0x0000000000000000000000000000000000000000"
+        && !beneficiaries.iter().any(|(a, _)| *a == op)
+    {
+        beneficiaries.push((op, "Operator collector".to_string()));
+    }
+    beneficiaries.truncate(20);
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut chains: Vec<u64> = state.factories.keys().copied().collect();
+    chains.sort_unstable();
+    let mut rows = Vec::new();
+    for chain_id in chains {
+        let factory = state.factories[&chain_id];
+        let rpc_chain_error = match state.chain_rpcs.get(&chain_id) {
+            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_url, chain_id)
+                .await
+                .err(),
+            None => None,
+        };
+        let (symbol, decimals) = match resolve_chain_token(&state, chain_id) {
+            Ok((_, sym, dec)) => (sym, dec),
+            Err(_) => ("USDT", 18),
+        };
+        for (addr, label) in &beneficiaries {
+            let beneficiary = parse_address(addr)
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
+                Some(_) if rpc_chain_error.is_some() => (None, true, rpc_chain_error.clone()),
+                Some(cfg) => {
+                    match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
+                        Ok(v) => (Some(v), true, None),
+                        Err(e) => (None, true, Some(e)),
+                    }
+                }
+                None => (None, false, None),
+            };
+            rows.push(json!({
+                "chainId": chain_id,
+                "factory": format_eip55(&factory),
+                "beneficiary": format_eip55(&beneficiary),
+                "label": label,
+                "tokenSymbol": symbol,
+                "tokenDecimals": decimals,
+                "pending": pending,
+                "rpcConfigured": rpc_configured,
+                "readError": read_error,
+            }));
+        }
+    }
+    Ok(Json(json!({ "rows": rows })))
+}
