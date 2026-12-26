@@ -1405,6 +1405,7 @@ impl NodeDb {
         let rows = sqlx::query(CLAIM_DUE_SWEEP_PAYMENTS_SQL)
             .bind(chain_id)
             .bind(tenant_id)
+            .bind(manual)
             .fetch_all(&mut *tx)
             .await?;
 

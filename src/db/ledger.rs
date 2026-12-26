@@ -49,6 +49,18 @@ pub(super) const CLAIM_DUE_SWEEP_PAYMENTS_SQL: &str =
       AND p.status = 'complete'
       AND p.sweep_batch_id IS NULL
       AND pr.tenant_id = $2
+      AND (CASE WHEN p.received_amount ~ '^[0-9]+$'
+                THEN p.received_amount::numeric ELSE 0 END) > 0
+      AND ($3
+        OR ((CASE WHEN COALESCE(s.min_sweep_amount, '0') ~ '^[0-9]+$'
+                  THEN COALESCE(s.min_sweep_amount, '0')::numeric ELSE 0 END) > 0
+            AND (CASE WHEN p.received_amount ~ '^[0-9]+$'
+                      THEN p.received_amount::numeric ELSE 0 END)
+                >= (CASE WHEN COALESCE(s.min_sweep_amount, '0') ~ '^[0-9]+$'
+                         THEN COALESCE(s.min_sweep_amount, '0')::numeric ELSE 0 END))
+        OR s.last_swept_at IS NULL
+        OR EXTRACT(EPOCH FROM (now() - s.last_swept_at))
+           >= COALESCE(s.max_sweep_wait_secs, 21600))
     ORDER BY p.created_at ASC
     LIMIT 50
     FOR UPDATE OF p SKIP LOCKED";
