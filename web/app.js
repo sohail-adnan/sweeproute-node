@@ -59,7 +59,7 @@ async function refreshBadges() {
   try {
     const h = await api("/health");
     const hp = document.getElementById("health-pill");
-    hp.textContent = `PG: ${h.postgres ? "ok" : "off"} · Valkey: ${h.valkey ? "ok" : "off"}`;
+    hp.textContent = `PG: ${h.postgres ? "ok" : "off"}`;
     hp.className = "pill " + (h.postgres ? "pill-ok" : "pill-warn");
   } catch {
     const hp = document.getElementById("health-pill");
@@ -87,6 +87,11 @@ const CHAIN_META = {
   56: { name: "BNB Smart Chain", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
   97: { name: "BSC Testnet", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
 };
+const ALLOWLISTED_CHAIN_TOKENS = {
+  8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  84532: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  56: "0x55d398326f99059ff775485246999027b3197955",
+};
 
 function formatTokenUnits(rawStr, decimals) {
   if (typeof rawStr !== "string" || !/^\d+$/.test(rawStr)) return "Unavailable";
@@ -110,6 +115,8 @@ function isPaymentPayable(payment) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(String(payment.tokenAddress || "")) ||
       !/^0x[0-9a-fA-F]{40}$/.test(String(payment.depositAddress || ""))) return false;
   if (!Number.isSafeInteger(Number(payment.chainId)) || Number(payment.chainId) <= 0) return false;
+  const allowedToken = ALLOWLISTED_CHAIN_TOKENS[Number(payment.chainId)];
+  if (allowedToken && String(payment.tokenAddress).toLowerCase() !== allowedToken) return false;
   if (!payment.expiresAt) return false;
   const expMs = Date.parse(payment.expiresAt);
   return !Number.isNaN(expMs) && expMs > Date.now();

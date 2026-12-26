@@ -142,7 +142,7 @@ def probe_checkout_ui_contract():
     root = Path(__file__).resolve().parent.parent
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
     app = (root / "web" / "app.js").read_text(encoding="utf-8")
-    api = (root / "src" / "api.rs").read_text(encoding="utf-8")
+    api = (root / "src" / "api" / "checkout.rs").read_text(encoding="utf-8")
     qr = (root / "src" / "qr.rs").read_text(encoding="utf-8")
     web_sources = [p.read_text(encoding="utf-8") for p in (root / "web").glob("*")]
     web_text = "\n".join(web_sources)
@@ -154,7 +154,7 @@ def probe_checkout_ui_contract():
     assert 'value="50000000"' not in html and "Default Fee" not in html
     assert "computeRemainingAmount" not in app
     assert "payment.remainingAmount" in app and "remainingAmount" in api
-    assert "crate::qr::compute_remaining_amount" in api
+    assert "crate::qr::remaining_amount" in api
     assert 'if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;' in app
     assert '"cancelled"' in qr
     assert "rem <= 0" in app and "walletBtn.disabled = true" in app
@@ -193,6 +193,19 @@ def probe_setup_token_and_password_policy():
     return data["token"], data["tenant"]["id"]
 
 
+def probe_login_rate_limit():
+    email = f"rate-limit-{uuid.uuid4()}@example.invalid"
+    for attempt in range(5):
+        status = req("POST", "/api/auth/login", {
+            "email": email, "password": "invalid"
+        })[0]
+        assert status == 401, f"login attempt {attempt + 1} unexpectedly returned {status}"
+    assert req("POST", "/api/auth/login", {
+        "email": email, "password": "invalid"
+    })[0] == 429
+    print("[PASS] probe_login_rate_limit")
+
+
 def probe_health_minimal_unauthenticated(root_token):
     # C15.E1: public health is exactly {"status": "ok"} — no service,
     # version, worker, database, cache, custody, chain or URL detail.
@@ -205,7 +218,7 @@ def probe_health_minimal_unauthenticated(root_token):
     # Authenticated session gets component detail, still no version/service.
     st, _, data = req("GET", "/health", headers={"Authorization": f"Bearer {root_token}"})
     assert st == 200 and data["status"] == "ok", (st, data)
-    assert data["postgres"] is True and data["valkey"] is True, data
+    assert data["postgres"] is True and "valkey" not in data, data  # C26.E2
     assert isinstance(data["chains"], list), data
     assert "service" not in data and "version" not in data, data
     # Internal cloud endpoint URLs require authentication.
@@ -306,10 +319,22 @@ def probe_api_key_invoice_and_non_seizing(api_key):
         "chainId": 84532, "orderId": "tiny-1", "baseAmount": "500000"
     }, {"X-API-Key": api_key})[0] == 400
     st, _, idata = req("POST", "/api/v1/invoices", {
-        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "50000000"
+        "chainId": 84532, "orderId": " inv-1001 ", "baseAmount": "50000000",
+        "expiresMinutes": 60, "feePayerMode": "customer_pays",
+        "flatFeeUsdMicros": 0, "platformFeeBps": 0, "operatorFeeBps": 0,
     }, {"X-API-Key": api_key})
     assert st == 201 and idata["payment"]["depositAddress"].startswith("0x"), (st, idata)
     pid = idata["payment"]["id"]
+    assert idata["payment"]["orderId"] == "inv-1001", idata["payment"]
+    assert idata["payment"]["feePayerMode"] == "merchant_absorbs", idata["payment"]
+    assert int(idata["payment"]["platformFee"]) > 0, idata["payment"]
+    assert int(idata["payment"]["operatorFee"]) > 0, idata["payment"]
+    ttl = psql(
+        f"SELECT floor(extract(epoch FROM (expires_at-created_at)))::int "
+        f"FROM payments WHERE id='{pid}';"
+    )
+    assert ttl.returncode == 0, ttl.stderr
+    assert 3590 <= int(ttl.stdout.strip()) <= 3600, ttl.stdout
     qst, qhdrs, qbody = req("GET", f"/api/checkout/{pid}/qr.svg")
     qct = qhdrs.get("content-type", qhdrs.get("Content-Type", ""))
     qcc = qhdrs.get("cache-control", qhdrs.get("Cache-Control", ""))
@@ -405,7 +430,7 @@ def probe_cross_project_same_order_distinct_deposit(root_token, api_key):
 
 
 def probe_checkout_qr_http_and_csp(api_key):
-    """C17 HTTP layer: QR 200 + CSP, address mode, expired/complete 409."""
+    """C17 HTTP/DB production path: QR 200 + CSP, exact branches, fail-closed 409/400."""
     st, _, idata = req("POST", "/api/v1/invoices", {
         "chainId": 84532, "orderId": "qr-http-1", "baseAmount": "50000000"
     }, {"X-API-Key": api_key})
@@ -424,15 +449,27 @@ def probe_checkout_qr_http_and_csp(api_key):
     assert "default-src 'self'" in csp and "img-src 'self' data:" in csp, csp
     st, _, body = req("GET", f"/api/checkout/{pid}/qr.svg?mode=address")
     assert st == 200 and "<svg" in body, st
-    # Expired by clock: no payable QR.
-    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute' WHERE id='{pid}';").returncode == 0
+    # Partial payment is payable and overpaid/zero are not.
+    assert psql(f"UPDATE payments SET received_amount='20000000', status='scanning' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 200
+    assert psql(f"UPDATE payments SET received_amount='60000000', status='pending' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
-    # Complete: no payable QR either.
+    assert psql(f"UPDATE payments SET received_amount='50000000', status='pending' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Expired by clock, distinct from closed status: neither serves QR.
+    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute', status='pending', received_amount='0' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Closed and cancelled statuses: no payable QR.
+    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute' WHERE id='{pid}';").returncode == 0
     assert psql(f"UPDATE payments SET status='complete', received_amount='50000000', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
-    # Cancelled invoices retain a positive balance but are still closed.
-    assert psql(f"UPDATE payments SET status='cancelled', received_amount='0' WHERE id='{pid}';").returncode == 0
+    assert psql(f"UPDATE payments SET status='cancelled', received_amount='0', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Wrong persisted chain/token cannot be injected into a payable QR.
+    assert psql(f"UPDATE payments SET status='pending', received_amount='0', chain_id=1, expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 400
+    assert psql(f"UPDATE payments SET chain_id=84532, token_address='0x0000000000000000000000000000000000000001' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 400
     assert req("GET", "/api/checkout/00000000-0000-0000-0000-000000000000/qr.svg")[0] == 404
     print("[PASS] probe_checkout_qr_http_and_csp")
 
@@ -534,9 +571,27 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     assert req("POST", "/api/auth/totp/disable",
                {"password": ROOT_PW, "code": wrong_disable_code}, auth)[0] == 401
     reset_step()
+    st, _, pending = req("POST", "/api/auth/totp/setup",
+                         {"password": ROOT_PW, "currentCode": cur_code(new2_b32)}, auth)
+    assert st == 200 and pending.get("pending") is True, (st, pending)
+    active_ref = psql1("SELECT totp_secret_ref FROM users WHERE email = 'root@example.com';")
+    pending_ref = psql1("SELECT totp_pending_secret_ref FROM users WHERE email = 'root@example.com';")
+    assert active_ref.startswith("secret://file/") and pending_ref.startswith("secret://file/")
+    reset_step()
     st, _, disabled = req("POST", "/api/auth/totp/disable",
                          {"password": ROOT_PW, "code": cur_code(new2_b32)}, auth)
     assert st == 200 and disabled.get("totpEnabled") is False, (st, disabled)
+    row = psql1(
+        "SELECT totp_secret_ref IS NULL, totp_pending_secret_ref IS NULL, totp_enabled "
+        "FROM users WHERE email = 'root@example.com';")
+    assert row == "t|t|f", row
+    for reference in (active_ref, pending_ref):
+        name = reference.rsplit("/", 1)[1]
+        removed = subprocess.run(
+            ["docker", "exec", CONTAINER, "test", "!", "-e", f"/data/secrets/{name}"],
+            capture_output=True,
+        )
+        assert removed.returncode == 0, f"disabled TOTP secret file remains: {name}"
     print("[PASS] probe_totp_password_check_and_replay_rejection")
 
 
@@ -556,6 +611,24 @@ def probe_escrow_claim_dashboard_and_calldata(root_token):
     assert st == 200 and "claimEscrow" in js and "0xf9b0631e" in js
     assert "innerHTML" not in js and "OLD beneficiary wallet" in js
     print("[PASS] probe_escrow_claim_dashboard_and_calldata")
+
+
+def probe_backup_restore_drill():
+    # C25.E1/E2: backup to file, restore into scratch DB, verify, drop it.
+    # Live DB is never the drill target.
+    run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-backup.sh /data/backups/drill.sql.gz")
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.sha256")
+    # Live restore without confirm must refuse.
+    bad = run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz", check=False)
+    assert bad.returncode != 0 and "SWEEPROUTE_RESTORE_CONFIRM" in (bad.stdout + bad.stderr), bad.stdout + bad.stderr
+    run(f"docker exec -e SWEEPROUTE_RESTORE_DB=sweeproute_drill {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz")
+    res = subprocess.run(
+        ["docker", "exec", CONTAINER, "su", "-", "postgres", "-c",
+         "psql -v ON_ERROR_STOP=1 -At -d sweeproute_drill -c \"SELECT count(*) FROM payments\""],
+        text=True, capture_output=True)
+    assert res.returncode == 0 and res.stdout.strip().isdigit(), res.stderr
+    run(f"docker exec {CONTAINER} su - postgres -c \"dropdb sweeproute_drill\"")
+    print("[PASS] probe_backup_restore_drill")
 
 
 def probe_spa_xss_free_and_backup_sigterm():
@@ -618,10 +691,22 @@ def probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key
     # Configurable after creation: SSRF URL rejected, valid URL + rotation accepted, then cleared.
     assert req("PUT", f"/api/projects/{project_id}/webhook",
                {"webhookUrl": "http://169.254.169.254/latest/meta-data"}, auth)[0] == 400
+    old_ref = psql(
+        f"SELECT webhook_secret_ref FROM projects WHERE id='{project_id}';"
+    ).stdout.strip()
+    assert old_ref.startswith("secret://file/"), old_ref
     st, _, data = req("PUT", f"/api/projects/{project_id}/webhook",
                       {"webhookUrl": "https://merchant.example.com/hook", "rotateSecret": True}, auth)
     assert st == 200 and data["project"]["webhookUrl"] == "https://merchant.example.com/hook", (st, data)
     assert data.get("webhookSecret", "").startswith("whsec_"), data
+    new_ref = psql(
+        f"SELECT webhook_secret_ref FROM projects WHERE id='{project_id}';"
+    ).stdout.strip()
+    assert new_ref.startswith("secret://file/") and new_ref != old_ref, (old_ref, new_ref)
+    old_name = old_ref.removeprefix("secret://file/")
+    assert re.fullmatch(r"[A-Za-z0-9._-]{1,128}", old_name), old_ref
+    assert run(f"docker exec {CONTAINER} test ! -e /data/secrets/{old_name}", check=False).returncode == 0, \
+        "rotated webhook secret file was not removed"
     st, _, data = req("PUT", f"/api/projects/{project_id}/webhook", {"webhookUrl": None}, auth)
     assert st == 200 and data["project"]["webhookUrl"] is None, (st, data)
     assert "webhookSecret" not in data, data
@@ -697,6 +782,7 @@ def main():
         probe_non_root_scram_secret_perms()
         probe_security_headers_and_cors()
         root_token, _ = probe_setup_token_and_password_policy()
+        probe_login_rate_limit()
         probe_health_minimal_unauthenticated(root_token)
         probe_auth_and_viewer_rbac(root_token)
         probe_refresh_rotation_replay_revokes_family()
@@ -711,6 +797,7 @@ def main():
         probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)
         probe_escrow_claim_dashboard_and_calldata(root_token)
+        probe_backup_restore_drill()
         probe_spa_xss_free_and_backup_sigterm()
         print("ALL SMOKE PROBES PASSED")
     finally:

@@ -40,13 +40,19 @@ const base = { beneficiary: BEN, factory: FACTORY, chainId: 84532, pending: "475
 assert.equal(E.claimGate({ ...base, connected: BEN, connectedChainId: 84532 }).ok, true);
 assert.match(E.claimGate({ ...base, pending: "0" }).reason, /no escrowed funds/);
 assert.match(E.claimGate({ ...base, pending: null }).reason, /unavailable/);
+assert.match(E.claimGate({ ...base, pending: null, rpcConfigured: true }).reason, /RPC read failed/);
+assert.equal(E.unavailableReason({ rpcConfigured: false }), "no RPC configured");
+assert.match(E.unavailableReason({ rpcConfigured: true }), /RPC read failed/);
 assert.match(E.claimGate({ ...base, connected: NEW }).reason, /not the old beneficiary/);
 assert.match(E.claimGate({ ...base, connected: BEN, connectedChainId: 56 }).reason, /wrong chain/);
 assert.match(E.claimGate({ ...base, to: FACTORY }).reason, /cannot be the factory/);
 assert.match(E.claimGate({ ...base, to: "0x0000000000000000000000000000000000000000" }).reason, /zero address/);
 
 // Mocked EIP-1193 flow.
-function mockWallet({ account = BEN, chain = 84532, pendingHex = "0x2d4cae0", simFails = false } = {}) {
+function mockWallet({
+  account = BEN, chain = 84532, pendingHex = "0x2d4cae0",
+  pendingFails = false, simFails = false,
+} = {}) {
   const calls = [];
   return {
     calls,
@@ -55,7 +61,10 @@ function mockWallet({ account = BEN, chain = 84532, pendingHex = "0x2d4cae0", si
       if (method === "eth_requestAccounts") return [account];
       if (method === "wallet_switchEthereumChain") return null;
       if (method === "eth_chainId") return "0x" + chain.toString(16);
-      if (method === "eth_call" && params[0].data.startsWith(E.PENDING_SELECTOR)) return pendingHex;
+      if (method === "eth_call" && params[0].data.startsWith(E.PENDING_SELECTOR)) {
+        if (pendingFails) throw new Error("RPC unavailable");
+        return pendingHex;
+      }
       if (method === "eth_call" && params[0].data.startsWith(E.CLAIM_SELECTOR)) {
         if (simFails) throw new Error("execution reverted: blacklisted");
         return "0x2d4cae0";
@@ -86,6 +95,14 @@ const deps = (ethereum) => ({ ethereum, chainMeta: {}, sleep: async () => {} });
   const w = mockWallet({ account: NEW });
   await assert.rejects(() => E.claimWithWallet(row, NEW, deps(w)), /not the old beneficiary/);
   assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
+  assert.ok(!w.calls.some((c) => c.method === "eth_call"));
+}
+// Wrong chain after switch is rejected before reading or sending a claim.
+{
+  const w = mockWallet({ chain: 56 });
+  await assert.rejects(() => E.claimWithWallet(row, NEW, deps(w)), /wrong chain/);
+  assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
+  assert.ok(!w.calls.some((c) => c.method === "eth_call"));
 }
 // Zero escrow on fresh read: blocked.
 {
@@ -93,10 +110,54 @@ const deps = (ethereum) => ({ ethereum, chainMeta: {}, sleep: async () => {} });
   await assert.rejects(() => E.claimWithWallet(row, NEW, deps(w)), /no escrowed funds/);
   assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
 }
+// Unavailable fresh RPC read is not treated as zero or a successful claim.
+{
+  const w = mockWallet({ pendingFails: true });
+  await assert.rejects(() => E.claimWithWallet(row, NEW, deps(w)), /RPC unavailable/);
+  assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
+}
 // Still-blacklisted destination: simulation reverts, no tx sent, funds stay.
 {
   const w = mockWallet({ simFails: true });
   await assert.rejects(() => E.claimWithWallet(row, BEN, deps(w)), /Funds stay in escrow/);
   assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
+}
+
+// Dashboard rows keep zero/unavailable balances disabled and distinguish an
+// absent RPC from a configured RPC read failure.
+{
+  const list = { children: [], textContent: "", appendChild(node) { this.children.push(node); } };
+  const msg = { textContent: "" };
+  const nodes = [];
+  globalThis.document = {
+    getElementById(id) { return id === "escrow-list" ? list : id === "escrow-msg" ? msg : null; },
+  };
+  const el = (tag, props = {}, children = []) => {
+    const node = { tag, ...props, children, value: props.value, addEventListener() {} };
+    nodes.push(node);
+    return node;
+  };
+  await E.refresh({
+    api: async () => ({ rows: [
+      { ...base, pending: "0", rpcConfigured: true },
+      { ...base, pending: null, rpcConfigured: false },
+      { ...base, pending: null, rpcConfigured: true },
+      { ...base, pending: "47500000", rpcConfigured: true },
+    ] }),
+    el,
+    clear(target) { target.children = []; },
+    formatTokenUnits: (amount) => amount,
+    chainMeta: {},
+  });
+  const buttons = nodes.filter((node) => node.tag === "button");
+  assert.equal(buttons.length, 4);
+  assert.equal(buttons[0].disabled, true);
+  assert.equal(buttons[1].disabled, true);
+  assert.match(buttons[1].title, /no RPC configured/);
+  assert.equal(buttons[2].disabled, true);
+  assert.match(buttons[2].title, /RPC read failed/);
+  assert.equal(buttons[3].disabled, false);
+  assert.equal(list.children.length, 4);
+  delete globalThis.document;
 }
 console.log("OK: escrow claim probe passed (vectors, gate, mocked EIP-1193 flow)");
