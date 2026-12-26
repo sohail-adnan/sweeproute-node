@@ -745,7 +745,7 @@ async fn escrow_rows(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut beneficiaries: Vec<(String, String)> = Vec::new();

@@ -211,7 +211,7 @@ confirmation is a defect, not the design.
   configured chain/factory for tenant beneficiary wallets (project
   recipients + operator collector), read via node-configured RPC `eth_call`
   or shown as unavailable when no RPC is configured, never invented
-  → `probe_escrow_claim_dashboard_and_calldata`, `ci_escrow_claim_probe`
+  → `probe_escrow_claim_dashboard_and_calldata`, `ci_escrow_claim_probe`, `test_escrow_calldata_exact_vectors`, `test_decode_uint256_decimal_exact`
 - **Ensures:** `C18.E2`: claim is signed only by the OLD beneficiary wallet
   via EIP-1193 `claimEscrow(to)`; destination defaults to the dashboard
   wallet and is editable; UI warns changing the dashboard wallet alone does

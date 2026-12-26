@@ -5,25 +5,27 @@
 
 use serde_json::{json, Value};
 
-use crate::create2::{keccak256, push_addr};
+use sweeproute_evm::{keccak256, EvmAddress, EvmU256};
 
 fn selector(sig: &str) -> [u8; 4] {
     let h = keccak256(sig.as_bytes());
     [h[0], h[1], h[2], h[3]]
 }
 
-fn encode_address_call(sig: &str, addr: &[u8; 20]) -> String {
+fn encode_address_call(sig: &str, addr: &EvmAddress) -> String {
+    // ABI word for an address: 12 zero bytes + 20 address bytes.
     let mut buf = Vec::with_capacity(36);
     buf.extend_from_slice(&selector(sig));
-    push_addr(&mut buf, addr);
+    buf.extend_from_slice(&[0u8; 12]);
+    buf.extend_from_slice(addr.as_slice());
     format!("0x{}", hex::encode(buf))
 }
 
-pub fn encode_pending_escrow_calldata(beneficiary: &[u8; 20]) -> String {
+pub fn encode_pending_escrow_calldata(beneficiary: &EvmAddress) -> String {
     encode_address_call("pendingEscrow(address)", beneficiary)
 }
 
-pub fn encode_claim_escrow_calldata(to: &[u8; 20]) -> String {
+pub fn encode_claim_escrow_calldata(to: &EvmAddress) -> String {
     encode_address_call("claimEscrow(address)", to)
 }
 
@@ -34,39 +36,21 @@ pub fn decode_uint256_decimal(hex_str: &str) -> Result<String, String> {
         return Err("invalid uint256 return data".to_string());
     }
     let padded = format!("{clean:0>64}");
-    // Base-10^9 limbs, multiply-accumulate per byte. No float, no overflow.
-    let mut limbs: Vec<u32> = vec![0];
-    for i in (0..64).step_by(2) {
-        let byte = u32::from_str_radix(&padded[i..i + 2], 16).map_err(|e| e.to_string())?;
-        let mut carry = byte;
-        for limb in limbs.iter_mut() {
-            let cur = u64::from(*limb) * 256 + u64::from(carry);
-            *limb = (cur % 1_000_000_000) as u32;
-            carry = (cur / 1_000_000_000) as u32;
-        }
-        while carry > 0 {
-            limbs.push(carry % 1_000_000_000);
-            carry /= 1_000_000_000;
-        }
-    }
-    let mut out = limbs.last().copied().unwrap_or(0).to_string();
-    for limb in limbs.iter().rev().skip(1) {
-        out.push_str(&format!("{limb:09}"));
-    }
-    Ok(out)
+    let bytes = hex::decode(&padded).map_err(|e| e.to_string())?;
+    Ok(EvmU256::from_be_slice(&bytes).to_string())
 }
 
 /// Read `pendingEscrow[beneficiary]` from `factory` via JSON-RPC eth_call.
 pub async fn fetch_pending_escrow(
     http: &reqwest::Client,
     rpc_url: &str,
-    factory: &[u8; 20],
-    beneficiary: &[u8; 20],
+    factory: &EvmAddress,
+    beneficiary: &EvmAddress,
 ) -> Result<String, String> {
     let body = json!({
         "jsonrpc": "2.0", "id": 1, "method": "eth_call",
         "params": [{
-            "to": format!("0x{}", hex::encode(factory)),
+            "to": factory.to_string(),
             "data": encode_pending_escrow_calldata(beneficiary),
         }, "latest"]
     });
@@ -92,7 +76,7 @@ pub async fn fetch_pending_escrow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::create2::parse_address;
+    use sweeproute_evm::parse_address;
 
     #[test]
     fn test_escrow_calldata_exact_vectors() {
