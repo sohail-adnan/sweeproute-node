@@ -1,14 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run inside the container: docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh
-# Or redirect stdout to host: docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh - > backup.sql.gz
+# C24: atomic, integrity-checked PostgreSQL backup.
+#   docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh
+#   docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh - > backup.sql.gz
+# A failed/interrupted dump never leaves a partial file at the final path:
+# write to a temp file in the same directory, gzip -t it, sha256 sidecar,
+# then rename. Retention prunes only our own pattern, never other files.
+log() { printf '{"event":"backup","result":"%s","file":"%s"}\n' "$1" "${2:-}"; }
+
 if [ "${1:-}" = "-" ]; then
   su - postgres -c "pg_dump --clean --if-exists sweeproute" | gzip -c
-else
-  OUT="${1:-${DATA_DIR:-/data}/backups/sweeproute-$(date -u +%Y%m%dT%H%M%SZ).sql.gz}"
-  mkdir -p "$(dirname "$OUT")"
-  su - postgres -c "pg_dump --clean --if-exists sweeproute" | gzip -c > "$OUT"
-  chmod 600 "$OUT"
-  echo "[sweeproute-backup] wrote $OUT"
+  exit 0
 fi
+
+OUT="${1:-${DATA_DIR:-/data}/backups/sweeproute-$(date -u +%Y%m%dT%H%M%SZ).sql.gz}"
+DIR="$(dirname "$OUT")"
+mkdir -p "$DIR"
+TMP="$(mktemp "$DIR/.backup.tmp.XXXXXX")"
+trap 'rm -f "$TMP"' EXIT
+su - postgres -c "pg_dump --clean --if-exists sweeproute" | gzip -c > "$TMP"
+gzip -t "$TMP"
+chmod 600 "$TMP"
+mv "$TMP" "$OUT"
+trap - EXIT
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$DIR" && sha256sum "$(basename "$OUT")") > "$OUT.sha256"
+  chmod 600 "$OUT.sha256"
+fi
+# Retention (days, default 14; 0 disables). Only sweeproute-*.sql.gz[.sha256].
+RETENTION="${BACKUP_RETENTION_DAYS:-14}"
+case "$RETENTION" in (*[!0-9]*|'') echo "BACKUP_RETENTION_DAYS must be a non-negative integer" >&2; exit 1;; esac
+if [ "$RETENTION" -gt 0 ]; then
+  find "$DIR" -maxdepth 1 -name 'sweeproute-*.sql.gz' -mtime "+$RETENTION" -delete
+  find "$DIR" -maxdepth 1 -name 'sweeproute-*.sql.gz.sha256' -mtime "+$RETENTION" -delete
+fi
+log ok "$(basename "$OUT")"
