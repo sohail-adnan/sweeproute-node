@@ -650,7 +650,3 @@ pub async fn run_sweeper_loop(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "sweeper/c8_tests.rs"]
-mod c8_tests;

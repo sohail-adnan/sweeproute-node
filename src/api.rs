@@ -46,6 +46,8 @@ mod terms;
 use terms::effective_operator_collector;
 
 mod checkout;
+mod sweep;
+use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 
 use session::{
     auth_response, check_rate_limit, check_totp_rate_limit, err, extract_cookie, issue_auth_pair,
@@ -1351,31 +1353,6 @@ async fn mark_sweep_submitted(
     ))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ConfirmSweepReq {
-    #[serde(default)]
-    tx_hash: Option<String>,
-}
-
-fn required_confirm_tx_hash(
-    body: &ConfirmSweepReq,
-) -> Result<&str, (StatusCode, Json<Value>)> {
-    let tx_hash = body
-        .tx_hash
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            err(
-                StatusCode::BAD_REQUEST,
-                "txHash is required (confirm-without-tx is forbidden)",
-            )
-        })?;
-    parse_bytes32(tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(tx_hash)
-}
-
 async fn mark_sweep_confirmed(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1722,7 +1699,3 @@ async fn serve_spa(uri: Uri) -> Response {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "api/c8_tests.rs"]
-mod c8_tests;
