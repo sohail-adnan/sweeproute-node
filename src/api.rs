@@ -19,14 +19,17 @@ use axum::{
 use rust_embed::Embed;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sweeproute_core::constants::{
+    pinned_token_for_chain, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
+};
+use sweeproute_core::evm::{
+    derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
+    parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
+};
+use sweeproute_core::fees::{quote_split, SplitRequest};
+use sweeproute_core::ratelimit::RateLimiter;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
-use sweeproute_evm::{
-    compute_stablecoin_split, derive_deposit_address, derive_project_order_id, format_eip55,
-    parse_address, parse_bytes32, pinned_token_for_chain, DepositTerms, EvmAddress, EvmB256,
-    EvmU256, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
-};
-use sweeproute_core::ratelimit::RateLimiter;
 use uuid::Uuid;
 
 use subtle::ConstantTimeEq;
@@ -57,8 +60,8 @@ pub struct NodeState {
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,
-    pub init_code_hash: EvmB256,
-    pub factories: HashMap<u64, EvmAddress>,
+    pub init_code_hash: Bytes32,
+    pub factories: HashMap<u64, Address>,
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
@@ -371,7 +374,7 @@ fn resolve_chain_token(state: &NodeState, chain_id: u64) -> Result<(String, &'st
     }
     if chain_id == 97 {
         if let Some(addr) = state.bsc_testnet_usdt.as_deref().filter(|s| !s.trim().is_empty()) {
-            let norm = format_eip55(&parse_address(addr).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?);
+            let norm = format_eip55(&parse_address(addr).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?);
             return Ok((norm, "USDT", 18));
         }
     }
@@ -467,8 +470,8 @@ async fn setup_root(
         return Err(err(StatusCode::BAD_REQUEST, "password must be at least 12 characters"));
     }
     let op_addr = match body.operator_collector.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(s) => format_eip55(&parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e))?),
-        None => format_eip55(&EvmAddress::ZERO),
+        Some(s) => format_eip55(&parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?),
+        None => format_eip55(&ZERO_ADDRESS),
     };
     let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let (tenant, user) = state
@@ -778,7 +781,7 @@ async fn escrow_rows(
         };
         for (addr, label) in &beneficiaries {
             let beneficiary = parse_address(addr)
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             let (pending, rpc_configured, read_error) =
                 match state.chain_rpcs.get(&chain_id) {
                     Some(cfg) => match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
@@ -842,7 +845,7 @@ async fn create_project(
     if op_zero && body.operator_fee_bps != 0 {
         return Err(err(StatusCode::BAD_REQUEST, "cannot set operatorFeeBps without a tenant operatorCollector"));
     }
-    let recipient = format_eip55(&parse_address(&body.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?);
+    let recipient = format_eip55(&parse_address(&body.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?);
     if recipient.to_lowercase() == "0x0000000000000000000000000000000000000000" {
         return Err(err(StatusCode::BAD_REQUEST, "recipientAddress cannot be zero"));
     }
@@ -991,16 +994,31 @@ async fn create_payment_inner(
     }
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
-    let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let op_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let token_bytes = parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    let order_b32 = derive_project_order_id(tenant_id, proj.id, order_id).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let tenant_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let token_bytes = parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    // Core vocabulary is merchant/invoice/operator (C21); the stored
+    // tenant/project ids bind the order id with the identical byte layout.
+    let order_b32 = derive_invoice_order_id(tenant_id.as_bytes(), proj.id.as_bytes(), order_id)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let base_amt: u128 = base_amount_str.trim().parse().map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
     let customer_pays = proj.fee_payer_mode == "customer_pays";
     let op_bps = proj.operator_fee_bps.max(0) as u16;
-    let split = compute_stablecoin_split(base_amt, token_dec, MAX_PLATFORM_FLAT_USD_MICROS, MAX_PLATFORM_FEE_BPS, op_bps, customer_pays)
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    // Core CORE-1 (C21.E4): an operator collector committed with 0
+    // operator bps makes the terms unsweepable on-chain, so commit the
+    // zero collector when no operator fee is charged.
+    let op_collector = effective_operator_collector(tenant_collector, op_bps);
+    let split = quote_split(&SplitRequest {
+        amount: base_amt,
+        token_decimals: token_dec,
+        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
+        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
+        operator_fee_bps: op_bps,
+        has_operator: op_collector != ZERO_ADDRESS,
+        customer_pays,
+    })
+    .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
     if !split.sweepable {
         return Err(err(StatusCode::BAD_REQUEST, "invoice amount is too small to cover fees (merchant net must be > 0)"));
@@ -1015,7 +1033,7 @@ async fn create_payment_inner(
         flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
         platform_fee_bps: MAX_PLATFORM_FEE_BPS,
         operator_fee_bps: op_bps,
-        min_gross_amount: EvmU256::from(split.gross_amount),
+        min_gross_amount: split.gross_amount,
     };
     let (salt, deposit) = derive_deposit_address(chain_id, factory, &state.init_code_hash, &terms);
 
@@ -1025,8 +1043,8 @@ async fn create_payment_inner(
             proj.id,
             chain_id as i64,
             order_id.trim(),
-            &order_b32.to_string(),
-            &salt.to_string(),
+            &format_bytes32(&order_b32),
+            &format_bytes32(&salt),
             &format_eip55(&recipient),
             &format_eip55(&op_collector),
             &format_eip55(&deposit),
@@ -1232,7 +1250,7 @@ async fn mark_sweep_submitted(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let ok = state.db.mark_batch_submitted(claims.tenant_id, batch_id, body.tx_hash.trim()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
     Ok(Json(json!({ "status": "submitted", "batchId": batch_id, "txHash": body.tx_hash })))
@@ -1261,7 +1279,7 @@ async fn mark_sweep_confirmed(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "txHash is required (confirm-without-tx is forbidden)"))?;
-    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let batches = state
         .db
@@ -1523,7 +1541,31 @@ async fn serve_spa(uri: Uri) -> Response {
     }
 }
 
-pub fn load_init_code_hash(raw: Option<String>) -> EvmB256 {
+pub fn load_init_code_hash(raw: Option<String>) -> Bytes32 {
     crate::integrity::load_init_code_hash_strict(raw)
         .unwrap_or_else(|e| panic!("FATAL: {e}"))
+}
+
+/// Operator collector committed in the deposit terms (C21.E4): zero when
+/// no operator fee is charged, because core/Solidity quote a collector
+/// present with 0 operator bps as unsweepable.
+fn effective_operator_collector(collector: Address, operator_fee_bps: u16) -> Address {
+    if operator_fee_bps == 0 {
+        ZERO_ADDRESS
+    } else {
+        collector
+    }
+}
+
+#[cfg(test)]
+mod core_consumption_tests {
+    use super::*;
+
+    #[test]
+    fn c_core_zero_operator_bps_zeroes_collector() {
+        let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+        assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
+        assert_eq!(effective_operator_collector(collector, 200), collector);
+        assert_eq!(effective_operator_collector(ZERO_ADDRESS, 200), ZERO_ADDRESS);
+    }
 }

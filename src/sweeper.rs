@@ -1,14 +1,16 @@
 //! Automated SmartSweep batcher & unsigned `SweepFactory.sweepMany()` calldata builder.
-//! Calldata encoding lives in the shared `sweeproute-evm` Alloy crate (`sol!`
-//! bindings, issue #58); this module only builds batch items from candidates.
+//! Fee quotes and calldata encoding live in the shared `sweeproute-core`
+//! crate at the pinned rev (C21.E4/E5); this module only builds batch
+//! items from candidates and applies the core dispatch guard.
 
 use std::{collections::HashMap, time::Duration};
 
 use chrono::{DateTime, Utc};
-use sweeproute_evm::{
-    compute_stablecoin_split, encode_sweep_many_calldata, format_eip55, parse_address,
-    parse_bytes32, DepositTerms, EvmAddress, EvmU256, SweepBatchItem,
+use sweeproute_core::evm::{
+    encode_sweep_many_calldata, format_eip55, parse_address, parse_bytes32, validate_sweep_batch,
+    Address, DepositTerms, SweepItem, ZERO_ADDRESS,
 };
+use sweeproute_core::fees::{quote_split, SplitRequest};
 use tokio::sync::watch;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -50,40 +52,51 @@ pub fn build_calldata_from_candidates(candidates: &[SweepCandidate]) -> Result<(
             .min_gross_amount
             .parse()
             .map_err(|_| format!("invalid min_gross_amount: {}", c.min_gross_amount))?;
-        let split = compute_stablecoin_split(
-            amt,
-            c.expected_decimals as u8,
-            c.flat_fee_usd_micros as u32,
-            c.platform_fee_bps as u16,
-            c.operator_fee_bps as u16,
-            false,
-        )?;
+        let operator_collector =
+            parse_address(&c.operator_collector).map_err(|e| e.to_string())?;
+        // Core CORE-1 (C21.E4): ceiling fees matching Solidity, and
+        // zero-fee terms (collector present with 0 operator bps) are
+        // unsweepable, so a legacy candidate in that state is refused
+        // here instead of being swept for a net the factory would not pay.
+        let split = quote_split(&SplitRequest {
+            amount: amt,
+            token_decimals: c.expected_decimals as u8,
+            flat_fee_usd_micros: c.flat_fee_usd_micros as u32,
+            platform_fee_bps: c.platform_fee_bps as u16,
+            operator_fee_bps: c.operator_fee_bps as u16,
+            has_operator: operator_collector != ZERO_ADDRESS,
+            customer_pays: false,
+        })
+        .map_err(|e| e.to_string())?;
         if !split.sweepable || split.net_amount == 0 {
             return Err(format!("refusing dust/zero-net candidate {}", c.payment_id));
         }
         total = total.saturating_add(amt);
-        items.push(SweepBatchItem {
+        items.push(SweepItem {
             terms: DepositTerms {
-                recipient: parse_address(&c.recipient_address)?,
-                operator_collector: parse_address(&c.operator_collector)?,
-                order_id: parse_bytes32(&c.order_id_bytes32)?,
-                token: parse_address(&c.token_address)?,
+                recipient: parse_address(&c.recipient_address).map_err(|e| e.to_string())?,
+                operator_collector,
+                order_id: parse_bytes32(&c.order_id_bytes32).map_err(|e| e.to_string())?,
+                token: parse_address(&c.token_address).map_err(|e| e.to_string())?,
                 expected_decimals: c.expected_decimals as u8,
                 flat_fee_usd_micros: c.flat_fee_usd_micros as u32,
                 platform_fee_bps: c.platform_fee_bps as u16,
                 operator_fee_bps: c.operator_fee_bps as u16,
-                min_gross_amount: EvmU256::from(min_gross),
+                min_gross_amount: min_gross,
             },
-            min_net_amount: EvmU256::from(split.net_amount),
+            min_net_amount: split.net_amount,
         });
     }
-    Ok((encode_sweep_many_calldata(&items)?, total))
+    // Dispatch guard (C11.E3/C21.E5): encoding is pure in core, so the
+    // node refuses empty/over-size batches and zero min-net here.
+    validate_sweep_batch(&items).map_err(|e| e.to_string())?;
+    Ok((encode_sweep_many_calldata(&items), total))
 }
 
 /// Validates a confirm-sweep request strictly requires a 32-byte txHash AND verified on-chain receipt success.
 pub fn validate_chain_confirmation(tx_hash: Option<&str>, receipt_status_hex: Option<&str>) -> Result<String, String> {
     let raw = tx_hash.map(str::trim).filter(|s| !s.is_empty()).ok_or("txHash is required (cannot confirm without on-chain tx)")?;
-    parse_bytes32(raw)?;
+    parse_bytes32(raw).map_err(|e| e.to_string())?;
     match receipt_status_hex.map(str::trim) {
         Some("0x1") | Some("0x01") => Ok(raw.to_lowercase()),
         Some("0x0") | Some("0x00") => Err("on-chain transaction reverted (status 0x0)".to_string()),
@@ -130,7 +143,7 @@ pub fn validate_sweep_tx_match(
         return Err(format!("RPC chainId mismatch: expected {expected_chain_id}, got {got_chain_id}"));
     }
     let clean_tx = expected_tx_hash.trim().to_lowercase();
-    parse_bytes32(&clean_tx)?;
+    parse_bytes32(&clean_tx).map_err(|e| e.to_string())?;
 
     if tx_obj.is_null() {
         return Err("on-chain transaction not found".to_string());
@@ -362,7 +375,7 @@ pub async fn submit_batch_via_relayer(
 
 pub async fn run_sweeper_loop(
     db: NodeDb,
-    factories: HashMap<u64, EvmAddress>,
+    factories: HashMap<u64, Address>,
     chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -578,11 +591,12 @@ impl SweepBatchGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sweeproute_evm::{keccak256, normalize_order_id, MAX_BATCH_SIZE};
+    use sweeproute_core::constants::MAX_BATCH_SIZE;
+    use sweeproute_core::evm::{keccak256, normalize_order_id};
 
     #[test]
     fn golden_calldata_matches_solidity_byte_for_byte() {
-        let item = SweepBatchItem {
+        let item = SweepItem {
             terms: DepositTerms {
                 recipient: parse_address("0x000000000000000000000000000000000000A001").unwrap(),
                 operator_collector: parse_address("0x00000000000000000000000000000000000009E2").unwrap(),
@@ -592,11 +606,11 @@ mod tests {
                 flat_fee_usd_micros: 1_000_000,
                 platform_fee_bps: 100,
                 operator_fee_bps: 200,
-                min_gross_amount: EvmU256::from(50_000_000u64),
+                min_gross_amount: 50_000_000,
             },
-            min_net_amount: EvmU256::from(48_500_000u64),
+            min_net_amount: 48_500_000,
         };
-        let calldata = encode_sweep_many_calldata(&[item]).unwrap();
+        let calldata = encode_sweep_many_calldata(&[item]);
         assert_eq!(
             calldata,
             "0xde7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000002e40d20"
@@ -605,22 +619,22 @@ mod tests {
 
     #[test]
     fn enforces_max_batch_size() {
-        let item = SweepBatchItem {
+        let item = SweepItem {
             terms: DepositTerms {
-                recipient: EvmAddress::from([1u8; 20]),
-                operator_collector: EvmAddress::ZERO,
-                order_id: sweeproute_evm::EvmB256::from([2u8; 32]),
-                token: EvmAddress::from([3u8; 20]),
+                recipient: [1u8; 20],
+                operator_collector: ZERO_ADDRESS,
+                order_id: [2u8; 32],
+                token: [3u8; 20],
                 expected_decimals: 6,
                 flat_fee_usd_micros: 1_000_000,
                 platform_fee_bps: 100,
                 operator_fee_bps: 0,
-                min_gross_amount: EvmU256::from(50_000_000u64),
+                min_gross_amount: 50_000_000,
             },
-            min_net_amount: EvmU256::from(48_500_000u64),
+            min_net_amount: 48_500_000,
         };
         let too_many = vec![item; MAX_BATCH_SIZE + 1];
-        assert!(encode_sweep_many_calldata(&too_many).is_err());
+        assert!(validate_sweep_batch(&too_many).is_err());
     }
 
     #[test]
@@ -743,7 +757,7 @@ mod tests {
             format!(
                 "0x{}",
                 hex::encode(
-                    keccak256(b"BatchSweepCompleted(uint256,uint256,uint256,uint256,uint256)").0
+                    keccak256(b"BatchSweepCompleted(uint256,uint256,uint256,uint256,uint256)")
                 )
             )
         );

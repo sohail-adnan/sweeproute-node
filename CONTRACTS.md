@@ -17,13 +17,13 @@
 ---
 
 ## C2. CREATE2 Full-Terms Salt, Token Allowlist & Non-Seizing Invoices
-- **Path:** `crates/sweeproute-evm/src/lib.rs`, `src/api.rs` (`create_payment_inner`)
+- **Path:** `sweeproute-core` (pinned git rev, C21), `src/api.rs` (`create_payment_inner`)
 - **Requires:**
   - `C2.R1`: Only server-pinned v1 tokens (Base USDC `6` dec, BSC Binance-Peg USDT `18` dec, env-configured BSC Testnet USDT) are permitted → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.R2`: Invoice creation rejects amounts where `total_fees >= gross_amount` (`sweepable == false`) → `small_deposit_is_never_seized`, `probe_api_key_invoice_and_non_seizing`
   - `C2.R3`: `feePayerMode` must be `merchant_absorbs` or `customer_pays` → `probe_ssrf_and_project_validation`
 - **Ensures:**
-  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH = 0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072`) → `golden_vector_matches_solidity_byte_for_byte`
+  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH = 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2`, the single core pin, C21.E5) → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.E2`: `customer_pays` gross-up delivers the full requested merchant net amount → `customer_pays_gross_up_delivers_full_net_amount`
   - `C2.E3`: Reusing an existing `orderId` returns `409 Conflict` instead of silently overwriting the deposit row → `probe_duplicate_order_id_conflict`
 - **Failure / Rollback:** Invalid token, tiny invoice, bad `feePayerMode`, or duplicate `orderId` returns `400`/`409` with zero row mutation. → `probe_c2_failure_rollback_no_row_mutation`
@@ -269,13 +269,13 @@ confirmation is a defect, not the design.
   quality ratchet, contract checker). A red gate blocks Done; claimed fixed
   is not fixed.
 
-### C12. Shared Alloy EVM crate replaces hand-rolled CREATE2/EIP-55/ABI
-- **Path:** `crates/sweeproute-evm/`, `src/sweeper.rs`, `src/api.rs`
+### C12. Shared core EVM replaces hand-rolled CREATE2/EIP-55/ABI (supersedes the Alloy crate, C21.E5)
+- **Path:** `sweeproute-core` (pinned git rev), `src/sweeper.rs`, `src/api.rs`, `tests/alloy_golden.rs`
 - **Ensures:**
-  - `C12.E1`: CREATE2 salt and deposit address from the shared Alloy crate match the pre-migration golden vectors byte-for-byte → `alloy_create2_golden_vector_identical`
-  - `C12.E2`: `sweepMany()` calldata from `sol!` bindings matches the pre-migration golden calldata byte-for-byte, selector included, and encoding refuses any item with `min_net_amount == 0` (C11.E3 at the shared-crate boundary) → `alloy_sweep_many_calldata_golden_identical`
+  - `C12.E1`: CREATE2 salt from `sweeproute-core` matches the pre-migration golden vector byte-for-byte and the deposit address matches the contracts golden vector under the final core hash pin (C21.E5) → `alloy_create2_golden_vector_identical`
+  - `C12.E2`: `sweepMany()` calldata from `sweeproute-core` matches the pre-migration golden calldata byte-for-byte, selector included; encoding is pure and the core dispatch guard refuses any item with `min_net_amount == 0` (C11.E3) → `alloy_sweep_many_calldata_golden_identical`
   - `C12.E3`: mixed-case addresses with a bad EIP-55 checksum and malformed addresses/bytes32 are rejected; valid checksummed, all-lower and all-upper addresses parse → `alloy_address_checksum_validation`
-  - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing remains in node or the shared crate, and `tiny-keccak` is not a dependency → `ci_no_hand_rolled_evm`
+  - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing and no `sweeproute-evm`/Alloy dependency remains in node; that logic exists exactly once in `sweeproute-core` at the pinned rev (C21) → `ci_no_hand_rolled_evm`
 
 ### C13. No credential values in the database; secret references only
 - **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0007_secret_refs.sql`
@@ -324,3 +324,7 @@ confirmation is a defect, not the design.
   → `signature_header_is_deterministic_and_formatted`, `test_webhook_signature_verify_rejects_tamper_and_stale`, `test_webhook_envelope_event_id_is_stable`, `test_webhook_outcome_dead_letters_after_max_attempts`
 - **Ensures:** `C21.E3` (`C-CORE-SSRF`, core `CORE-3`): the pure SSRF guard (`is_safe_ip`, `validate_webhook_url_with_policy`, `validate_resolved_ips`, `normalize_webhook_host`) is consumed from `sweeproute-core`; node copies are deleted, the DNS-resolution/IP-pinning reqwest adapter stays node-owned, the dead `resolve_and_validate_webhook_url` wrapper is deleted, and the documented stricter core policy now also blocks IPv4-mapped/compatible public addresses, single-label and internal-TLD hosts, underscore hosts, IETF-special `2001::/23`, documentation `3fff::/20` and `192.88.99.0/24`
   → `ssrf_guard_blocks_internal_and_metadata_urls`, `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`, `c_core_ssrf_stricter_than_pre_core_node_copy`
+- **Ensures:** `C21.E4` (`C-CORE-FEE`, core `CORE-1`): fee quotes are consumed from `sweeproute-core` `quote_split`; documented core fixes apply — bps/flat fees use Solidity ceiling rounding (+1 smallest unit on a remainder versus the pre-core floor copy), zero-fee terms (including an operator collector present with 0 operator bps) are unsweepable, and invoice creation therefore commits a zero operator collector when `operatorFeeBps=0` so a created invoice stays sweepable, while a legacy sweep candidate with a collector and 0 bps is refused instead of swept for a wrong net; `customer_pays` gross-up still nets the full requested amount
+  → `small_deposit_is_never_seized`, `customer_pays_gross_up_delivers_full_net_amount`, `c_core_fee_ceil_and_zero_fee_unsweepable`, `c_core_zero_operator_bps_zeroes_collector`
+- **Ensures:** `C21.E5` (`C-CORE-EVM`, core `CORE-2`/`CORE-7`): EVM derivation/encoding, deposit terms, sweep items, address/bytes32 parsing, EIP-55 formatting, chain/token pins and fee caps are consumed from `sweeproute-core`; the node-local `crates/sweeproute-evm` crate is deleted, the init-code hash pin comes only from core (`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2`, superseding the stale pre-core pin and PR #124), the golden salt and `sweepMany` calldata are unchanged, the golden deposit under the final pin is `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`, calldata encoding is pure and the node dispatch guard (`validate_sweep_batch`) refuses empty/over-50 batches and any `min_net_amount == 0`
+  → `alloy_create2_golden_vector_identical`, `golden_vector_matches_solidity_byte_for_byte`, `alloy_sweep_many_calldata_golden_identical`, `alloy_address_checksum_validation`, `test_salt_binds_project`, `enforces_max_batch_size`, `test_min_net_amount_positive`, `golden_calldata_matches_solidity_byte_for_byte`, `test_p0_6_startup_integrity_seal`

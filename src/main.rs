@@ -16,9 +16,10 @@ use std::{collections::HashMap, env, sync::Arc};
 use api::{build_router, NodeState};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
-use sweeproute_evm::{parse_address, EvmAddress};
 use db::NodeDb;
 use integrity::{load_init_code_hash_strict, verify_chain_factory_on_rpc, ChainIntegrityStatus};
+use sweeproute_core::constants::{BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT};
+use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -79,7 +80,7 @@ async fn main() {
     ] {
         if let Some(raw) = env_non_empty(var) {
             let addr = parse_address(&raw).expect("invalid factory address format");
-            if addr != EvmAddress::ZERO {
+            if addr != ZERO_ADDRESS {
                 factories.insert(chain_id, addr);
             }
         } else if allow_dev && chain_id == 84532 {
@@ -102,14 +103,14 @@ async fn main() {
     let bsc_testnet_usdt = env_non_empty("BSC_TESTNET_USDT");
     for (&chain_id, factory) in &factories {
         let (exp_tok, exp_dec): (Option<&str>, Option<u8>) = match chain_id {
-            8453 => (Some(sweeproute_evm::BASE_MAINNET_USDC), Some(6)),
-            84532 => (Some(sweeproute_evm::BASE_SEPOLIA_USDC), Some(6)),
-            56 => (Some(sweeproute_evm::BSC_MAINNET_USDT), Some(18)),
+            8453 => (Some(BASE_MAINNET_USDC), Some(6)),
+            84532 => (Some(BASE_SEPOLIA_USDC), Some(6)),
+            56 => (Some(BSC_MAINNET_USDT), Some(18)),
             97 => (bsc_testnet_usdt.as_deref(), Some(18)),
             _ => (None, None),
         };
         if let Some(rpc_cfg) = chain_rpcs.get(&chain_id) {
-            let fac_hex = sweeproute_evm::format_eip55(factory);
+            let fac_hex = format_eip55(factory);
             match verify_chain_factory_on_rpc(
                 &preflight_http,
                 &rpc_cfg.rpc_url,

@@ -5,14 +5,14 @@
 
 use serde_json::{json, Value};
 
-use sweeproute_evm::{keccak256, EvmAddress, EvmU256};
+use sweeproute_core::evm::{format_eip55, keccak256, Address};
 
 fn selector(sig: &str) -> [u8; 4] {
     let h = keccak256(sig.as_bytes());
     [h[0], h[1], h[2], h[3]]
 }
 
-fn encode_address_call(sig: &str, addr: &EvmAddress) -> String {
+fn encode_address_call(sig: &str, addr: &Address) -> String {
     // ABI word for an address: 12 zero bytes + 20 address bytes.
     let mut buf = Vec::with_capacity(36);
     buf.extend_from_slice(&selector(sig));
@@ -21,15 +21,17 @@ fn encode_address_call(sig: &str, addr: &EvmAddress) -> String {
     format!("0x{}", hex::encode(buf))
 }
 
-pub fn encode_pending_escrow_calldata(beneficiary: &EvmAddress) -> String {
+pub fn encode_pending_escrow_calldata(beneficiary: &Address) -> String {
     encode_address_call("pendingEscrow(address)", beneficiary)
 }
 
-pub fn encode_claim_escrow_calldata(to: &EvmAddress) -> String {
+pub fn encode_claim_escrow_calldata(to: &Address) -> String {
     encode_address_call("claimEscrow(address)", to)
 }
 
 /// Decode an ABI uint256 (32-byte big-endian hex) to a decimal string.
+/// Exact for the full uint256 range (escrow balances can exceed u128);
+/// this is display decoding only, no money rule lives here (C21).
 pub fn decode_uint256_decimal(hex_str: &str) -> Result<String, String> {
     let clean = hex_str.trim().strip_prefix("0x").unwrap_or(hex_str.trim());
     if clean.is_empty() || clean.len() > 64 || !clean.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -37,20 +39,37 @@ pub fn decode_uint256_decimal(hex_str: &str) -> Result<String, String> {
     }
     let padded = format!("{clean:0>64}");
     let bytes = hex::decode(&padded).map_err(|e| e.to_string())?;
-    Ok(EvmU256::from_be_slice(&bytes).to_string())
+    // Base-256 -> base-10 digit conversion, most significant byte first.
+    let mut digits: Vec<u8> = vec![0];
+    for byte in bytes {
+        let mut carry = u32::from(byte);
+        for digit in digits.iter_mut() {
+            let value = u32::from(*digit) * 256 + carry;
+            *digit = (value % 10) as u8;
+            carry = value / 10;
+        }
+        while carry > 0 {
+            digits.push((carry % 10) as u8);
+            carry /= 10;
+        }
+    }
+    while digits.len() > 1 && digits.last() == Some(&0) {
+        digits.pop();
+    }
+    Ok(digits.iter().rev().map(|d| char::from(b'0' + d)).collect())
 }
 
 /// Read `pendingEscrow[beneficiary]` from `factory` via JSON-RPC eth_call.
 pub async fn fetch_pending_escrow(
     http: &reqwest::Client,
     rpc_url: &str,
-    factory: &EvmAddress,
-    beneficiary: &EvmAddress,
+    factory: &Address,
+    beneficiary: &Address,
 ) -> Result<String, String> {
     let body = json!({
         "jsonrpc": "2.0", "id": 1, "method": "eth_call",
         "params": [{
-            "to": factory.to_string(),
+            "to": format_eip55(factory),
             "data": encode_pending_escrow_calldata(beneficiary),
         }, "latest"]
     });
@@ -76,7 +95,7 @@ pub async fn fetch_pending_escrow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sweeproute_evm::parse_address;
+    use sweeproute_core::evm::parse_address;
 
     #[test]
     fn test_escrow_calldata_exact_vectors() {
