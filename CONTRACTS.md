@@ -96,7 +96,7 @@
 - Live Base Sepolia / BSC Testnet `SweepFactory.sol` deployment & on-chain E2E balance verification.
 - External Gas Station / relayer service (kept outside `sweeproute-node` to preserve zero signing keys inside the container).
 - Legal counsel review of `LICENSE` (Proprietary Commercial EULA draft) before public distribution.
-- Follow-on hardening/UX: rate limiting, image digest pinning, `httpOnly` cookie session option, secrets encryption at rest, checkout QR/wallet button/formatted decimals, and refunds/payouts.
+- Follow-on hardening/UX: image digest pinning, secrets encryption at rest, and refunds/payouts. (Rate limiting, `httpOnly` cookie sessions and server-rendered checkout QR are implemented and clause-proven under C10, C10.E3 and C17, so they are no longer listed here.)
 
 
 ---
@@ -167,7 +167,7 @@ confirmation is a defect, not the design.
 - **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`, `cookie_headers_are_httponly_strict_and_scoped`, `auth_response_keeps_refresh_token_cookie_only`, `extract_cookie_finds_named_nonempty_value`, `presented_refresh_token_prefers_body_then_cookie`
 
-### C11. Webhook and watcher safety `[OPEN]`
+### C11. Webhook and watcher safety
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
   to private/loopback/link-local/CGNAT/IPv4-mapped/IPv4-compatible/NAT64/6to4/Teredo/discard/multicast/doc/benchmark/metadata
   addresses (incl. `::ffff:127.0.0.1`, `::127.0.0.1`, `64:ff9b::7f00:1`,
@@ -181,7 +181,7 @@ confirmation is a defect, not the design.
   `ALLOW_INSECURE_HTTP_WEBHOOKS=true`)
   → `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`
 - **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
-  → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
+  → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`, `sweep_claim_and_audit_are_transaction_safe`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (Alloy support was
@@ -207,7 +207,7 @@ confirmation is a defect, not the design.
 
 <!-- Clause numbering: C14 refresh, C15 health, C16 quality gates (#114, reserved), C17 checkout QR (this, renumbered from C18 absorbing #121), C18 escrow claim (#123), C19 totp-rs, C20 subtle/secrecy. -->
 
-### C17. Server-rendered checkout QR (`qrcode` crate) `[OPEN]`
+### C17. Server-rendered checkout QR (`qrcode` crate)
 - **Ensures:** `C17.E1`: `GET /api/checkout/{id}/qr.svg` renders checkout QR
   codes server-side via the native `qrcode` Rust crate (hand-rolled
   `web/qr.js` deleted), defaulting to EIP-681 Pay URI encoding exact
@@ -349,7 +349,7 @@ confirmation is a defect, not the design.
   → `small_deposit_is_never_seized`, `customer_pays_gross_up_delivers_full_net_amount`, `c_core_fee_ceil_and_zero_fee_unsweepable`, `c_core_zero_operator_bps_zeroes_collector`
 - **Ensures:** `C21.E5` (`C-CORE-EVM`, core `CORE-2`/`CORE-7`): EVM derivation/encoding, deposit terms, sweep items, address/bytes32 parsing, EIP-55 formatting, chain/token pins and fee caps are consumed from `sweeproute-core`; the node-local `crates/sweeproute-evm` crate is deleted, the init-code hash pin comes only from core `VERIFIED_INIT_CODE_HASH` (superseding the stale pre-core pin and PR #124; the literal appears in node only in the golden assertion in `tests/alloy_golden.rs` and in the verbatim `docs/STANDARD.md`, never in node code, CI, env example or other docs), the golden salt and `sweepMany` calldata are unchanged, the golden deposit under the final pin is `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`, calldata encoding is pure and the node dispatch guard (`validate_sweep_batch`) refuses empty/over-50 batches and any `min_net_amount == 0`
   → `alloy_create2_golden_vector_identical`, `golden_vector_matches_solidity_byte_for_byte`, `alloy_sweep_many_calldata_golden_identical`, `alloy_address_checksum_validation`, `test_salt_binds_project`, `enforces_max_batch_size`, `test_min_net_amount_positive`, `golden_calldata_matches_solidity_byte_for_byte`, `test_p0_6_startup_integrity_seal`
-- **Ensures:** `C21.E6` (`C-CORE-STANDARD`, core `CORE-1`..`CORE-10`): money/security logic (fee math, salt/CREATE2/hash pin, SSRF policy, webhook signing, rate-limit policy, state vocabulary) exists exactly once in `sweeproute-core` and node consumes the same pinned git rev as cloud (`cc2d87caf95ee239d817da146a20d73dc539a291`); a rev bump is one reviewed change on both sides with golden vectors green in both CIs, never a node-local fork. One vocabulary everywhere in new code and docs — **merchant** (receives net), **invoice** (one payment obligation / deposit address), **operator** (optional fee collector); stored tenant/project/payment names and wire strings are frozen, their rename is deferred to a database migration and must not change bytes. Native-library matrix: core logic uses only `thiserror`/`subtle`/`sha2`/`hmac`/`tiny-keccak`/`hex` plus optional `serde`/`url`; node direct `hmac`/`sha2`/`subtle`/`hex`/`serde` remain only for session/sealing/JSON adapters, never money rules. WASM waiver: node is a native container binary and consumes core default features (`std` for the `url` validator, `serde`); core WASM-safety itself is proven in core CI, and a cloud feature difference is not a logic fork. Quality gates are aligned across repos (contracts checker, duplication gate, cargo-deny, tests; fmt/clippy/audit/coverage ratchet via the #114 quality lane)
+- **Ensures:** `C21.E6` (`C-CORE-STANDARD`, core `CORE-1`..`CORE-10`): money/security logic (fee math, salt/CREATE2/hash pin, SSRF policy, webhook signing, rate-limit policy, state vocabulary) exists exactly once in `sweeproute-core` and node consumes the same pinned git rev as cloud (`cc2d87caf95ee239d817da146a20d73dc539a291`); a rev bump is one reviewed change on both sides with golden vectors green in both CIs, never a node-local fork. One vocabulary everywhere in new code and docs — **merchant** (receives net), **invoice** (one payment obligation / deposit address), **operator** (optional fee collector); stored tenant/project/payment names and wire strings are frozen, their rename is deferred to a database migration and must not change bytes. Native-library matrix: core logic uses only `thiserror`/`subtle`/`sha2`/`hmac`/`tiny-keccak`/`hex` plus optional `serde`/`url`; node direct `hmac`/`sha2`/`subtle`/`hex`/`serde` remain only for session/sealing/JSON adapters, never money rules. WASM waiver: node is a native container binary and consumes core default features (`std` for the `url` validator, `serde`); core WASM-safety itself is proven in core CI, and a cloud feature difference is not a logic fork. Quality gates are aligned across repos (contracts checker, duplication gate, cargo-deny, tests; fmt/clippy/audit/coverage ratchet via the #114 quality lane, now on main in CI (STD-9))
   → `ci_core_duplication_gate`, `ci_no_hand_rolled_evm`
 - **Forbidden:** `C21.E7` (`C-CORE-DUP-GATE`): reimplementing core money/security logic in node — defining `derive_salt`, `derive_deposit_address`, `encode_sweep_many_calldata`, `quote_split`, `ceil_bps_fee`, `compute_flat_fee`, `is_safe_ip`, `validate_webhook_url*`, `validate_resolved_ips`, `normalize_webhook_host`, `sign_webhook`, `verify_webhook`, `classify_delivery_outcome`, `next_retry_delay_secs`, `ct_eq`, `keccak256`, `parse_address`, `format_eip55`, a `RateLimiter` type, or re-declaring `VERIFIED_INIT_CODE_HASH`/`MAX_WEBHOOK_ATTEMPTS` outside `sweeproute-core` — is a red build, ratchet zero, same as clause weakening; platform adapters (Axum/Postgres, DNS pinning, JSON envelope) may differ but never contain money rules
   → `ci_core_duplication_gate`
@@ -368,12 +368,12 @@ confirmation is a defect, not the design.
   → `ci_no_hand_rolled_evm`
 - **Ensures:** `STD-6`: merchant/invoice/operator vocabulary in new code, clauses and docs; tenant/project/payment only where stored schema or wire names already exist, with the mapping stated in C21.E6 and README; stored strings unchanged
   → `ci_core_duplication_gate`
-- **Ensures:** `STD-7`: duplication gate ratchet zero for core money/security logic in node (C21.E7); duplicate-window/file-size/unwrap-count ratchet is the #114 quality lane, not yet on main
+- **Ensures:** `STD-7`: duplication gate ratchet zero for core money/security logic in node (C21.E7); duplicate-window/file-size/unwrap-count ratchet is the #114 quality lane, not yet on main when this clause was written and on main now as `ci_rust_quality_gate` with base-ref diffing (C16)
   → `ci_core_duplication_gate`
 - **Ensures:** `STD-8`: `docs/STANDARD.md` is byte-identical to the contracts#30 text, local clauses cite repo-scoped ids and core `CORE-*` ids, every clause including STD maps to a real test/CI probe enforced by the clause verifier, and parity claims name the checked core rev
   → `ci_verify_contract_clauses`, `ci_core_duplication_gate`
-- **Ensures:** `STD-9`: quality gates at the aligned minimum. Remaining non-conformance, stated plainly: pinned toolchain, fmt/clippy pedantic, cargo-audit and full cargo-deny in CI are the #114 quality lane, not yet on main; this PR runs tests, cargo-deny licenses, duplication and clause gates `[OPEN]`
-  → `ci_cargo_test`, `ci_cargo_deny_licenses`
+- **Ensures:** `STD-9`: quality gates at the aligned minimum, all on main and green in CI at the exact head. Remaining non-conformance, stated plainly: none remains open; the pinned toolchain, fmt/clippy pedantic, cargo-audit and full cargo-deny in CI that were the #114 quality lane and were not yet on main are on main now, and this PR runs tests, cargo-deny licenses plus advisories, bans and sources, duplication and clause gates alongside `ci_rustfmt`, `ci_clippy_pedantic`, `ci_cargo_audit` and `ci_coverage_gate`; the pinned toolchain is `rust-toolchain.toml` channel 1.95.0 with rustfmt and clippy components, warnings are denied, and a red gate blocks merge and is never weakened to fit a change
+  → `ci_cargo_test`, `ci_cargo_deny_licenses`, `ci_rustfmt`, `ci_clippy_pedantic`, `ci_cargo_audit`, `ci_coverage_gate`
 - **Ensures:** `STD-10`: revision bumps follow contracts → core → node/cloud paired consumption PRs at the same rev with independent review at the exact head; this PR records the paired bump core `6973276` → `cc2d87c` (core PRs #5-#9: secrets/verifier gates, issue #2 fee/rate-limit fixes, invariant tests, toolchain/audit/deny pins; no golden salt/calldata/deposit value moved) with the matching cloud PR at the identical rev
   → `ci_core_duplication_gate`
 
