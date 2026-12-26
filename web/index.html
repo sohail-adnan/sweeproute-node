@@ -67,11 +67,12 @@
         <span id="step-3" class="step">3. Complete</span>
       </div>
       <div class="qr-panel">
-        <canvas id="co-qr" width="220" height="220" aria-label="Deposit QR Code"></canvas>
+        <img id="co-qr" width="220" height="220" alt="Deposit QR Code" />
         <div class="qr-toggle">
-          <button id="co-qr-mode-addr" class="btn btn-sm btn-primary" type="button">Address Only</button>
-          <button id="co-qr-mode-uri" class="btn btn-sm btn-ghost" type="button">EIP-681 Pay URI</button>
+          <button id="co-qr-mode-uri" class="btn btn-sm btn-primary" type="button">EIP-681 Pay URI</button>
+          <button id="co-qr-mode-addr" class="btn btn-sm btn-ghost" type="button">Address Only</button>
         </div>
+        <p id="co-qr-warning" class="muted small"></p>
       </div>
       <div class="kv"><span>Amount Due</span><strong id="co-amount" class="amount-lg"></strong></div>
       <div class="kv"><span>Raw Units</span><code id="co-raw" class="mono small"></code></div>
@@ -194,7 +195,6 @@
       </div>
     </section>
   </main>
-  <script src="/qr.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

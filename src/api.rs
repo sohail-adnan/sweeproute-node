@@ -102,6 +102,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/webhooks/deliveries", get(list_webhook_deliveries))
         .route("/api/webhooks/deliveries/{id}/retry", post(retry_webhook_delivery))
         .route("/api/checkout/{id}", get(public_checkout))
+        .route("/api/checkout/{id}/qr.svg", get(public_checkout_qr_svg))
         .fallback(serve_spa)
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))
@@ -1045,6 +1046,43 @@ async fn public_checkout(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
     Ok(Json(json!({ "payment": payment })))
+}
+
+#[derive(Deserialize)]
+struct QrQuery {
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+async fn public_checkout_qr_svg(
+    State(state): State<Arc<NodeState>>,
+    Path(payment_id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<QrQuery>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let payment = state
+        .db
+        .get_public_checkout(payment_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+    let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
+    let svg_body = crate::qr::render_checkout_qr_svg(&payment, mode, chrono::Utc::now()).map_err(
+        |(kind, msg)| {
+            let status = match kind {
+                crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
+                crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
+                crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            err(status, msg)
+        },
+    )?;
+    let resp = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(svg_body))
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(resp)
 }
 
 async fn watcher_status(

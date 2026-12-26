@@ -120,7 +120,7 @@ function encodeErc20Transfer(toAddr, amountStr) {
 
 let checkoutPollTimer = null;
 let checkoutCountdownTimer = null;
-let checkoutQrMode = "address";
+let checkoutQrMode = "uri";
 
 function stopCheckoutTimers() {
   if (checkoutPollTimer) { clearInterval(checkoutPollTimer); checkoutPollTimer = null; }
@@ -128,19 +128,29 @@ function stopCheckoutTimers() {
 }
 
 function renderCheckoutQr(payment) {
-  const canvas = document.getElementById("co-qr");
+  const img = document.getElementById("co-qr");
   const addrBtn = document.getElementById("co-qr-mode-addr");
   const uriBtn = document.getElementById("co-qr-mode-uri");
-  const msg = document.getElementById("co-msg");
+  const warnEl = document.getElementById("co-qr-warning");
+  const st = String(payment.status || "pending").toLowerCase();
+  const expired = payment.expiresAt && !Number.isNaN(Date.parse(payment.expiresAt)) && Date.parse(payment.expiresAt) <= Date.now();
+  const payable = st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired" && !expired;
   addrBtn.className = "btn btn-sm " + (checkoutQrMode === "address" ? "btn-primary" : "btn-ghost");
   uriBtn.className = "btn btn-sm " + (checkoutQrMode === "uri" ? "btn-primary" : "btn-ghost");
-  const payload = checkoutQrMode === "uri" ? buildEip681Uri(payment) : String(payment.depositAddress || "");
-  if (window.SweepRouteQR && payload) {
-    try {
-      window.SweepRouteQR.renderQRToCanvas(canvas, payload, 220);
-    } catch (e) {
-      msg.textContent = `QR render error: ${e.message}`;
-    }
+  addrBtn.disabled = !payable;
+  uriBtn.disabled = !payable;
+  if (!payable) {
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+    if (warnEl) warnEl.textContent = "Invoice is closed, expired, or already paid. Do not send additional funds.";
+    return;
+  }
+  img.classList.remove("hidden");
+  img.src = `/api/checkout/${encodeURIComponent(payment.id)}/qr.svg?mode=${encodeURIComponent(checkoutQrMode)}`;
+  if (warnEl) {
+    warnEl.textContent = checkoutQrMode === "address"
+      ? "Warning: Address-only QR omits token, chain ID, and remaining amount. Double-check all three in your wallet."
+      : "Server-rendered QR encoding exact token, chain ID, and remaining amount (EIP-681).";
   }
 }
 

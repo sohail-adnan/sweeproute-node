@@ -181,6 +181,22 @@ confirmation is a defect, not the design.
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
 
+<!-- Clause numbering: C14 refresh, C15 health, C16 quality gates (#114, reserved), C17 checkout QR (this, renumbered from C18 absorbing #121), C18 escrow claim (#123), C19 totp-rs, C20 subtle/secrecy. -->
+
+### C17. Server-rendered checkout QR (`qrcode` crate) `[OPEN]`
+- **Ensures:** `C17.E1`: `GET /api/checkout/{id}/qr.svg` renders checkout QR
+  codes server-side via the native `qrcode` Rust crate (hand-rolled
+  `web/qr.js` deleted), defaulting to EIP-681 Pay URI encoding exact
+  `tokenAddress`, `chainId`, `depositAddress`, and **remaining** amount
+  (`max(0, expected - received)`); Address-Only is secondary with explicit
+  warning; closed/expired/zero-remaining invoices return `409 Conflict`; client shows remaining amount, wallet-pay sends remaining only, and wallet/copy/QR controls disable on closed/expired and at countdown zero (folded from #121, superseded);
+  CSP remains strict (`default-src 'self'; img-src 'self' data:`); test
+  independently decodes rendered SVG matrices via `rqrr` back to the exact
+  URI byte-for-byte → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`
+- **Forbidden:** hand-rolled QR encoder retained, wrong amount/chain/token
+  encoded, or closed/expired invoice serving a payable QR
+  → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`
+
 ### C19. Native `totp-rs` 2FA (`sha1` / hand-rolled TOTP removed) `[OPEN]`
 - **Ensures:** `C19.E1`: RFC 6238 TOTP generation, verification, Base32 secret
   encoding, and `otpauth://` enrollment URIs use the native `totp-rs` crate
