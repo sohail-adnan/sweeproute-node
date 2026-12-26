@@ -1377,12 +1377,6 @@ async fn create_payment_inner(
     base_amount_str: &str,
     expires_minutes: i64,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    let tenant = state
-        .db
-        .get_tenant(tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let factory = state.factories.get(&chain_id).ok_or_else(|| {
         err(
             StatusCode::BAD_REQUEST,
@@ -1393,6 +1387,12 @@ async fn create_payment_inner(
         crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
             .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     }
+    let tenant = state
+        .db
+        .get_tenant(tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
     let recipient = parse_address(&proj.recipient_address)
