@@ -329,6 +329,82 @@ def probe_c2_failure_rollback_no_row_mutation(root_token, api_key):
     print("[PASS] probe_c2_failure_rollback_no_row_mutation")
 
 
+def probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key):
+    auth = {"Authorization": f"Bearer {root_token}"}
+    # Configurable after creation: SSRF URL rejected, valid URL + rotation accepted, then cleared.
+    assert req("PUT", f"/api/projects/{project_id}/webhook",
+               {"webhookUrl": "http://169.254.169.254/latest/meta-data"}, auth)[0] == 400
+    st, _, data = req("PUT", f"/api/projects/{project_id}/webhook",
+                      {"webhookUrl": "https://merchant.example.com/hook", "rotateSecret": True}, auth)
+    assert st == 200 and data["project"]["webhookUrl"] == "https://merchant.example.com/hook", (st, data)
+    assert data.get("webhookSecret", "").startswith("whsec_"), data
+    st, _, data = req("PUT", f"/api/projects/{project_id}/webhook", {"webhookUrl": None}, auth)
+    assert st == 200 and data["project"]["webhookUrl"] is None, (st, data)
+    assert "webhookSecret" not in data, data
+    # Unknown project is tenant-scoped 404; viewer cannot configure or retry.
+    assert req("PUT", f"/api/projects/{uuid.uuid4()}/webhook",
+               {"webhookUrl": "https://merchant.example.com/hook"}, auth)[0] == 404
+    st, _, ldata = req("POST", "/api/auth/login", {"email": "viewer@example.com", "password": VIEWER_PW})
+    assert st == 200
+    vauth = {"Authorization": f"Bearer {ldata['token']}"}
+    assert req("PUT", f"/api/projects/{project_id}/webhook",
+               {"webhookUrl": "https://merchant.example.com/hook"}, vauth)[0] == 403
+
+    delivered_id, failed_id, leased_id = (str(uuid.uuid4()) for _ in range(3))
+    r = psql(
+        f"INSERT INTO webhook_deliveries (id, project_id, event_type, payload, attempts, status, delivered_at) "
+        f"VALUES ('{delivered_id}', '{project_id}', 'payment.complete', '{{\"event\":\"payment.complete\"}}', 1, 'delivered', now());"
+        f"INSERT INTO webhook_deliveries (id, project_id, event_type, payload, attempts, status, last_error, dead_lettered_at) "
+        f"VALUES ('{failed_id}', '{project_id}', 'payment.complete', '{{\"event\":\"payment.complete\"}}', 6, 'failed', 'HTTP 500', now());"
+        f"INSERT INTO webhook_deliveries (id, project_id, event_type, payload, attempts, status, next_retry_at, lease_token, lease_expires_at) "
+        f"VALUES ('{leased_id}', '{project_id}', 'payment.complete', '{{\"event\":\"payment.complete\"}}', 0, 'pending', now() - interval '1 minute', '{uuid.uuid4()}', now() + interval '10 minutes');"
+    )
+    assert r.returncode == 0, r.stderr
+    # Dead-letter is visible; delivered/pending cannot be resurrected; viewer cannot retry.
+    st, _, data = req("GET", "/api/webhooks/deliveries", headers=auth)
+    by_id = {d["id"]: d for d in data["deliveries"]}
+    assert by_id[failed_id]["status"] == "failed" and by_id[failed_id]["deadLetteredAt"], by_id[failed_id]
+    assert req("POST", f"/api/webhooks/deliveries/{delivered_id}/retry", {}, auth)[0] == 409
+    assert req("POST", f"/api/webhooks/deliveries/{leased_id}/retry", {}, auth)[0] == 409
+    assert req("POST", f"/api/webhooks/deliveries/{failed_id}/retry", {}, vauth)[0] == 403
+    st, _, data = req("POST", f"/api/webhooks/deliveries/{failed_id}/retry", {}, auth)
+    assert st == 200 and data["requeued"] is True, (st, data)
+    st, _, data = req("GET", "/api/webhooks/deliveries", headers=auth)
+    retried = {d["id"]: d for d in data["deliveries"]}[failed_id]
+    assert retried["status"] == "pending" and retried["attempts"] in (0, 1) and retried["deadLetteredAt"] is None, retried
+
+    # A delivery under an unexpired lease is not claimed again; after expiry it is.
+    time.sleep(7)
+    attempts = psql(f"SELECT attempts FROM webhook_deliveries WHERE id='{leased_id}';").stdout.strip()
+    assert attempts == "0", f"leased delivery was claimed again, attempts={attempts}"
+    assert psql(f"UPDATE webhook_deliveries SET lease_expires_at=now()-interval '1 second' WHERE id='{leased_id}';").returncode == 0
+    for _ in range(15):
+        attempts = psql(f"SELECT attempts FROM webhook_deliveries WHERE id='{leased_id}';").stdout.strip()
+        if attempts not in ("", "0"):
+            break
+        time.sleep(1)
+    assert attempts not in ("", "0"), "expired-lease delivery was never reclaimed"
+
+    # Sweep events: requeue enqueues exactly one deduped sweep.failed delivery.
+    st, _, idata = req("POST", "/api/v1/invoices",
+                       {"chainId": 84532, "orderId": "inv-webhook-sweep", "baseAmount": "50000000"},
+                       {"X-API-Key": api_key})
+    assert st == 201, (st, idata)
+    pid = idata["payment"]["id"]
+    assert psql(f"UPDATE payments SET status='complete', received_amount='50000000' WHERE id='{pid}';").returncode == 0
+    st, _, tdata = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
+    assert st == 200 and tdata["queued"] is True, (st, tdata)
+    bid = tdata["batch"]["id"]
+    assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "webhook probe"}, auth)[0] == 200
+    assert req("POST", f"/api/sweeps/{bid}/requeue", {"reason": "again"}, auth)[0] == 409  # exists but already failed (P0-2: 409, not 404)
+    count = psql(
+        f"SELECT count(*) FROM webhook_deliveries WHERE event_type='sweep.failed' "
+        f"AND payload->>'batchId'='{bid}';"
+    ).stdout.strip()
+    assert count == "1", f"expected exactly one sweep.failed webhook, got {count}"
+    print("[PASS] probe_webhook_config_lease_retry_dead_letter")
+
+
 def main():
     try:
         probe_fail_closed_without_factory()
@@ -337,12 +413,13 @@ def main():
         probe_security_headers_and_cors()
         root_token, _ = probe_setup_token_and_password_policy()
         probe_auth_and_viewer_rbac(root_token)
-        _, api_key = probe_ssrf_and_project_validation(root_token)
+        project_id, api_key = probe_ssrf_and_project_validation(root_token)
         payment_id = probe_api_key_invoice_and_non_seizing(api_key)
         probe_duplicate_order_id_conflict(api_key)
         probe_c2_failure_rollback_no_row_mutation(root_token, api_key)
         probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key)
         probe_tenant_isolation_on_sweeps(root_token)
+        probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)
         probe_spa_xss_free_and_backup_sigterm()
         print("ALL SMOKE PROBES PASSED")
