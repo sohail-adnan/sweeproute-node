@@ -346,11 +346,76 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     assert req("POST", "/api/auth/totp/setup", {"password": "wrong"}, auth)[0] == 401
     st, _, tdata = req("POST", "/api/auth/totp/setup", {"password": ROOT_PW}, auth)
     assert st == 200 and tdata.get("base32Secret")
-    code = totp(tdata["base32Secret"], int(time.time()) // 30)
+    old_b32 = tdata["base32Secret"]
+    code = totp(old_b32, int(time.time()) // 30)
     assert req("POST", "/api/auth/totp/verify", {"code": code}, auth)[0] == 200
     assert req("POST", "/api/auth/login", {
         "email": "root@example.com", "password": ROOT_PW, "totpCode": code
     })[0] == 401
+
+    def psql1(sql):
+        res = psql(sql)
+        assert res.returncode == 0, res.stderr
+        return res.stdout.strip()
+
+    def reset_step():
+        # Test-only: allow re-presenting current-step codes across phases.
+        psql1("UPDATE users SET last_totp_step = 0 WHERE email = 'root@example.com';")
+
+    def cur_code(b32):
+        return totp(b32, int(time.time()) // 30)
+
+    active_ref = psql1("SELECT totp_secret_ref FROM users WHERE email = 'root@example.com';")
+    assert active_ref.startswith("secret://file/"), active_ref
+    # Stage a replacement: old stays active, DB holds pending ref+fp+expiry only.
+    reset_step()
+    st, _, tdata = req("POST", "/api/auth/totp/setup",
+                       {"password": ROOT_PW, "currentCode": cur_code(old_b32)}, auth)
+    assert st == 200 and tdata.get("pending") is True, (st, tdata)
+    new_b32 = tdata["base32Secret"]
+    row = psql1(
+        "SELECT totp_secret_ref, totp_pending_secret_ref, "
+        "totp_pending_secret_fingerprint IS NOT NULL, "
+        "totp_pending_expires_at > now(), totp_secret_hex IS NULL, totp_enabled "
+        "FROM users WHERE email = 'root@example.com';")
+    parts = row.split("|")
+    assert parts[0] == active_ref, row  # active unchanged
+    assert parts[1].startswith("secret://file/") and parts[1] != active_ref, row
+    assert parts[2:] == ["t", "t", "t", "t"], row
+    # Wrong pending code does not replace; old code still logs in.
+    valid_new = {totp(new_b32, int(time.time()) // 30 + d) for d in (-1, 0, 1)}
+    wrong = next(c for c in ("000000", "111111", "222222", "333333") if c not in valid_new)
+    assert req("POST", "/api/auth/totp/verify", {"code": wrong}, auth)[0] == 400
+    reset_step()
+    assert req("POST", "/api/auth/login", {
+        "email": "root@example.com", "password": ROOT_PW, "totpCode": cur_code(old_b32)
+    })[0] == 200
+    # Expired pending cannot promote.
+    psql1("UPDATE users SET totp_pending_expires_at = now() - interval '1 second' "
+          "WHERE email = 'root@example.com';")
+    reset_step()
+    assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new_b32)}, auth)[0] == 400
+    # Restage and promote with the new code; then old fails, new works.
+    reset_step()
+    st, _, tdata = req("POST", "/api/auth/totp/setup",
+                       {"password": ROOT_PW, "currentCode": cur_code(old_b32)}, auth)
+    assert st == 200 and tdata.get("pending") is True, (st, tdata)
+    new2_b32 = tdata["base32Secret"]
+    pending_ref = psql1("SELECT totp_pending_secret_ref FROM users WHERE email = 'root@example.com';")
+    reset_step()
+    assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new2_b32)}, auth)[0] == 200
+    row = psql1(
+        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, totp_secret_hex IS NULL "
+        "FROM users WHERE email = 'root@example.com';")
+    assert row.split("|") == [pending_ref, "t", "t"], row
+    reset_step()
+    assert req("POST", "/api/auth/login", {
+        "email": "root@example.com", "password": ROOT_PW, "totpCode": cur_code(old_b32)
+    })[0] == 401
+    reset_step()
+    assert req("POST", "/api/auth/login", {
+        "email": "root@example.com", "password": ROOT_PW, "totpCode": cur_code(new2_b32)
+    })[0] == 200
     print("[PASS] probe_totp_password_check_and_replay_rejection")
 
 

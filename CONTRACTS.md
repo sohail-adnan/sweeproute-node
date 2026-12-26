@@ -152,8 +152,12 @@ confirmation is a defect, not the design.
 - **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
   routes → `test_auth_rate_limit_enforced`
 - **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
-  code; TOTP and webhook secrets are encrypted at rest
-  → `test_totp_disable_requires_current_code`
+  code; replacing enabled TOTP stages a pending secret (value only in the
+  file provider, database holds only `secret://` reference + fingerprint +
+  10-minute expiry, C13) and the old secret stays valid until the new code
+  verifies and promotion atomically swaps the reference and claims the step;
+  expired/wrong pending codes never replace the active secret
+  → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
 - **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`
 
