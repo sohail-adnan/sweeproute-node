@@ -44,6 +44,52 @@ async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinH
 }
 
 #[tokio::test]
+async fn unproven_invoice_chain_returns_503_before_database_access() {
+    let (mut state, secrets_dir) = test_state(RateLimiter::new(60, 60), vec![0; 32]);
+    let state = Arc::get_mut(&mut state).expect("unique test state");
+    state.allow_dev_defaults = false;
+    state.factories.insert(
+        84532,
+        parse_address("0x1000000000000000000000000000000000000001").expect("factory address"),
+    );
+    state.chain_integrity.insert(
+        84532,
+        crate::integrity::ChainIntegrityStatus {
+            chain_id: 84532,
+            verified: false,
+            error: Some("RPC preflight failed".to_string()),
+        },
+    );
+    let project = crate::db::ProjectRecord {
+        id: Uuid::new_v4(),
+        tenant_id: Uuid::new_v4(),
+        name: "test".to_string(),
+        recipient_address: "0x0000000000000000000000000000000000000001".to_string(),
+        fee_payer_mode: "merchant_absorbs".to_string(),
+        webhook_url: None,
+        operator_fee_bps: 0,
+        created_at: time::OffsetDateTime::now_utc(),
+    };
+    let result = create_payment_inner(
+        state,
+        project.tenant_id,
+        project,
+        84532,
+        "unproven-chain",
+        "50000000",
+        30,
+    )
+    .await;
+    let (status, Json(body)) = result.unwrap_err();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body["error"]
+        .as_str()
+        .unwrap()
+        .contains("integrity unproven"));
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
+#[tokio::test]
 async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     let user_id = Uuid::new_v4();
     let tenant_id = Uuid::new_v4();
@@ -245,4 +291,15 @@ fn error_shape_and_defaults() {
     assert_eq!(default_wait(), 21600);
     assert_eq!(default_rate(), 100);
     assert!(new_refresh_token().starts_with("sr_refresh_"));
+}
+
+#[test]
+fn c_core_zero_operator_bps_zeroes_collector() {
+    let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+    assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
+    assert_eq!(effective_operator_collector(collector, 200), collector);
+    assert_eq!(
+        effective_operator_collector(ZERO_ADDRESS, 200),
+        ZERO_ADDRESS
+    );
 }

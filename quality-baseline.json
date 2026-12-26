@@ -1,5 +1,5 @@
 {
-  "note": "C16 ratchet: api.rs split into api/session.rs and db.rs webhook methods into db/webhooks.rs; caps lowered to new sizes, never raised.",
+  "note": "C16 ratchet: api.rs split into api/session.rs and db.rs webhook methods into db/webhooks.rs; caps lowered to new sizes, never raised. Merged with main (api terms/checkout and db tests splits, PR #134/#139) 2026-12-26; caps ratcheted to merged sizes.",
   "production_counts": {
     "unwrap": 3,
     "expect": 12,
@@ -8,8 +8,8 @@
     "unsafe": 0
   },
   "file_line_caps": {
-    "src/api.rs": 1791,
-    "src/db.rs": 2062
+    "src/api.rs": 1717,
+    "src/db.rs": 2041
   },
   "duplicate_10line_windows": 1
 }
