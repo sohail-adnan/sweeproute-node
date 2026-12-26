@@ -1,4 +1,0 @@
-# Classified false positives only (C13.E5). Each fingerprint was reviewed:
-# public ERC-20 token contract address in a sweeper test fixture, not a secret.
-# Adding a fingerprint requires the same classification in the PR.
-8f05d2379f3e8f72ef29b903d06fcd879eff0d2c:src/sweeper.rs:generic-api-key:296

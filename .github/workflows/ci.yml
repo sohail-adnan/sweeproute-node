@@ -16,23 +16,20 @@ jobs:
           # against the push/PR base and fail on deleted clauses.
           fetch-depth: 0
 
-      - name: ci_secret_scan
+
+      - name: ci_secret_scan_gitleaks
         run: |
-          # C13.E5: public repo; secrets live only in the GitHub native
-          # vault (Actions/Dependabot/environment secrets) or the platform
-          # secret store (Cloudflare), never in code, history, prompts or
-          # logs. Pinned gitleaks, checksum-verified, redacted output,
-          # full HEAD history. Classified false positives only via
-          # .gitleaksignore fingerprints reviewed in the PR.
           curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks detect --source . --log-opts="HEAD" --redact --no-banner --exit-code 1
-          # Env examples carry placeholders only, never values.
+          /tmp/gitleaks git --log-opts="--all" . --redact=100 --no-banner
+          /tmp/gitleaks dir . --redact=100 --no-banner
+
+      - name: ci_env_example_placeholders
+        run: |
           grep -qE "^SESSION_SECRET=change-me" .env.example
           grep -qE "^SETUP_TOKEN=change-me" .env.example
           grep -qx "INIT_CODE_HASH=" .env.example
-          echo "OK: no secrets in HEAD history; env example placeholders only"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

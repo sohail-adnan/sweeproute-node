@@ -291,8 +291,8 @@ confirmation is a defect, not the design.
   - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
   - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
   - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`
-- **Ensures:** `C13.E5`: the repository is public and no secret value exists in code, git history, env examples, prompts or logs; secrets live only in the GitHub native vault (Actions/Dependabot/environment secrets) or the platform secret store (Cloudflare secrets), env examples carry placeholders only, and a pinned checksum-verified gitleaks gate with redacted output scans full HEAD history in CI (classified false positives only via reviewed `.gitleaksignore` fingerprints); any secret that ever touched code or logs is rotated
-  → `ci_secret_scan`
+- **Ensures:** `C13.E5`: the repository is public and no secret value exists in code, git history, env examples, prompts or logs; secrets live only in the GitHub native vault (Actions/Dependabot/environment secrets) or the platform secret store (Cloudflare secrets), env examples carry placeholders only, and a pinned checksum-verified gitleaks gate with redacted output scans full HEAD history in CI (classified false positives only via the documented `.gitleaks.toml` allowlist (C22)); any secret that ever touched code or logs is rotated
+  → `ci_secret_scan_gitleaks`, `ci_env_example_placeholders`
 
 
 ### C14. Refresh-token rotation with replay revocation (issue #30)
@@ -364,3 +364,10 @@ confirmation is a defect, not the design.
   → `ci_cargo_test`, `ci_cargo_deny_licenses`
 - **Ensures:** `STD-10`: revision bumps follow contracts → core → node/cloud paired consumption PRs at the same rev with independent review at the exact head; this PR records core `fc7c0a4` → `6973276` (docs/CI-only core change, no golden value moved) after core review PASS
   → `ci_core_duplication_gate`
+
+### C22. Secrets standard: vault only, scan gate (STD secrets, core CORE-11)
+- **Path:** `docs/SECRETS.md` (verbatim in all four repos), `.gitleaks.toml`, `.github/workflows/ci.yml`
+- **Ensures:** `C22.E1`: every secret value lives only in a platform vault (GitHub Actions secrets / GitHub Environments for deploy, Cloudflare secrets for the Worker, operator secret manager for a self-hosted node); no secret value appears in code, config, docs, tests, prompts, or logs, `.env.example`/`wrangler.toml` carry placeholders only, missing secrets fail closed, and errors/logs name the reference only, never the value (full text `docs/SECRETS.md`) → `ci_secret_scan_gitleaks`
+- **Ensures:** `C22.E2`: CI step `ci_secret_scan_gitleaks` runs pinned, checksum-verified gitleaks v8.30.1 over full history and the working tree with `--redact=100` and fails on any finding; the identical `.gitleaks.toml` allowlist holds only the documented false positives in `docs/SECRETS.md`, matched by narrow line shape, never a whole path → `ci_secret_scan_gitleaks`
+- **Forbidden:** `C22.E3`: disabling GitHub secret scanning or push protection, weakening the scan gate, or adding an undocumented allowlist entry; a secret that ever touches the repo or a log is rotated/revoked first and only then removed, reported redacted by location and type only → `ci_secret_scan_gitleaks`
+- **Failure/Rollback:** `C22.F1`: a scan finding blocks merge; rotate the exposed value, remove it, and never weaken the gate or allowlist to make the finding pass → `ci_secret_scan_gitleaks`
