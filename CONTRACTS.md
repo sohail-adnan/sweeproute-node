@@ -134,7 +134,7 @@ confirmation is a defect, not the design.
 - **Ensures:** `C8.E2`: `confirmed` requires the batch's exact stored `submitted` tx hash (never `queued`→`confirmed` or reused across batches), verified on-chain with matching `chainId`, pinned `factory` target, exact `sweepMany` calldata, `BatchSweepCompleted` log from that factory whose counts prove every batch item swept (`sweptCount == totalItems == batch item count`, zero empty/skipped/failed — the factory emits this event even when items fail), tx/receipt hash fields equal to the stored hash, `status == 0x1`, and `>= required_confirmations`; confirm-without-tx and UI `{}` payloads are impossible
   → `test_confirm_without_tx_rejected`, `test_p0_1_confirm_verifies_exact_submitted_tx`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
-  broadcast cannot corrupt accounting → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`
+  broadcast cannot corrupt accounting → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`, `sweep_claim_and_audit_are_transaction_safe`
 - **Forbidden:** batch marked confirmed/swept with zero on-chain activity
   → `test_confirm_without_tx_rejected`
 - **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
@@ -145,7 +145,7 @@ confirmation is a defect, not the design.
   derive the same deposit address → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 - **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
   reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
-  → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`
+  → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`, `deposit_event_replays_are_canonical_and_identity_preserving`, `confirmation_reconciliation_locks_rows_before_transitioning`, `complete_payment_reorg_is_recorded_as_a_downgrade`
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 
 ### C10. Auth hardening
