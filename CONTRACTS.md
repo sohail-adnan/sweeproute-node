@@ -127,10 +127,10 @@ Clause `C1.E2` (manual operator-controlled submission/confirmation as
 specified behaviour) is **superseded** by C8 below. Manual unverified
 confirmation is a defect, not the design.
 
-### C8. Sweep submission is automated and chain-verified `[OPEN]`
+### C8. Sweep submission is automated and chain-verified
 - **Ensures:** `C8.E1`: a confirmed payment is claimed once and submitted once on-chain by a
   gas-only relayer (cannot redirect funds) with batch `idempotency_key` + optional Bearer `RELAYER_AUTH_TOKEN`, and auto-confirmed by receipt poller
-  → `test_sweep_submitted_by_relayer`, `test_p0_2_idempotent_relayer_and_submission_unknown`
+  → `test_sweep_submitted_by_relayer`, `test_p0_2_idempotent_relayer_and_submission_unknown`; live Base Sepolia proof 2026-12-26 in `docs/C8-C9-PROOF-EVIDENCE.md` (real deposit, auto-queued batch, relayer-submitted sweep tx `0x146ab87159ea0a085d002eab864d19f6539e38a12808f608457f7d405b0869b8`, receipt-verified auto-confirm, `BatchSweepCompleted` counts [1,1,0,0,0], exact split legs, no manual trigger/submit/confirm calls)
 - **Ensures:** `C8.E2`: `confirmed` requires the batch's exact stored `submitted` tx hash (never `queued`→`confirmed` or reused across batches), verified on-chain with matching `chainId`, pinned `factory` target, exact `sweepMany` calldata, `BatchSweepCompleted` log from that factory whose counts prove every batch item swept (`sweptCount == totalItems == batch item count`, zero empty/skipped/failed — the factory emits this event even when items fail), tx/receipt hash fields equal to the stored hash, `status == 0x1`, and `>= required_confirmations`; confirm-without-tx and UI `{}` payloads are impossible
   → `test_confirm_without_tx_rejected`, `test_p0_1_confirm_verifies_exact_submitted_tx`
 - **Invariants:** `C8.I1`: a payment is swept exactly once; requeue after
@@ -140,12 +140,12 @@ confirmation is a defect, not the design.
 - **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
   retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `probe_reorg_ledger_and_exact_once_sweep`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 
-### C9. Deposit address binds project; reorg safety `[OPEN]`
+### C9. Deposit address binds project; reorg safety
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
   derive the same deposit address → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 - **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
   reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
-  → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`, `deposit_event_replays_are_canonical_and_identity_preserving`, `confirmation_reconciliation_locks_rows_before_transitioning`, `complete_payment_reorg_is_recorded_as_a_downgrade`
+  → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`, `deposit_event_replays_are_canonical_and_identity_preserving`, `confirmation_reconciliation_locks_rows_before_transitioning`, `complete_payment_reorg_is_recorded_as_a_downgrade`, `c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_cursor_on_error` (real PostgreSQL via CI service + `SWEEPROUTE_TEST_DATABASE_URL`, fails closed when unset: complete unswept payment downgraded on rescan absence with `reorged=true` downgrade webhook enqueued, cursor frozen on chunk/RPC error and on DB-layer conflicting-event error)
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 
 ### C10. Auth hardening
