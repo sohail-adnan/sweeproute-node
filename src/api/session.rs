@@ -1,0 +1,389 @@
+//! Session/auth helpers split from `api.rs` (CONTRACTS.md C16 module-size
+//! ratchet). Behaviour unchanged; items are `pub(super)` for `api` only.
+
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sweeproute_core::constants::pinned_token_for_chain;
+use sweeproute_core::evm::{format_eip55, parse_address};
+use uuid::Uuid;
+
+use crate::{
+    auth::{issue_session_token, random_hex, sha256_hex, verify_session_token, SessionClaims},
+    db::RefreshRotate,
+    secrets::SecretRef,
+};
+
+use super::NodeState;
+
+pub(super) fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
+    (status, Json(json!({ "error": msg.into() })))
+}
+
+pub const SENSITIVE_AUTH_MAX_ATTEMPTS: u32 = 5;
+pub const SENSITIVE_AUTH_WINDOW_SECS: u64 = 60;
+
+fn check_rate_limit_with(
+    limiter: &Arc<std::sync::Mutex<sweeproute_core::ratelimit::RateLimiter>>,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let ok = limiter.lock().is_ok_and(|mut rl| rl.allow(key, now));
+    if !ok {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.rate_limiter, key)
+}
+
+pub(super) fn check_sensitive_auth_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.sensitive_auth_rate_limiter, key)
+}
+
+pub(super) fn check_totp_rate_limit(
+    state: &NodeState,
+    headers: &HeaderMap,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let raw = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .or_else(|| extract_cookie(headers, "sr_session"))
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "missing session cookie or bearer token",
+            )
+        })?;
+    let claims = verify_session_token(&state.session_secret, raw)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
+}
+
+/// Access tokens are short-lived; the rotating refresh token (issue #30)
+/// carries the long session and can revoke the whole family on replay.
+const ACCESS_TOKEN_TTL_SECS: u64 = 900;
+const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
+
+fn cookie_header(name: &str, value: &str, path: &str, max_age: u64) -> HeaderValue {
+    let secure = std::env::var("COOKIE_SECURE").is_ok_and(|v| v == "true");
+    let mut val =
+        format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
+    if secure {
+        val.push_str("; Secure");
+    }
+    HeaderValue::from_str(&val)
+        .unwrap_or_else(|_| HeaderValue::from_static("sr_session=; HttpOnly; Path=/; Max-Age=0"))
+}
+
+pub(super) fn session_cookie_header(token: &str) -> HeaderValue {
+    cookie_header("sr_session", token, "/", ACCESS_TOKEN_TTL_SECS)
+}
+
+pub(super) fn refresh_cookie_header(token: &str) -> HeaderValue {
+    cookie_header(
+        "sr_refresh",
+        token,
+        "/api/auth",
+        (REFRESH_TOKEN_TTL_DAYS as u64) * 86_400,
+    )
+}
+
+fn clear_auth_cookies(resp: &mut Response) {
+    resp.headers_mut()
+        .append(header::SET_COOKIE, cookie_header("sr_session", "", "/", 0));
+    resp.headers_mut().append(
+        header::SET_COOKIE,
+        cookie_header("sr_refresh", "", "/api/auth", 0),
+    );
+}
+
+pub(super) fn new_refresh_token() -> String {
+    format!("sr_refresh_{}", random_hex(32))
+}
+
+fn issue_access_token(
+    state: &NodeState,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    email: &str,
+    role: &str,
+    family_id: Uuid,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let exp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + ACCESS_TOKEN_TTL_SECS;
+    issue_session_token(
+        &state.session_secret,
+        &SessionClaims {
+            user_id,
+            tenant_id,
+            email: email.to_string(),
+            role: role.to_string(),
+            exp,
+            family_id: Some(family_id),
+        },
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+/// Starts a new session family and returns (access token, refresh token).
+pub(super) async fn issue_auth_pair(
+    state: &NodeState,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    email: &str,
+    role: &str,
+) -> Result<(String, String), (StatusCode, Json<Value>)> {
+    let refresh = new_refresh_token();
+    let family_id = state
+        .db
+        .create_refresh_family(
+            tenant_id,
+            user_id,
+            &sha256_hex(&refresh),
+            REFRESH_TOKEN_TTL_DAYS,
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let access = issue_access_token(state, user_id, tenant_id, email, role, family_id)?;
+    Ok((access, refresh))
+}
+
+pub(super) fn auth_response(
+    status: StatusCode,
+    mut body: Value,
+    access: &str,
+    refresh: &str,
+) -> Response {
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("token".to_string(), json!(access));
+        // Refresh token is cookie-only (HttpOnly): putting the long-lived
+        // token in JSON defeats httpOnly against XSS/log capture.
+        obj.insert("expiresIn".to_string(), json!(ACCESS_TOKEN_TTL_SECS));
+    }
+    let mut resp = (status, Json(body)).into_response();
+    resp.headers_mut()
+        .append(header::SET_COOKIE, session_cookie_header(access));
+    resp.headers_mut()
+        .append(header::SET_COOKIE, refresh_cookie_header(refresh));
+    resp
+}
+
+pub(super) fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            if k.trim() == name && !v.trim().is_empty() {
+                return Some(v.trim());
+            }
+        }
+    }
+    None
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RefreshReq {
+    #[serde(default)]
+    pub(super) refresh_token: Option<String>,
+}
+
+pub(super) fn presented_refresh_token(
+    headers: &HeaderMap,
+    body: Option<&Json<RefreshReq>>,
+) -> Option<String> {
+    body.and_then(|Json(b)| b.refresh_token.as_deref())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .or_else(|| extract_cookie(headers, "sr_refresh").map(str::to_string))
+}
+
+/// Rotates the refresh token (issue #30). Replaying an already-rotated token
+/// revokes the whole session family in the DB layer; the response stays a
+/// generic 401 so an attacker learns nothing beyond "invalid".
+pub(super) async fn refresh_session(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    body: Option<Json<RefreshReq>>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let presented = presented_refresh_token(&headers, body.as_ref())
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
+    check_rate_limit(
+        &state,
+        &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]),
+    )?;
+    let next_refresh = new_refresh_token();
+    let outcome = state
+        .db
+        .rotate_refresh_token(&sha256_hex(&presented), &sha256_hex(&next_refresh))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match outcome {
+        RefreshRotate::Rotated(session) => {
+            let access = issue_access_token(
+                &state,
+                session.user_id,
+                session.tenant_id,
+                &session.email,
+                &session.role,
+                session.family_id,
+            )?;
+            Ok(auth_response(
+                StatusCode::OK,
+                json!({ "user": { "id": session.user_id, "email": session.email, "role": session.role, "totpEnabled": session.totp_enabled } }),
+                &access,
+                &next_refresh,
+            ))
+        }
+        RefreshRotate::Invalid | RefreshRotate::Replay => {
+            Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"))
+        }
+    }
+}
+
+pub(super) async fn logout(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    body: Option<Json<RefreshReq>>,
+) -> Response {
+    // Revoke the whole family so neither token works after logout.
+    if let Some(refresh) = presented_refresh_token(&headers, body.as_ref()) {
+        state
+            .db
+            .revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout")
+            .await;
+    } else if let Some(raw) = extract_cookie(&headers, "sr_session") {
+        if let Some(claims) = verify_session_token(&state.session_secret, raw) {
+            if let Some(family_id) = claims.family_id {
+                state.db.revoke_refresh_family(family_id, "logout").await;
+            }
+        }
+    }
+    let mut resp = Json(json!({ "ok": true })).into_response();
+    clear_auth_cookies(&mut resp);
+    resp
+}
+
+pub(super) async fn require_auth(
+    state: &NodeState,
+    headers: &HeaderMap,
+) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
+    let raw = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .or_else(|| extract_cookie(headers, "sr_session"))
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "missing session cookie or bearer token",
+            )
+        })?;
+    let claims = verify_session_token(&state.session_secret, raw)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    // Family must still be live: replay/logout revocation kills access
+    // tokens too, and pre-#30 tokens without a family are not accepted.
+    let family_id = claims
+        .family_id
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    if !state
+        .db
+        .session_family_active(family_id, claims.user_id)
+        .await
+    {
+        return Err(err(StatusCode::UNAUTHORIZED, "session revoked"));
+    }
+    Ok(claims)
+}
+
+/// Resolves a user's TOTP secret from the provider via its database
+/// reference. Fail-closed: a missing reference or file is an error naming
+/// the reference only, never a value (CONTRACTS.md C13).
+pub(super) fn resolve_totp_secret(
+    state: &NodeState,
+    user: &crate::db::UserRow,
+) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
+    let raw = user.totp_secret_ref.as_deref().ok_or_else(|| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "TOTP secret reference missing (fail-closed)",
+        )
+    })?;
+    resolve_secret_ref(state, raw)
+}
+
+pub(super) fn resolve_secret_ref(
+    state: &NodeState,
+    raw: &str,
+) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
+    let reference = SecretRef::parse(raw).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    state
+        .secrets
+        .get(&reference)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+pub(super) fn resolve_chain_token(
+    state: &NodeState,
+    chain_id: u64,
+) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
+    if let Some((addr, sym, dec)) = pinned_token_for_chain(chain_id) {
+        return Ok((addr.to_string(), sym, dec));
+    }
+    if chain_id == 97 {
+        if let Some(addr) = state
+            .bsc_testnet_usdt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            let norm = format_eip55(
+                &parse_address(addr)
+                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+            );
+            return Ok((norm, "USDT", 18));
+        }
+    }
+    Err(err(
+        StatusCode::BAD_REQUEST,
+        format!("chainId {chain_id} has no allowlisted v1 token configured"),
+    ))
+}
+
+pub(super) fn delete_totp_secret_best_effort(state: &NodeState, raw: &str) {
+    match SecretRef::parse(raw) {
+        Ok(reference) => {
+            if let Err(error) = state.secrets.delete(&reference) {
+                tracing::warn!(error = %error, "failed to delete superseded TOTP secret");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup")
+        }
+    }
+}

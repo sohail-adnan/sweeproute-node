@@ -29,7 +29,7 @@ impl SecretRef {
         let name = raw
             .trim()
             .strip_prefix(SECRET_REF_PREFIX)
-            .ok_or_else(|| format!("invalid secret reference: {raw}"))?;
+            .ok_or_else(|| "invalid secret reference".to_string())?;
         validate_secret_name(name)?;
         Ok(Self(format!("{SECRET_REF_PREFIX}{name}")))
     }
@@ -58,7 +58,7 @@ fn validate_secret_name(name: &str) -> Result<(), String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     {
-        return Err(format!("invalid secret name: {name}"));
+        return Err("invalid secret name".to_string());
     }
     Ok(())
 }
@@ -322,5 +322,17 @@ mod tests {
         assert!(
             SecretRef::parse("secret://file/totp-550e8400-e29b-41d4-a716-446655440000").is_ok()
         );
+    }
+
+    #[test]
+    fn invalid_secret_reference_error_does_not_echo_input() {
+        for candidate in [
+            "credential-value-that-is-not-a-reference",
+            "secret://file/credential-value/../outside",
+        ] {
+            let error = SecretRef::parse(candidate).unwrap_err();
+            assert!(!error.contains(candidate));
+            assert!(!error.contains("credential-value"));
+        }
     }
 }

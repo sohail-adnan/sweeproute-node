@@ -245,11 +245,18 @@ mod tests {
         assert!(!rl.allow("login:1.2.3.4", 1003));
         assert!(rl.allow("login:5.6.7.8", 1003));
         assert!(rl.allow("login:1.2.3.4", 1060));
-        // Stale buckets are evicted instead of growing forever.
+        // Core cap (C21.E1): at 10,000 tracked keys a new key is refused
+        // fail-closed in the same window, existing keys still count, and
+        // stale buckets are evicted instead of growing forever.
         let mut rl2 = RateLimiter::new(60, 60);
-        for i in 0..10_001 {
+        for i in 0..10_000 {
             assert!(rl2.allow(&format!("k{i}"), 1000));
         }
+        assert!(
+            !rl2.allow("k10000", 1000),
+            "new key at cap must fail closed"
+        );
+        assert!(rl2.allow("k0", 1000), "existing key still counts at cap");
         assert!(rl2.allow("fresh", 1000 + 3600));
         assert!(
             rl2.tracked_keys() < 10_001,

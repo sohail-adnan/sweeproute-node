@@ -13,10 +13,6 @@ are linked.
 The Debian `bookworm-slim` container image installs the following packages:
 
 - **PostgreSQL** (`postgresql`) — PostgreSQL License (permissive).
-- **Valkey / Redis** (`valkey-server` or `redis-server` fallback) —
-  BSD-3-Clause license (Valkey / Redis 7.0.x in Debian bookworm). Note: confirm
-  the exact installed package version and license notice if upgrading base
-  images (avoid RSALv2/SSPL Redis 7.4+).
 - **tini** (`tini`) — MIT License.
 - **OpenSSL** (`openssl`), **CA certificates** (`ca-certificates`),
   **procps** (`procps`), **Debian base system** — subject to their respective

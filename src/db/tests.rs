@@ -17,4 +17,43 @@ fn test_webhook_lease_sql_guards_stale_worker() {
     assert!(PROMOTE_TOTP_PENDING_SQL.contains("last_totp_step < $3"));
     assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_secret_hex = NULL"));
     assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
+    assert!(
+        UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref AS previous_webhook_secret_ref")
+    );
+    assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("FOR UPDATE"));
+    assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("replaced_webhook_secret_ref"));
+    assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("FOR UPDATE OF w SKIP LOCKED"));
+}
+
+#[test]
+fn deposit_event_replays_are_canonical_and_identity_preserving() {
+    assert_eq!(canonical_tx_hash("  0xAbCdEF  "), "0xabcdef".to_string());
+    assert!(RECORD_DEPOSIT_EVENT_SQL.contains("ON CONFLICT (chain_id, tx_hash, log_index)"));
+    assert!(RECORD_DEPOSIT_EVENT_SQL.contains("deposit_events.payment_id = EXCLUDED.payment_id"));
+    assert!(RECORD_DEPOSIT_EVENT_SQL.contains("deposit_events.amount = EXCLUDED.amount"));
+    assert!(RECORD_DEPOSIT_EVENT_SQL.contains("removed = EXCLUDED.removed"));
+}
+
+#[test]
+fn confirmation_reconciliation_locks_rows_before_transitioning() {
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("p.status = 'confirming'"));
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("NOT e.removed"));
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("FOR UPDATE OF p"));
+    assert!(!RECONCILE_CONFIRMATIONS_SQL.contains("GROUP BY"));
+}
+
+#[test]
+fn complete_payment_reorg_is_recorded_as_a_downgrade() {
+    assert!(is_reorg_downgrade("complete", "pending"));
+    assert!(is_reorg_downgrade("complete", "scanning"));
+    assert!(!is_reorg_downgrade("complete", "complete"));
+    assert!(!is_reorg_downgrade("confirming", "scanning"));
+}
+
+#[test]
+fn sweep_claim_and_audit_are_transaction_safe() {
+    assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("p.status = 'complete'"));
+    assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("p.sweep_batch_id IS NULL"));
+    assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("FOR UPDATE OF p SKIP LOCKED"));
+    assert!(WRITE_AUDIT_TX_SQL.contains("tenant_id, action, details"));
 }

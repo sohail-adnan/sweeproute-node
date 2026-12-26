@@ -63,8 +63,8 @@ jobs:
             echo "FAIL: browser web storage used for session token"
             exit 1
           fi
-          grep -q "HttpOnly; SameSite=Strict" src/api.rs
-          grep -q "sr_session" src/api.rs
+          grep -q "HttpOnly; SameSite=Strict" src/api.rs src/api/session.rs
+          grep -q "sr_session" src/api.rs src/api/session.rs
 
       - name: ci_docs_match_code_probe
         run: |
@@ -82,7 +82,7 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "6973276c08514d70d8dd02615e8b47ff5c1e1c23" Cargo.toml
+          grep -q "cc2d87caf95ee239d817da146a20d73dc539a291" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -95,7 +95,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "6973276c08514d70d8dd02615e8b47ff5c1e1c23" }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "cc2d87caf95ee239d817da146a20d73dc539a291" }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -107,9 +107,23 @@ jobs:
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "6973276c08514d70d8dd02615e8b47ff5c1e1c23" }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=6973276c08514d70d8dd02615e8b47ff5c1e1c23#6973276c08514d70d8dd02615e8b47ff5c1e1c23"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "cc2d87caf95ee239d817da146a20d73dc539a291" }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=cc2d87caf95ee239d817da146a20d73dc539a291#cc2d87caf95ee239d817da146a20d73dc539a291"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
+
+      - name: ci_no_valkey_dead_weight
+        run: |
+          # C26: no ping-only cache crate/process/config/health field.
+          # Bracket tricks keep the patterns from matching this step itself.
+          if grep -rniE "valke[y]|redi[s]" Cargo.toml Dockerfile docker/entrypoint.sh src/main.rs web/app.js; then
+            echo "FAIL: Valkey/Redis dead weight re-added; a cache needs a real job and a new clause (C26.E3)"
+            exit 1
+          fi
+          if grep -rnE "redi[s]::|valkey_ur[l]|check_valke[y]" src/; then
+            echo "FAIL: cache client code re-added in src/ (C26.E3)"
+            exit 1
+          fi
+          echo "OK: no Valkey/Redis crate, process, config or health field"
 
       - name: ci_cargo_test
         run: cargo test --locked --workspace
@@ -144,6 +158,9 @@ jobs:
         run: |
           cargo install --locked cargo-llvm-cov
           cargo llvm-cov --locked --fail-under-lines 30 --summary-only
+
+      - name: ci_backup_restore_observability_probe
+        run: python3 scripts/observability_probe.py
 
       - name: ci_verify_contract_clauses
         run: |
