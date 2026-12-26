@@ -142,6 +142,28 @@ fn c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute() {
     ));
 }
 
+#[test]
+fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        b"test-session-secret-with-at-least-32-bytes".to_vec(),
+    );
+    let (reference, _) = state
+        .secrets
+        .put(
+            "pending-totp-test",
+            &secrecy::SecretString::from("pending-secret"),
+        )
+        .expect("store pending TOTP secret");
+    assert!(state.secrets.get(&reference).is_ok());
+
+    delete_totp_secret_best_effort(&state, reference.as_str());
+
+    assert!(state.secrets.get(&reference).is_err());
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
 #[tokio::test]
 async fn c20_session_signature_is_checked_on_the_http_auth_path() {
     let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
@@ -259,11 +281,9 @@ fn auth_response_keeps_refresh_token_cookie_only() {
         .collect();
     assert_eq!(cookies.len(), 2);
     assert!(cookies.iter().any(|c| c.starts_with("sr_session=access1;")));
-    assert!(
-        cookies
-            .iter()
-            .any(|c| c.starts_with("sr_refresh=refresh1;"))
-    );
+    assert!(cookies
+        .iter()
+        .any(|c| c.starts_with("sr_refresh=refresh1;")));
 }
 
 #[test]
@@ -277,4 +297,15 @@ fn error_shape_and_defaults() {
     assert_eq!(default_wait(), 21600);
     assert_eq!(default_rate(), 100);
     assert!(new_refresh_token().starts_with("sr_refresh_"));
+}
+
+#[test]
+fn c_core_zero_operator_bps_zeroes_collector() {
+    let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+    assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
+    assert_eq!(effective_operator_collector(collector, 200), collector);
+    assert_eq!(
+        effective_operator_collector(ZERO_ADDRESS, 200),
+        ZERO_ADDRESS
+    );
 }

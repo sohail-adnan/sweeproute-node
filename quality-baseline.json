@@ -1,5 +1,5 @@
 {
-  "note": "First introduction post-core-consumption: api/db caps frozen at current sizes (incl. RFC3339 serde attrs from chrono->time migration), ratchet down only; sweeper tests split under 800 in this PR.",
+  "note": "First introduction post-core-consumption: api/db caps frozen at current sizes (incl. RFC3339 serde attrs from chrono->time migration), ratchet down only; sweeper tests split under 800 in this PR. Caps ratcheted down 2026-12-26 after splitting api terms/tests and db tests into submodules (PR #134 quality-gate fix).",
   "production_counts": {
     "unwrap": 3,
     "expect": 12,
@@ -8,8 +8,8 @@
     "unsafe": 0
   },
   "file_line_caps": {
-    "src/api.rs": 2093,
-    "src/db.rs": 2230
+    "src/api.rs": 2089,
+    "src/db.rs": 2215
   },
   "duplicate_10line_windows": 1
 }

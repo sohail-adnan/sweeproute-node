@@ -150,8 +150,8 @@ confirmation is a defect, not the design.
 
 ### C10. Auth hardening
 - **Ensures:** `C10.E1`: login and TOTP endpoints allow at most five attempts
-  per normalized account/user per 60 seconds; setup and API-key routes remain
-  rate-limited → `test_auth_rate_limit_enforced`,
+  per normalized account/user per 60 seconds; rate limiting on setup and
+  API-key routes remains in effect → `test_auth_rate_limit_enforced`,
   `c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute`,
   `c10_auth_route_rate_limits_are_enforced_over_http`,
   `probe_login_rate_limit`
@@ -161,7 +161,9 @@ confirmation is a defect, not the design.
   10-minute expiry, C13) and the old secret stays valid until the new code
   verifies and promotion atomically swaps the reference and claims the step;
   expired/wrong pending codes never replace the active secret
-  → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
+  → `test_totp_disable_requires_current_code`,
+  `c10_totp_secret_cleanup_removes_pending_secret_from_provider`,
+  `probe_totp_password_check_and_replay_rejection`
 - **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`, `cookie_headers_are_httponly_strict_and_scoped`, `auth_response_keeps_refresh_token_cookie_only`, `extract_cookie_finds_named_nonempty_value`, `presented_refresh_token_prefers_body_then_cookie`
 
@@ -380,3 +382,17 @@ confirmation is a defect, not the design.
 - **Ensures:** `C22.E2`: CI step `ci_secret_scan_gitleaks` runs pinned, checksum-verified gitleaks v8.30.1 over full history and the working tree with `--redact=100` and fails on any finding; the identical `.gitleaks.toml` allowlist holds only the documented false positives in `docs/SECRETS.md`, matched by narrow line shape, never a whole path → `ci_secret_scan_gitleaks`
 - **Forbidden:** `C22.E3`: disabling GitHub secret scanning or push protection, weakening the scan gate, or adding an undocumented allowlist entry; a secret that ever touches the repo or a log is rotated/revoked first and only then removed, reported redacted by location and type only → `ci_secret_scan_gitleaks`
 - **Failure/Rollback:** `C22.F1`: a scan finding blocks merge; rotate the exposed value, remove it, and never weaken the gate or allowlist to make the finding pass → `ci_secret_scan_gitleaks`
+
+### C23. Verifier gate split: PR gate green-able, Done gate red while OPEN (Sohail, 2026-12-26)
+- **Ensures:** `C23.E1`: the required PR check runs the verifier in PR-gate mode, which reports OPEN clauses without failing on them, so a pull request can go green while clauses remain open; clause weakening (deletion or rename, dropped proof refs, normative text shrink), orphan clauses (unmapped or missing/trivial proof) and regressions (a closed clause or section reopening) still fail the PR gate against the PR base; same-size semantic rewording is not machine-proven and remains independent-review territory, never claimed as verifier proof
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C23.E2`: a separate Done-gate workflow runs the verifier in done-gate mode on pushes to main, on a daily schedule and on manual dispatch, never on pull requests and never as a required merge check; it is red while any OPEN clause remains and green only when no OPEN clause remains, so Done and issue closure stay blocked without blocking merges
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C23.E3`: the verifier self-test fixtures prove the split at the exact head: PR gate passes with an OPEN clause present, Done gate fails with an OPEN clause present, and weakening, regression and orphan fixtures fail; the verifier also fails if the PR workflow stops running PR-gate mode or the Done-gate workflow is deleted, weakened or given a pull-request trigger
+  → `ci_verify_contract_clauses`
+- **Failure/Rollback:** `C23.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
+  → `ci_verify_contract_clauses`
+
+### C24. Tracked artefact guard (issue #107)
+- **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
+- **Ensures:** `C24.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`

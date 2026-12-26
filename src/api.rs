@@ -10,23 +10,23 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
     extract::{Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post, put},
+    Json, Router,
 };
 use rust_embed::Embed;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sweeproute_core::constants::{
-    MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, pinned_token_for_chain,
+    pinned_token_for_chain, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
 };
 use sweeproute_core::evm::{
-    Address, Bytes32, DepositTerms, ZERO_ADDRESS, derive_deposit_address, derive_invoice_order_id,
-    format_bytes32, format_eip55, parse_address, parse_bytes32,
+    derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
+    parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
 };
-use sweeproute_core::fees::{SplitRequest, quote_split};
+use sweeproute_core::fees::{quote_split, SplitRequest};
 use sweeproute_core::ratelimit::RateLimiter;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -36,20 +36,25 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     auth::{
-        SessionClaims, can_create_invoices, can_manage_projects, hash_password,
-        issue_session_token, random_hex, sha256_hex, totp_enrollment, verify_password,
-        verify_session_token, verify_totp_disable, verify_totp_hex_step,
+        can_create_invoices, can_manage_projects, hash_password, issue_session_token, random_hex,
+        sha256_hex, totp_enrollment, verify_password, verify_session_token, verify_totp_disable,
+        verify_totp_hex_step, SessionClaims,
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},
     escrow::fetch_pending_escrow,
-    health::{HealthAccess, detailed_health_body, health_access, public_health_body},
+    health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
 
-pub const SENSITIVE_AUTH_MAX_ATTEMPTS: usize = 5;
-pub const SENSITIVE_AUTH_WINDOW_SECS: u64 = 60;
+mod rate_limit;
+mod terms;
+use rate_limit::{
+    check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
+    SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS,
+};
+use terms::effective_operator_collector;
 
 #[derive(Embed)]
 #[folder = "web/"]
@@ -147,52 +152,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
 
 fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": msg.into() })))
-}
-
-fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
-    check_rate_limit_with(&state.rate_limiter, key)
-}
-
-fn check_sensitive_auth_rate_limit(
-    state: &NodeState,
-    key: &str,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    check_rate_limit_with(&state.sensitive_auth_rate_limiter, key)
-}
-
-fn check_rate_limit_with(
-    limiter: &Arc<std::sync::Mutex<RateLimiter>>,
-    key: &str,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let ok = limiter.lock().is_ok_and(|mut rl| rl.allow(key, now));
-    if !ok {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
-    }
-    Ok(())
-}
-
-fn check_totp_rate_limit(
-    state: &NodeState,
-    headers: &HeaderMap,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    let raw = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .or_else(|| extract_cookie(headers, "sr_session"))
-        .ok_or_else(|| {
-            err(
-                StatusCode::UNAUTHORIZED,
-                "missing session cookie or bearer token",
-            )
-        })?;
-    let claims = verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
 }
 
 /// Access tokens are short-lived; the rotating refresh token (issue #30)
@@ -2104,33 +2063,6 @@ async fn serve_spa(uri: Uri) -> Response {
             ([(header::CONTENT_TYPE, mime)], content.data).into_response()
         }
         None => (StatusCode::NOT_FOUND, "UI asset not found").into_response(),
-    }
-}
-
-/// Operator collector committed in the deposit terms (C21.E4): zero when
-/// no operator fee is charged, because core/Solidity quote a collector
-/// present with 0 operator bps as unsweepable.
-fn effective_operator_collector(collector: Address, operator_fee_bps: u16) -> Address {
-    if operator_fee_bps == 0 {
-        ZERO_ADDRESS
-    } else {
-        collector
-    }
-}
-
-#[cfg(test)]
-mod core_consumption_tests {
-    use super::*;
-
-    #[test]
-    fn c_core_zero_operator_bps_zeroes_collector() {
-        let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
-        assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
-        assert_eq!(effective_operator_collector(collector, 200), collector);
-        assert_eq!(
-            effective_operator_collector(ZERO_ADDRESS, 200),
-            ZERO_ADDRESS
-        );
     }
 }
 
