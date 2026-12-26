@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -570,10 +571,22 @@ def probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key
     # Configurable after creation: SSRF URL rejected, valid URL + rotation accepted, then cleared.
     assert req("PUT", f"/api/projects/{project_id}/webhook",
                {"webhookUrl": "http://169.254.169.254/latest/meta-data"}, auth)[0] == 400
+    old_ref = psql(
+        f"SELECT webhook_secret_ref FROM projects WHERE id='{project_id}';"
+    ).stdout.strip()
+    assert old_ref.startswith("secret://file/"), old_ref
     st, _, data = req("PUT", f"/api/projects/{project_id}/webhook",
                       {"webhookUrl": "https://merchant.example.com/hook", "rotateSecret": True}, auth)
     assert st == 200 and data["project"]["webhookUrl"] == "https://merchant.example.com/hook", (st, data)
     assert data.get("webhookSecret", "").startswith("whsec_"), data
+    new_ref = psql(
+        f"SELECT webhook_secret_ref FROM projects WHERE id='{project_id}';"
+    ).stdout.strip()
+    assert new_ref.startswith("secret://file/") and new_ref != old_ref, (old_ref, new_ref)
+    old_name = old_ref.removeprefix("secret://file/")
+    assert re.fullmatch(r"[A-Za-z0-9._-]{1,128}", old_name), old_ref
+    assert run(f"docker exec {CONTAINER} test ! -e /data/secrets/{old_name}", check=False).returncode == 0, \
+        "rotated webhook secret file was not removed"
     st, _, data = req("PUT", f"/api/projects/{project_id}/webhook", {"webhookUrl": None}, auth)
     assert st == 200 and data["project"]["webhookUrl"] is None, (st, data)
     assert "webhookSecret" not in data, data

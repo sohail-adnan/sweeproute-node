@@ -196,6 +196,22 @@ pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
     WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2 \
       AND w.status = 'failed'";
 
+pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
+    SELECT id, webhook_secret_ref AS previous_webhook_secret_ref FROM projects \
+    WHERE id = $1 AND tenant_id = $2 FOR UPDATE), \
+    updated AS ( \
+    UPDATE projects p SET \
+        webhook_url = CASE WHEN $3 THEN $4 ELSE p.webhook_url END, \
+        webhook_secret_ref = COALESCE($5, p.webhook_secret_ref), \
+        webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint), \
+        webhook_secret = NULL \
+    FROM target t WHERE p.id = t.id \
+    RETURNING p.id, p.tenant_id, p.name, p.recipient_address, p.fee_payer_mode, \
+              p.webhook_url, p.operator_fee_bps, p.created_at, \
+              CASE WHEN $5 IS NOT NULL THEN t.previous_webhook_secret_ref END \
+                  AS replaced_webhook_secret_ref) \
+    SELECT * FROM updated";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetryWebhookOutcome {
     Requeued,
@@ -2175,38 +2191,34 @@ impl NodeDb {
         project_id: Uuid,
         webhook_url: Option<Option<&str>>,
         secret_ref: Option<(&str, &str)>,
-    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+    ) -> Result<Option<(ProjectRecord, Option<String>)>, sqlx::Error> {
         let (reference, fingerprint) = match secret_ref {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        let row = sqlx::query(
-            "UPDATE projects SET
-                webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
-                webhook_secret_ref = COALESCE($5, webhook_secret_ref),
-                webhook_secret_fingerprint = COALESCE($6, webhook_secret_fingerprint),
-                webhook_secret = NULL
-             WHERE id = $1 AND tenant_id = $2
-             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
-                       webhook_url, operator_fee_bps, created_at",
-        )
-        .bind(project_id)
-        .bind(tenant_id)
-        .bind(webhook_url.is_some())
-        .bind(webhook_url.flatten())
-        .bind(reference)
-        .bind(fingerprint)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| ProjectRecord {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            name: r.get("name"),
-            recipient_address: r.get("recipient_address"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            webhook_url: r.get("webhook_url"),
-            operator_fee_bps: r.get("operator_fee_bps"),
-            created_at: r.get("created_at"),
+        let row = sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
+            .bind(project_id)
+            .bind(tenant_id)
+            .bind(webhook_url.is_some())
+            .bind(webhook_url.flatten())
+            .bind(reference)
+            .bind(fingerprint)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| {
+            (
+                ProjectRecord {
+                    id: r.get("id"),
+                    tenant_id: r.get("tenant_id"),
+                    name: r.get("name"),
+                    recipient_address: r.get("recipient_address"),
+                    fee_payer_mode: r.get("fee_payer_mode"),
+                    webhook_url: r.get("webhook_url"),
+                    operator_fee_bps: r.get("operator_fee_bps"),
+                    created_at: r.get("created_at"),
+                },
+                r.get("replaced_webhook_secret_ref"),
+            )
         }))
     }
 }

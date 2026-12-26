@@ -176,69 +176,77 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
         let Some(url_str) = job.webhook_url.as_deref().filter(|u| !u.trim().is_empty()) else {
             // Retryable: the merchant may set a URL via the API before the
             // next attempt; dead-letters after MAX_WEBHOOK_ATTEMPTS.
-            let _ = db
-                .mark_webhook_result(
-                    job.id,
-                    job.lease_token,
-                    job.attempts,
-                    None,
-                    false,
-                    Some("missing webhook_url"),
-                )
-                .await;
+            record_webhook_result(
+                db,
+                job.id,
+                job.lease_token,
+                job.attempts,
+                None,
+                false,
+                Some("missing webhook_url"),
+            )
+            .await;
             continue;
         };
         let allow_http = allow_insecure_http_webhooks();
         if !is_safe_webhook_url_with_policy(url_str, allow_http) {
-            let _ = db
-                .mark_webhook_result(
-                    job.id,
-                    job.lease_token,
-                    job.attempts,
-                    None,
-                    true,
-                    Some("blocked unsafe webhook URL (SSRF/HTTPS policy)"),
-                )
-                .await;
+            record_webhook_result(
+                db,
+                job.id,
+                job.lease_token,
+                job.attempts,
+                None,
+                true,
+                Some("blocked unsafe webhook URL (SSRF/HTTPS policy)"),
+            )
+            .await;
             continue;
         }
-        let Ok((parsed_url, pinned_addrs)) = resolve_and_pin_webhook_url(url_str).await else {
-            let _ = db
-                .mark_webhook_result(
+        let (parsed_url, pinned_addrs) = match resolve_and_pin_webhook_url(url_str).await {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                let retryable = is_retryable_dns_failure(&error);
+                record_webhook_result(
+                    db,
                     job.id,
                     job.lease_token,
                     job.attempts,
                     None,
-                    true,
-                    Some("blocked unsafe DNS resolution (SSRF/rebinding guard)"),
+                    !retryable,
+                    Some(if retryable {
+                        "temporary DNS resolution failure"
+                    } else {
+                        "blocked unsafe DNS resolution (SSRF/rebinding guard)"
+                    }),
                 )
                 .await;
-            continue;
+                continue;
+            }
         };
         let Some(host) = parsed_url.host_str() else {
-            let _ = db
-                .mark_webhook_result(
-                    job.id,
-                    job.lease_token,
-                    job.attempts,
-                    None,
-                    true,
-                    Some("missing webhook host"),
-                )
-                .await;
+            record_webhook_result(
+                db,
+                job.id,
+                job.lease_token,
+                job.attempts,
+                None,
+                true,
+                Some("missing webhook host"),
+            )
+            .await;
             continue;
         };
         let Ok(pinned_http) = get_or_build_pinned_client(host, &pinned_addrs) else {
-            let _ = db
-                .mark_webhook_result(
-                    job.id,
-                    job.lease_token,
-                    job.attempts,
-                    None,
-                    false,
-                    Some("failed to pin webhook client"),
-                )
-                .await;
+            record_webhook_result(
+                db,
+                job.id,
+                job.lease_token,
+                job.attempts,
+                None,
+                false,
+                Some("failed to pin webhook client"),
+            )
+            .await;
             continue;
         };
         // Resolve the webhook secret from the provider by reference;
@@ -252,16 +260,16 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
         {
             Ok(secret) => secret,
             Err(e) => {
-                let _ = db
-                    .mark_webhook_result(
-                        job.id,
-                        job.lease_token,
-                        job.attempts,
-                        None,
-                        true,
-                        Some(&e),
-                    )
-                    .await;
+                record_webhook_result(
+                    db,
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    None,
+                    false,
+                    Some(&e),
+                )
+                .await;
                 continue;
             }
         };
@@ -291,28 +299,28 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
                 } else {
                     Some(format!("HTTP {code}"))
                 };
-                let _ = db
-                    .mark_webhook_result(
-                        job.id,
-                        job.lease_token,
-                        job.attempts,
-                        Some(code),
-                        false,
-                        err_msg.as_deref(),
-                    )
-                    .await;
+                record_webhook_result(
+                    db,
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    Some(code),
+                    false,
+                    err_msg.as_deref(),
+                )
+                .await;
             }
             Err(e) => {
-                let _ = db
-                    .mark_webhook_result(
-                        job.id,
-                        job.lease_token,
-                        job.attempts,
-                        None,
-                        false,
-                        Some(&e.to_string()),
-                    )
-                    .await;
+                record_webhook_result(
+                    db,
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    None,
+                    false,
+                    Some(&e.to_string()),
+                )
+                .await;
             }
         }
     }
@@ -321,6 +329,34 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
 
 fn sign_delivery_signature(secret: &[u8], timestamp: u64, body: &[u8]) -> String {
     sign_webhook(secret, timestamp, body)
+}
+
+fn is_retryable_dns_failure(error: &str) -> bool {
+    error == "DNS resolution timed out" || error.starts_with("DNS resolution failed:")
+}
+
+async fn record_webhook_result(
+    db: &NodeDb,
+    id: uuid::Uuid,
+    lease_token: uuid::Uuid,
+    prior_attempts: i32,
+    http_status: Option<i32>,
+    permanent: bool,
+    error_msg: Option<&str>,
+) {
+    if let Err(error) = db
+        .mark_webhook_result(
+            id,
+            lease_token,
+            prior_attempts,
+            http_status,
+            permanent,
+            error_msg,
+        )
+        .await
+    {
+        warn!(delivery_id = %id, error = %error, "failed to persist webhook delivery result");
+    }
 }
 
 /// Resolves DNS once, validates EVERY returned IP, and returns `(url, pinned_addrs)`
@@ -587,6 +623,20 @@ mod tests {
     }
 
     #[test]
+    fn test_transient_dns_failures_are_retried_but_ssrf_blocks_are_terminal() {
+        assert!(is_retryable_dns_failure("DNS resolution timed out"));
+        assert!(is_retryable_dns_failure(
+            "DNS resolution failed: temporary failure"
+        ));
+        assert!(!is_retryable_dns_failure(
+            "DNS resolved to blocked/special/empty IP list"
+        ));
+        assert!(!is_retryable_dns_failure(
+            "blocked unsafe literal IP 127.0.0.1"
+        ));
+    }
+
+    #[test]
     fn test_webhook_signature_verify_rejects_tamper_and_stale() {
         let body = br#"{"event":"payment.complete","paymentId":"p1"}"#;
         let sig = sign_webhook(b"whsec_test", 1_700_000_000, body);
@@ -595,6 +645,20 @@ mod tests {
             &sig,
             body,
             1_700_000_100,
+            300
+        ));
+        assert!(verify_webhook(
+            b"whsec_test",
+            &sig,
+            body,
+            1_700_000_000 + 300,
+            300
+        ));
+        assert!(verify_webhook(
+            b"whsec_test",
+            &sig,
+            body,
+            1_700_000_000 - 300,
             300
         ));
         assert!(!verify_webhook(
@@ -726,7 +790,12 @@ mod tests {
     #[test]
     fn test_webhook_envelope_event_id_is_stable() {
         let id = uuid::Uuid::new_v4();
-        let payload = serde_json::json!({ "event": "sweep.confirmed", "batchId": "b1" });
+        let payload = serde_json::json!({
+            "event": "sweep.confirmed",
+            "id": "payload-controlled-id",
+            "eventId": "payload-controlled-event-id",
+            "batchId": "b1"
+        });
         let first = build_delivery_body(id, "sweep.confirmed", &payload);
         let retry = build_delivery_body(id, "sweep.confirmed", &payload);
         assert_eq!(
