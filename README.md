@@ -33,7 +33,7 @@ pay.example.com {
 ## Contents
 - `src/` — Rust backend (`axum`, `sqlx` Postgres, `redis`, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
 - `web/` — Embedded static SPA baked into the binary via `rust-embed` (zero Node.js runtime, zero inline scripts, zero `localStorage`).
-- `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`, `0007_secret_refs.sql`).
+- `migrations/` — PostgreSQL schema (`0001_init.sql` … `0007_secret_refs.sql`).
 - `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/backup.sh`, `docker/restore.sh`.
 - `CONTRACTS.md`, `scripts/verify_contracts.py`, `scripts/smoke_test.py`, `deny.toml`, `THIRD_PARTY_NOTICES.md`.
 
