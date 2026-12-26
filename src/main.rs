@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod cloud;
 mod db;
+mod escrow;
 mod health;
 mod integrity;
 mod qr;

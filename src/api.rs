@@ -39,6 +39,7 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},
+    escrow::fetch_pending_escrow,
     health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
@@ -88,6 +89,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/totp/disable", post(totp_disable))
         .route("/api/users", post(invite_user))
         .route("/api/overview", get(overview))
+        .route("/api/escrow", get(escrow_rows))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/{id}/webhook", put(update_project_webhook))
         .route(
@@ -732,6 +734,72 @@ async fn overview(
         "cloud": state.cloud.probe().await,
         "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (salt-committed)"
     })))
+}
+
+
+/// GET /api/escrow (issue #122, C18.E1): pendingEscrow[beneficiary] per
+/// configured chain/factory for tenant beneficiary wallets. Read-only
+/// eth_call via node-configured RPC; pending is null (never invented)
+/// when no RPC is configured or the read fails.
+async fn escrow_rows(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut beneficiaries: Vec<(String, String)> = Vec::new();
+    for proj in &projects {
+        let addr = proj.recipient_address.to_lowercase();
+        if !beneficiaries.iter().any(|(a, _)| *a == addr) {
+            beneficiaries.push((addr, format!("Project {}", proj.name)));
+        }
+    }
+    let op = tenant.operator_collector.to_lowercase();
+    if op != "0x0000000000000000000000000000000000000000"
+        && !beneficiaries.iter().any(|(a, _)| *a == op)
+    {
+        beneficiaries.push((op, "Operator collector".to_string()));
+    }
+    beneficiaries.truncate(20);
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut chains: Vec<u64> = state.factories.keys().copied().collect();
+    chains.sort_unstable();
+    let mut rows = Vec::new();
+    for chain_id in chains {
+        let factory = state.factories[&chain_id];
+        let (symbol, decimals) = match resolve_chain_token(&state, chain_id) {
+            Ok((_, sym, dec)) => (sym, dec),
+            Err(_) => ("USDT", 18),
+        };
+        for (addr, label) in &beneficiaries {
+            let beneficiary = parse_address(addr)
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            let (pending, rpc_configured, read_error) =
+                match state.chain_rpcs.get(&chain_id) {
+                    Some(cfg) => match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
+                        Ok(v) => (Some(v), true, None),
+                        Err(e) => (None, true, Some(e)),
+                    },
+                    None => (None, false, None),
+                };
+            rows.push(json!({
+                "chainId": chain_id,
+                "factory": format_eip55(&factory),
+                "beneficiary": format_eip55(&beneficiary),
+                "label": label,
+                "tokenSymbol": symbol,
+                "tokenDecimals": decimals,
+                "pending": pending,
+                "rpcConfigured": rpc_configured,
+                "readError": read_error,
+            }));
+        }
+    }
+    Ok(Json(json!({ "rows": rows })))
 }
 
 #[derive(Deserialize)]

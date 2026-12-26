@@ -206,6 +206,30 @@ confirmation is a defect, not the design.
   encoded, or closed/expired invoice serving a payable QR
   → `test_qrcode_svg_decodes_exact_eip681_and_rejects_closed`
 
+### C18. Escrow claim button (issue #122, owner-approved 2026-12-26)
+- **Ensures:** `C18.E1`: dashboard shows `pendingEscrow[beneficiary]` per
+  configured chain/factory for tenant beneficiary wallets (project
+  recipients + operator collector), read via node-configured RPC `eth_call`
+  or shown as unavailable when no RPC is configured, never invented
+  → `probe_escrow_claim_dashboard_and_calldata`, `ci_escrow_claim_probe`, `test_escrow_calldata_exact_vectors`, `test_decode_uint256_decimal_exact`
+- **Ensures:** `C18.E2`: claim is signed only by the OLD beneficiary wallet
+  via EIP-1193 `claimEscrow(to)`; destination defaults to the dashboard
+  wallet and is editable; UI warns changing the dashboard wallet alone does
+  NOT move escrow and a new wallet receives only if the old wallet claims
+  to it; node holds no keys and never signs, user pays gas
+  → `probe_escrow_claim_dashboard_and_calldata`, `ci_escrow_claim_probe`
+- **Ensures:** `C18.E3`: zero escrow disables the button; wrong chain and
+  connected-wallet != beneficiary block the claim; pending/confirmed/failed
+  states are shown and the escrow balance refreshes after confirmation
+  → `ci_escrow_claim_probe`
+- **Forbidden:** `C18.E4`: unsafe DOM sinks in the escrow module; claim
+  calldata for any function other than `claimEscrow(address)` to the
+  configured factory → `ci_escrow_claim_probe`, `ci_static_xss_scan`
+- **Failure/Rollback:** `C18.F1`: a claim to a still-blacklisted destination
+  fails (simulation or reverted receipt) and funds stay in escrow,
+  claimable again to a clean address; no state is marked claimed on failure
+  → `ci_escrow_claim_probe`
+
 ### C19. Native `totp-rs` 2FA (`sha1` / hand-rolled TOTP removed) `[OPEN]`
 - **Ensures:** `C19.E1`: RFC 6238 TOTP generation, verification, Base32 secret
   encoding, and `otpauth://` enrollment URIs use the native `totp-rs` crate

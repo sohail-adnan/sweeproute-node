@@ -78,3 +78,4 @@ input, select {
 .qr-panel img { border-radius: 8px; background: #fff; width: 220px; max-width: 100%; height: auto; display: block; }
 .qr-toggle { display: flex; gap: 8px; }
 .amount-lg { font-size: 17px; color: #93c5fd; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
