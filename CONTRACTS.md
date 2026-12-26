@@ -291,9 +291,9 @@ confirmation is a defect, not the design.
   - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing and no `sweeproute-evm`/Alloy dependency remains in node; that logic exists exactly once in `sweeproute-core` at the pinned rev (C21) → `ci_no_hand_rolled_evm`
 
 ### C13. No credential values in the database; secret references only
-- **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0007_secret_refs.sql`
+- **Path:** `src/secrets.rs`, `src/api.rs`, `src/api/webhook_config.rs`, `src/webhooks.rs`, `src/db.rs`, `src/db/webhook_secrets.rs`, `migrations/0007_secret_refs.sql`
 - **Ensures:**
-  - `C13.E1`: TOTP and webhook secrets are written only to the file secret provider (owner-only `0600` files in a `0700` directory, values held as `secrecy::SecretString`); the database stores only a `secret://file/<name>` reference plus a SHA-256 fingerprint, never the value or a sealed copy → `secret_ref_file_provider_roundtrip_owner_only`, `db_stores_secret_ref_and_fingerprint_only`
+  - `C13.E1`: TOTP and webhook secrets are written only to the file secret provider (owner-only `0600` files in a `0700` directory, values held as `secrecy::SecretString`); the database stores only a `secret://file/<name>` reference plus a SHA-256 fingerprint, never the value or a sealed copy → `secret_ref_file_provider_roundtrip_owner_only`, `db_stores_secret_ref_and_fingerprint_only`, `webhook_secret_rotation_is_tenant_scoped_and_returns_old_reference`
   - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
   - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
   - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`
@@ -377,3 +377,17 @@ confirmation is a defect, not the design.
 - **Ensures:** `C22.E2`: CI step `ci_secret_scan_gitleaks` runs pinned, checksum-verified gitleaks v8.30.1 over full history and the working tree with `--redact=100` and fails on any finding; the identical `.gitleaks.toml` allowlist holds only the documented false positives in `docs/SECRETS.md`, matched by narrow line shape, never a whole path → `ci_secret_scan_gitleaks`
 - **Forbidden:** `C22.E3`: disabling GitHub secret scanning or push protection, weakening the scan gate, or adding an undocumented allowlist entry; a secret that ever touches the repo or a log is rotated/revoked first and only then removed, reported redacted by location and type only → `ci_secret_scan_gitleaks`
 - **Failure/Rollback:** `C22.F1`: a scan finding blocks merge; rotate the exposed value, remove it, and never weaken the gate or allowlist to make the finding pass → `ci_secret_scan_gitleaks`
+
+### C23. Verifier gate split: PR gate green-able, Done gate red while OPEN (Sohail, 2026-12-26)
+- **Ensures:** `C23.E1`: the required PR check runs the verifier in PR-gate mode, which reports OPEN clauses without failing on them, so a pull request can go green while clauses remain open; clause weakening (deletion or rename, dropped proof refs, normative text shrink), orphan clauses (unmapped or missing/trivial proof) and regressions (a closed clause or section reopening) still fail the PR gate against the PR base; same-size semantic rewording is not machine-proven and remains independent-review territory, never claimed as verifier proof
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C23.E2`: a separate Done-gate workflow runs the verifier in done-gate mode on pushes to main, on a daily schedule and on manual dispatch, never on pull requests and never as a required merge check; it is red while any OPEN clause remains and green only when no OPEN clause remains, so Done and issue closure stay blocked without blocking merges
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C23.E3`: the verifier self-test fixtures prove the split at the exact head: PR gate passes with an OPEN clause present, Done gate fails with an OPEN clause present, and weakening, regression and orphan fixtures fail; the verifier also fails if the PR workflow stops running PR-gate mode or the Done-gate workflow is deleted, weakened or given a pull-request trigger
+  → `ci_verify_contract_clauses`
+- **Failure/Rollback:** `C23.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
+  → `ci_verify_contract_clauses`
+
+### C24. Tracked artefact guard (issue #107)
+- **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
+- **Ensures:** `C24.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`

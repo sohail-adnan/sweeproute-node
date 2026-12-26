@@ -5,6 +5,8 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+mod webhook_secrets;
+
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
                               totp_secret_hex = NULL, totp_enabled = true,
@@ -2190,80 +2192,7 @@ impl NodeDb {
             RetryWebhookOutcome::NotFound
         })
     }
-
-    /// Sets/clears a project's webhook URL and/or replaces its secret
-    /// reference, tenant-scoped. The secret value lives only in the file
-    /// provider (C13); the database stores ref + fingerprint and any legacy
-    /// sealed copy is wiped. `webhook_url: None` leaves the URL unchanged;
-    /// `Some(None)` clears it. Returns `None` for an unknown/cross-tenant project.
-    #[allow(clippy::option_option)] // absent vs null vs value
-    pub async fn update_project_webhook(
-        &self,
-        tenant_id: Uuid,
-        project_id: Uuid,
-        webhook_url: Option<Option<&str>>,
-        secret_ref: Option<(&str, &str)>,
-    ) -> Result<Option<(ProjectRecord, Option<String>)>, sqlx::Error> {
-        let (reference, fingerprint) = match secret_ref {
-            Some((r, f)) => (Some(r), Some(f)),
-            None => (None, None),
-        };
-        let row = sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
-            .bind(project_id)
-            .bind(tenant_id)
-            .bind(webhook_url.is_some())
-            .bind(webhook_url.flatten())
-            .bind(reference)
-            .bind(fingerprint)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| {
-            (
-                ProjectRecord {
-                    id: r.get("id"),
-                    tenant_id: r.get("tenant_id"),
-                    name: r.get("name"),
-                    recipient_address: r.get("recipient_address"),
-                    fee_payer_mode: r.get("fee_payer_mode"),
-                    webhook_url: r.get("webhook_url"),
-                    operator_fee_bps: r.get("operator_fee_bps"),
-                    created_at: r.get("created_at"),
-                },
-                r.get("previous_webhook_secret_ref"),
-            )
-        }))
-    }
 }
 
 #[cfg(test)]
-mod webhook_lease_tests {
-    use super::*;
-
-    #[test]
-    fn test_webhook_lease_sql_guards_stale_worker() {
-        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("lease_expires_at"));
-        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("lease_token = gen_random_uuid()"));
-        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("SKIP LOCKED"));
-        assert!(MARK_WEBHOOK_RESULT_SQL.contains("lease_token = $2"));
-        assert!(MARK_WEBHOOK_RESULT_SQL.contains("attempts = attempts + 1"));
-        assert!(MARK_WEBHOOK_RESULT_SQL.contains("status = 'pending'"));
-        assert!(RETRY_WEBHOOK_SQL.contains("w.status = 'failed'"));
-        assert!(RETRY_WEBHOOK_SQL.contains("attempts = 0"));
-        // Pending TOTP promotion: bound ref, unexpired, atomic step claim,
-        // and no secret-value column is ever written.
-        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_pending_secret_ref = $2"));
-        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_pending_expires_at > now()"));
-        assert!(PROMOTE_TOTP_PENDING_SQL.contains("last_totp_step < $3"));
-        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_secret_hex = NULL"));
-        assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
-        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("p.webhook_secret_fingerprint"));
-    }
-
-    #[test]
-    fn webhook_secret_rotation_is_tenant_scoped_and_returns_old_reference() {
-        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("WHERE id = $1 AND tenant_id = $2"));
-        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("FOR UPDATE"));
-        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("previous_webhook_secret_ref"));
-        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref = COALESCE($5"));
-    }
-}
+mod tests;
