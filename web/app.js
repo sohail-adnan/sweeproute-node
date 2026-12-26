@@ -103,12 +103,32 @@ function formatTokenUnits(rawStr, decimals) {
   }
 }
 
+function computeRemainingAmount(payment) {
+  try {
+    const exp = BigInt(String(payment.expectedAmount || "0"));
+    const rec = BigInt(String(payment.receivedAmount || "0"));
+    return exp > rec ? (exp - rec).toString() : "0";
+  } catch {
+    return "0";
+  }
+}
+
+function isPaymentPayable(payment) {
+  const st = String(payment.status || "pending").toLowerCase();
+  if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired") return false;
+  if (payment.expiresAt) {
+    const expMs = Date.parse(payment.expiresAt);
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) return false;
+  }
+  try { return BigInt(computeRemainingAmount(payment)) > 0n; } catch { return false; }
+}
+
 function buildEip681Uri(payment) {
   const token = String(payment.tokenAddress || "").trim();
   const dep = String(payment.depositAddress || "").trim();
   const cid = Number(payment.chainId || 0);
-  const amt = String(payment.expectedAmount || "0").trim();
-  if (!token || !dep || !cid) return dep;
+  const amt = computeRemainingAmount(payment);
+  if (!token || !dep || !cid) return "";
   return `ethereum:${token}@${cid}/transfer?address=${dep}&uint256=${amt}`;
 }
 
@@ -132,9 +152,7 @@ function renderCheckoutQr(payment) {
   const addrBtn = document.getElementById("co-qr-mode-addr");
   const uriBtn = document.getElementById("co-qr-mode-uri");
   const warnEl = document.getElementById("co-qr-warning");
-  const st = String(payment.status || "pending").toLowerCase();
-  const expired = payment.expiresAt && !Number.isNaN(Date.parse(payment.expiresAt)) && Date.parse(payment.expiresAt) <= Date.now();
-  const payable = st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired" && !expired;
+  const payable = isPaymentPayable(payment);
   addrBtn.className = "btn btn-sm " + (checkoutQrMode === "address" ? "btn-primary" : "btn-ghost");
   uriBtn.className = "btn btn-sm " + (checkoutQrMode === "uri" ? "btn-primary" : "btn-ghost");
   addrBtn.disabled = !payable;
@@ -156,6 +174,10 @@ function renderCheckoutQr(payment) {
 
 async function payWithBrowserWallet(payment) {
   const msg = document.getElementById("co-msg");
+  if (!isPaymentPayable(payment)) {
+    msg.textContent = "Payment is already complete, expired, or has zero remaining balance.";
+    return;
+  }
   if (!window.ethereum || typeof window.ethereum.request !== "function") {
     msg.textContent = "No browser wallet detected. Scan the QR code or copy the address to pay from your wallet app.";
     return;
@@ -185,7 +207,7 @@ async function payWithBrowserWallet(payment) {
         throw swErr;
       }
     }
-    const data = encodeErc20Transfer(payment.depositAddress, payment.expectedAmount);
+    const data = encodeErc20Transfer(payment.depositAddress, computeRemainingAmount(payment));
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
       params: [{ from, to: payment.tokenAddress, data, value: "0x0" }],
@@ -220,34 +242,77 @@ async function loadCheckout(id) {
   const sym = payment.tokenSymbol || "USDC";
   document.getElementById("co-order").textContent = payment.orderId || "";
   document.getElementById("co-chain").textContent = meta ? `${meta.name} (${payment.chainId})` : `Chain ID ${payment.chainId}`;
-  document.getElementById("co-amount").textContent = `${formatTokenUnits(payment.expectedAmount, dec)} ${sym}`;
-  document.getElementById("co-raw").textContent = `${payment.expectedAmount} (${dec} dec)`;
+  const remainingAmt = computeRemainingAmount(payment);
+  document.getElementById("co-amount").textContent = `${formatTokenUnits(remainingAmt, dec)} ${sym}`;
+  document.getElementById("co-raw").textContent = `${remainingAmt} remaining / ${payment.expectedAmount} total (${dec} dec)`;
   document.getElementById("co-received").textContent = `${formatTokenUnits(payment.receivedAmount || "0", dec)} ${sym}`;
   document.getElementById("co-confs").textContent = String(payment.confirmations || 0);
   document.getElementById("co-feemode").textContent = payment.feePayerMode || "";
   document.getElementById("co-address").textContent = payment.depositAddress || "";
 
-  renderCheckoutQr(payment);
-  document.getElementById("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
-  document.getElementById("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
-  document.getElementById("co-wallet-pay").onclick = () => payWithBrowserWallet(payment);
-  document.getElementById("co-copy").onclick = async () => {
-    await navigator.clipboard.writeText(payment.depositAddress || "");
-    document.getElementById("co-msg").textContent = "Deposit address copied.";
+  const copyBtn = document.getElementById("co-copy");
+  const walletBtn = document.getElementById("co-wallet-pay");
+  const addrBtn = document.getElementById("co-qr-mode-addr");
+  const uriBtn = document.getElementById("co-qr-mode-uri");
+  const disableClosedCheckout = (reason) => {
+    walletBtn.disabled = true;
+    walletBtn.textContent = "Payment Closed";
+    walletBtn.onclick = null;
+    copyBtn.disabled = true;
+    copyBtn.onclick = null;
+    addrBtn.disabled = true;
+    addrBtn.onclick = null;
+    uriBtn.disabled = true;
+    uriBtn.onclick = null;
+    const img = document.getElementById("co-qr");
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+    const warnEl = document.getElementById("co-qr-warning");
+    if (warnEl) warnEl.textContent = reason || "Invoice is closed or expired. Do not send additional funds.";
   };
+  renderCheckoutQr(payment);
+  if (!isPaymentPayable(payment)) {
+    disableClosedCheckout("Invoice is closed, expired, or already paid. Do not send additional funds.");
+  } else {
+    walletBtn.disabled = false;
+    walletBtn.textContent = "Pay Remaining with Browser Wallet";
+    copyBtn.disabled = false;
+    addrBtn.onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
+    uriBtn.onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
+    walletBtn.onclick = () => payWithBrowserWallet(payment);
+    copyBtn.onclick = async () => {
+      if (!isPaymentPayable(payment)) {
+        disableClosedCheckout("Invoice expired. Do not send funds.");
+        return;
+      }
+      await navigator.clipboard.writeText(payment.depositAddress || "");
+      document.getElementById("co-msg").textContent = "Deposit address copied.";
+    };
+  }
 
   const cdEl = document.getElementById("co-countdown");
   const updateCountdown = () => {
     if (!payment.expiresAt) { cdEl.textContent = "—"; return; }
     const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
     if (Number.isNaN(rem)) { cdEl.textContent = "—"; return; }
-    if (rem <= 0) { cdEl.textContent = "Expired"; return; }
+    if (rem <= 0) {
+      cdEl.textContent = "Expired";
+      if (st !== "complete" && st !== "confirmed" && st !== "swept") {
+        coStatus.textContent = "EXPIRED";
+        coStatus.className = badgeClassForStatus("expired");
+      }
+      disableClosedCheckout("Invoice expired. Do not send funds.");
+      stopCheckoutTimers();
+      return;
+    }
     const mins = Math.floor(rem / 60);
     const secs = rem % 60;
     cdEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
   updateCountdown();
-  checkoutCountdownTimer = setInterval(updateCountdown, 1000);
+  if (isPaymentPayable(payment)) {
+    checkoutCountdownTimer = setInterval(updateCountdown, 1000);
+  }
 
   if (st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired") {
     checkoutPollTimer = setInterval(() => {
