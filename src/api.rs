@@ -1089,6 +1089,12 @@ async fn escrow_rows(
     let mut rows = Vec::new();
     for chain_id in chains {
         let factory = state.factories[&chain_id];
+        let rpc_chain_error = match state.chain_rpcs.get(&chain_id) {
+            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_url, chain_id)
+                .await
+                .err(),
+            None => None,
+        };
         let (symbol, decimals) = match resolve_chain_token(&state, chain_id) {
             Ok((_, sym, dec)) => (sym, dec),
             Err(_) => ("USDT", 18),
@@ -1097,6 +1103,7 @@ async fn escrow_rows(
             let beneficiary = parse_address(addr)
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
+                Some(_) if rpc_chain_error.is_some() => (None, true, rpc_chain_error.clone()),
                 Some(cfg) => {
                     match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
                         Ok(v) => (Some(v), true, None),
