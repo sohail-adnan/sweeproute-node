@@ -3,12 +3,11 @@ set -euo pipefail
 
 DATA_DIR="${DATA_DIR:-/data}"
 PG_DATA="${DATA_DIR}/postgres"
-VK_DATA="${DATA_DIR}/valkey"
 PG_PASS_FILE="${DATA_DIR}/.pg_password"
 SESSION_FILE="${DATA_DIR}/.session_secret"
 PG_BIN="$(dirname "$(find /usr/lib/postgresql -name initdb | head -n1)")"
 
-mkdir -p "$PG_DATA" "$VK_DATA"
+mkdir -p "$PG_DATA"
 # Secret provider directory: TOTP/webhook values live here (0700, app user),
 # never in PostgreSQL; the database stores only secret:// references.
 SECRET_DIR="${SECRET_DIR:-${DATA_DIR}/secrets}"
@@ -82,10 +81,6 @@ if [ -z "${DATABASE_URL:-}" ]; then
 fi
 unset PG_PASS
 
-# Start Valkey (or redis-server fallback on Debian bookworm) bound strictly to loopback
-CACHE_BIN="$(command -v valkey-server || command -v redis-server)"
-"$CACHE_BIN" --dir "$VK_DATA" --bind 127.0.0.1 --port 6379 --daemonize yes --appendonly yes
-
 # Graceful shutdown handler to prevent database corruption on container stop
 cleanup() {
   echo "[sweeproute] shutting down gracefully..."
@@ -94,7 +89,6 @@ cleanup() {
     wait "$APP_PID" 2>/dev/null || true
   fi
   su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
-  pkill -TERM -f "valkey-server|redis-server" || true
 }
 trap cleanup SIGTERM SIGINT
 

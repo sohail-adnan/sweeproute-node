@@ -1,6 +1,6 @@
 # sweeproute-node (Public / Proprietary Commercial EULA — Draft)
 
-All-in-one self-hosted container for unified **Merchant + Operator** nodes (`Rust API + embedded SPA + PostgreSQL + Redis/Valkey`).
+All-in-one self-hosted container for unified **Merchant + Operator** nodes (`Rust API + embedded SPA + PostgreSQL`).
 
 ## One-Click Launch
 ```bash
@@ -32,13 +32,13 @@ pay.example.com {
 - **Container Hardening:** `tini` PID 1, random persisted `/data/.pg_password` & `/data/.session_secret` (`0600 root:root`), `scram-sha-256` Postgres auth, unprivileged `sweeproute` user via `setpriv`, `no-new-privileges:true`, loopback port bind, `HEALTHCHECK`, `docker/backup.sh`, `docker/restore.sh`.
 
 ## Shared Core Standard (C21)
-- Money/security logic (fee math, salt/CREATE2/hash pin, SSRF policy, webhook signing, rate-limit policy, state vocabulary) exists exactly once in `sweeproute-core`; this node consumes the same pinned git rev as cloud (`6973276c08514d70d8dd02615e8b47ff5c1e1c23`). A rev bump is one reviewed change on both sides with golden vectors green in both CIs.
+- Money/security logic (fee math, salt/CREATE2/hash pin, SSRF policy, webhook signing, rate-limit policy, state vocabulary) exists exactly once in `sweeproute-core`; this node consumes the same pinned git rev as cloud (`cc2d87caf95ee239d817da146a20d73dc539a291`). A rev bump is one reviewed change on both sides with golden vectors green in both CIs.
 - One vocabulary in new code/docs: **merchant** (receives net), **invoice** (one payment obligation / deposit address), **operator** (optional fee collector). Stored tenant/project/payment names and wire strings are frozen; renaming them is deferred to a database migration and must not change bytes.
 - Native-library matrix: core logic uses only `thiserror`/`subtle`/`sha2`/`hmac`/`tiny-keccak`/`hex` plus optional `serde`/`url`. Node-direct `hmac`/`sha2`/`subtle`/`hex`/`serde` remain only for session/sealing/JSON adapters, never money rules. WASM waiver: this node is a native container binary consuming core default features (`std` for the `url` validator, `serde`); core WASM-safety is proven in core CI.
 - Duplication gate: CI (`ci_core_duplication_gate`, ratchet zero) fails if core functions/types/constants are redefined in node. Platform adapters (Axum/Postgres, DNS pinning, JSON envelope) may differ from cloud; adapters never contain money rules.
 
 ## Contents
-- `src/` — Rust backend (`axum`, `sqlx` Postgres, `redis`, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
+- `src/` — Rust backend (`axum`, `sqlx` Postgres, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
 - `web/` — Embedded static SPA baked into the binary via `rust-embed` (zero Node.js runtime, zero inline scripts, zero `localStorage`).
 - `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`, `0004_p0_1_exact_sweep_confirm.sql`, `0005_p0_2_idempotent_sweep.sql`, `0006_webhook_lease.sql`, `0007_secret_refs.sql`, `0008_refresh_token_families.sql`, `0009_totp_pending_secret_ref.sql`).
 - `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/backup.sh`, `docker/restore.sh`.
