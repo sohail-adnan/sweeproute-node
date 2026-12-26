@@ -9,25 +9,26 @@ Canonical vocabulary (STD-6): **merchant** receives the net amount,
 **invoice** is one payment obligation and its deposit address, **operator**
 is the optional fee collector.
 
-## Inventory at node main 23e2c0b (2026-12-26)
+## Inventory at node main 0d02d97 (2026-12-26, refreshed in review)
 
 Whole-word counts including plurals, code + docs + web + migrations,
-excluding vendored code and lockfiles. Identifier counts are the breaking
+excluding vendored code, lockfiles, and this plan itself. Identifier counts are the breaking
 surface; prose counts are not.
 
 | Repo | tenant(s) | project(s) | merchant(s) | invoice(s) |
 |---|---|---|---|---|
-| sweeproute-node | 64 in 14 files | 115 in 14 files | 45 | 53 |
+| sweeproute-node | 64 in 15 files | 118 in 16 files | 47 | 57 |
 | sweeproute-cloud | 2 (docs only) | 2 (docs only) | 45 | 466 |
 | sweeproute-core | 4 (docs/comments) | 4 (docs/comments) | 27 | 15 |
 | sweeproute-contracts | 2 (docs only) | 2 (docs only) | 59 | 10 |
 
 Node identifier surface (src + migrations + web): `tenant_id` 172,
-`project_id` 86, `projects` 40, `tenant` 33, `project` 31, `tenants` 13,
-`tenant_name` 5, `projectId` 4, `project_lead` 3 (stored role string),
+`project_id` 86, `projects` 47, `tenant` 32, `project` 37, `tenants` 13,
+`tenant_name` 5, `projectId` 5, `project_lead` 3 (stored role string),
 `/api/projects` routes, `tenantName`/`projectCount` JSON fields,
 `project.created` audit-event string. Top files: `src/api.rs`,
-`src/db.rs`, `src/sweeper.rs`, `migrations/0001_init.sql`,
+`src/db.rs`, `src/api/tests.rs`, `src/db/webhooks.rs`, `src/sweeper.rs`,
+`migrations/0001_init.sql`,
 `web/app.js`, `web/index.html`, `scripts/smoke_test.py`.
 
 Cloud, core, and contracts need no rename: their tenant/project hits are
@@ -88,7 +89,7 @@ No phase below renames anything until that decision exists.
 - Solidity ABI field `recipient` (frozen by the ABI; prose says merchant).
 - Salt/order-id byte layouts (`sweeproute:v1:` preimages): renaming a
   concept must never rehash a deposit address.
-- Historical migrations 0001-0008: they are history; phase 4 adds a new
+- Historical migrations 0001-0009: they are history; phase 4 adds a new
   migration instead of editing old ones.
 - Audit-event strings already stored (`project.created`): new events
   may use canonical names, old rows keep theirs.
