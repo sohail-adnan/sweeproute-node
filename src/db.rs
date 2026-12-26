@@ -1,7 +1,7 @@
 //! Hardened PostgreSQL repository for unified Merchant & Operator `sweeproute-node`.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
