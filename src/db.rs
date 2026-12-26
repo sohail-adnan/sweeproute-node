@@ -6,6 +6,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 mod ledger;
+mod webhook_secrets;
 mod webhooks;
 
 use ledger::{canonical_tx_hash, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECONCILE_CONFIRMATIONS_SQL};
@@ -46,7 +47,9 @@ pub struct UserRow {
     pub password_hash: String,
     pub role: String,
     pub totp_secret_ref: Option<String>,
+    pub totp_secret_fingerprint: Option<String>,
     pub totp_pending_secret_ref: Option<String>,
+    pub totp_pending_secret_fingerprint: Option<String>,
     pub totp_pending_expires_at: Option<OffsetDateTime>,
     pub totp_enabled: bool,
     pub last_totp_step: i64,
@@ -163,6 +166,7 @@ pub struct WebhookJob {
     pub lease_token: Uuid,
     pub webhook_url: Option<String>,
     pub webhook_secret_ref: Option<String>,
+    pub webhook_secret_fingerprint: Option<String>,
 }
 
 /// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
@@ -179,7 +183,7 @@ pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
     FROM due, projects p \
     WHERE w.id = due.id AND p.id = w.project_id \
     RETURNING w.id, w.event_type, w.payload, w.attempts, w.lease_token, \
-              p.webhook_url, p.webhook_secret_ref";
+              p.webhook_url, p.webhook_secret_ref, p.webhook_secret_fingerprint";
 
 /// Record one attempt outcome. Guarded by the lease token and `pending`
 /// status, and increments `attempts` atomically, so a stale worker whose
@@ -349,7 +353,9 @@ impl NodeDb {
                 password_hash: password_hash.to_string(),
                 role: "root".to_string(),
                 totp_secret_ref: None,
+                totp_secret_fingerprint: None,
                 totp_pending_secret_ref: None,
+                totp_pending_secret_fingerprint: None,
                 totp_pending_expires_at: None,
                 totp_enabled: false,
                 last_totp_step: 0,
@@ -380,7 +386,9 @@ impl NodeDb {
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_pending_secret_ref, totp_pending_expires_at, totp_enabled, last_totp_step
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
+                    totp_pending_secret_ref, totp_pending_secret_fingerprint,
+                    totp_pending_expires_at, totp_enabled, last_totp_step
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
@@ -393,7 +401,9 @@ impl NodeDb {
             password_hash: r.get("password_hash"),
             role: r.get("role"),
             totp_secret_ref: r.get("totp_secret_ref"),
+            totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
             totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
+            totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
             totp_pending_expires_at: r.get("totp_pending_expires_at"),
             totp_enabled: r.get("totp_enabled"),
             last_totp_step: r.get("last_totp_step"),

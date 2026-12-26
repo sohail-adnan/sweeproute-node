@@ -219,7 +219,7 @@ async fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
         .expect("store pending TOTP secret");
     assert!(state.secrets.get(&reference).is_ok());
 
-    delete_totp_secret_best_effort(&state, reference.as_str());
+    delete_secret_ref(&state, reference.as_str());
 
     assert!(state.secrets.get(&reference).is_err());
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
