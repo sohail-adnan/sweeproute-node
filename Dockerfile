@@ -1,9 +1,8 @@
 # All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL + Valkey/Redis)
 FROM rust:alpine AS builder
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev git ca-certificates
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
 COPY migrations ./migrations
 COPY web ./web
 COPY src ./src

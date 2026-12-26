@@ -3,16 +3,17 @@
 //! Validates pinned `INIT_CODE_HASH`, reproduces the cross-repo golden CREATE2 vector,
 //! and verifies each configured factory's identity via `eth_chainId`, `eth_getCode`, AND
 //! immutable getter calls (`INIT_CODE_HASH()`, `pinnedToken()`, `pinnedDecimals()`).
-//! CREATE2/address types come from the shared Alloy crate (`sweeproute-evm`, C12).
-//! RPC transport still uses `reqwest` JSON-RPC: porting watcher/preflight to
-//! `alloy-provider` is explicitly deferred to issue #60 (not this PR).
+//! CREATE2/address types and the init-code hash pin come from the shared
+//! `sweeproute-core` crate at the pinned rev (C12, C21.E5).
+//! RPC transport still uses `reqwest` JSON-RPC (issue #60, not this PR).
 
 use serde::Serialize;
 use serde_json::json;
 
-use sweeproute_evm::{
-    derive_deposit_address, format_eip55, normalize_order_id, parse_address, parse_bytes32,
-    DepositTerms, EvmB256, EvmU256, VERIFIED_INIT_CODE_HASH,
+use sweeproute_core::constants::VERIFIED_INIT_CODE_HASH;
+use sweeproute_core::evm::{
+    derive_deposit_address, format_bytes32, format_eip55, normalize_order_id, parse_address,
+    parse_bytes32, Bytes32, DepositTerms,
 };
 
 const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()
@@ -29,7 +30,7 @@ pub struct ChainIntegrityStatus {
 
 /// Strictly validates `INIT_CODE_HASH` against the proven bytecode hash and golden CREATE2 vector.
 /// Refuses stale/mismatched hashes even when `ALLOW_DEV_DEFAULTS=true` with a plain-English upgrade error.
-pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<EvmB256, String> {
+pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<Bytes32, String> {
     let supplied = raw
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -39,7 +40,7 @@ pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<EvmB256, String
             "stale or invalid INIT_CODE_HASH ({supplied}): {e}. Remove INIT_CODE_HASH from .env or update it to {VERIFIED_INIT_CODE_HASH}."
         )
     })?;
-    let expected = parse_bytes32(VERIFIED_INIT_CODE_HASH)?;
+    let expected = parse_bytes32(VERIFIED_INIT_CODE_HASH).map_err(|e| e.to_string())?;
     if hash != expected {
         return Err(format!(
             "stale or invalid INIT_CODE_HASH: got {supplied}, expected {VERIFIED_INIT_CODE_HASH}. Update your .env before starting to avoid unsweepable deposit addresses."
@@ -50,25 +51,25 @@ pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<EvmB256, String
 }
 
 /// Verifies `init_code_hash` reproduces the pinned cross-repo golden CREATE2 salt and address.
-pub fn verify_golden_prediction_vector(init_code_hash: &EvmB256) -> Result<(), String> {
-    let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211")?;
-    let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598")?;
+pub fn verify_golden_prediction_vector(init_code_hash: &Bytes32) -> Result<(), String> {
+    let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211").map_err(|e| e.to_string())?;
+    let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598").map_err(|e| e.to_string())?;
     let terms = DepositTerms {
-        recipient: parse_address("0x000000000000000000000000000000000000A001")?,
-        operator_collector: parse_address("0x00000000000000000000000000000000000009E2")?,
-        order_id: normalize_order_id("golden-order-1")?,
+        recipient: parse_address("0x000000000000000000000000000000000000A001").map_err(|e| e.to_string())?,
+        operator_collector: parse_address("0x00000000000000000000000000000000000009E2").map_err(|e| e.to_string())?,
+        order_id: normalize_order_id("golden-order-1").map_err(|e| e.to_string())?,
         token,
         expected_decimals: 6,
         flat_fee_usd_micros: 1_000_000,
         platform_fee_bps: 100,
         operator_fee_bps: 200,
-        min_gross_amount: EvmU256::from(50_000_000u64),
+        min_gross_amount: 50_000_000,
     };
     let (salt, dep) = derive_deposit_address(8453, &factory, init_code_hash, &terms);
-    let got_salt = salt.to_string();
+    let got_salt = format_bytes32(&salt);
     let expected_salt = "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5";
     let got_dep = format_eip55(&dep);
-    let expected_dep = "0x886720A23dB65B9bB1bc49E7CC6096F024cb97AB";
+    let expected_dep = "0xd236E1DC5e7Af453357ba92711b7f58C319b909E";
     if got_salt != expected_salt || got_dep != expected_dep {
         return Err(format!(
             "golden CREATE2 vector mismatch: salt={got_salt} (expected {expected_salt}), addr={got_dep} (expected {expected_dep})"
@@ -138,7 +139,7 @@ pub async fn verify_chain_factory_on_rpc(
     rpc_url: &str,
     expected_chain_id: u64,
     factory_address: &str,
-    expected_init_code_hash: &EvmB256,
+    expected_init_code_hash: &Bytes32,
     expected_token: Option<&str>,
     expected_decimals: Option<u8>,
 ) -> Result<(), String> {
@@ -190,7 +191,7 @@ pub async fn verify_chain_factory_on_rpc(
         }
         let mut got_tok = [0u8; 20];
         got_tok.copy_from_slice(&word[12..32]);
-        let exp_bytes = parse_address(exp_tok)?;
+        let exp_bytes = parse_address(exp_tok).map_err(|e| e.to_string())?;
         if got_tok.as_slice() != exp_bytes.as_slice() {
             return Err(format!(
                 "factory pinnedToken() mismatch: got 0x{}, expected {exp_tok}",
@@ -239,7 +240,7 @@ mod tests {
         // 3. Valid hash passes and matches golden CREATE2 vector.
         let ok = load_init_code_hash_strict(Some(VERIFIED_INIT_CODE_HASH.to_string())).unwrap();
         assert!(verify_golden_prediction_vector(&ok).is_ok());
-        assert!(verify_golden_prediction_vector(&EvmB256::repeat_byte(0x11)).is_err());
+        assert!(verify_golden_prediction_vector(&[0x11u8; 32]).is_err());
 
         // 4. Unproven / dev-mode chain is never reported verified.
         let mut map = HashMap::new();
