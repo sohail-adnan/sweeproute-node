@@ -12,6 +12,9 @@ use tracing::{info, warn};
 use sweeproute_core::evm::parse_bytes32;
 
 use crate::db::NodeDb;
+use crate::rpc::{self, RpcError};
+
+pub use crate::rpc::{parse_hex_u128, parse_hex_u64};
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -19,7 +22,7 @@ pub const ERC20_TRANSFER_TOPIC: &str =
 #[derive(Debug, Clone)]
 pub struct ChainRpcConfig {
     pub chain_id: u64,
-    pub rpc_url: String,
+    pub rpc_urls: Vec<String>,
     pub confirmations: u64,
     pub max_block_span: u64,
 }
@@ -45,34 +48,6 @@ pub struct ParsedTransferLog {
     pub log_index: i32,
     pub block_number: u64,
     pub removed: bool,
-}
-
-pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
-    let h = s
-        .trim()
-        .strip_prefix("0x")
-        .or_else(|| s.trim().strip_prefix("0X"))
-        .unwrap_or(s.trim());
-    if h.is_empty() {
-        return Ok(0);
-    }
-    u64::from_str_radix(h, 16).map_err(|e| format!("invalid hex u64 '{s}': {e}"))
-}
-
-pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
-    let h = s
-        .trim()
-        .strip_prefix("0x")
-        .or_else(|| s.trim().strip_prefix("0X"))
-        .unwrap_or(s.trim());
-    let trimmed = h.trim_start_matches('0');
-    if trimmed.is_empty() {
-        return Ok(0);
-    }
-    if trimmed.len() > 32 {
-        return Err(format!("uint256 overflows u128: {s}"));
-    }
-    u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
 }
 
 pub fn address_to_topic(addr_hex: &str) -> String {
@@ -149,9 +124,9 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
             3u64,
         ),
     ] {
-        if let Ok(url) = std::env::var(url_var) {
-            let trimmed = url.trim().to_string();
-            if !trimmed.is_empty() {
+        if let Ok(raw_urls) = std::env::var(url_var) {
+            let rpc_urls = rpc::parse_rpc_urls(&raw_urls);
+            if !rpc_urls.is_empty() {
                 let confirmations = std::env::var(conf_var)
                     .ok()
                     .and_then(|v| v.parse().ok())
@@ -161,7 +136,7 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
                     chain_id,
                     ChainRpcConfig {
                         chain_id,
-                        rpc_url: trimmed,
+                        rpc_urls,
                         confirmations,
                         max_block_span: 1000,
                     },
@@ -170,30 +145,6 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
         }
     }
     map
-}
-
-async fn rpc_call(
-    http: &reqwest::Client,
-    url: &str,
-    method: &str,
-    params: Value,
-) -> Result<Value, String> {
-    let resp = http
-        .post(url)
-        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
-        .send()
-        .await
-        .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
-    let val: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("RPC JSON decode error ({method}): {e}"))?;
-    if let Some(err) = val.get("error") {
-        return Err(format!("RPC error ({method}): {err}"));
-    }
-    val.get("result")
-        .cloned()
-        .ok_or_else(|| format!("RPC missing result ({method})"))
 }
 
 pub async fn run_watcher_loop(
@@ -272,6 +223,14 @@ pub fn compute_sync_window(
     Some((from_block, to_block))
 }
 
+/// One failed `eth_getLogs` chunk. The availability flag lets a whole
+/// watcher cycle fail over to the next endpoint only on outages (C27).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogChunkError {
+    pub message: String,
+    pub availability: bool,
+}
+
 /// Scans `eth_getLogs` across address chunks while isolating any failing chunk so healthy chunks still execute.
 pub async fn fetch_logs_chunks_isolated(
     http: &reqwest::Client,
@@ -280,7 +239,10 @@ pub async fn fetch_logs_chunks_isolated(
     to_block: u64,
     ordered_addrs: &[String],
     chunk_size: usize,
-) -> (Vec<(Vec<String>, Vec<ParsedTransferLog>)>, Vec<String>) {
+) -> (
+    Vec<(Vec<String>, Vec<ParsedTransferLog>)>,
+    Vec<LogChunkError>,
+) {
     let mut ok_chunks = Vec::new();
     let mut errors = Vec::new();
     for selected in ordered_addrs.chunks(chunk_size.max(1)) {
@@ -291,13 +253,16 @@ pub async fn fetch_logs_chunks_isolated(
             "toBlock": format!("0x{to_block:x}"),
             "topics": [ERC20_TRANSFER_TOPIC, Value::Null, addr_topics]
         }]);
-        match rpc_call(http, rpc_url, "eth_getLogs", filter).await {
+        match rpc::call_single(http, rpc_url, "eth_getLogs", filter).await {
             Ok(logs) => {
                 let Some(arr) = logs.as_array() else {
-                    errors.push(format!(
-                        "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): result is not an array",
-                        selected_owned.len()
-                    ));
+                    errors.push(LogChunkError {
+                        message: format!(
+                            "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): result is not an array",
+                            selected_owned.len()
+                        ),
+                        availability: false,
+                    });
                     continue;
                 };
                 let mut parsed = Vec::with_capacity(arr.len());
@@ -320,19 +285,25 @@ pub async fn fetch_logs_chunks_isolated(
                     }
                 }
                 if malformed {
-                    errors.push(format!(
-                        "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): malformed transfer log",
-                        selected_owned.len()
-                    ));
+                    errors.push(LogChunkError {
+                        message: format!(
+                            "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): malformed transfer log",
+                            selected_owned.len()
+                        ),
+                        availability: false,
+                    });
                 } else {
                     ok_chunks.push((selected_owned, parsed));
                 }
             }
             Err(e) => {
-                errors.push(format!(
-                    "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): {e}",
-                    selected_owned.len()
-                ));
+                errors.push(LogChunkError {
+                    message: format!(
+                        "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): {e}",
+                        selected_owned.len()
+                    ),
+                    availability: e.is_availability(),
+                });
             }
         }
     }
@@ -360,23 +331,75 @@ async fn load_all_watched_addresses(db: &NodeDb, chain_id: i64) -> Result<Vec<St
     Ok(out)
 }
 
+/// Watcher cycle failure split for outage-only failover (C27.E3).
+enum SyncError {
+    Availability(String),
+    Other(String),
+}
+
+impl From<String> for SyncError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<RpcError> for SyncError {
+    fn from(error: RpcError) -> Self {
+        if error.is_availability() {
+            Self::Availability(error.to_string())
+        } else {
+            Self::Other(error.to_string())
+        }
+    }
+}
+
+/// One watcher cycle pinned to a single endpoint. The whole cycle is
+/// retried on the next configured endpoint only when it failed on
+/// availability, so answers from two endpoints never mix in one cycle
+/// and a semantic answer is never shopped for a different one (C27.E3).
+/// Replaying a cycle is safe: deposit events are unique in the database
+/// and confirmation reconciliation is idempotent.
 async fn sync_chain_once(
     db: &NodeDb,
     http: &reqwest::Client,
     cfg: &ChainRpcConfig,
     cursor: &mut usize,
 ) -> Result<(), String> {
-    // Verify RPC actually serves the expected chainId before trusting any log.
-    let chain_hex = rpc_call(http, &cfg.rpc_url, "eth_chainId", json!([])).await?;
-    let got_chain = parse_hex_u64(chain_hex.as_str().unwrap_or("0x0"))?;
-    if got_chain != cfg.chain_id {
-        return Err(format!(
-            "RPC chainId mismatch: expected {}, got {}",
-            cfg.chain_id, got_chain
-        ));
+    let mut last_error = "RPC not configured for watcher".to_string();
+    for (index, rpc_url) in cfg.rpc_urls.iter().enumerate() {
+        let mut cycle_cursor = *cursor;
+        match sync_chain_once_on_endpoint(db, http, cfg, rpc_url, &mut cycle_cursor).await {
+            Ok(()) => {
+                *cursor = cycle_cursor;
+                return Ok(());
+            }
+            Err(SyncError::Availability(message)) if index + 1 < cfg.rpc_urls.len() => {
+                warn!(
+                    chain_id = cfg.chain_id,
+                    error = %message,
+                    "watcher RPC unavailable; failing over to next endpoint"
+                );
+                last_error = message;
+            }
+            Err(SyncError::Availability(message) | SyncError::Other(message)) => {
+                return Err(message);
+            }
+        }
     }
+    Err(last_error)
+}
 
-    let latest_hex = rpc_call(http, &cfg.rpc_url, "eth_blockNumber", json!([])).await?;
+async fn sync_chain_once_on_endpoint(
+    db: &NodeDb,
+    http: &reqwest::Client,
+    cfg: &ChainRpcConfig,
+    rpc_url: &str,
+    cursor: &mut usize,
+) -> Result<(), SyncError> {
+    // Verify RPC actually serves the expected chainId before trusting any log.
+    rpc::verify_chain_id_single(http, rpc_url, cfg.chain_id).await?;
+
+    let latest_hex = rpc::call_single(http, rpc_url, "eth_blockNumber", json!([])).await?;
     let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
     let initial_lookback: u64 = std::env::var("WATCHER_INITIAL_LOOKBACK_BLOCKS")
@@ -422,11 +445,11 @@ async fn sync_chain_once(
             break;
         };
 
-        let mut span_errors: Vec<String> = Vec::new();
+        let mut span_errors: Vec<LogChunkError> = Vec::new();
         if !addr_refs.is_empty() {
             let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
                 http,
-                &cfg.rpc_url,
+                rpc_url,
                 from_block,
                 to_block,
                 &addr_refs,
@@ -509,8 +532,20 @@ async fn sync_chain_once(
         .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
 
         if !span_errors.is_empty() {
-            // Do NOT advance cursor when any chunk failed — report error so it is retried next tick.
-            return Err(span_errors.join("; "));
+            // Do NOT advance cursor when any chunk failed. A cycle that
+            // failed only on RPC availability may fail over as a whole;
+            // any semantic chunk failure is terminal for this cycle.
+            let availability = span_errors.iter().all(|e| e.availability);
+            let message = span_errors
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(if availability {
+                SyncError::Availability(message)
+            } else {
+                SyncError::Other(message)
+            });
         }
 
         db.set_last_processed_block(cfg.chain_id as i64, to_block as i64)
