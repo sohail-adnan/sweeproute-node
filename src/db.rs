@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use uuid::Uuid;
 
+const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
+                              totp_secret_fingerprint = totp_pending_secret_fingerprint,
+                              totp_secret_hex = NULL, totp_enabled = true,
+                              totp_pending_secret_ref = NULL,
+                              totp_pending_secret_fingerprint = NULL,
+                              totp_pending_expires_at = NULL,
+                              last_totp_step = $3
+             WHERE id = $1 AND totp_pending_secret_ref = $2
+               AND totp_pending_expires_at IS NOT NULL
+               AND totp_pending_expires_at > now()
+               AND last_totp_step < $3";
+
 #[derive(Clone)]
 pub struct NodeDb {
     pool: PgPool,
@@ -27,6 +39,8 @@ pub struct UserRow {
     pub password_hash: String,
     pub role: String,
     pub totp_secret_ref: Option<String>,
+    pub totp_pending_secret_ref: Option<String>,
+    pub totp_pending_expires_at: Option<DateTime<Utc>>,
     pub totp_enabled: bool,
     pub last_totp_step: i64,
 }
@@ -292,6 +306,8 @@ impl NodeDb {
                 password_hash: password_hash.to_string(),
                 role: "root".to_string(),
                 totp_secret_ref: None,
+                totp_pending_secret_ref: None,
+                totp_pending_expires_at: None,
                 totp_enabled: false,
                 last_totp_step: 0,
             },
@@ -319,7 +335,7 @@ impl NodeDb {
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_enabled, last_totp_step
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_pending_secret_ref, totp_pending_expires_at, totp_enabled, last_totp_step
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
@@ -332,6 +348,8 @@ impl NodeDb {
             password_hash: r.get("password_hash"),
             role: r.get("role"),
             totp_secret_ref: r.get("totp_secret_ref"),
+            totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
+            totp_pending_expires_at: r.get("totp_pending_expires_at"),
             totp_enabled: r.get("totp_enabled"),
             last_totp_step: r.get("last_totp_step"),
         }))
@@ -351,7 +369,10 @@ impl NodeDb {
         };
         sqlx::query(
             "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
-                              totp_secret_hex = NULL, totp_enabled = $4
+                              totp_secret_hex = NULL, totp_enabled = $4,
+                              totp_pending_secret_ref = NULL,
+                              totp_pending_secret_fingerprint = NULL,
+                              totp_pending_expires_at = NULL
              WHERE id = $1",
         )
         .bind(user_id)
@@ -361,6 +382,47 @@ impl NodeDb {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Stages a pending TOTP replacement: reference + fingerprint + expiry
+    /// only (C13); the active secret stays enabled and valid until promotion.
+    pub async fn stage_totp_pending_secret_ref(
+        &self,
+        user_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE users SET totp_pending_secret_ref = $2,
+                              totp_pending_secret_fingerprint = $3,
+                              totp_pending_expires_at = now() + interval '10 minutes'
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Atomically promotes the pending secret and claims the TOTP step.
+    /// Bound to the exact pending reference the caller verified, unexpired,
+    /// and a step newer than any already claimed: concurrent or replayed
+    /// promotion affects zero rows and returns false.
+    pub async fn promote_totp_pending_secret_ref(
+        &self,
+        user_id: Uuid,
+        expected_pending_ref: &str,
+        step: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(PROMOTE_TOTP_PENDING_SQL)
+        .bind(user_id)
+        .bind(expected_pending_ref)
+        .bind(step)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
     }
 
     /// Legacy sealed values still in the database, for the one-time startup
@@ -2005,6 +2067,12 @@ mod webhook_lease_tests {
         assert!(MARK_WEBHOOK_RESULT_SQL.contains("status = 'pending'"));
         assert!(RETRY_WEBHOOK_SQL.contains("w.status = 'failed'"));
         assert!(RETRY_WEBHOOK_SQL.contains("attempts = 0"));
+        // Pending TOTP promotion: bound ref, unexpired, atomic step claim,
+        // and no secret-value column is ever written.
+        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_pending_secret_ref = $2"));
+        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_pending_expires_at > now()"));
+        assert!(PROMOTE_TOTP_PENDING_SQL.contains("last_totp_step < $3"));
+        assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_secret_hex = NULL"));
         assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
     }
 }

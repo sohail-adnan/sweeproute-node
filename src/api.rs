@@ -344,6 +344,13 @@ fn resolve_totp_secret(
         .totp_secret_ref
         .as_deref()
         .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "TOTP secret reference missing (fail-closed)"))?;
+    resolve_secret_ref(state, raw)
+}
+
+fn resolve_secret_ref(
+    state: &NodeState,
+    raw: &str,
+) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
     let reference = SecretRef::parse(raw)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     state
@@ -549,19 +556,39 @@ async fn totp_setup(
     let secret_hex = random_hex(20);
     let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    // Unique provider name per generation: staging/promoting never
+    // overwrites the file the active reference points at.
     let (reference, fingerprint) = state
         .secrets
         .put(
-            &format!("totp-{}", claims.user_id),
+            &format!("totp-{}-{}", claims.user_id, random_hex(8)),
             &secrecy::SecretString::from(secret_hex),
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if user.totp_enabled {
+        // Replace: stage pending (ref+fingerprint+10m expiry in DB, value
+        // only in provider). Old 2FA stays active until verify promotes.
+        state
+            .db
+            .stage_totp_pending_secret_ref(claims.user_id, reference.as_str(), &fingerprint)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if let Some(old_pending) = user.totp_pending_secret_ref.as_deref() {
+            if let Ok(parsed) = SecretRef::parse(old_pending) {
+                let _ = state.secrets.delete(&parsed);
+            }
+        }
+        return Ok(Json(json!({
+            "base32Secret": base32, "otpauthUri": otpauth,
+            "pending": true, "pendingExpiresInSecs": 600
+        })));
+    }
     state
         .db
         .save_totp_secret_ref(claims.user_id, Some((reference.as_str(), &fingerprint)), false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "base32Secret": base32, "otpauthUri": otpauth })))
+    Ok(Json(json!({ "base32Secret": base32, "otpauthUri": otpauth, "pending": false })))
 }
 
 #[derive(Deserialize)]
@@ -582,6 +609,29 @@ async fn totp_verify(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if let Some(pending_ref) = user.totp_pending_secret_ref.clone() {
+        let unexpired = user
+            .totp_pending_expires_at
+            .map(|exp| exp > chrono::Utc::now())
+            .unwrap_or(false);
+        if !unexpired {
+            return Err(err(StatusCode::BAD_REQUEST, "pending TOTP replacement expired; run totp/setup again"));
+        }
+        let pending_secret = resolve_secret_ref(&state, &pending_ref)?;
+        let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&pending_secret), &body.code, user.last_totp_step)
+            .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+        // Atomic: bound pending ref + unexpired + step claim in one UPDATE.
+        if !state.db.promote_totp_pending_secret_ref(claims.user_id, &pending_ref, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used or pending replacement superseded"));
+        }
+        if let Some(old_ref) = user.totp_secret_ref.as_deref() {
+            if let Ok(parsed) = SecretRef::parse(old_ref) {
+                let _ = state.secrets.delete(&parsed);
+            }
+        }
+        state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.replaced", json!({})).await;
+        return Ok(Json(json!({ "totpEnabled": true })));
+    }
     let reference = user.totp_secret_ref.clone().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
     let secret_hex = resolve_totp_secret(&state, &user)?;
     let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret_hex), &body.code, user.last_totp_step)
