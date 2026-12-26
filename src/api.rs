@@ -1365,6 +1365,34 @@ fn default_exp() -> i64 {
     30
 }
 
+struct ResolvedInvoiceFees {
+    customer_pays: bool,
+    operator_fee_bps: u16,
+    operator_collector: Address,
+    flat_fee_usd_micros: u32,
+    platform_fee_bps: u16,
+}
+
+fn resolve_invoice_fees(
+    fee_payer_mode: &str,
+    operator_fee_bps: i16,
+    tenant_collector: Address,
+) -> Result<ResolvedInvoiceFees, &'static str> {
+    let customer_pays = match fee_payer_mode {
+        "merchant_absorbs" => false,
+        "customer_pays" => true,
+        _ => return Err("project has invalid feePayerMode"),
+    };
+    let operator_fee_bps = operator_fee_bps.max(0) as u16;
+    Ok(ResolvedInvoiceFees {
+        customer_pays,
+        operator_fee_bps,
+        operator_collector: effective_operator_collector(tenant_collector, operator_fee_bps),
+        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
+        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
+    })
+}
+
 async fn create_payment_inner(
     state: &NodeState,
     tenant_id: Uuid,
@@ -1398,6 +1426,7 @@ async fn create_payment_inner(
         .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let token_bytes =
         parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let order_id = order_id.trim();
     // Core vocabulary is merchant/invoice/operator (C21); the stored
     // tenant/project ids bind the order id with the identical byte layout.
     let order_b32 = derive_invoice_order_id(tenant_id.as_bytes(), proj.id.as_bytes(), order_id)
@@ -1407,20 +1436,20 @@ async fn create_payment_inner(
         .trim()
         .parse()
         .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
-    let customer_pays = proj.fee_payer_mode == "customer_pays";
-    let op_bps = proj.operator_fee_bps.max(0) as u16;
-    // Core CORE-1 (C21.E4): an operator collector committed with 0
-    // operator bps makes the terms unsweepable on-chain, so commit the
-    // zero collector when no operator fee is charged.
-    let op_collector = effective_operator_collector(tenant_collector, op_bps);
+    let fees = resolve_invoice_fees(
+        &proj.fee_payer_mode,
+        proj.operator_fee_bps,
+        tenant_collector,
+    )
+    .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let split = quote_split(&SplitRequest {
         amount: base_amt,
         token_decimals: token_dec,
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
-        operator_fee_bps: op_bps,
-        has_operator: op_collector != ZERO_ADDRESS,
-        customer_pays,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
+        has_operator: fees.operator_collector != ZERO_ADDRESS,
+        customer_pays: fees.customer_pays,
     })
     .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
@@ -1433,13 +1462,13 @@ async fn create_payment_inner(
 
     let terms = DepositTerms {
         recipient,
-        operator_collector: op_collector,
+        operator_collector: fees.operator_collector,
         order_id: order_b32,
         token: token_bytes,
         expected_decimals: token_dec,
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
-        operator_fee_bps: op_bps,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
         min_gross_amount: split.gross_amount,
     };
     let (salt, deposit) = derive_deposit_address(chain_id, factory, &state.init_code_hash, &terms);
@@ -1449,18 +1478,18 @@ async fn create_payment_inner(
         .create_payment_with_deposit(
             proj.id,
             chain_id as i64,
-            order_id.trim(),
+            order_id,
             &format_bytes32(&order_b32),
             &format_bytes32(&salt),
             &format_eip55(&recipient),
-            &format_eip55(&op_collector),
+            &format_eip55(&fees.operator_collector),
             &format_eip55(&deposit),
             &token_addr,
             token_sym,
             i16::from(token_dec),
-            MAX_PLATFORM_FLAT_USD_MICROS as i32,
-            MAX_PLATFORM_FEE_BPS as i16,
-            op_bps as i16,
+            fees.flat_fee_usd_micros as i32,
+            fees.platform_fee_bps as i16,
+            fees.operator_fee_bps as i16,
             &base_amt.to_string(),
             &split.gross_amount.to_string(),
             &split.platform_fee.to_string(),
@@ -1471,10 +1500,17 @@ async fn create_payment_inner(
         )
         .await
         .map_err(|e| {
-            err(
-                StatusCode::CONFLICT,
-                format!("order creation failed (duplicate orderId?): {e}"),
-            )
+            let is_duplicate = e
+                .as_database_error()
+                .is_some_and(|db_error| db_error.code().as_deref() == Some("23505"));
+            if is_duplicate {
+                err(
+                    StatusCode::CONFLICT,
+                    format!("order creation failed (duplicate orderId?): {e}"),
+                )
+            } else {
+                err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            }
         })?;
 
     Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
@@ -2111,3 +2147,6 @@ mod core_consumption_tests {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod invoice_tests;

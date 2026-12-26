@@ -268,10 +268,22 @@ def probe_api_key_invoice_and_non_seizing(api_key):
         "chainId": 84532, "orderId": "tiny-1", "baseAmount": "500000"
     }, {"X-API-Key": api_key})[0] == 400
     st, _, idata = req("POST", "/api/v1/invoices", {
-        "chainId": 84532, "orderId": "inv-1001", "baseAmount": "50000000"
+        "chainId": 84532, "orderId": " inv-1001 ", "baseAmount": "50000000",
+        "expiresMinutes": 60, "feePayerMode": "customer_pays",
+        "flatFeeUsdMicros": 0, "platformFeeBps": 0, "operatorFeeBps": 0,
     }, {"X-API-Key": api_key})
     assert st == 201 and idata["payment"]["depositAddress"].startswith("0x"), (st, idata)
     pid = idata["payment"]["id"]
+    assert idata["payment"]["orderId"] == "inv-1001", idata["payment"]
+    assert idata["payment"]["feePayerMode"] == "merchant_absorbs", idata["payment"]
+    assert int(idata["payment"]["platformFee"]) > 0, idata["payment"]
+    assert int(idata["payment"]["operatorFee"]) > 0, idata["payment"]
+    ttl = psql(
+        f"SELECT floor(extract(epoch FROM (expires_at-created_at)))::int "
+        f"FROM payments WHERE id='{pid}';"
+    )
+    assert ttl.returncode == 0, ttl.stderr
+    assert 3590 <= int(ttl.stdout.strip()) <= 3600, ttl.stdout
     qst, qhdrs, qbody = req("GET", f"/api/checkout/{pid}/qr.svg")
     qct = qhdrs.get("content-type", qhdrs.get("Content-Type", ""))
     qcc = qhdrs.get("cache-control", qhdrs.get("Cache-Control", ""))
