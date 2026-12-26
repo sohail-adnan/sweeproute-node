@@ -137,9 +137,9 @@ confirmation is a defect, not the design.
 ### C9. Deposit address binds project; reorg safety `[OPEN]`
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
   derive the same deposit address → `test_salt_binds_project`
-- **Ensures:** `C9.E1`: a deposit removed by chain reorganisation is
-  reconciled on rescan and cannot stay `complete` forever
-  → `test_reorg_absence_reconciles`
+- **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
+  reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
+  → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`
 
 ### C10. Auth hardening `[OPEN]`
@@ -155,8 +155,8 @@ confirmation is a defect, not the design.
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
   to private/loopback/link-local/metadata addresses is refused at dispatch
   → `test_webhook_dns_rebinding_refused`
-- **Ensures:** `C11.E2`: watcher queue cannot starve due payments behind
-  not-due ones → `test_watcher_no_starvation`
+- **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
+  → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
