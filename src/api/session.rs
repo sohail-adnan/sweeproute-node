@@ -336,17 +336,27 @@ pub(super) fn resolve_totp_secret(
             "TOTP secret reference missing (fail-closed)",
         )
     })?;
-    resolve_secret_ref(state, raw)
+    resolve_secret_ref(state, raw, user.totp_secret_fingerprint.as_deref())
 }
 
 pub(super) fn resolve_secret_ref(
     state: &NodeState,
     raw: &str,
+    fingerprint: Option<&str>,
 ) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
     let reference = SecretRef::parse(raw).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let fingerprint = fingerprint.ok_or_else(|| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!(
+                "secret {} fingerprint missing (fail-closed)",
+                reference.as_str()
+            ),
+        )
+    })?;
     state
         .secrets
-        .get(&reference)
+        .get_verified(&reference, fingerprint)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
@@ -376,15 +386,15 @@ pub(super) fn resolve_chain_token(
     ))
 }
 
-pub(super) fn delete_totp_secret_best_effort(state: &NodeState, raw: &str) {
+pub(super) fn delete_secret_ref(state: &NodeState, raw: &str) {
     match SecretRef::parse(raw) {
         Ok(reference) => {
             if let Err(error) = state.secrets.delete(&reference) {
-                tracing::warn!(error = %error, "failed to delete superseded TOTP secret");
+                tracing::warn!(error = %error, "unable to remove secret file");
             }
         }
         Err(error) => {
-            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup");
+            tracing::warn!(error = %error, "unable to parse replaced secret reference");
         }
     }
 }
