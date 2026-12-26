@@ -65,6 +65,7 @@ pub(super) fn check_sensitive_auth_rate_limit(
 pub(super) fn check_totp_rate_limit(
     state: &NodeState,
     headers: &HeaderMap,
+    action: &str,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let raw = headers
         .get("authorization")
@@ -79,7 +80,7 @@ pub(super) fn check_totp_rate_limit(
         })?;
     let claims = verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
+    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{action}:{}", claims.user_id))
 }
 
 /// Access tokens are short-lived; the rotating refresh token (issue #30)

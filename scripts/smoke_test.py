@@ -500,7 +500,6 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     reset_step()
     assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new_b32)}, auth)[0] == 400
     # Restage and promote with the new code; then old fails, new works.
-    time.sleep(61)
     reset_step()
     st, _, tdata = req("POST", "/api/auth/totp/setup",
                        {"password": ROOT_PW, "currentCode": cur_code(old_b32)}, auth)

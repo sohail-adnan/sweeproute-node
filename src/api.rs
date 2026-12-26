@@ -389,7 +389,7 @@ async fn totp_setup(
     headers: HeaderMap,
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "setup")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db
@@ -477,7 +477,7 @@ async fn totp_verify(
     headers: HeaderMap,
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "verify")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db
@@ -579,7 +579,7 @@ async fn totp_disable(
     headers: HeaderMap,
     Json(body): Json<TotpDisableReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "disable")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db

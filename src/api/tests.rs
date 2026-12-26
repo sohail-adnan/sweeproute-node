@@ -139,7 +139,9 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
         RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS);
     for key in [
         "auth:login:admin@example.com".to_string(),
-        format!("auth:totp:{user_id}"),
+        format!("auth:totp:setup:{user_id}"),
+        format!("auth:totp:verify:{user_id}"),
+        format!("auth:totp:disable:{user_id}"),
     ] {
         for _ in 0..SENSITIVE_AUTH_MAX_ATTEMPTS {
             assert!(sensitive_auth_limiter.allow(&key, now));
