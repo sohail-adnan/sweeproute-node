@@ -60,6 +60,7 @@ pub struct NodeState {
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
+    pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
@@ -915,8 +916,10 @@ async fn create_payment_inner(
 ) -> Result<Value, (StatusCode, Json<Value>)> {
     let tenant = state.db.get_tenant(tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let factory = state.factories.get(&chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no SweepFactory configured for chainId {chain_id}")))?;
-    crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
-        .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
+    if !state.allow_dev_defaults {
+        crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
+            .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
+    }
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
     let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;

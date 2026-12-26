@@ -98,28 +98,45 @@ async fn main() {
         .build()
         .expect("preflight http client");
     let mut chain_integrity = HashMap::new();
+    let bsc_testnet_usdt = env_non_empty("BSC_TESTNET_USDT");
     for (&chain_id, factory) in &factories {
+        let (exp_tok, exp_dec): (Option<&str>, Option<u8>) = match chain_id {
+            8453 => (Some(create2::BASE_MAINNET_USDC), Some(6)),
+            84532 => (Some(create2::BASE_SEPOLIA_USDC), Some(6)),
+            56 => (Some(create2::BSC_MAINNET_USDT), Some(18)),
+            97 => (bsc_testnet_usdt.as_deref(), Some(18)),
+            _ => (None, None),
+        };
         if let Some(rpc_cfg) = chain_rpcs.get(&chain_id) {
             let fac_hex = create2::format_eip55(factory);
-            match verify_chain_factory_on_rpc(&preflight_http, &rpc_cfg.rpc_url, chain_id, &fac_hex).await {
+            match verify_chain_factory_on_rpc(
+                &preflight_http,
+                &rpc_cfg.rpc_url,
+                chain_id,
+                &fac_hex,
+                &init_code_hash,
+                exp_tok,
+                exp_dec,
+            )
+            .await
+            {
                 Ok(()) => {
                     chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: true, error: None });
                 }
                 Err(e) => {
-                    if !allow_dev {
-                        panic!("FATAL: chain {chain_id} startup integrity seal failed: {e}");
-                    }
-                    warn!(chain_id, error = %e, "DEV: chain integrity check failed");
+                    // Degrade only this chain rather than panicking the entire node on a transient RPC outage.
+                    warn!(chain_id, error = %e, "chain integrity preflight failed; chain degraded (invoices blocked)");
                     chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: false, error: Some(e) });
                 }
             }
         } else if allow_dev {
+            // Dev mode MUST NEVER falsely report verified: true.
             chain_integrity.insert(
                 chain_id,
                 ChainIntegrityStatus {
                     chain_id,
-                    verified: true,
-                    error: Some("ALLOW_DEV_DEFAULTS=true (RPC preflight skipped)".to_string()),
+                    verified: false,
+                    error: Some("ALLOW_DEV_DEFAULTS=true (RPC preflight skipped; unproven)".to_string()),
                 },
             );
         } else {
@@ -151,9 +168,10 @@ async fn main() {
         session_secret,
         init_code_hash,
         factories,
-        bsc_testnet_usdt: env_non_empty("BSC_TESTNET_USDT"),
+        bsc_testnet_usdt,
         chain_rpcs,
         chain_integrity,
+        allow_dev_defaults: allow_dev,
         cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(crate::auth::RateLimiter::new(60, 60))),
     });
