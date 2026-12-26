@@ -1,5 +1,5 @@
 {
-  "note": "First introduction post-core-consumption: api/db caps frozen at current sizes (incl. RFC3339 serde attrs from chrono->time migration), ratchet down only; sweeper tests split under 800 in this PR.",
+  "note": "C16 ratchet: api.rs split into api/session.rs and db.rs webhook methods into db/webhooks.rs; caps lowered to new sizes, never raised.",
   "production_counts": {
     "unwrap": 3,
     "expect": 12,
@@ -8,8 +8,8 @@
     "unsafe": 0
   },
   "file_line_caps": {
-    "src/api.rs": 2093,
-    "src/db.rs": 2230
+    "src/api.rs": 1792,
+    "src/db.rs": 2062
   },
   "duplicate_10line_windows": 1
 }
