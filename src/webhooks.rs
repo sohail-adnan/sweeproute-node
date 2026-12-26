@@ -2,7 +2,9 @@
 //! and exponential backoff retries.
 
 use std::{
+    collections::HashMap,
     net::{IpAddr, SocketAddr},
+    sync::{Mutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -21,6 +23,14 @@ use crate::{
 };
 
 pub const MAX_WEBHOOK_ATTEMPTS: i32 = 6;
+const MAX_PINNED_CLIENTS: usize = 64;
+
+type PinnedClientKey = (String, Vec<SocketAddr>);
+
+fn pinned_client_cache() -> &'static Mutex<HashMap<PinnedClientKey, reqwest::Client>> {
+    static CACHE: OnceLock<Mutex<HashMap<PinnedClientKey, reqwest::Client>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 pub fn next_retry_delay_secs(attempts: i32) -> i64 {
     match attempts {
@@ -129,8 +139,10 @@ pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    let lower = host.to_lowercase();
-    if lower == "localhost"
+    let lower = host.trim_end_matches('.').to_lowercase();
+    if lower.is_empty()
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
         || lower.ends_with(".local")
         || lower.ends_with(".internal")
         || lower == "metadata.google.internal"
@@ -146,12 +158,41 @@ pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
 /// Builds a redirect-disabled HTTP client pinned exclusively to `pinned_addrs` for `host`,
 /// eliminating validate-then-re-resolve DNS-rebinding TOCTOU while preserving TLS SNI verification.
 pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .redirect(Policy::none())
-        .resolve_to_addrs(host, pinned_addrs)
+        .redirect(Policy::none());
+    // Literal IP URLs bypass DNS already; only pin hostname resolutions.
+    if host.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+        builder = builder.resolve_to_addrs(host, pinned_addrs);
+    }
+    builder
         .build()
         .map_err(|e| format!("failed building pinned webhook client: {e}"))
+}
+
+/// Returns a cached redirect-disabled pinned client (bounded to `MAX_PINNED_CLIENTS`) to reuse TLS pools.
+pub fn get_or_build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
+    let mut sorted = pinned_addrs.to_vec();
+    sorted.sort();
+    let key = (host.trim_end_matches('.').to_lowercase(), sorted.clone());
+    if let Ok(cache) = pinned_client_cache().lock() {
+        if let Some(existing) = cache.get(&key) {
+            return Ok(existing.clone());
+        }
+    }
+    let client = build_pinned_client(host, &sorted)?;
+    if let Ok(mut cache) = pinned_client_cache().lock() {
+        if cache.len() >= MAX_PINNED_CLIENTS {
+            cache.clear();
+        }
+        cache.insert(key, client.clone());
+    }
+    Ok(client)
+}
+
+#[cfg(test)]
+fn pinned_client_cache_len() -> usize {
+    pinned_client_cache().lock().map(|c| c.len()).unwrap_or(0)
 }
 
 pub async fn run_webhook_loop(db: NodeDb, secrets: Arc<FileSecretProvider>, mut shutdown: watch::Receiver<bool>) {
@@ -228,7 +269,7 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
                 .await;
             continue;
         };
-        let Ok(pinned_http) = build_pinned_client(host, &pinned_addrs) else {
+        let Ok(pinned_http) = get_or_build_pinned_client(host, &pinned_addrs) else {
             let _ = db
                 .mark_webhook_result(job.id, job.lease_token, job.attempts, None, false, Some("failed to pin webhook client"))
                 .await;
@@ -318,6 +359,17 @@ pub fn is_safe_ip(ip: IpAddr) -> bool {
                 return is_safe_ip(IpAddr::V4(mapped_v4));
             }
             let s = v6.segments();
+            // Deprecated IPv4-compatible IPv6 (::a.b.c.d, excluding :: and ::1 handled below).
+            let is_v4_compat = s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0
+                && !v6.is_unspecified()
+                && !v6.is_loopback();
+            // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+            let is_nat64_wk = s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0;
+            let is_nat64_local = s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001;
+            // 6to4 (2002::/16), Teredo (2001:0000::/32), Discard-Only (100::/64)
+            let is_6to4 = s[0] == 0x2002;
+            let is_teredo = s[0] == 0x2001 && s[1] == 0x0000;
+            let is_discard = s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0;
             let is_ula = (s[0] & 0xfe00) == 0xfc00;
             let is_link_local = (s[0] & 0xffc0) == 0xfe80;
             let is_site_local = (s[0] & 0xffc0) == 0xfec0;
@@ -325,6 +377,12 @@ pub fn is_safe_ip(ip: IpAddr) -> bool {
             !v6.is_loopback()
                 && !v6.is_unspecified()
                 && !v6.is_multicast()
+                && !is_v4_compat
+                && !is_nat64_wk
+                && !is_nat64_local
+                && !is_6to4
+                && !is_teredo
+                && !is_discard
                 && !is_ula
                 && !is_link_local
                 && !is_site_local
@@ -341,7 +399,7 @@ pub fn validate_resolved_ips(ips: &[IpAddr]) -> bool {
 /// so dispatch connects only to the validated IP(s) without re-resolving DNS.
 pub async fn resolve_and_pin_webhook_url(raw: &str) -> Result<(reqwest::Url, Vec<SocketAddr>), String> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("invalid webhook URL: {e}"))?;
-    let host = url.host_str().ok_or("webhook URL missing host")?;
+    let host = url.host_str().ok_or("webhook URL missing host")?.trim_end_matches('.');
     let port = url.port_or_known_default().unwrap_or(443);
     if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
         if !is_safe_ip(ip) {
@@ -420,25 +478,46 @@ mod tests {
         assert!(is_safe_webhook_url_with_policy("https://merchant.example.com/hook", false));
         // Credentials in URL rejected
         assert!(!is_safe_webhook_url_with_policy("https://user:pass@merchant.example.com/hook", false));
-        // Special IP literals rejected even on https://
+        // Special IP literals, transition prefixes, trailing-dot names, and shorthand/hex/octal IPv4 rejected even on https://
         for blocked in [
             "https://[::ffff:127.0.0.1]/hook",
             "https://[::ffff:10.0.0.1]/hook",
+            "https://[::127.0.0.1]/hook",
+            "https://[::10.0.0.1]/hook",
+            "https://[64:ff9b::7f00:1]/hook",
+            "https://[64:ff9b:1::1]/hook",
+            "https://[2002:7f00:0001::1]/hook",
+            "https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/hook",
+            "https://[100::1]/hook",
             "https://[fe80::1]/hook",
             "https://100.64.0.1/hook",
             "https://198.18.0.1/hook",
             "https://203.0.113.5/hook",
             "https://224.0.0.1/hook",
+            "https://localhost./hook",
+            "https://metadata.google.internal./hook",
+            "https://127.1/hook",
+            "https://0177.0.0.1/hook",
+            "https://0x7f000001/hook",
+            "https://2130706433/hook",
         ] {
             assert!(!is_safe_webhook_url_with_policy(blocked, false), "must block {blocked}");
         }
+        // Public IPv6-literal HTTPS URL MUST be accepted.
+        let pub_v6_url = "https://[2606:2800:220:1:248:1893:25c8:1946]/hook";
+        assert!(is_safe_webhook_url_with_policy(pub_v6_url, false), "must allow public IPv6 literal");
+        assert!(is_safe_ip("2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()));
         assert!(!is_safe_webhook_url("http://merchant.example.com/hook"));
 
-        // Live TCP E2E proof: pinned client hits the pinned socket address directly
-        // without re-resolving DNS (`rebind.invalid`), and refuses 302 redirects.
+        // Live TCP E2E proof: cached pinned client hits the pinned socket address directly
+        // without re-resolving DNS (`rebind.invalid`), reuses cache entry, and refuses 302 redirects.
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (_, v6_addrs) = resolve_and_pin_webhook_url(pub_v6_url).await.unwrap();
+            assert_eq!(v6_addrs.len(), 1);
+            assert_eq!(v6_addrs[0].port(), 443);
+
             let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let target_addr = target.local_addr().unwrap();
             let redirect_sink = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -468,7 +547,13 @@ mod tests {
                 }
             });
 
-            let client = build_pinned_client("rebind.invalid", &[target_addr]).unwrap();
+            let before_cache = pinned_client_cache_len();
+            let client = get_or_build_pinned_client("rebind.invalid", &[target_addr]).unwrap();
+            let after_first = pinned_client_cache_len();
+            let _cached = get_or_build_pinned_client("rebind.invalid.", &[target_addr]).unwrap();
+            assert_eq!(pinned_client_cache_len(), after_first, "trailing-dot alias must hit same cache entry");
+            assert!(after_first >= before_cache);
+
             let resp = client
                 .post(format!("http://rebind.invalid:{}/hook", target_addr.port()))
                 .body("{}")

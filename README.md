@@ -27,7 +27,8 @@ pay.example.com {
 - **v1 Token Scope:** Base Mainnet (`8453`) / Base Sepolia (`84532`) USDC (`6` dec), BSC Mainnet (`56`) Binance-Peg USDT (`18` dec), BSC Testnet (`97`) env-pinned USDT.
 - **Auth & Secret Hardening:** `SETUP_TOKEN` + 12-char passwords; fixed-window rate limiting (`429`); `HttpOnly; SameSite=Strict` session cookies (no `localStorage`); TOTP 2FA with replay protection and current-code requirement to disable/replace; TOTP and webhook secret values in the file secret provider (`SECRET_DIR`, `0600` files); the database stores only `secret://file/<name>` references plus SHA-256 fingerprints, and legacy sealed values are moved out and wiped at startup.
 - **Reorg & Watcher Safety:** Block-height confirmations (`eth_blockNumber`), `removed: true` handling, reorg-absence helper, round-robin fair scheduling, unique `(chain_id, tx_hash, log_index)` ledger.
-- **SSRF / DNS Rebinding Guard:** Blocks private/loopback/link-local/metadata URLs and re-resolves DNS right before webhook dispatch with redirects disabled.
+- **SSRF / DNS Rebinding Guard:** Blocks private/loopback/link-local/CGNAT/NAT64/6to4/Teredo/IPv4-compatible/IPv4-mapped/discard/metadata URLs, trailing-dot internal hostnames, and shorthand/hex/octal IPv4; resolves DNS once, pins connections via a bounded client cache, preserves TLS SNI, and disables redirects.
+- **Breaking Change (Webhook HTTPS Default):** Plain `http://` webhook URLs are now refused by default. Existing operators using cleartext HTTP webhooks (local dev/testnet only) must set `ALLOW_INSECURE_HTTP_WEBHOOKS=true` or migrate endpoints to `https://`.
 - **Container Hardening:** `tini` PID 1, random persisted `/data/.pg_password` & `/data/.session_secret` (`0600 root:root`), `scram-sha-256` Postgres auth, unprivileged `sweeproute` user via `setpriv`, `no-new-privileges:true`, loopback port bind, `HEALTHCHECK`, `docker/backup.sh`, `docker/restore.sh`.
 
 ## Contents
