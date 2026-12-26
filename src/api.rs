@@ -26,6 +26,7 @@ use sweeproute_evm::{
     parse_address, parse_bytes32, pinned_token_for_chain, DepositTerms, EvmAddress, EvmB256,
     EvmU256, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
 };
+use sweeproute_core::ratelimit::RateLimiter;
 use uuid::Uuid;
 
 use subtle::ConstantTimeEq;
@@ -35,7 +36,7 @@ use crate::{
         can_create_invoices, can_manage_projects, hash_password,
         issue_session_token, random_hex, sha256_hex, totp_enrollment,
         verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
-        RateLimiter, SessionClaims,
+        SessionClaims,
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},

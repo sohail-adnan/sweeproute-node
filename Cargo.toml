@@ -28,6 +28,7 @@ serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "uuid", "migrate", "macros"] }
 subtle = "2"
+sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" }
 sweeproute-evm = { path = "crates/sweeproute-evm" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }

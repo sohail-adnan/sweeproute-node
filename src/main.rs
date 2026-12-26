@@ -174,7 +174,7 @@ async fn main() {
         chain_integrity,
         allow_dev_defaults: allow_dev,
         cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
-        rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(crate::auth::RateLimiter::new(60, 60))),
+        rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(sweeproute_core::ratelimit::RateLimiter::new(60, 60))),
     });
 
     let port: u16 = env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);

@@ -315,3 +315,8 @@ confirmation is a defect, not the design.
 - **Forbidden:** public health/status responses disclosing internal
   topology (component names, chain ids, endpoint URLs)
   → `probe_health_minimal_unauthenticated`
+
+### C21. Shared core consumption (`C-CORE-*`)
+- **Path:** `Cargo.toml`, `src/auth.rs`, `src/api.rs`, `src/main.rs`, `src/webhooks.rs`, `src/db.rs`, `src/sweeper.rs`, `src/integrity.rs`, `src/escrow.rs`, `src/watcher.rs`, `tests/alloy_golden.rs`
+- **Ensures:** `C21.E1` (`C-CORE-RATE`): the fixed-window per-key `RateLimiter` (caller-supplied clock, stale-bucket eviction past 10,000 keys) is consumed from `sweeproute-core` pinned at git rev `fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad`; the node-local copy in `src/auth.rs` is deleted and behaviour is unchanged
+  → `test_auth_rate_limit_enforced`

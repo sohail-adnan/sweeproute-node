@@ -144,6 +144,7 @@ pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sweeproute_core::ratelimit::RateLimiter;
     use secrecy::ExposeSecret;
 
     #[test]
@@ -231,7 +232,7 @@ mod tests {
             assert!(rl2.allow(&format!("k{i}"), 1000));
         }
         assert!(rl2.allow("fresh", 1000 + 3600));
-        assert!(rl2.buckets.len() < 10_001, "stale buckets retained: {}", rl2.buckets.len());
+        assert!(rl2.tracked_keys() < 10_001, "stale buckets retained: {}", rl2.tracked_keys());
     }
 
     #[test]
@@ -250,42 +251,6 @@ mod tests {
         assert!(verify_totp_disable(true, &secret_hex, None, 0).is_none());
         assert!(verify_totp_disable(true, &secret_hex, Some("000000"), 0).is_none());
         assert!(verify_totp_disable(true, &secret_hex, Some(&code), 0).is_some());
-    }
-}
-
-/// Fixed-window per-key rate limiter protecting auth, setup, TOTP, and API-key endpoints.
-#[derive(Debug, Clone)]
-pub struct RateLimiter {
-    limit: u32,
-    window_secs: u64,
-    buckets: std::collections::HashMap<String, (u64, u32)>,
-}
-
-impl RateLimiter {
-    pub fn new(limit: u32, window_secs: u64) -> Self {
-        Self {
-            limit,
-            window_secs: window_secs.max(1),
-            buckets: std::collections::HashMap::new(),
-        }
-    }
-
-    pub fn allow(&mut self, key: &str, now_secs: u64) -> bool {
-        let win = now_secs / self.window_secs;
-        // Keys are attacker-influenced (emails, token hashes): evict stale
-        // windows so the bucket map cannot grow without bound.
-        if self.buckets.len() > 10_000 {
-            self.buckets.retain(|_, (w, _)| *w >= win.saturating_sub(1));
-        }
-        let entry = self.buckets.entry(key.to_string()).or_insert((win, 0));
-        if entry.0 != win {
-            *entry = (win, 0);
-        }
-        if entry.1 >= self.limit {
-            return false;
-        }
-        entry.1 += 1;
-        true
     }
 }
 

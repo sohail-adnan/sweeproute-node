@@ -3606,6 +3606,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "sweeproute-core"
+version = "0.1.0"
+source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad#fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad"
+dependencies = [
+ "hex",
+ "hmac",
+ "serde",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror",
+ "tiny-keccak",
+ "url",
+]
+
+[[package]]
 name = "sweeproute-evm"
 version = "0.1.0"
 dependencies = [
@@ -3638,6 +3653,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "subtle",
+ "sweeproute-core",
  "sweeproute-evm",
  "tokio",
  "totp-rs",
