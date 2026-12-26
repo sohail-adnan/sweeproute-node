@@ -2,6 +2,7 @@
 //! Replaces the hand-rolled client-side `web/qr.js` encoder with zero extra runtime dependencies.
 
 use qrcode::{render::svg, EcLevel, QrCode};
+#[cfg(test)]
 use sweeproute_core::constants::pinned_token_for_chain;
 use sweeproute_core::evm::parse_address;
 use time::OffsetDateTime;
