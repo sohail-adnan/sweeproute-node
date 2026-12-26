@@ -241,7 +241,7 @@ pub fn validate_sweep_tx_match(
         if data[i * 32..i * 32 + 24].iter().any(|b| *b != 0) {
             return u64::MAX;
         }
-        u64::from_be_bytes(data[i * 32 + 24..(i + 1) * 32].try_into().unwrap_or([0xff; 8]))
+        u64::from_be_bytes(data[i * 32 + 24..(i + 1) * 32].try_into().unwrap_or([u8::MAX; 8]))
     };
     let (total, swept, empty, skipped, failed) = (count(0), count(1), count(2), count(3), count(4));
     if total != item_count || swept != total || empty != 0 || skipped != 0 || failed != 0 {
