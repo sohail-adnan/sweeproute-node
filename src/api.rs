@@ -32,8 +32,8 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     auth::{
-        can_create_invoices, can_manage_projects, encode_base32_nopad,
-        hash_password, issue_session_token, random_hex, sha256_hex,
+        can_create_invoices, can_manage_projects, hash_password,
+        issue_session_token, random_hex, sha256_hex, totp_enrollment,
         verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
         RateLimiter, SessionClaims,
     },
@@ -547,7 +547,8 @@ async fn totp_setup(
         }
     }
     let secret_hex = random_hex(20);
-    let base32 = encode_base32_nopad(&hex::decode(&secret_hex).unwrap());
+    let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let (reference, fingerprint) = state
         .secrets
         .put(
@@ -560,7 +561,6 @@ async fn totp_setup(
         .save_totp_secret_ref(claims.user_id, Some((reference.as_str(), &fingerprint)), false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let otpauth = format!("otpauth://totp/SweepRoute:{}?secret={}&issuer=SweepRoute", claims.email, base32);
     Ok(Json(json!({ "base32Secret": base32, "otpauthUri": otpauth })))
 }
 

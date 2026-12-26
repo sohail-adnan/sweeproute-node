@@ -177,6 +177,16 @@ confirmation is a defect, not the design.
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
 
+### C19. Native `totp-rs` 2FA (`sha1` / hand-rolled TOTP removed) `[OPEN]`
+- **Ensures:** `C19.E1`: RFC 6238 TOTP generation, verification, Base32 secret
+  encoding, and `otpauth://` enrollment URIs use the native `totp-rs` crate
+  (`sha1` direct dep, `totp_code_at`, and `encode_base32_nopad` deleted);
+  DB replay-step prevention (`last_totp_step`) is preserved; RFC 6238 SHA-1
+  vectors and `otpauth://` round-trip pass
+  → `rfc6238_totp_sha1_vector`, `totp_replay_is_rejected`, `test_totp_rs_enrollment_and_rfc_vectors`
+- **Forbidden:** hand-rolled TOTP/HMAC-SHA1/Base32 retained in `src/`
+  → `rfc6238_totp_sha1_vector`
+
 ### C20. Native `subtle`, `secrecy`, and `zeroize` secret handling `[OPEN]`
 - **Ensures:** `C20.E1`: all secret/HMAC/token comparisons use
   `subtle::ConstantTimeEq` (hand-rolled `constant_time_eq` deleted);
