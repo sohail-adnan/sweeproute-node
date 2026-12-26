@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C24 static probe: backup/restore guards + observability doc exist.
+"""C25 static probe: backup/restore guards + observability doc exist.
 
 The live restore drill itself is probe_backup_restore_drill in
 scripts/smoke_test.py (runs against the built container in CI).

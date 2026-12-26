@@ -1,4 +1,4 @@
-# Observability, backups and alerts (free MVP, C24)
+# Observability, backups and alerts (free MVP, C25)
 
 No paid service is required. The operator's own cron/systemd timer, the
 container logs, and any free uptime checker are enough for the MVP.

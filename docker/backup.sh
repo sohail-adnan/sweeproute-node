@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# C24: atomic, integrity-checked PostgreSQL backup.
+# C25: atomic, integrity-checked PostgreSQL backup.
 #   docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh
 #   docker exec sweeproute-node /usr/local/bin/sweeproute-backup.sh - > backup.sql.gz
 # A failed/interrupted dump never leaves a partial file at the final path:
@@ -14,6 +14,8 @@ if [ "${1:-}" = "-" ]; then
   exit 0
 fi
 
+RETENTION="${BACKUP_RETENTION_DAYS:-14}"
+case "$RETENTION" in (*[!0-9]*|'') echo "BACKUP_RETENTION_DAYS must be a non-negative integer" >&2; exit 1;; esac
 OUT="${1:-${DATA_DIR:-/data}/backups/sweeproute-$(date -u +%Y%m%dT%H%M%SZ).sql.gz}"
 DIR="$(dirname "$OUT")"
 mkdir -p "$DIR"
@@ -25,12 +27,11 @@ chmod 600 "$TMP"
 mv "$TMP" "$OUT"
 trap - EXIT
 if command -v sha256sum >/dev/null 2>&1; then
-  (cd "$DIR" && sha256sum "$(basename "$OUT")") > "$OUT.sha256"
-  chmod 600 "$OUT.sha256"
+  (cd "$DIR" && sha256sum "$(basename "$OUT")") > "$OUT.sha256.tmp"
+  chmod 600 "$OUT.sha256.tmp"
+  mv "$OUT.sha256.tmp" "$OUT.sha256"
 fi
 # Retention (days, default 14; 0 disables). Only sweeproute-*.sql.gz[.sha256].
-RETENTION="${BACKUP_RETENTION_DAYS:-14}"
-case "$RETENTION" in (*[!0-9]*|'') echo "BACKUP_RETENTION_DAYS must be a non-negative integer" >&2; exit 1;; esac
 if [ "$RETENTION" -gt 0 ]; then
   find "$DIR" -maxdepth 1 -name 'sweeproute-*.sql.gz' -mtime "+$RETENTION" -delete
   find "$DIR" -maxdepth 1 -name 'sweeproute-*.sql.gz.sha256' -mtime "+$RETENTION" -delete
