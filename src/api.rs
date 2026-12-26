@@ -28,9 +28,11 @@ use sweeproute_evm::{
 };
 use uuid::Uuid;
 
+use subtle::ConstantTimeEq;
+
 use crate::{
     auth::{
-        can_create_invoices, can_manage_projects, constant_time_eq, encode_base32_nopad,
+        can_create_invoices, can_manage_projects, encode_base32_nopad,
         hash_password, issue_session_token, random_hex, sha256_hex,
         verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
         RateLimiter, SessionClaims,
@@ -439,7 +441,7 @@ async fn setup_root(
         .as_deref()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| err(StatusCode::FORBIDDEN, "SETUP_TOKEN not configured on server"))?;
-    if !constant_time_eq(body.setup_token.trim().as_bytes(), expected.as_bytes()) {
+    if !bool::from(body.setup_token.trim().as_bytes().ct_eq(expected.as_bytes())) {
         return Err(err(StatusCode::FORBIDDEN, "invalid setup token"));
     }
     if state.db.has_root_user().await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {

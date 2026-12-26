@@ -15,9 +15,10 @@ use tracing::{info, warn};
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
+use subtle::ConstantTimeEq;
 
 use crate::{
-    auth::{constant_time_eq, sign_hmac_sha256_hex},
+    auth::sign_hmac_sha256_hex,
     db::NodeDb,
     secrets::{FileSecretProvider, SecretRef},
 };
@@ -74,7 +75,7 @@ pub fn verify_signature_header(secret: &str, header: &str, body: &[u8], now_secs
     }
     let expected = build_signature_header(secret, ts, body);
     let Some(expected_sig) = expected.split(",v1=").nth(1) else { return false };
-    constant_time_eq(expected_sig.as_bytes(), sig.as_bytes())
+    bool::from(expected_sig.as_bytes().ct_eq(sig.as_bytes()))
 }
 
 /// Builds the exact signed body for a delivery. The stable event id (the
