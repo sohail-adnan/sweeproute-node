@@ -3,14 +3,16 @@
 //! Validates pinned `INIT_CODE_HASH`, reproduces the cross-repo golden CREATE2 vector,
 //! and verifies each configured factory's identity via `eth_chainId`, `eth_getCode`, AND
 //! immutable getter calls (`INIT_CODE_HASH()`, `pinnedToken()`, `pinnedDecimals()`).
-//! Note: reuses `reqwest` JSON-RPC until open Alloy PR #115 merges (then port to `alloy-provider`).
+//! CREATE2/address types come from the shared Alloy crate (`sweeproute-evm`, C12).
+//! RPC transport still uses `reqwest` JSON-RPC: porting watcher/preflight to
+//! `alloy-provider` is explicitly deferred to issue #60 (not this PR).
 
 use serde::Serialize;
 use serde_json::json;
 
-use crate::create2::{
+use sweeproute_evm::{
     derive_deposit_address, format_eip55, normalize_order_id, parse_address, parse_bytes32,
-    DepositTermsRaw, VERIFIED_INIT_CODE_HASH,
+    DepositTerms, EvmB256, EvmU256, VERIFIED_INIT_CODE_HASH,
 };
 
 const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()
@@ -27,7 +29,7 @@ pub struct ChainIntegrityStatus {
 
 /// Strictly validates `INIT_CODE_HASH` against the proven bytecode hash and golden CREATE2 vector.
 /// Refuses stale/mismatched hashes even when `ALLOW_DEV_DEFAULTS=true` with a plain-English upgrade error.
-pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<[u8; 32], String> {
+pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<EvmB256, String> {
     let supplied = raw
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -48,10 +50,10 @@ pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<[u8; 32], Strin
 }
 
 /// Verifies `init_code_hash` reproduces the pinned cross-repo golden CREATE2 salt and address.
-pub fn verify_golden_prediction_vector(init_code_hash: &[u8; 32]) -> Result<(), String> {
+pub fn verify_golden_prediction_vector(init_code_hash: &EvmB256) -> Result<(), String> {
     let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211")?;
     let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598")?;
-    let terms = DepositTermsRaw {
+    let terms = DepositTerms {
         recipient: parse_address("0x000000000000000000000000000000000000A001")?,
         operator_collector: parse_address("0x00000000000000000000000000000000000009E2")?,
         order_id: normalize_order_id("golden-order-1")?,
@@ -60,10 +62,10 @@ pub fn verify_golden_prediction_vector(init_code_hash: &[u8; 32]) -> Result<(), 
         flat_fee_usd_micros: 1_000_000,
         platform_fee_bps: 100,
         operator_fee_bps: 200,
-        min_gross_amount: 50_000_000,
+        min_gross_amount: EvmU256::from(50_000_000u64),
     };
     let (salt, dep) = derive_deposit_address(8453, &factory, init_code_hash, &terms);
-    let got_salt = format!("0x{}", hex::encode(salt));
+    let got_salt = salt.to_string();
     let expected_salt = "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5";
     let got_dep = format_eip55(&dep);
     let expected_dep = "0x886720A23dB65B9bB1bc49E7CC6096F024cb97AB";
@@ -136,7 +138,7 @@ pub async fn verify_chain_factory_on_rpc(
     rpc_url: &str,
     expected_chain_id: u64,
     factory_address: &str,
-    expected_init_code_hash: &[u8; 32],
+    expected_init_code_hash: &EvmB256,
     expected_token: Option<&str>,
     expected_decimals: Option<u8>,
 ) -> Result<(), String> {
@@ -165,11 +167,11 @@ pub async fn verify_chain_factory_on_rpc(
     )
     .await?;
     let got_ih = decode_abi_word_32(ih_val.as_str().unwrap_or("0x"), "INIT_CODE_HASH()")?;
-    if &got_ih != expected_init_code_hash {
+    if got_ih.as_slice() != expected_init_code_hash.as_slice() {
         return Err(format!(
             "factory identity mismatch: INIT_CODE_HASH() returned 0x{}, expected 0x{}",
             hex::encode(got_ih),
-            hex::encode(expected_init_code_hash)
+            hex::encode(expected_init_code_hash.as_slice())
         ));
     }
 
@@ -189,7 +191,7 @@ pub async fn verify_chain_factory_on_rpc(
         let mut got_tok = [0u8; 20];
         got_tok.copy_from_slice(&word[12..32]);
         let exp_bytes = parse_address(exp_tok)?;
-        if got_tok != exp_bytes {
+        if got_tok.as_slice() != exp_bytes.as_slice() {
             return Err(format!(
                 "factory pinnedToken() mismatch: got 0x{}, expected {exp_tok}",
                 hex::encode(got_tok)
@@ -237,7 +239,7 @@ mod tests {
         // 3. Valid hash passes and matches golden CREATE2 vector.
         let ok = load_init_code_hash_strict(Some(VERIFIED_INIT_CODE_HASH.to_string())).unwrap();
         assert!(verify_golden_prediction_vector(&ok).is_ok());
-        assert!(verify_golden_prediction_vector(&[0x11u8; 32]).is_err());
+        assert!(verify_golden_prediction_vector(&EvmB256::repeat_byte(0x11)).is_err());
 
         // 4. Unproven / dev-mode chain is never reported verified.
         let mut map = HashMap::new();

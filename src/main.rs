@@ -101,14 +101,14 @@ async fn main() {
     let bsc_testnet_usdt = env_non_empty("BSC_TESTNET_USDT");
     for (&chain_id, factory) in &factories {
         let (exp_tok, exp_dec): (Option<&str>, Option<u8>) = match chain_id {
-            8453 => (Some(create2::BASE_MAINNET_USDC), Some(6)),
-            84532 => (Some(create2::BASE_SEPOLIA_USDC), Some(6)),
-            56 => (Some(create2::BSC_MAINNET_USDT), Some(18)),
+            8453 => (Some(sweeproute_evm::BASE_MAINNET_USDC), Some(6)),
+            84532 => (Some(sweeproute_evm::BASE_SEPOLIA_USDC), Some(6)),
+            56 => (Some(sweeproute_evm::BSC_MAINNET_USDT), Some(18)),
             97 => (bsc_testnet_usdt.as_deref(), Some(18)),
             _ => (None, None),
         };
         if let Some(rpc_cfg) = chain_rpcs.get(&chain_id) {
-            let fac_hex = create2::format_eip55(factory);
+            let fac_hex = sweeproute_evm::format_eip55(factory);
             match verify_chain_factory_on_rpc(
                 &preflight_http,
                 &rpc_cfg.rpc_url,
