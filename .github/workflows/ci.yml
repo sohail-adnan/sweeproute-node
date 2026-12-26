@@ -57,7 +57,7 @@ jobs:
           fi
           grep -q "0002_stage4.sql" README.md
           grep -q "0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2" .env.example
-          grep -q "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" Cargo.toml
+          grep -q "6973276c08514d70d8dd02615e8b47ff5c1e1c23" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -70,7 +70,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "6973276c08514d70d8dd02615e8b47ff5c1e1c23" }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -82,8 +82,8 @@ jobs:
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad#fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "6973276c08514d70d8dd02615e8b47ff5c1e1c23" }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=6973276c08514d70d8dd02615e8b47ff5c1e1c23#6973276c08514d70d8dd02615e8b47ff5c1e1c23"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
 
       - name: ci_cargo_test

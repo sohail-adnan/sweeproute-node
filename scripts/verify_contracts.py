@@ -63,8 +63,8 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CLAUSE_ID_RE = re.compile(r"\bC\d+\.[REIF]\d+\b")
-SECTION_RE = re.compile(r"^#{2,3}\s+(C\d+)\b(.*)$")
+CLAUSE_ID_RE = re.compile(r"\b(?:C\d+\.[REIF]\d+|STD-\d+)\b")
+SECTION_RE = re.compile(r"^#{2,3}\s+(C\d+|STD)\b(.*)$")
 REF_RE = re.compile(r"`([a-z][a-z0-9_]*)`")
 ASSERT_MACROS = (
     "assert!", "assert_eq!", "assert_ne!", "assert_matches!",

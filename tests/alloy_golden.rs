@@ -219,3 +219,27 @@ fn test_salt_binds_project() {
     assert_ne!(salt_a, salt_b);
     assert_ne!(dep_a, dep_b);
 }
+
+#[test]
+fn c_core_state_vocabulary_round_trips() {
+    use sweeproute_core::state::{BatchStatus, InvoiceStatus, SweepItemStatus};
+    for (status, wire) in [
+        (InvoiceStatus::Pending, "pending"),
+        (InvoiceStatus::Confirming, "confirming"),
+        (InvoiceStatus::Confirmed, "confirmed"),
+        (InvoiceStatus::Swept, "swept"),
+    ] {
+        assert_eq!(status.as_str(), wire);
+        assert_eq!(InvoiceStatus::parse_status(wire).unwrap(), status);
+    }
+    assert!(InvoiceStatus::Pending.can_transition_to(InvoiceStatus::Confirmed));
+    assert!(!InvoiceStatus::Swept.can_transition_to(InvoiceStatus::Pending));
+    assert_eq!(
+        BatchStatus::parse_status("submission_unknown").unwrap(),
+        BatchStatus::SubmissionUnknown
+    );
+    for code in 0..=5u8 {
+        assert_eq!(SweepItemStatus::from_code(code).unwrap().code(), code);
+    }
+    assert!(SweepItemStatus::from_code(6).is_err());
+}
