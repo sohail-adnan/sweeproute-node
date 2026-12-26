@@ -278,6 +278,12 @@ impl NodeDb {
         Ok(Self { pool })
     }
 
+    /// Raw pool for DB-backed clause tests (C9 reorg proof) only.
+    #[cfg(test)]
+    pub(crate) fn test_pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     pub async fn connect(database_url: &str, max_conns: u32) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
             .max_connections(max_conns)
