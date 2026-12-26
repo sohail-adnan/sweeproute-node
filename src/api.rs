@@ -37,7 +37,6 @@ use crate::{
         MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS, ZERO_ADDRESS,
     },
     db::NodeDb,
-    sweeper::{fetch_receipt_status, validate_chain_confirmation},
     webhooks::is_safe_webhook_url,
 };
 
@@ -897,6 +896,35 @@ async fn mark_sweep_confirmed(
         .into_iter()
         .find(|b| b.id == batch_id)
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "batch not found"))?;
+    if batch.status != "submitted" {
+        return Err(err(
+            StatusCode::CONFLICT,
+            format!("batch must be in submitted state to confirm (current: {})", batch.status),
+        ));
+    }
+    let stored_tx = batch
+        .tx_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "batch has no recorded submitted txHash"))?;
+    if !stored_tx.eq_ignore_ascii_case(tx_hash_raw) {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "txHash does not match batch's recorded submitted txHash",
+        ));
+    }
+    let expected_factory = batch
+        .factory_address
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "batch missing recorded factory_address"))?;
+    let expected_calldata = batch
+        .calldata
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "batch missing recorded calldata"))?;
+
     let rpc_cfg = state
         .chain_rpcs
         .get(&(batch.chain_id as u64))
@@ -906,11 +934,17 @@ async fn mark_sweep_confirmed(
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let receipt_status = fetch_receipt_status(&http, &rpc_cfg.rpc_url, tx_hash_raw)
-        .await
-        .map_err(|e| err(StatusCode::BAD_GATEWAY, e))?;
-    let verified_tx = validate_chain_confirmation(Some(tx_hash_raw), receipt_status.as_deref())
-        .map_err(|e| err(StatusCode::CONFLICT, e))?;
+    let verified_tx = crate::sweeper::verify_sweep_tx_on_chain(
+        &http,
+        &rpc_cfg.rpc_url,
+        batch.chain_id as u64,
+        expected_factory,
+        expected_calldata,
+        stored_tx,
+        rpc_cfg.confirmations,
+    )
+    .await
+    .map_err(|e| err(StatusCode::CONFLICT, e))?;
 
     let ok = state
         .db
@@ -918,7 +952,7 @@ async fn mark_sweep_confirmed(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if !ok {
-        return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state"));
+        return Err(err(StatusCode::CONFLICT, "batch not found or invalid state"));
     }
     Ok(Json(json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true })))
 }

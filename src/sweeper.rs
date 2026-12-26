@@ -132,24 +132,195 @@ pub fn validate_chain_confirmation(tx_hash: Option<&str>, receipt_status_hex: Op
     }
 }
 
-/// Queries an EVM JSON-RPC node for `eth_getTransactionReceipt` and verifies `status`.
-pub async fn fetch_receipt_status(http: &reqwest::Client, rpc_url: &str, tx_hash: &str) -> Result<Option<String>, String> {
+pub const BATCH_SWEEP_COMPLETED_TOPIC: &str =
+    "0xe9fc6e4660911c2a56deab460c886890db086d7396941a7cf9c01d218c8d82d4";
+
+async fn sweeper_rpc_call(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     let resp = http
         .post(rpc_url)
-        .json(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "eth_getTransactionReceipt",
-            "params": [tx_hash]
-        }))
+        .json(&serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
         .send()
         .await
-        .map_err(|e| format!("receipt RPC error: {e}"))?;
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("receipt JSON error: {e}"))?;
+        .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
+    let val: serde_json::Value = resp.json().await.map_err(|e| format!("RPC JSON error ({method}): {e}"))?;
     if let Some(err) = val.get("error") {
-        return Err(format!("receipt RPC error: {err}"));
+        return Err(format!("RPC error ({method}): {err}"));
     }
-    Ok(val.get("result").and_then(|r| r.get("status")).and_then(|s| s.as_str()).map(ToString::to_string))
+    Ok(val.get("result").cloned().unwrap_or(serde_json::Value::Null))
+}
+
+/// Pure validator verifying a sweep transaction & receipt exactly match the batch's submitted terms.
+#[allow(clippy::too_many_arguments)]
+pub fn validate_sweep_tx_match(
+    expected_tx_hash: &str,
+    expected_chain_id: u64,
+    got_chain_id: u64,
+    expected_factory: &str,
+    expected_calldata: &str,
+    latest_block: u64,
+    required_confirmations: u64,
+    tx_obj: &serde_json::Value,
+    receipt_obj: &serde_json::Value,
+) -> Result<String, String> {
+    if got_chain_id != expected_chain_id {
+        return Err(format!("RPC chainId mismatch: expected {expected_chain_id}, got {got_chain_id}"));
+    }
+    let clean_tx = expected_tx_hash.trim().to_lowercase();
+    parse_bytes32(&clean_tx)?;
+
+    if tx_obj.is_null() {
+        return Err("on-chain transaction not found".to_string());
+    }
+    if receipt_obj.is_null() {
+        return Err("on-chain receipt missing or unconfirmed".to_string());
+    }
+
+    // The RPC answers must be about the exact stored tx, not some other
+    // successful sweep: bind both hash fields (a buggy/malicious RPC
+    // returning a different tx/receipt must not confirm this batch).
+    let tx_hash_field = tx_obj.get("hash").and_then(|v| v.as_str()).unwrap_or("");
+    let rc_hash_field = receipt_obj
+        .get("transactionHash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if !tx_hash_field.eq_ignore_ascii_case(&clean_tx)
+        || !rc_hash_field.eq_ignore_ascii_case(&clean_tx)
+    {
+        return Err("tx/receipt hash does not match batch's submitted txHash".to_string());
+    }
+    // sweepMany is non-payable; a value-bearing tx is not our submission.
+    if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str()) {
+        if crate::watcher::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
+            return Err("sweep tx carries native value; refusing to confirm".to_string());
+        }
+    }
+
+    let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
+    validate_chain_confirmation(Some(&clean_tx), status_hex)?;
+
+    let tx_to = tx_obj.get("to").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let rc_to = receipt_obj.get("to").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let exp_fac = expected_factory.trim().to_lowercase();
+    if tx_to != exp_fac || rc_to != exp_fac {
+        return Err(format!("tx target factory mismatch: expected {exp_fac}, got tx.to={tx_to} receipt.to={rc_to}"));
+    }
+
+    let tx_input = tx_obj.get("input").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let exp_data = expected_calldata.trim().to_lowercase();
+    if exp_data.is_empty() || tx_input != exp_data {
+        return Err("tx calldata does not match batch sweepMany() calldata".to_string());
+    }
+
+    let blk_hex = receipt_obj
+        .get("blockNumber")
+        .and_then(|v| v.as_str())
+        .ok_or("receipt missing blockNumber")?;
+    let tx_block = crate::watcher::parse_hex_u64(blk_hex)?;
+    let confs = if latest_block >= tx_block { latest_block - tx_block + 1 } else { 0 };
+    if confs < required_confirmations.max(1) {
+        return Err(format!(
+            "insufficient confirmations: got {confs}, required {}",
+            required_confirmations.max(1)
+        ));
+    }
+
+    let logs = receipt_obj.get("logs").and_then(|v| v.as_array()).ok_or("receipt missing logs")?;
+    let batch_event = logs.iter().find(|l| {
+        let addr_ok = l
+            .get("address")
+            .and_then(|v| v.as_str())
+            .map(|a| a.eq_ignore_ascii_case(&exp_fac))
+            .unwrap_or(false);
+        let topic_ok = l
+            .get("topics")
+            .and_then(|v| v.as_array())
+            .and_then(|ts| ts.first())
+            .and_then(|v| v.as_str())
+            .map(|t| t.eq_ignore_ascii_case(BATCH_SWEEP_COMPLETED_TOPIC))
+            .unwrap_or(false);
+        addr_ok && topic_ok
+    });
+    let Some(batch_event) = batch_event else {
+        return Err("receipt missing BatchSweepCompleted event from pinned factory".to_string());
+    };
+    // SweepFactory emits BatchSweepCompleted(totalItems, sweptCount,
+    // emptyCount, skippedCount, failedCount) even when every item was
+    // skipped/failed and the tx still succeeds (status 0x1). Presence of
+    // the event therefore proves nothing: require all items swept.
+    // Batch item count is the second ABI word of the exact calldata
+    // (selector 4 + offset 32 + length 32, then 320 bytes per item).
+    let calldata_bytes = hex::decode(exp_data.strip_prefix("0x").unwrap_or(&exp_data))
+        .map_err(|e| format!("stored calldata is not hex: {e}"))?;
+    if calldata_bytes.len() < 68 || (calldata_bytes.len() - 68) % 320 != 0 {
+        return Err("stored calldata is not a well-formed sweepMany() batch".to_string());
+    }
+    let item_count = u64::from_be_bytes(
+        calldata_bytes[60..68]
+            .try_into()
+            .map_err(|_| "stored calldata missing item count".to_string())?,
+    );
+    if item_count == 0 || item_count as usize != (calldata_bytes.len() - 68) / 320 {
+        return Err("stored calldata item count does not match its length".to_string());
+    }
+    let data_hex = batch_event
+        .get("data")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .strip_prefix("0x")
+        .unwrap_or("");
+    let data = hex::decode(data_hex).map_err(|e| format!("BatchSweepCompleted data not hex: {e}"))?;
+    if data.len() != 160 {
+        return Err("BatchSweepCompleted data must be 5 uint256 counts".to_string());
+    }
+    let count = |i: usize| -> u64 {
+        // Counts are small; any non-zero high byte means a bogus log.
+        if data[i * 32..i * 32 + 24].iter().any(|b| *b != 0) {
+            return u64::MAX;
+        }
+        u64::from_be_bytes(data[i * 32 + 24..(i + 1) * 32].try_into().unwrap_or([0xff; 8]))
+    };
+    let (total, swept, empty, skipped, failed) = (count(0), count(1), count(2), count(3), count(4));
+    if total != item_count || swept != total || empty != 0 || skipped != 0 || failed != 0 {
+        return Err(format!(
+            "BatchSweepCompleted counts total={total} swept={swept} empty={empty} skipped={skipped} failed={failed} do not prove all {item_count} items swept"
+        ));
+    }
+
+    Ok(clean_tx)
+}
+
+/// Fetches chainId, blockNumber, tx, and receipt from RPC and verifies exact sweep batch match.
+pub async fn verify_sweep_tx_on_chain(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    expected_chain_id: u64,
+    expected_factory: &str,
+    expected_calldata: &str,
+    expected_tx_hash: &str,
+    required_confirmations: u64,
+) -> Result<String, String> {
+    let cid_val = sweeper_rpc_call(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
+    let got_chain = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
+    let blk_val = sweeper_rpc_call(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
+    let latest_block = crate::watcher::parse_hex_u64(blk_val.as_str().unwrap_or("0x0"))?;
+    let tx_obj = sweeper_rpc_call(http, rpc_url, "eth_getTransactionByHash", serde_json::json!([expected_tx_hash])).await?;
+    let receipt_obj = sweeper_rpc_call(http, rpc_url, "eth_getTransactionReceipt", serde_json::json!([expected_tx_hash])).await?;
+    validate_sweep_tx_match(
+        expected_tx_hash,
+        expected_chain_id,
+        got_chain,
+        expected_factory,
+        expected_calldata,
+        latest_block,
+        required_confirmations,
+        &tx_obj,
+        &receipt_obj,
+    )
 }
 
 /// Submits unsigned `sweepMany()` calldata to an external gas-only relayer service (`RELAYER_URL`).
@@ -440,5 +611,121 @@ mod tests {
         guard.queue(b2, vec![p1]).unwrap();
         guard.mark_submitted(b2).unwrap();
         assert_eq!(guard.confirm(b2, Some(&tx_ok), Some("0x1")).unwrap(), tx_ok);
+    }
+
+    #[tokio::test]
+    async fn test_p0_1_confirm_verifies_exact_submitted_tx() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let factory = "0x1000000000000000000000000000000000000001";
+        let wrong_factory = "0x2000000000000000000000000000000000000002";
+        // Well-formed 1-item sweepMany calldata: selector + offset + len=1 + 320-byte item.
+        let calldata_owned = format!(
+            "0xde7b4662{:064x}{:064x}{}",
+            32u64,
+            1u64,
+            "00".repeat(320)
+        );
+        let calldata = calldata_owned.as_str();
+        let tx = format!("0x{}", "aa".repeat(32));
+        // Topic must be keccak256 of the exact factory event signature.
+        assert_eq!(
+            BATCH_SWEEP_COMPLETED_TOPIC,
+            format!(
+                "0x{}",
+                hex::encode(keccak256(
+                    b"BatchSweepCompleted(uint256,uint256,uint256,uint256,uint256)"
+                ))
+            )
+        );
+        let counts = |total: u64, swept: u64, empty: u64, skipped: u64, failed: u64| {
+            format!("0x{total:064x}{swept:064x}{empty:064x}{skipped:064x}{failed:064x}")
+        };
+        let good_tx = serde_json::json!({ "hash": tx, "to": factory, "input": calldata, "value": "0x0" });
+        let good_rc = serde_json::json!({
+            "status": "0x1",
+            "to": factory,
+            "transactionHash": tx,
+            "blockNumber": "0x64",
+            "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 1, 0, 0, 0) }]
+        });
+        // Factory emits BatchSweepCompleted even when items fail/skip:
+        // a status-0x1 tx with swept=0 must NOT confirm the batch.
+        let failed_items_rc = serde_json::json!({
+            "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64",
+            "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 0, 0, 0, 1) }]
+        });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &failed_items_rc).is_err());
+        let skipped_items_rc = serde_json::json!({
+            "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64",
+            "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 0, 1, 0, 0) }]
+        });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &skipped_items_rc).is_err());
+        // RPC returning a different tx/receipt must not confirm this batch.
+        let other_tx = serde_json::json!({ "hash": format!("0x{}", "bb".repeat(32)), "to": factory, "input": calldata });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &other_tx, &good_rc).is_err());
+        let other_rc = serde_json::json!({
+            "status": "0x1", "to": factory, "transactionHash": format!("0x{}", "bb".repeat(32)), "blockNumber": "0x64",
+            "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 1, 0, 0, 0) }]
+        });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &other_rc).is_err());
+
+        // Negative cases on exact production validator
+        assert!(validate_sweep_tx_match(&tx, 84532, 1, factory, calldata, 105, 2, &good_tx, &good_rc).is_err());
+        let bad_to_tx = serde_json::json!({ "hash": tx, "to": wrong_factory, "input": calldata });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &bad_to_tx, &good_rc).is_err());
+        let bad_data_tx = serde_json::json!({ "hash": tx, "to": factory, "input": "0xdeadbeef" });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &bad_data_tx, &good_rc).is_err());
+        let no_log_rc = serde_json::json!({ "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &no_log_rc).is_err());
+        // Insufficient confirmations: latest=100, tx_block=100 -> 1 conf < required 2
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 100, 2, &good_tx, &good_rc).is_err());
+        // Reverted receipt
+        let rev_rc = serde_json::json!({ "status": "0x0", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] });
+        assert!(validate_sweep_tx_match(&tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &rev_rc).is_err());
+
+        // Full async RPC path over local TCP mock JSON-RPC server
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let gtx = good_tx.clone();
+        let grc = good_rc.clone();
+        tokio::spawn(async move {
+            for _ in 0..4 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req_str = String::from_utf8_lossy(&buf[..n]);
+                let result = if req_str.contains("eth_chainId") {
+                    serde_json::json!("0x14a34") // 84532
+                } else if req_str.contains("eth_blockNumber") {
+                    serde_json::json!("0x69") // 105 -> 6 confs
+                } else if req_str.contains("eth_getTransactionByHash") {
+                    gtx.clone()
+                } else {
+                    grc.clone()
+                };
+                let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": result }).to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let http = reqwest::Client::new();
+        let got = verify_sweep_tx_on_chain(
+            &http,
+            &format!("http://{addr}"),
+            84532,
+            factory,
+            calldata,
+            &tx,
+            2,
+        )
+        .await
+        .unwrap();
+        assert_eq!(got, tx);
     }
 }
