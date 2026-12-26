@@ -50,10 +50,11 @@ mod sweep;
 use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 
 use session::{
-    auth_response, check_rate_limit, check_totp_rate_limit, err, extract_cookie, issue_auth_pair,
-    logout, refresh_session, require_auth, resolve_chain_token, resolve_secret_ref,
-    resolve_totp_secret,
+    auth_response, check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
+    delete_totp_secret_best_effort, err, extract_cookie, issue_auth_pair, logout, refresh_session,
+    require_auth, resolve_chain_token, resolve_secret_ref, resolve_totp_secret,
 };
+pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
 #[derive(Embed)]
 #[folder = "web/"]
@@ -73,6 +74,7 @@ pub struct NodeState {
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
+    pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -325,7 +327,7 @@ async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    check_rate_limit(
+    check_sensitive_auth_rate_limit(
         &state,
         &format!("auth:login:{}", body.email.trim().to_lowercase()),
     )?;
@@ -387,7 +389,7 @@ async fn totp_setup(
     headers: HeaderMap,
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "setup")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db
@@ -444,9 +446,7 @@ async fn totp_setup(
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         if let Some(old_pending) = user.totp_pending_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_pending) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_totp_secret_best_effort(&state, old_pending);
         }
         return Ok(Json(json!({
             "base32Secret": base32, "otpauthUri": otpauth,
@@ -477,7 +477,7 @@ async fn totp_verify(
     headers: HeaderMap,
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "verify")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db
@@ -515,9 +515,7 @@ async fn totp_verify(
             ));
         }
         if let Some(old_ref) = user.totp_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_ref) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_totp_secret_best_effort(&state, old_ref);
         }
         state
             .db
@@ -581,7 +579,7 @@ async fn totp_disable(
     headers: HeaderMap,
     Json(body): Json<TotpDisableReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    check_totp_rate_limit(&state, &headers)?;
+    check_totp_rate_limit(&state, &headers, "disable")?;
     let claims = require_auth(&state, &headers).await?;
     let user = state
         .db
@@ -625,8 +623,9 @@ async fn totp_disable(
         .save_totp_secret_ref(claims.user_id, None, false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Ok(parsed) = SecretRef::parse(&reference) {
-        let _ = state.secrets.delete(&parsed);
+    delete_totp_secret_best_effort(&state, &reference);
+    if let Some(pending_ref) = user.totp_pending_secret_ref.as_deref() {
+        delete_totp_secret_best_effort(&state, pending_ref);
     }
     state
         .db

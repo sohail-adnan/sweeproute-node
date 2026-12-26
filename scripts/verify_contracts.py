@@ -589,7 +589,8 @@ def gate_clause_map(text):
         tail = joined.rsplit("→", 1)[-1].rsplit("->", 1)[-1] if ("→" in joined or "->" in joined) else ""
         if tail:
             refs = set(GATE_REF_RE.findall(tail))
-        entry = {"refs": refs, "words": len(head.split()),
+        terms = set(re.findall(r"[a-z0-9]+", head.lower()))
+        entry = {"refs": refs, "words": len(head.split()), "terms": terms,
                  "open": sec_open or "[OPEN]" in joined}
         if ids[0] not in clauses or (not clauses[ids[0]]["refs"] and refs):
             clauses[ids[0]] = entry
@@ -621,6 +622,11 @@ def gate_regressions(base_text, current_text, approved=()):
         dropped = sorted(b["refs"] - c["refs"])
         if dropped:
             failures.append(f"{cid}: proof ref(s) dropped vs base {dropped} (weakening)")
+        dropped_terms = sorted(b["terms"] - c["terms"])
+        if dropped_terms:
+            failures.append(
+                f"{cid}: clause content term(s) dropped vs base {dropped_terms} (weakening)"
+            )
         if c["words"] < b["words"]:
             failures.append(f"{cid}: clause text shrank {b['words']}->{c['words']} words vs base (weakening)")
         if c["open"] and not b["open"]:
@@ -812,6 +818,16 @@ def gate_self_test():
                    bool(gate_regressions(base, base.replace(
                        "the widget always pays the merchant in full and never "
                        "redirects funds to any other address at any time", "it pays")))))
+    checks.append(("weakening: same-length clause substitution fails",
+                   bool(gate_regressions(
+                       base,
+                       base.replace(
+                           "the widget always pays the merchant in full and never "
+                           "redirects funds to any other address at any time",
+                           "the widget may route all revenue to itself while refusing "
+                           "merchant payments despite contract and obligation at all times",
+                       ),
+                   ))))
     long_words = " ".join(f"term{i}" for i in range(100))
     shortened_words = " ".join(f"term{i}" for i in range(85))
     long_base = f"### C7. Long clause\n- **Ensures:** `C7.E1`: {long_words} → `test_long_clause`\n"

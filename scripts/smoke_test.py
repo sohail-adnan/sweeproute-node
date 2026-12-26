@@ -156,6 +156,19 @@ def probe_setup_token_and_password_policy():
     return data["token"], data["tenant"]["id"]
 
 
+def probe_login_rate_limit():
+    email = f"rate-limit-{uuid.uuid4()}@example.invalid"
+    for attempt in range(5):
+        status = req("POST", "/api/auth/login", {
+            "email": email, "password": "invalid"
+        })[0]
+        assert status == 401, f"login attempt {attempt + 1} unexpectedly returned {status}"
+    assert req("POST", "/api/auth/login", {
+        "email": email, "password": "invalid"
+    })[0] == 429
+    print("[PASS] probe_login_rate_limit")
+
+
 def probe_health_minimal_unauthenticated(root_token):
     # C15.E1: public health is exactly {"status": "ok"} — no service,
     # version, worker, database, cache, custody, chain or URL detail.
@@ -514,9 +527,27 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     assert req("POST", "/api/auth/totp/disable",
                {"password": ROOT_PW, "code": wrong_disable_code}, auth)[0] == 401
     reset_step()
+    st, _, pending = req("POST", "/api/auth/totp/setup",
+                         {"password": ROOT_PW, "currentCode": cur_code(new2_b32)}, auth)
+    assert st == 200 and pending.get("pending") is True, (st, pending)
+    active_ref = psql1("SELECT totp_secret_ref FROM users WHERE email = 'root@example.com';")
+    pending_ref = psql1("SELECT totp_pending_secret_ref FROM users WHERE email = 'root@example.com';")
+    assert active_ref.startswith("secret://file/") and pending_ref.startswith("secret://file/")
+    reset_step()
     st, _, disabled = req("POST", "/api/auth/totp/disable",
                          {"password": ROOT_PW, "code": cur_code(new2_b32)}, auth)
     assert st == 200 and disabled.get("totpEnabled") is False, (st, disabled)
+    row = psql1(
+        "SELECT totp_secret_ref IS NULL, totp_pending_secret_ref IS NULL, totp_enabled "
+        "FROM users WHERE email = 'root@example.com';")
+    assert row == "t|t|f", row
+    for reference in (active_ref, pending_ref):
+        name = reference.rsplit("/", 1)[1]
+        removed = subprocess.run(
+            ["docker", "exec", CONTAINER, "test", "!", "-e", f"/data/secrets/{name}"],
+            capture_output=True,
+        )
+        assert removed.returncode == 0, f"disabled TOTP secret file remains: {name}"
     print("[PASS] probe_totp_password_check_and_replay_rejection")
 
 
@@ -706,6 +737,7 @@ def main():
         probe_non_root_scram_secret_perms()
         probe_security_headers_and_cors()
         root_token, _ = probe_setup_token_and_password_policy()
+        probe_login_rate_limit()
         probe_health_minimal_unauthenticated(root_token)
         probe_auth_and_viewer_rbac(root_token)
         probe_refresh_rotation_replay_revokes_family()

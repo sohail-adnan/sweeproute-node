@@ -12,6 +12,7 @@ use crate::auth::{issue_session_token, SessionClaims};
 
 fn test_state(
     rate_limiter: RateLimiter,
+    sensitive_auth_rate_limiter: RateLimiter,
     session_secret: Vec<u8>,
 ) -> (Arc<NodeState>, std::path::PathBuf) {
     let secrets_dir = std::env::temp_dir().join(format!("sweeproute-api-test-{}", Uuid::new_v4()));
@@ -31,6 +32,7 @@ fn test_state(
         allow_dev_defaults: true,
         cloud: CloudFailoverClient::from_csv(""),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
+        sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
     };
     (Arc::new(state), secrets_dir)
 }
@@ -50,7 +52,11 @@ async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinH
 
 #[tokio::test]
 async fn unproven_invoice_chain_returns_503_before_database_access() {
-    let (mut state, secrets_dir) = test_state(RateLimiter::new(60, 60), vec![0; 32]);
+    let (mut state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        vec![0; 32],
+    );
     let state = Arc::get_mut(&mut state).expect("unique test state");
     state.allow_dev_defaults = false;
     state.factories.insert(
@@ -119,8 +125,6 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     let api_key = "sr_live_http_rate_limit_test";
     let keys = [
         "auth:setup".to_string(),
-        "auth:login:admin@example.com".to_string(),
-        format!("auth:totp:{user_id}"),
         format!("apikey:{}", &sha256_hex(api_key)[..12]),
     ];
     let now = SystemTime::now()
@@ -131,7 +135,19 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     for key in keys {
         assert!(limiter.allow(&key, now));
     }
-    let (state, secrets_dir) = test_state(limiter, session_secret);
+    let mut sensitive_auth_limiter =
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS);
+    for key in [
+        "auth:login:admin@example.com".to_string(),
+        format!("auth:totp:setup:{user_id}"),
+        format!("auth:totp:verify:{user_id}"),
+        format!("auth:totp:disable:{user_id}"),
+    ] {
+        for _ in 0..SENSITIVE_AUTH_MAX_ATTEMPTS {
+            assert!(sensitive_auth_limiter.allow(&key, now));
+        }
+    }
+    let (state, secrets_dir) = test_state(limiter, sensitive_auth_limiter, session_secret);
     let (base, server) = start_test_server(state).await;
     let client = reqwest::Client::new();
     let requests = [
@@ -167,10 +183,56 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
+#[test]
+fn c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute() {
+    assert_eq!(SENSITIVE_AUTH_MAX_ATTEMPTS, 5);
+    assert_eq!(SENSITIVE_AUTH_WINDOW_SECS, 60);
+    let mut limiter = RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS);
+    let now = 1_000;
+    for _ in 0..SENSITIVE_AUTH_MAX_ATTEMPTS {
+        assert!(limiter.allow("auth:login:user@example.com", now));
+        assert!(limiter.allow("auth:totp:user-1", now));
+    }
+    assert!(!limiter.allow("auth:login:user@example.com", now));
+    assert!(!limiter.allow("auth:totp:user-1", now));
+    assert!(limiter.allow("auth:login:other@example.com", now));
+    assert!(limiter.allow("auth:totp:user-2", now));
+    assert!(limiter.allow(
+        "auth:login:user@example.com",
+        now + SENSITIVE_AUTH_WINDOW_SECS,
+    ));
+}
+
+#[tokio::test]
+async fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        b"test-session-secret-with-at-least-32-bytes".to_vec(),
+    );
+    let (reference, _) = state
+        .secrets
+        .put(
+            "pending-totp-test",
+            &secrecy::SecretString::from("pending-secret"),
+        )
+        .expect("store pending TOTP secret");
+    assert!(state.secrets.get(&reference).is_ok());
+
+    delete_totp_secret_best_effort(&state, reference.as_str());
+
+    assert!(state.secrets.get(&reference).is_err());
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
 #[tokio::test]
 async fn c20_session_signature_is_checked_on_the_http_auth_path() {
     let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
-    let (state, secrets_dir) = test_state(RateLimiter::new(60, 60), session_secret.clone());
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        session_secret.clone(),
+    );
     let (base, server) = start_test_server(state).await;
     let claims = SessionClaims {
         user_id: Uuid::new_v4(),

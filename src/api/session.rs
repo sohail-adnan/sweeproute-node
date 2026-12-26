@@ -30,27 +30,42 @@ pub(super) fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Js
     (status, Json(json!({ "error": msg.into() })))
 }
 
-pub(super) fn check_rate_limit(
-    state: &NodeState,
+pub const SENSITIVE_AUTH_MAX_ATTEMPTS: u32 = 5;
+pub const SENSITIVE_AUTH_WINDOW_SECS: u64 = 60;
+
+fn check_rate_limit_with(
+    limiter: &Arc<std::sync::Mutex<sweeproute_core::ratelimit::RateLimiter>>,
     key: &str,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let ok = state
-        .rate_limiter
-        .lock()
-        .is_ok_and(|mut rl| rl.allow(key, now));
+    let ok = limiter.lock().is_ok_and(|mut rl| rl.allow(key, now));
     if !ok {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
     }
     Ok(())
 }
 
+pub(super) fn check_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.rate_limiter, key)
+}
+
+pub(super) fn check_sensitive_auth_rate_limit(
+    state: &NodeState,
+    key: &str,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    check_rate_limit_with(&state.sensitive_auth_rate_limiter, key)
+}
+
 pub(super) fn check_totp_rate_limit(
     state: &NodeState,
     headers: &HeaderMap,
+    action: &str,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let raw = headers
         .get("authorization")
@@ -65,7 +80,7 @@ pub(super) fn check_totp_rate_limit(
         })?;
     let claims = verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    check_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
+    check_sensitive_auth_rate_limit(state, &format!("auth:totp:{action}:{}", claims.user_id))
 }
 
 /// Access tokens are short-lived; the rotating refresh token (issue #30)
@@ -359,4 +374,17 @@ pub(super) fn resolve_chain_token(
         StatusCode::BAD_REQUEST,
         format!("chainId {chain_id} has no allowlisted v1 token configured"),
     ))
+}
+
+pub(super) fn delete_totp_secret_best_effort(state: &NodeState, raw: &str) {
+    match SecretRef::parse(raw) {
+        Ok(reference) => {
+            if let Err(error) = state.secrets.delete(&reference) {
+                tracing::warn!(error = %error, "failed to delete superseded TOTP secret");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup")
+        }
+    }
 }
