@@ -1,4 +1,4 @@
-//! Module registry for the operator node (CONTRACTS.md C27).
+//! Module registry for the operator node (CONTRACTS.md C28).
 //!
 //! One registry is the single place that names every optional module,
 //! the routes it mounts, the worker it spawns and the migrations it owns.
@@ -273,7 +273,7 @@ mod tests {
     use super::{Module, ModuleSet};
 
     #[test]
-    fn c27_runtime_disable_never_enables_absent() {
+    fn c28_runtime_disable_never_enables_absent() {
         // A binary compiled without escrow and dashboard.
         let mut compiled = ModuleSet::all_compiled();
         compiled.enabled[Module::Escrow.index()] = false;
@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn c27_all_and_minimal_module_sets() {
+    fn c28_all_and_minimal_module_sets() {
         let all = ModuleSet::resolve("", "").expect("all compiled");
         for module in Module::ALL {
             assert_eq!(
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn c27_disabled_module_has_no_routes_or_worker() {
+    fn c28_disabled_module_has_no_routes_or_worker() {
         for module in Module::ALL {
             let set = ModuleSet::resolve(module.name(), "").expect("disable one");
             assert!(!set.is_enabled(module), "{}", module.name());
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn c27_cloud_outage_keeps_local_modules() {
+    fn c28_cloud_outage_keeps_local_modules() {
         // Cloud gone: config-sync off, every local money-path module on.
         let set = ModuleSet::resolve("config-sync", "").expect("cloud outage set");
         assert!(!set.is_enabled(Module::ConfigSync));

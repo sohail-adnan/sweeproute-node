@@ -3,7 +3,9 @@
 //! signs a claim. The browser wallet of the OLD beneficiary signs
 //! `claimEscrow(to)` and pays gas.
 
-use serde_json::{json, Value};
+use serde_json::json;
+
+use crate::rpc;
 
 use sweeproute_core::evm::{format_eip55, keccak256, Address};
 
@@ -25,32 +27,19 @@ pub fn encode_pending_escrow_calldata(beneficiary: &Address) -> String {
     encode_address_call("pendingEscrow(address)", beneficiary)
 }
 
-/// Verify the configured RPC endpoint is serving the expected chain.
+/// Verify a configured RPC endpoint is serving the expected chain.
+/// Outage-only failover applies, and a wrong-chain answer is terminal
+/// instead of being shopped to another endpoint (C27.E2).
 pub async fn verify_rpc_chain_id(
     http: &reqwest::Client,
-    rpc_url: &str,
+    rpc_urls: &[String],
     expected_chain_id: u64,
 ) -> Result<(), String> {
-    let body = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []
-    });
-    let resp: Value = http
-        .post(rpc_url)
-        .json(&body)
-        .send()
+    let result = rpc::call(http, rpc_urls, None, "eth_chainId", json!([]))
         .await
-        .map_err(|e| format!("rpc chain id request failed: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("rpc chain id HTTP status error: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("rpc chain id response parse failed: {e}"))?;
-    if let Some(err) = resp.get("error") {
-        return Err(format!("rpc eth_chainId error: {err}"));
-    }
-    let chain_id = resp
-        .get("result")
-        .and_then(Value::as_str)
+        .map_err(|e| e.to_string())?;
+    let chain_id = result
+        .as_str()
         .ok_or_else(|| "rpc eth_chainId missing result".to_string())
         .and_then(crate::watcher::parse_hex_u64)?;
     if chain_id != expected_chain_id {
@@ -96,37 +85,30 @@ pub fn decode_uint256_decimal(hex_str: &str) -> Result<String, String> {
     Ok(digits.iter().rev().map(|d| char::from(b'0' + d)).collect())
 }
 
-/// Read `pendingEscrow[beneficiary]` from `factory` via JSON-RPC eth_call.
+/// Read `pendingEscrow[beneficiary]` from `factory` via JSON-RPC
+/// `eth_call`. A failover endpoint must prove the expected chain before
+/// it serves the call, so escrow is never read from the wrong chain.
 pub async fn fetch_pending_escrow(
     http: &reqwest::Client,
-    rpc_url: &str,
+    rpc_urls: &[String],
+    expected_chain_id: u64,
     factory: &Address,
     beneficiary: &Address,
 ) -> Result<String, String> {
-    let body = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "eth_call",
-        "params": [{
+    let result = rpc::call(
+        http,
+        rpc_urls,
+        Some(expected_chain_id),
+        "eth_call",
+        json!([{
             "to": format_eip55(factory),
             "data": encode_pending_escrow_calldata(beneficiary),
-        }, "latest"]
-    });
-    let resp: Value = http
-        .post(rpc_url)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("rpc request failed: {e}"))?
-        .error_for_status()
-        .map_err(|e| format!("rpc HTTP status error: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("rpc response parse failed: {e}"))?;
-    if let Some(err) = resp.get("error") {
-        return Err(format!("rpc eth_call error: {err}"));
-    }
-    let result = resp
-        .get("result")
-        .and_then(Value::as_str)
+        }, "latest"]),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let result = result
+        .as_str()
         .ok_or_else(|| "rpc eth_call missing result".to_string())?;
     decode_uint256_decimal(result)
 }
@@ -174,15 +156,23 @@ mod tests {
         });
         let http = reqwest::Client::new();
         let url = format!("http://{addr}");
-        assert!(verify_rpc_chain_id(&http, &url, 84532)
-            .await
-            .unwrap_err()
-            .contains("eth_chainId mismatch"));
-        assert!(verify_rpc_chain_id(&http, &url, 84532).await.is_ok());
-        assert!(verify_rpc_chain_id(&http, &url, 84532)
-            .await
-            .unwrap_err()
-            .contains("HTTP status error"));
+        assert!(
+            verify_rpc_chain_id(&http, std::slice::from_ref(&url), 84532)
+                .await
+                .unwrap_err()
+                .contains("eth_chainId mismatch")
+        );
+        assert!(
+            verify_rpc_chain_id(&http, std::slice::from_ref(&url), 84532)
+                .await
+                .is_ok()
+        );
+        assert!(
+            verify_rpc_chain_id(&http, std::slice::from_ref(&url), 84532)
+                .await
+                .unwrap_err()
+                .contains("RPC HTTP error (eth_chainId): 503")
+        );
         server.await.unwrap();
     }
 

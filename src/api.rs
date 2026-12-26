@@ -82,7 +82,7 @@ pub struct NodeState {
     pub factories: HashMap<u64, Address>,
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
-    pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
+    pub chain_integrity: crate::integrity::ChainIntegrityMap,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub modules: sweeproute_modules::ModuleSet,
@@ -105,7 +105,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
 
     // Core routes always mount: health, authentication and projects.
     // Every optional module mounts its routes only while it is enabled
-    // (CONTRACTS.md C27); a disabled module answers 404, never a stub.
+    // (CONTRACTS.md C28); a disabled module answers 404, never a stub.
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/api/auth/setup-status", get(setup_status))
@@ -1001,8 +1001,11 @@ async fn create_payment_inner(
         )
     })?;
     if !state.allow_dev_defaults {
-        crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
-            .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
+        crate::integrity::is_chain_proven(
+            &crate::integrity::read_chain_integrity(&state.chain_integrity),
+            chain_id,
+        )
+        .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     }
     let tenant = state
         .db
@@ -1196,14 +1199,16 @@ async fn watcher_status(
             .await
             .unwrap_or((0, None));
         let rpc_cfg = state.chain_rpcs.get(&chain_id);
-        let integrity = state.chain_integrity.get(&chain_id);
+        let integrity = crate::integrity::read_chain_integrity(&state.chain_integrity)
+            .get(&chain_id)
+            .cloned();
         chains.push(crate::watcher::WatcherChainStatus {
             chain_id,
             rpc_configured: rpc_cfg.is_some(),
             confirmations_required: rpc_cfg.map_or(0, |c| c.confirmations),
             last_processed_block: last_block,
             last_error,
-            integrity_verified: integrity.is_some_and(|i| i.verified),
+            integrity_verified: integrity.as_ref().is_some_and(|i| i.verified),
             integrity_error: integrity.and_then(|i| i.error.clone()),
         });
     }

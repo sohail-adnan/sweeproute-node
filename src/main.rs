@@ -8,6 +8,7 @@ mod health;
 mod integrity;
 #[cfg(feature = "invoice")]
 mod qr;
+mod rpc;
 mod secrets;
 mod sweeper;
 mod watcher;
@@ -20,10 +21,9 @@ use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
 use integrity::{
-    dev_mode_integrity_status, load_init_code_hash_strict, verify_chain_factory_on_rpc,
-    ChainIntegrityStatus,
+    dev_mode_integrity_status, expected_token_decimals, load_init_code_hash_strict,
+    run_chain_proof_refresh_loop, verify_chain_factory_on_rpc, ChainIntegrityStatus,
 };
-use sweeproute_core::constants::{BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT};
 use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -120,18 +120,12 @@ async fn main() {
             chain_integrity.insert(chain_id, dev_mode_integrity_status(chain_id));
             continue;
         }
-        let (exp_tok, exp_dec): (Option<&str>, Option<u8>) = match chain_id {
-            8453 => (Some(BASE_MAINNET_USDC), Some(6)),
-            84532 => (Some(BASE_SEPOLIA_USDC), Some(6)),
-            56 => (Some(BSC_MAINNET_USDT), Some(18)),
-            97 => (bsc_testnet_usdt.as_deref(), Some(18)),
-            _ => (None, None),
-        };
+        let (exp_tok, exp_dec) = expected_token_decimals(chain_id, bsc_testnet_usdt.as_deref());
         if let Some(rpc_cfg) = chain_rpcs.get(&chain_id) {
             let fac_hex = format_eip55(factory);
             match verify_chain_factory_on_rpc(
                 &preflight_http,
-                &rpc_cfg.rpc_url,
+                &rpc_cfg.rpc_urls,
                 chain_id,
                 &fac_hex,
                 &init_code_hash,
@@ -158,7 +152,7 @@ async fn main() {
                         ChainIntegrityStatus {
                             chain_id,
                             verified: false,
-                            error: Some(e),
+                            error: Some(e.to_string()),
                         },
                     );
                 }
@@ -175,7 +169,15 @@ async fn main() {
         }
     }
 
-    // C27: runtime configuration may disable a compiled module and may
+    let chain_integrity: integrity::ChainIntegrityMap =
+        Arc::new(std::sync::RwLock::new(chain_integrity));
+    let proof_refresh_secs: u64 = env::var("CHAIN_PROOF_REFRESH_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300)
+        .clamp(30, 3600);
+
+    // C28: runtime configuration may disable a compiled module and may
     // never enable an absent one; a bad module name fails closed here.
     let modules = sweeproute_modules::ModuleSet::resolve(
         &env_non_empty("SWEEPROUTE_DISABLED_MODULES").unwrap_or_default(),
@@ -189,7 +191,7 @@ async fn main() {
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // A disabled module spawns no worker (C27). The local watcher,
+    // A disabled module spawns no worker (C28). The local watcher,
     // sweeper and webhook workers do not depend on the cloud control
     // plane, so a cloud outage never stops settlement work.
     let mut worker_handles = Vec::new();
@@ -212,6 +214,21 @@ async fn main() {
         worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(
             db.clone(),
             secret_provider.clone(),
+            shutdown_rx.clone(),
+        )));
+    }
+    // Chain proof refresh (C27.E4): a transient RPC outage at startup
+    // must not block invoices until a manual restart. Dev mode never
+    // refreshes, because dev integrity must never report as proven.
+    if !allow_dev {
+        worker_handles.push(tokio::spawn(run_chain_proof_refresh_loop(
+            preflight_http.clone(),
+            Arc::clone(&chain_integrity),
+            factories.clone(),
+            chain_rpcs.clone(),
+            init_code_hash,
+            bsc_testnet_usdt.clone(),
+            proof_refresh_secs,
             shutdown_rx.clone(),
         )));
     }

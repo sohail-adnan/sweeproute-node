@@ -1,11 +1,11 @@
-//! C27 module-flag proofs at the node boundary. The registry logic
+//! C28 module-flag proofs at the node boundary. The registry logic
 //! itself is unit-tested in `crates/sweeproute-modules`; these tests
 //! prove the same clauses through the public registry the node uses.
 
 use sweeproute_modules::{Module, ModuleSet};
 
 #[test]
-fn c27_all_and_minimal_module_sets() {
+fn c28_all_and_minimal_module_sets() {
     let all = ModuleSet::resolve("", "").expect("all compiled modules");
     for module in Module::ALL {
         assert_eq!(all.is_enabled(module), module.compiled_in());
@@ -21,7 +21,7 @@ fn c27_all_and_minimal_module_sets() {
 }
 
 #[test]
-fn c27_disabled_module_has_no_routes_or_worker() {
+fn c28_disabled_module_has_no_routes_or_worker() {
     for module in Module::ALL {
         let set = ModuleSet::resolve(module.name(), "").expect("disable one module");
         assert!(!set.is_enabled(module));
@@ -35,7 +35,7 @@ fn c27_disabled_module_has_no_routes_or_worker() {
 }
 
 #[test]
-fn c27_runtime_disable_never_enables_absent() {
+fn c28_runtime_disable_never_enables_absent() {
     // Every module named for enabling must be compiled in; in a build
     // without a module this same call is the startup failure. Unknown
     // and contradictory names always fail.
@@ -48,7 +48,7 @@ fn c27_runtime_disable_never_enables_absent() {
 }
 
 #[test]
-fn c27_cloud_outage_keeps_local_modules() {
+fn c28_cloud_outage_keeps_local_modules() {
     let set = ModuleSet::resolve("config-sync", "").expect("cloud outage set");
     assert!(!set.is_enabled(Module::ConfigSync));
     for module in Module::LOCAL_WITHOUT_CLOUD {

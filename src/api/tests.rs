@@ -28,7 +28,7 @@ fn test_state(
         factories: HashMap::new(),
         bsc_testnet_usdt: None,
         chain_rpcs: HashMap::new(),
-        chain_integrity: HashMap::new(),
+        chain_integrity: Arc::new(std::sync::RwLock::new(HashMap::new())),
         allow_dev_defaults: true,
         cloud: CloudFailoverClient::from_csv(""),
         modules: sweeproute_modules::ModuleSet::all_compiled(),
@@ -64,14 +64,18 @@ async fn unproven_invoice_chain_returns_503_before_database_access() {
         84532,
         parse_address("0x1000000000000000000000000000000000000001").expect("factory address"),
     );
-    state.chain_integrity.insert(
-        84532,
-        crate::integrity::ChainIntegrityStatus {
-            chain_id: 84532,
-            verified: false,
-            error: Some("RPC preflight failed".to_string()),
-        },
-    );
+    state
+        .chain_integrity
+        .write()
+        .expect("chain integrity lock")
+        .insert(
+            84532,
+            crate::integrity::ChainIntegrityStatus {
+                chain_id: 84532,
+                verified: false,
+                error: Some("RPC preflight failed".to_string()),
+            },
+        );
     let project = crate::db::ProjectRecord {
         id: Uuid::new_v4(),
         tenant_id: Uuid::new_v4(),
@@ -462,7 +466,7 @@ fn invoice_expiry_defaults_to_thirty_minutes() {
 }
 
 #[tokio::test]
-async fn c27_disabled_modules_answer_404_and_core_stays_mounted() {
+async fn c28_disabled_modules_answer_404_and_core_stays_mounted() {
     let (mut state, secrets_dir) = test_state(
         RateLimiter::new(60, 60),
         RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),

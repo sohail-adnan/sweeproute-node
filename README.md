@@ -9,7 +9,8 @@ cp .env.example .env
 #   - Set SETUP_TOKEN (openssl rand -hex 24)
 #   - Set SESSION_SECRET (openssl rand -hex 32)
 #   - Set at least one real deployed SweepFactory address (BASE_FACTORY, BSC_FACTORY, etc.)
-#   - Set RPC URLs (BASE_RPC_URL, BSC_RPC_URL, etc.) for deposit watching & receipt checks
+#   - Set RPC URLs (BASE_RPC_URL, BSC_RPC_URL, etc.) for deposit watching & receipt checks.
+#     Each may be a comma-separated list of up to four trusted endpoints for outage-only failover.
 #   - Optionally set RELAYER_URL for automated gas-only sweepMany() submission
 docker compose up -d --build
 ```

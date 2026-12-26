@@ -204,7 +204,7 @@ pub(super) async fn mark_sweep_confirmed(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let verified_tx = crate::sweeper::verify_sweep_tx_on_chain(
         &http,
-        &rpc_cfg.rpc_url,
+        &rpc_cfg.rpc_urls,
         batch.chain_id as u64,
         expected_factory,
         expected_calldata,

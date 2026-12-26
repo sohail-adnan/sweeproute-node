@@ -272,7 +272,7 @@ async fn test_p0_1_confirm_verifies_exact_submitted_tx() {
     let http = reqwest::Client::new();
     let got = verify_sweep_tx_on_chain(
         &http,
-        &format!("http://{addr}"),
+        &[format!("http://{addr}")],
         84532,
         factory,
         calldata,

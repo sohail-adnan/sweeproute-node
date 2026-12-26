@@ -1,5 +1,5 @@
 //! Dashboard overview and escrow read handlers (split from `api.rs`
-//! for the C16 line-cap ratchet and the C27 modular rework; behaviour
+//! for the C16 line-cap ratchet and the C28 modular rework; behaviour
 //! unchanged by the move). The overview route mounts only with the
 //! dashboard module and the escrow route only with the escrow module.
 
@@ -91,7 +91,7 @@ pub(super) async fn escrow_rows(
     for chain_id in chains {
         let factory = state.factories[&chain_id];
         let rpc_chain_error = match state.chain_rpcs.get(&chain_id) {
-            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_url, chain_id)
+            Some(cfg) => crate::escrow::verify_rpc_chain_id(&http, &cfg.rpc_urls, chain_id)
                 .await
                 .err(),
             None => None,
@@ -106,7 +106,15 @@ pub(super) async fn escrow_rows(
             let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
                 Some(_) if rpc_chain_error.is_some() => (None, true, rpc_chain_error.clone()),
                 Some(cfg) => {
-                    match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
+                    match fetch_pending_escrow(
+                        &http,
+                        &cfg.rpc_urls,
+                        chain_id,
+                        &factory,
+                        &beneficiary,
+                    )
+                    .await
+                    {
                         Ok(v) => (Some(v), true, None),
                         Err(e) => (None, true, Some(e)),
                     }

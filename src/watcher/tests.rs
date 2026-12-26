@@ -158,7 +158,7 @@ async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
         1,
         "poison chunk error must be captured so cursor cannot advance"
     );
-    assert!(errs[0].contains("poison chunk"));
+    assert!(errs[0].message.contains("poison chunk"));
     assert_eq!(
         ok_chunks.len(),
         1,
@@ -174,7 +174,7 @@ async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
                 .await;
         assert!(ok_chunks.is_empty());
         assert_eq!(errs.len(), 1);
-        assert!(errs[0].contains(expected_error));
+        assert!(errs[0].message.contains(expected_error));
     }
 }
 
@@ -351,7 +351,7 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
     let rpc_url = spawn_mock_rpc(Arc::clone(&state)).await;
     let cfg = ChainRpcConfig {
         chain_id: CHAIN_ID as u64,
-        rpc_url,
+        rpc_urls: vec![rpc_url],
         confirmations: 2,
         max_block_span: 1000,
     };

@@ -1,5 +1,5 @@
 //! Sweep batch lifecycle (split from `db.rs` for the C16 line-cap
-//! ratchet and the C27 modular rework; behaviour unchanged by the move).
+//! ratchet and the C28 modular rework; behaviour unchanged by the move).
 
 use sqlx::Row;
 use uuid::Uuid;
