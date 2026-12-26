@@ -140,31 +140,28 @@ confirmation is a defect, not the design.
 - **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
   retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `test_failed_sweep_requeues_safely`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 
-### C9. Deposit address binds project; reorg safety
-Core-consumption re-audit (PR #130): `C9.I1` closed — core `derive_invoice_order_id` binds fixed 16-byte tenant + 16-byte project ids, `src/api.rs` passes both, `test_salt_binds_project` proves different projects derive different order ids, salts and deposit addresses at the pinned core rev. `C9.E1` (reorg) is not core-proven and stays `[OPEN]`.
+### C9. Deposit address binds project; reorg safety `[OPEN]`
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
   derive the same deposit address → `test_salt_binds_project`
-- **Ensures:** `C9.E1` `[OPEN]`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
+- **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
   reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
   → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`
 
-### C10. Auth hardening
-Core-consumption re-audit (PR #130): `C10.E1` closed — core `RateLimiter` (CORE-8) is the only limiter, `check_rate_limit` guards login, setup, TOTP and API-key routes in `src/api.rs`, and `test_auth_rate_limit_enforced` proves limit, per-key isolation, window reset and stale-bucket eviction. `C10.E2`/`C10.E3` are not core-proven and stay `[OPEN]`.
+### C10. Auth hardening `[OPEN]`
 - **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
   routes → `test_auth_rate_limit_enforced`
-- **Forbidden:** `C10.E2` `[OPEN]`: TOTP cannot be disabled/reset without the current
+- **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +
   10-minute expiry, C13) and the old secret stays valid until the new code
   verifies and promotion atomically swaps the reference and claims the step;
   expired/wrong pending codes never replace the active secret
   → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
-- **Ensures:** `C10.E3` `[OPEN]`: session token is httpOnly cookie or equivalent, not
+- **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`
 
-### C11. Webhook and watcher safety
-Core-consumption re-audit (PR #130): `C11.E1` closed — core SSRF guard (CORE-3, stricter than the deleted node copy) plus the retained node DNS-resolution/IP-pinning adapter; `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges` and `c_core_ssrf_stricter_than_pre_core_node_copy` cover the listed ranges, shorthand IPv4, public IPv6 acceptance, pinned-client cache and redirect refusal. `C11.E3` closed — core `validate_sweep_batch` dispatch guard plus sweeper dust refusal, proven by `test_min_net_amount_positive` and `alloy_sweep_many_calldata_golden_identical`. `C11.E2` (watcher), `C11.E4` (docs) and `C11.E5` (integrity seal; dev-mode `verified` reporting not fully proven) stay `[OPEN]`.
+### C11. Webhook and watcher safety `[OPEN]`
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
   to private/loopback/link-local/CGNAT/IPv4-mapped/IPv4-compatible/NAT64/6to4/Teredo/discard/multicast/doc/benchmark/metadata
   addresses (incl. `::ffff:127.0.0.1`, `::127.0.0.1`, `64:ff9b::7f00:1`,
@@ -177,13 +174,13 @@ Core-consumption re-audit (PR #130): `C11.E1` closed — core SSRF guard (CORE-3
   required by default (breaking change: `http://` only behind explicit
   `ALLOW_INSECURE_HTTP_WEBHOOKS=true`)
   → `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`
-- **Ensures:** `C11.E2` `[OPEN]`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
+- **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
-- **Ensures:** `C11.E4` `[OPEN]`: spec/docs claim only what exists (no s6-overlay,
+- **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
-- **Ensures:** `C11.E5` `[OPEN]`: startup integrity seal fails closed on stale/wrong
+- **Ensures:** `C11.E5`: startup integrity seal fails closed on stale/wrong
   `INIT_CODE_HASH` (with plain-English upgrade error) and golden CREATE2
   prediction vector mismatch; per-chain RPC preflight verifies `eth_chainId`,
   non-empty factory bytecode, AND factory identity getters (`INIT_CODE_HASH()`,
