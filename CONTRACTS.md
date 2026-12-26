@@ -23,7 +23,7 @@
   - `C2.R2`: Invoice creation rejects amounts where `total_fees >= gross_amount` (`sweepable == false`) → `small_deposit_is_never_seized`, `probe_api_key_invoice_and_non_seizing`
   - `C2.R3`: `feePayerMode` must be `merchant_absorbs` or `customer_pays` → `probe_ssrf_and_project_validation`
 - **Ensures:**
-  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH = 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2`, the single core pin, C21.E5) → `golden_vector_matches_solidity_byte_for_byte`
+  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH` is the single core `VERIFIED_INIT_CODE_HASH` constant, C21.E5; no literal copy in node) → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.E2`: `customer_pays` gross-up delivers the full requested merchant net amount → `customer_pays_gross_up_delivers_full_net_amount`
   - `C2.E3`: Reusing an existing `orderId` returns `409 Conflict` instead of silently overwriting the deposit row → `probe_duplicate_order_id_conflict`
 - **Failure / Rollback:** Invalid token, tiny invoice, bad `feePayerMode`, or duplicate `orderId` returns `400`/`409` with zero row mutation. → `probe_c2_failure_rollback_no_row_mutation`
@@ -140,28 +140,31 @@ confirmation is a defect, not the design.
 - **Failure/Rollback:** `C8.F1`: definite 4xx rejection on the first recorded attempt (429/408/409 and any rejection after a prior attempt are ambiguous, never unlocking) or verified on-chain revert (`status == 0x0`) returns payments to a
   retryable state with evidence; ambiguous relayer timeout/drop/5xx moves batch to `submission_unknown` (never back to payable queue) and alerts; manual requeue after broadcast is blocked → `test_failed_sweep_requeues_safely`, `test_p0_2_idempotent_relayer_and_submission_unknown`
 
-### C9. Deposit address binds project; reorg safety `[OPEN]`
+### C9. Deposit address binds project; reorg safety
+Core-consumption re-audit (PR #130): `C9.I1` closed — core `derive_invoice_order_id` binds fixed 16-byte tenant + 16-byte project ids, `src/api.rs` passes both, `test_salt_binds_project` proves different projects derive different order ids, salts and deposit addresses at the pinned core rev. `C9.E1` (reorg) is not core-proven and stays `[OPEN]`.
 - **Invariants:** `C9.I1`: salt binds project/tenant; two projects can never
   derive the same deposit address → `test_salt_binds_project`
-- **Ensures:** `C9.E1`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
+- **Ensures:** `C9.E1` `[OPEN]`: a deposit (including `complete` unswept payments) removed by chain reorganisation is
   reconciled on rescan, cannot stay `complete` forever, emits a downgrade webhook, and DB/chunk errors never advance `last_processed_block`
   → `test_reorg_absence_reconciles`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`
 
-### C10. Auth hardening `[OPEN]`
+### C10. Auth hardening
+Core-consumption re-audit (PR #130): `C10.E1` closed — core `RateLimiter` (CORE-8) is the only limiter, `check_rate_limit` guards login, setup, TOTP and API-key routes in `src/api.rs`, and `test_auth_rate_limit_enforced` proves limit, per-key isolation, window reset and stale-bucket eviction. `C10.E2`/`C10.E3` are not core-proven and stay `[OPEN]`.
 - **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
   routes → `test_auth_rate_limit_enforced`
-- **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
+- **Forbidden:** `C10.E2` `[OPEN]`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +
   10-minute expiry, C13) and the old secret stays valid until the new code
   verifies and promotion atomically swaps the reference and claims the step;
   expired/wrong pending codes never replace the active secret
   → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
-- **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
+- **Ensures:** `C10.E3` `[OPEN]`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`
 
-### C11. Webhook and watcher safety `[OPEN]`
+### C11. Webhook and watcher safety
+Core-consumption re-audit (PR #130): `C11.E1` closed — core SSRF guard (CORE-3, stricter than the deleted node copy) plus the retained node DNS-resolution/IP-pinning adapter; `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges` and `c_core_ssrf_stricter_than_pre_core_node_copy` cover the listed ranges, shorthand IPv4, public IPv6 acceptance, pinned-client cache and redirect refusal. `C11.E3` closed — core `validate_sweep_batch` dispatch guard plus sweeper dust refusal, proven by `test_min_net_amount_positive` and `alloy_sweep_many_calldata_golden_identical`. `C11.E2` (watcher), `C11.E4` (docs) and `C11.E5` (integrity seal; dev-mode `verified` reporting not fully proven) stay `[OPEN]`.
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
   to private/loopback/link-local/CGNAT/IPv4-mapped/IPv4-compatible/NAT64/6to4/Teredo/discard/multicast/doc/benchmark/metadata
   addresses (incl. `::ffff:127.0.0.1`, `::127.0.0.1`, `64:ff9b::7f00:1`,
@@ -174,13 +177,13 @@ confirmation is a defect, not the design.
   required by default (breaking change: `http://` only behind explicit
   `ALLOW_INSECURE_HTTP_WEBHOOKS=true`)
   → `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`
-- **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
+- **Ensures:** `C11.E2` `[OPEN]`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
-- **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
+- **Ensures:** `C11.E4` `[OPEN]`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
-- **Ensures:** `C11.E5`: startup integrity seal fails closed on stale/wrong
+- **Ensures:** `C11.E5` `[OPEN]`: startup integrity seal fails closed on stale/wrong
   `INIT_CODE_HASH` (with plain-English upgrade error) and golden CREATE2
   prediction vector mismatch; per-chain RPC preflight verifies `eth_chainId`,
   non-empty factory bytecode, AND factory identity getters (`INIT_CODE_HASH()`,
@@ -326,7 +329,7 @@ confirmation is a defect, not the design.
   → `ssrf_guard_blocks_internal_and_metadata_urls`, `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`, `c_core_ssrf_stricter_than_pre_core_node_copy`
 - **Ensures:** `C21.E4` (`C-CORE-FEE`, core `CORE-1`): fee quotes are consumed from `sweeproute-core` `quote_split`; documented core fixes apply — bps/flat fees use Solidity ceiling rounding (+1 smallest unit on a remainder versus the pre-core floor copy), zero-fee terms (including an operator collector present with 0 operator bps) are unsweepable, and invoice creation therefore commits a zero operator collector when `operatorFeeBps=0` so a created invoice stays sweepable, while a legacy sweep candidate with a collector and 0 bps is refused instead of swept for a wrong net; `customer_pays` gross-up still nets the full requested amount
   → `small_deposit_is_never_seized`, `customer_pays_gross_up_delivers_full_net_amount`, `c_core_fee_ceil_and_zero_fee_unsweepable`, `c_core_zero_operator_bps_zeroes_collector`
-- **Ensures:** `C21.E5` (`C-CORE-EVM`, core `CORE-2`/`CORE-7`): EVM derivation/encoding, deposit terms, sweep items, address/bytes32 parsing, EIP-55 formatting, chain/token pins and fee caps are consumed from `sweeproute-core`; the node-local `crates/sweeproute-evm` crate is deleted, the init-code hash pin comes only from core (`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2`, superseding the stale pre-core pin and PR #124), the golden salt and `sweepMany` calldata are unchanged, the golden deposit under the final pin is `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`, calldata encoding is pure and the node dispatch guard (`validate_sweep_batch`) refuses empty/over-50 batches and any `min_net_amount == 0`
+- **Ensures:** `C21.E5` (`C-CORE-EVM`, core `CORE-2`/`CORE-7`): EVM derivation/encoding, deposit terms, sweep items, address/bytes32 parsing, EIP-55 formatting, chain/token pins and fee caps are consumed from `sweeproute-core`; the node-local `crates/sweeproute-evm` crate is deleted, the init-code hash pin comes only from core `VERIFIED_INIT_CODE_HASH` (superseding the stale pre-core pin and PR #124; the literal appears in node only in the golden assertion in `tests/alloy_golden.rs` and in the verbatim `docs/STANDARD.md`, never in node code, CI, env example or other docs), the golden salt and `sweepMany` calldata are unchanged, the golden deposit under the final pin is `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`, calldata encoding is pure and the node dispatch guard (`validate_sweep_batch`) refuses empty/over-50 batches and any `min_net_amount == 0`
   → `alloy_create2_golden_vector_identical`, `golden_vector_matches_solidity_byte_for_byte`, `alloy_sweep_many_calldata_golden_identical`, `alloy_address_checksum_validation`, `test_salt_binds_project`, `enforces_max_batch_size`, `test_min_net_amount_positive`, `golden_calldata_matches_solidity_byte_for_byte`, `test_p0_6_startup_integrity_seal`
 - **Ensures:** `C21.E6` (`C-CORE-STANDARD`, core `CORE-1`..`CORE-10`): money/security logic (fee math, salt/CREATE2/hash pin, SSRF policy, webhook signing, rate-limit policy, state vocabulary) exists exactly once in `sweeproute-core` and node consumes the same pinned git rev as cloud (`6973276c08514d70d8dd02615e8b47ff5c1e1c23`); a rev bump is one reviewed change on both sides with golden vectors green in both CIs, never a node-local fork. One vocabulary everywhere in new code and docs — **merchant** (receives net), **invoice** (one payment obligation / deposit address), **operator** (optional fee collector); stored tenant/project/payment names and wire strings are frozen, their rename is deferred to a database migration and must not change bytes. Native-library matrix: core logic uses only `thiserror`/`subtle`/`sha2`/`hmac`/`tiny-keccak`/`hex` plus optional `serde`/`url`; node direct `hmac`/`sha2`/`subtle`/`hex`/`serde` remain only for session/sealing/JSON adapters, never money rules. WASM waiver: node is a native container binary and consumes core default features (`std` for the `url` validator, `serde`); core WASM-safety itself is proven in core CI, and a cloud feature difference is not a logic fork. Quality gates are aligned across repos (contracts checker, duplication gate, cargo-deny, tests; fmt/clippy/audit/coverage ratchet via the #114 quality lane)
   → `ci_core_duplication_gate`, `ci_no_hand_rolled_evm`
@@ -337,7 +340,7 @@ confirmation is a defect, not the design.
 - **Path:** `docs/STANDARD.md` (verbatim), `Cargo.toml`, `.github/workflows/ci.yml`, `scripts/verify_contracts.py`
 - **Ensures:** `STD-1`: node consumes `sweeproute-core` as a git dependency pinned to the exact revision `6973276c08514d70d8dd02615e8b47ff5c1e1c23`, the same rev cloud pins; adapters contain no money/salt/SSRF/webhook/rate-limit/state rules (C21)
   → `ci_core_duplication_gate`
-- **Ensures:** `STD-2`: constants and the init-code hash pin come only from core mirroring contracts; node re-declares none and the stale pin appears nowhere outside a labelled historical note
+- **Ensures:** `STD-2`: constants and the init-code hash pin come only from core mirroring contracts; node re-declares none, no pin literal appears in node code, CI, env example or docs except the golden assertion in `tests/alloy_golden.rs` and the verbatim `docs/STANDARD.md`, and the stale pin literal appears nowhere in the repo
   → `ci_no_hand_rolled_evm`, `ci_docs_match_code_probe`, `alloy_create2_golden_vector_identical`
 - **Ensures:** `STD-3`: the golden salt, deposit under the final pin, and `sweepMany` calldata match contracts/core exactly from the node production path; pure encoding plus separate dispatch guard
   → `golden_vector_matches_solidity_byte_for_byte`, `alloy_sweep_many_calldata_golden_identical`, `test_min_net_amount_positive`

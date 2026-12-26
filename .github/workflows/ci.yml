@@ -56,7 +56,15 @@ jobs:
             exit 1
           fi
           grep -q "0002_stage4.sql" README.md
-          grep -q "0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2" .env.example
+          # Hash pin single source (C21.E5/STD-2): no pin literal in node
+          # code, CI, env example or docs. Exceptions: the golden assertion
+          # in tests/alloy_golden.rs and verbatim docs/STANDARD.md.
+          # Bracket-trick patterns keep the literals out of this file too.
+          if grep -rn "546f5b5[c]fb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2" src/ .env.example CONTRACTS.md README.md .github/; then
+            echo "FAIL: INIT_CODE_HASH pin literal copied outside core; use sweeproute-core VERIFIED_INIT_CODE_HASH"
+            exit 1
+          fi
+          grep -qx "INIT_CODE_HASH=" .env.example
           grep -q "6973276c08514d70d8dd02615e8b47ff5c1e1c23" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
@@ -65,7 +73,7 @@ jobs:
             echo "FAIL: hand-rolled keccak/CREATE2/ABI or local EVM crate found; consume sweeproute-core (C21)"
             exit 1
           fi
-          if grep -rn "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" src/ tests/ .env.example CONTRACTS.md; then
+          if grep -rn "676b5e0[c]561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072" src/ tests/ .env.example CONTRACTS.md README.md .github/; then
             echo "FAIL: stale pre-core INIT_CODE_HASH pin found; the single pin lives in sweeproute-core (C21.E5)"
             exit 1
           fi
