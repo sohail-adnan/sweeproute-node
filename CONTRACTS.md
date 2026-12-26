@@ -387,3 +387,7 @@ confirmation is a defect, not the design.
   → `ci_verify_contract_clauses`
 - **Failure/Rollback:** `C23.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
   → `ci_verify_contract_clauses`
+
+### C24. Tracked artefact guard (issue #107)
+- **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
+- **Ensures:** `C24.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`
