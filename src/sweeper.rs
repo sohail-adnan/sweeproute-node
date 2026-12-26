@@ -200,9 +200,6 @@ pub fn validate_sweep_tx_match(
         }
     }
 
-    let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
-    validate_chain_confirmation(Some(&clean_tx), status_hex)?;
-
     let tx_to = tx_obj.get("to").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
     let rc_to = receipt_obj.get("to").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
     let exp_fac = expected_factory.trim().to_lowercase();
@@ -228,6 +225,9 @@ pub fn validate_sweep_tx_match(
             required_confirmations.max(1)
         ));
     }
+
+    let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
+    validate_chain_confirmation(Some(&clean_tx), status_hex)?;
 
     let logs = receipt_obj.get("logs").and_then(|v| v.as_array()).ok_or("receipt missing logs")?;
     let batch_event = logs.iter().find(|l| {
@@ -323,8 +323,72 @@ pub async fn verify_sweep_tx_on_chain(
     )
 }
 
-/// Submits unsigned `sweepMany()` calldata to an external gas-only relayer service (`RELAYER_URL`).
-/// The relayer pays gas only; `SweepFactory.sol` enforces salt-committed recipients and fees on-chain.
+/// Distinguishes definite pre-broadcast rejections (safe to requeue) from ambiguous outcomes
+/// (timeout/drop/5xx/bad JSON) which MUST transition to `submission_unknown` without requeuing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RelayerSubmitError {
+    DefiniteReject(String),
+    Ambiguous(String),
+}
+
+impl std::fmt::Display for RelayerSubmitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DefiniteReject(m) => write!(f, "definite reject: {m}"),
+            Self::Ambiguous(m) => write!(f, "ambiguous outcome: {m}"),
+        }
+    }
+}
+
+/// Submits unsigned `sweepMany()` calldata to an external gas-only relayer service (`RELAYER_URL`)
+/// with a deterministic batch `idempotency_key` and optional Bearer `RELAYER_AUTH_TOKEN`.
+pub async fn submit_batch_via_relayer_idempotent(
+    http: &reqwest::Client,
+    relayer_url: &str,
+    relayer_auth_token: Option<&str>,
+    idempotency_key: &str,
+    chain_id: u64,
+    factory_address: &str,
+    calldata: &str,
+) -> Result<String, RelayerSubmitError> {
+    let mut req = http
+        .post(relayer_url)
+        .header("Idempotency-Key", idempotency_key)
+        .json(&serde_json::json!({
+            "idempotencyKey": idempotency_key,
+            "chainId": chain_id,
+            "to": factory_address,
+            "value": "0",
+            "data": calldata,
+        }));
+    if let Some(tok) = relayer_auth_token.map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.bearer_auth(tok);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| RelayerSubmitError::Ambiguous(format!("relayer HTTP error: {e}")))?;
+    let status = resp.status();
+    if status.is_client_error() && status != reqwest::StatusCode::REQUEST_TIMEOUT && status != reqwest::StatusCode::CONFLICT && status != reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(RelayerSubmitError::DefiniteReject(format!("relayer rejected batch: HTTP {status}")));
+    }
+    if !status.is_success() {
+        return Err(RelayerSubmitError::Ambiguous(format!("relayer ambiguous HTTP {status}")));
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| RelayerSubmitError::Ambiguous(format!("relayer JSON decode error: {e}")))?;
+    let tx_hash = val
+        .get("txHash")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| RelayerSubmitError::Ambiguous("relayer response missing txHash".to_string()))?;
+    parse_bytes32(tx_hash).map_err(|e| RelayerSubmitError::Ambiguous(format!("invalid relayer txHash: {e}")))?;
+    Ok(tx_hash.to_lowercase())
+}
+
+/// Backward-compatible wrapper calling `submit_batch_via_relayer_idempotent`.
 pub async fn submit_batch_via_relayer(
     http: &reqwest::Client,
     relayer_url: &str,
@@ -332,32 +396,15 @@ pub async fn submit_batch_via_relayer(
     factory_address: &str,
     calldata: &str,
 ) -> Result<String, String> {
-    let resp = http
-        .post(relayer_url)
-        .json(&serde_json::json!({
-            "chainId": chain_id,
-            "to": factory_address,
-            "value": "0",
-            "data": calldata,
-        }))
-        .send()
+    submit_batch_via_relayer_idempotent(http, relayer_url, None, "legacy-call", chain_id, factory_address, calldata)
         .await
-        .map_err(|e| format!("relayer HTTP error: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("relayer rejected batch: HTTP {}", resp.status()));
-    }
-    let val: serde_json::Value = resp.json().await.map_err(|e| format!("relayer JSON error: {e}"))?;
-    let tx_hash = val
-        .get("txHash")
-        .and_then(|v| v.as_str())
-        .ok_or("relayer response missing txHash")?;
-    parse_bytes32(tx_hash)?;
-    Ok(tx_hash.to_lowercase())
+        .map_err(|e| e.to_string())
 }
 
 pub async fn run_sweeper_loop(
     db: NodeDb,
     factories: HashMap<u64, [u8; 20]>,
+    chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let interval_secs: u64 = std::env::var("SWEEPER_INTERVAL_SECS")
@@ -365,37 +412,140 @@ pub async fn run_sweeper_loop(
         .and_then(|v| v.parse().ok())
         .unwrap_or(60)
         .clamp(10, 3600);
+    let stuck_alert_secs: i64 = std::env::var("SWEEP_STUCK_ALERT_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900)
+        .max(60);
     let relayer_url = std::env::var("RELAYER_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let relayer_token = std::env::var("RELAYER_AUTH_TOKEN").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("sweeper http client");
 
-    info!(interval_secs, relayer = relayer_url.is_some(), "SmartSweep batcher worker started");
+    info!(interval_secs, relayer = relayer_url.is_some(), relayer_auth = relayer_token.is_some(), "SmartSweep batcher worker started");
     let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
 
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                for (&chain_id, factory) in &factories {
-                    let factory_hex = crate::create2::format_eip55(factory);
-                    let tenants: Vec<Uuid> = db.list_tenant_ids().await.unwrap_or_default();
-                    for tid in tenants {
-                        match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, tid, false).await {
-                            Ok(Some(batch)) => {
-                                info!(batch_id = %batch.id, tenant = %tid, chain_id, items = batch.item_count, "queued SmartSweep batch");
-                                if let (Some(url), Some(calldata)) = (relayer_url.as_deref(), batch.calldata.as_deref()) {
-                                    match submit_batch_via_relayer(&http, url, chain_id, &factory_hex, calldata).await {
-                                        Ok(tx_hash) => {
-                                            let _ = db.mark_batch_submitted(tid, batch.id, &tx_hash).await;
-                                            info!(batch_id = %batch.id, %tx_hash, "relayer submitted sweepMany()");
-                                        }
-                                        Err(e) => {
-                                            warn!(batch_id = %batch.id, error = %e, "relayer submission failed; requeuing");
-                                            let _ = db.requeue_failed_batch(tid, batch.id, Some(&e)).await;
-                                        }
+                let tenants: Vec<Uuid> = db.list_tenant_ids().await.unwrap_or_default();
+
+                // 1. Poll already-submitted batches for auto-confirmation / verified revert requeue, and alert on stuck ones.
+                for &tid in &tenants {
+                    for b in db.list_batches_for_polling(tid).await.unwrap_or_default() {
+                        let age_secs = (Utc::now() - b.created_at).num_seconds();
+                        if b.status == "submission_unknown" {
+                            if age_secs >= stuck_alert_secs {
+                                warn!(batch_id = %b.id, tenant = %tid, age_secs, "ALERT: sweep batch stuck in submission_unknown (manual reconciliation required; payments stay locked)");
+                            }
+                            continue;
+                        }
+                        if let (Some(tx_hash), Some(fac), Some(calldata), Some(rpc_cfg)) = (
+                            b.tx_hash.as_deref(),
+                            b.factory_address.as_deref(),
+                            b.calldata.as_deref(),
+                            chain_rpcs.get(&(b.chain_id as u64)),
+                        ) {
+                            match verify_sweep_tx_on_chain(
+                                &http,
+                                &rpc_cfg.rpc_url,
+                                b.chain_id as u64,
+                                fac,
+                                calldata,
+                                tx_hash,
+                                rpc_cfg.confirmations,
+                            )
+                            .await
+                            {
+                                Ok(verified) => {
+                                    let _ = db.mark_batch_confirmed(tid, b.id, Some(&verified)).await;
+                                    info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt");
+                                }
+                                Err(e) if e.contains("reverted") => {
+                                    warn!(batch_id = %b.id, error = %e, "sweep tx verified reverted (0x0); unlocking payments for retry");
+                                    let _ = db.requeue_reverted_batch(tid, b.id, &e).await;
+                                }
+                                Err(e) => {
+                                    if age_secs >= stuck_alert_secs {
+                                        warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // 2. Claim newly confirmed payments into durable queued batches (idempotency_key = batch.id).
+                for (&chain_id, factory) in &factories {
+                    let factory_hex = crate::create2::format_eip55(factory);
+                    for &tid in &tenants {
+                        match db.queue_due_sweep_batch(chain_id as i64, &factory_hex, tid, false).await {
+                            Ok(Some(batch)) => {
+                                info!(batch_id = %batch.id, tenant = %tid, chain_id, items = batch.item_count, "queued SmartSweep batch");
+                            }
                             Ok(None) => {}
                             Err(e) => warn!(chain_id, tenant = %tid, error = %e, "SmartSweep cycle error"),
+                        }
+                    }
+                }
+
+                // 3. Submit queued batches (including those surviving restarts) with durable idempotency key.
+                if let Some(url) = relayer_url.as_deref() {
+                    for &tid in &tenants {
+                        for batch in db.list_queued_batches_for_submission(tid).await.unwrap_or_default() {
+                            if let (Some(factory_hex), Some(calldata)) = (
+                                batch.factory_address.as_deref(),
+                                batch.calldata.as_deref(),
+                            ) {
+                                let idem_key = batch.id.to_string();
+                                let first_attempt = match db.record_batch_submission_attempt(tid, batch.id, &idem_key).await {
+                                    Ok(first) => first,
+                                    Err(e) => {
+                                        warn!(batch_id = %batch.id, error = %e, "failed to record submission attempt; skipping broadcast");
+                                        continue;
+                                    }
+                                };
+                                match submit_batch_via_relayer_idempotent(
+                                    &http,
+                                    url,
+                                    relayer_token.as_deref(),
+                                    &idem_key,
+                                    batch.chain_id as u64,
+                                    factory_hex,
+                                    calldata,
+                                )
+                                .await
+                                {
+                                    Ok(tx_hash) => {
+                                        match db.mark_batch_submitted(tid, batch.id, &tx_hash).await {
+                                            Ok(true) => info!(batch_id = %batch.id, %tx_hash, "relayer submitted sweepMany()"),
+                                            // Broadcast happened but we could not record it:
+                                            // lock the batch for reconciliation, never resubmit blind.
+                                            Ok(false) => {
+                                                warn!(batch_id = %batch.id, %tx_hash, "ALERT: relayer broadcast but mark_batch_submitted matched no queued batch; marking submission_unknown");
+                                                let _ = db.mark_batch_submission_unknown(tid, batch.id, "broadcast tx not recorded (state changed)").await;
+                                            }
+                                            Err(e) => {
+                                                warn!(batch_id = %batch.id, %tx_hash, error = %e, "ALERT: relayer broadcast but recording tx failed; marking submission_unknown");
+                                                let _ = db.mark_batch_submission_unknown(tid, batch.id, &format!("broadcast tx recording failed: {e}")).await;
+                                            }
+                                        }
+                                    }
+                                    Err(RelayerSubmitError::DefiniteReject(e)) if first_attempt => {
+                                        warn!(batch_id = %batch.id, error = %e, "relayer definitely rejected first attempt before broadcast; requeuing");
+                                        let _ = db.requeue_failed_batch(tid, batch.id, Some(&e)).await;
+                                    }
+                                    Err(RelayerSubmitError::DefiniteReject(e)) => {
+                                        // A prior attempt may have broadcast before a
+                                        // crash; this rejection proves nothing about it.
+                                        warn!(batch_id = %batch.id, error = %e, "ALERT: relayer rejected replay after prior attempt; marking submission_unknown (payments stay locked)");
+                                        let _ = db.mark_batch_submission_unknown(tid, batch.id, &e).await;
+                                    }
+                                    Err(RelayerSubmitError::Ambiguous(e)) => {
+                                        warn!(batch_id = %batch.id, error = %e, "ALERT: ambiguous relayer outcome; marking submission_unknown (payments stay locked)");
+                                        let _ = db.mark_batch_submission_unknown(tid, batch.id, &e).await;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -727,5 +877,101 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(got, tx);
+    }
+
+    #[tokio::test]
+    async fn test_p0_2_idempotent_relayer_and_submission_unknown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let tx = format!("0x{}", "55".repeat(32));
+        let idem = "batch-idem-001";
+        let secret = "relayer-bearer-secret";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let tx_clone = tx.clone();
+
+        // 1. 200 OK, 2. retry same tx, 3. 400 DefiniteReject, 4. 503 Ambiguous, 5. dropped socket Ambiguous, 6. 429 Ambiguous (never unlock)
+        tokio::spawn(async move {
+            for step in 0..6 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let raw = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                if step == 4 {
+                    drop(sock); // simulate lost reply / network drop after possible broadcast
+                    continue;
+                }
+                let resp = match step {
+                    0 | 1 => {
+                        assert!(raw.contains("idempotency-key: batch-idem-001"), "missing Idempotency-Key: {raw}");
+                        assert!(raw.contains("authorization: bearer relayer-bearer-secret"), "missing Bearer auth: {raw}");
+                        let body = format!(r#"{{"txHash":"{tx_clone}"}}"#);
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    2 => {
+                        let body = r#"{"error":"invalid calldata"}"#;
+                        format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    5 => {
+                        let body = r#"{"error":"rate limited"}"#;
+                        format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    _ => {
+                        let body = r#"{"error":"upstream rpc timeout"}"#;
+                        format!("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                };
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let http = reqwest::Client::new();
+        let url = format!("http://{addr}/submit");
+        let r0 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap();
+        let r1 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap();
+        assert_eq!(r0, tx);
+        assert_eq!(r1, tx);
+
+        let r2 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap_err();
+        assert!(matches!(r2, RelayerSubmitError::DefiniteReject(_)), "expected DefiniteReject, got {r2:?}");
+
+        let r3 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap_err();
+        assert!(matches!(r3, RelayerSubmitError::Ambiguous(_)), "expected Ambiguous on 503, got {r3:?}");
+
+        let r4 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap_err();
+        assert!(matches!(r4, RelayerSubmitError::Ambiguous(_)), "expected Ambiguous on dropped socket, got {r4:?}");
+
+        let r5 = submit_batch_via_relayer_idempotent(&http, &url, Some(secret), idem, 84532, "0x1000000000000000000000000000000000000001", "0xde7b4662").await.unwrap_err();
+        assert!(matches!(r5, RelayerSubmitError::Ambiguous(_)), "expected Ambiguous on 429, got {r5:?}");
+
+        // Unconfirmed 0x0 receipt MUST fail with insufficient confirmations, NOT "reverted"
+        let factory = "0x1000000000000000000000000000000000000001";
+        let calldata = "0xde7b4662";
+        let unconf_err = validate_sweep_tx_match(
+            &tx,
+            84532,
+            84532,
+            factory,
+            calldata,
+            100,
+            2,
+            &serde_json::json!({ "hash": tx, "to": factory, "input": calldata }),
+            &serde_json::json!({ "status": "0x0", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] }),
+        )
+        .unwrap_err();
+        assert!(unconf_err.contains("confirmations"), "expected confirmations error before revert, got: {unconf_err}");
+        let conf_rev_err = validate_sweep_tx_match(
+            &tx,
+            84532,
+            84532,
+            factory,
+            calldata,
+            102,
+            2,
+            &serde_json::json!({ "hash": tx, "to": factory, "input": calldata }),
+            &serde_json::json!({ "status": "0x0", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] }),
+        )
+        .unwrap_err();
+        assert!(conf_rev_err.contains("reverted"), "expected reverted error once confirmed, got: {conf_rev_err}");
     }
 }
