@@ -2,9 +2,11 @@ mod api;
 mod auth;
 mod cloud;
 mod db;
+#[cfg(feature = "escrow")]
 mod escrow;
 mod health;
 mod integrity;
+#[cfg(feature = "invoice")]
 mod qr;
 mod rpc;
 mod secrets;
@@ -175,26 +177,46 @@ async fn main() {
         .unwrap_or(300)
         .clamp(30, 3600);
 
+    // C28: runtime configuration may disable a compiled module and may
+    // never enable an absent one; a bad module name fails closed here.
+    let modules = sweeproute_modules::ModuleSet::resolve(
+        &env_non_empty("SWEEPROUTE_DISABLED_MODULES").unwrap_or_default(),
+        &env_non_empty("SWEEPROUTE_ENABLED_MODULES").unwrap_or_default(),
+    )
+    .unwrap_or_else(|e| {
+        tracing::error!("FATAL: module configuration invalid (fail-closed): {e}");
+        std::process::exit(1);
+    });
+    info!(modules = ?modules.enabled_names(), "enabled modules");
+
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    let mut worker_handles = vec![
-        tokio::spawn(watcher::run_watcher_loop(
+    // A disabled module spawns no worker (C28). The local watcher,
+    // sweeper and webhook workers do not depend on the cloud control
+    // plane, so a cloud outage never stops settlement work.
+    let mut worker_handles = Vec::new();
+    if modules.is_enabled(sweeproute_modules::Module::Watcher) {
+        worker_handles.push(tokio::spawn(watcher::run_watcher_loop(
             db.clone(),
             chain_rpcs.clone(),
             shutdown_rx.clone(),
-        )),
-        tokio::spawn(sweeper::run_sweeper_loop(
+        )));
+    }
+    if modules.is_enabled(sweeproute_modules::Module::Sweeper) {
+        worker_handles.push(tokio::spawn(sweeper::run_sweeper_loop(
             db.clone(),
             factories.clone(),
             chain_rpcs.clone(),
             shutdown_rx.clone(),
-        )),
-        tokio::spawn(webhooks::run_webhook_loop(
+        )));
+    }
+    if modules.is_enabled(sweeproute_modules::Module::Webhook) {
+        worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(
             db.clone(),
             secret_provider.clone(),
             shutdown_rx.clone(),
-        )),
-    ];
+        )));
+    }
     // Chain proof refresh (C27.E4): a transient RPC outage at startup
     // must not block invoices until a manual restart. Dev mode never
     // refreshes, because dev integrity must never report as proven.
@@ -226,6 +248,7 @@ async fn main() {
         cloud: CloudFailoverClient::from_csv(
             &env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default(),
         ),
+        modules,
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),
         )),

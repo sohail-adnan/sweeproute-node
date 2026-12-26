@@ -7,21 +7,35 @@ license = "LicenseRef-Proprietary"
 rust-version = "1.85"
 
 [workspace]
-members = ["."]
+members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
+[features]
+default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]
+merchant-api = ["sweeproute-modules/merchant-api"]
+invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
+watcher = ["sweeproute-modules/watcher"]
+sweeper = ["sweeproute-modules/sweeper"]
+webhook = ["sweeproute-modules/webhook"]
+dashboard = ["dep:mime_guess", "dep:rust-embed", "sweeproute-modules/dashboard"]
+escrow = ["sweeproute-modules/escrow"]
+backup = ["sweeproute-modules/backup"]
+alerts = ["sweeproute-modules/alerts"]
+config-sync = ["sweeproute-modules/config-sync"]
+
 [dependencies]
+sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
-mime_guess = "2"
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+mime_guess = { version = "2", optional = true }
+qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
 rand_core = { version = "0.6", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rust-embed = "8"
+rust-embed = { version = "8", optional = true }
 serde = { version = "1", features = ["derive"] }
 secrecy = "0.10"
 serde_json = "1"

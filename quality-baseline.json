@@ -1,15 +1,15 @@
 {
-  "note": "C16 ratchet: caps lowered to current sizes in the C27 RPC failover slice (api 1701->1569, db 2041->2018); caps only ever ratchet down.",
+  "note": "C16 ratchet: api.rs split into api/dashboard.rs, api/sweep.rs handlers and api/webhook_config.rs deliveries; db.rs sweep batches into db/sweeps.rs (C27 modular rework); caps lowered to new sizes, never raised.",
   "production_counts": {
-    "unwrap": 3,
+    "unwrap": 2,
     "expect": 12,
     "panic": 3,
     "todo": 0,
     "unsafe": 0
   },
   "file_line_caps": {
-    "src/api.rs": 1569,
-    "src/db.rs": 2018
+    "src/api.rs": 1242,
+    "src/db.rs": 1409
   },
-  "duplicate_10line_windows": 1
+  "duplicate_10line_windows": 0
 }

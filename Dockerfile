@@ -6,6 +6,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY migrations ./migrations
 COPY web ./web
 COPY src ./src
+COPY crates ./crates
 RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node --target x86_64-unknown-linux-musl \
     && cp target/x86_64-unknown-linux-musl/release/sweeproute-node /sweeproute-node
 
