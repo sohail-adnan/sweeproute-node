@@ -26,7 +26,7 @@ pub struct UserRow {
     pub email: String,
     pub password_hash: String,
     pub role: String,
-    pub totp_secret_hex: Option<String>,
+    pub totp_secret_ref: Option<String>,
     pub totp_enabled: bool,
     pub last_totp_step: i64,
 }
@@ -134,7 +134,7 @@ pub struct WebhookJob {
     /// Lease token stamped at claim time; only this holder may record a result.
     pub lease_token: Uuid,
     pub webhook_url: Option<String>,
-    pub webhook_secret: String,
+    pub webhook_secret_ref: Option<String>,
 }
 
 /// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
@@ -151,7 +151,7 @@ pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
     FROM due, projects p \
     WHERE w.id = due.id AND p.id = w.project_id \
     RETURNING w.id, w.event_type, w.payload, w.attempts, w.lease_token, \
-              p.webhook_url, p.webhook_secret";
+              p.webhook_url, p.webhook_secret_ref";
 
 /// Record one attempt outcome. Guarded by the lease token and `pending`
 /// status, and increments `attempts` atomically, so a stale worker whose
@@ -272,7 +272,7 @@ impl NodeDb {
                 email: email.to_string(),
                 password_hash: password_hash.to_string(),
                 role: "root".to_string(),
-                totp_secret_hex: None,
+                totp_secret_ref: None,
                 totp_enabled: false,
                 last_totp_step: 0,
             },
@@ -300,7 +300,7 @@ impl NodeDb {
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_hex, totp_enabled, last_totp_step
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_enabled, last_totp_step
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
@@ -312,29 +312,114 @@ impl NodeDb {
             email: r.get("email"),
             password_hash: r.get("password_hash"),
             role: r.get("role"),
-            totp_secret_hex: r.get("totp_secret_hex"),
+            totp_secret_ref: r.get("totp_secret_ref"),
             totp_enabled: r.get("totp_enabled"),
             last_totp_step: r.get("last_totp_step"),
         }))
     }
 
-    pub async fn save_totp_secret(&self, user_id: Uuid, secret_hex: &str, enabled: bool) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE users SET totp_secret_hex = $2, totp_enabled = $3 WHERE id = $1")
-            .bind(user_id)
-            .bind(secret_hex)
-            .bind(enabled)
-            .execute(&self.pool)
-            .await?;
+    /// Stores only the secret reference + fingerprint; the TOTP value itself
+    /// lives in the secret provider (CONTRACTS.md C13). `None` clears 2FA.
+    pub async fn save_totp_secret_ref(
+        &self,
+        user_id: Uuid,
+        reference: Option<(&str, &str)>,
+        enabled: bool,
+    ) -> Result<(), sqlx::Error> {
+        let (secret_ref, fingerprint) = match reference {
+            Some((r, f)) => (Some(r), Some(f)),
+            None => (None, None),
+        };
+        sqlx::query(
+            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
+                              totp_secret_hex = NULL, totp_enabled = $4
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(secret_ref)
+        .bind(fingerprint)
+        .bind(enabled)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
-    pub async fn update_last_totp_step(&self, user_id: Uuid, step: i64) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2")
+    /// Legacy sealed values still in the database, for the one-time startup
+    /// move into the secret provider. Empty after migration.
+    pub async fn list_legacy_totp_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, totp_secret_hex FROM users
+             WHERE totp_secret_hex IS NOT NULL AND totp_secret_hex <> ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("totp_secret_hex")))
+            .collect())
+    }
+
+    pub async fn list_legacy_webhook_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, webhook_secret FROM projects
+             WHERE webhook_secret IS NOT NULL AND webhook_secret <> ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("webhook_secret")))
+            .collect())
+    }
+
+    pub async fn apply_totp_secret_ref_and_wipe(
+        &self,
+        user_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
+                              totp_secret_hex = NULL
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn apply_webhook_secret_ref_and_wipe(
+        &self,
+        project_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE projects SET webhook_secret_ref = $2, webhook_secret_fingerprint = $3,
+                                 webhook_secret = ''
+             WHERE id = $1",
+        )
+        .bind(project_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Atomically claims a TOTP step. Returns false when the step was
+    /// already claimed (concurrent replay): exactly one caller wins.
+    /// Callers must reject on false, not ignore it.
+    pub async fn update_last_totp_step(&self, user_id: Uuid, step: i64) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query("UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2")
             .bind(user_id)
             .bind(step)
             .execute(&self.pool)
             .await?;
-        Ok(())
+        Ok(res.rows_affected() > 0)
     }
 
     pub async fn get_tenant(&self, tenant_id: Uuid) -> Result<Option<TenantRecord>, sqlx::Error> {
@@ -368,7 +453,8 @@ impl NodeDb {
         recipient_address: &str,
         fee_payer_mode: &str,
         webhook_url: Option<&str>,
-        webhook_secret: &str,
+        webhook_secret_ref: &str,
+        webhook_secret_fingerprint: &str,
         api_key_hash: &str,
         operator_fee_bps: i16,
     ) -> Result<ProjectRecord, sqlx::Error> {
@@ -376,8 +462,9 @@ impl NodeDb {
         let row = sqlx::query(
             "INSERT INTO projects (
                 id, tenant_id, name, recipient_address, fee_payer_mode,
-                webhook_url, webhook_secret, api_key_hash, operator_fee_bps
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                webhook_url, webhook_secret_ref, webhook_secret_fingerprint,
+                api_key_hash, operator_fee_bps
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
                        webhook_url, operator_fee_bps, created_at",
         )
@@ -387,7 +474,8 @@ impl NodeDb {
         .bind(recipient_address)
         .bind(fee_payer_mode)
         .bind(webhook_url)
-        .bind(webhook_secret)
+        .bind(webhook_secret_ref)
+        .bind(webhook_secret_fingerprint)
         .bind(api_key_hash)
         .bind(operator_fee_bps)
         .fetch_one(&self.pool)
@@ -1600,7 +1688,7 @@ impl NodeDb {
                 attempts: r.get("attempts"),
                 lease_token: r.get("lease_token"),
                 webhook_url: r.get("webhook_url"),
-                webhook_secret: r.get("webhook_secret"),
+                webhook_secret_ref: r.get("webhook_secret_ref"),
             })
             .collect())
     }
@@ -1697,20 +1785,28 @@ impl NodeDb {
         })
     }
 
-    /// Sets/clears a project's webhook URL and/or replaces its sealed secret,
-    /// tenant-scoped. `webhook_url: None` leaves the URL unchanged;
+    /// Sets/clears a project's webhook URL and/or replaces its secret
+    /// reference, tenant-scoped. The secret value lives only in the file
+    /// provider (C13); the database stores ref + fingerprint and any legacy
+    /// sealed copy is wiped. `webhook_url: None` leaves the URL unchanged;
     /// `Some(None)` clears it. Returns `None` for an unknown/cross-tenant project.
     pub async fn update_project_webhook(
         &self,
         tenant_id: Uuid,
         project_id: Uuid,
         webhook_url: Option<Option<&str>>,
-        sealed_webhook_secret: Option<&str>,
+        secret_ref: Option<(&str, &str)>,
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+        let (reference, fingerprint) = match secret_ref {
+            Some((r, f)) => (Some(r), Some(f)),
+            None => (None, None),
+        };
         let row = sqlx::query(
             "UPDATE projects SET
                 webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
-                webhook_secret = COALESCE($5, webhook_secret)
+                webhook_secret_ref = COALESCE($5, webhook_secret_ref),
+                webhook_secret_fingerprint = COALESCE($6, webhook_secret_fingerprint),
+                webhook_secret = NULL
              WHERE id = $1 AND tenant_id = $2
              RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
                        webhook_url, operator_fee_bps, created_at",
@@ -1719,7 +1815,8 @@ impl NodeDb {
         .bind(tenant_id)
         .bind(webhook_url.is_some())
         .bind(webhook_url.flatten())
-        .bind(sealed_webhook_secret)
+        .bind(reference)
+        .bind(fingerprint)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| ProjectRecord {

@@ -25,7 +25,7 @@ pay.example.com {
 - **Zero Custody / Zero Signing Keys Inside Node:** The node never stores hot-wallet private keys. Confirmed deposits are queued into unsigned `sweepMany()` batches with non-zero `min_net_amount` (`MAX_BATCH_SIZE = 50`), optionally auto-submitted to an external gas-only relayer (`RELAYER_URL`), and **cannot** be marked `confirmed` without a 32-byte `txHash` AND verified on-chain receipt (`eth_getTransactionReceipt` `status == 0x1`).
 - **Project-Bound CREATE2 Salt:** `derive_project_order_id(tenant_id, project_id, order_id)` guarantees two projects never derive the same deposit address.
 - **v1 Token Scope:** Base Mainnet (`8453`) / Base Sepolia (`84532`) USDC (`6` dec), BSC Mainnet (`56`) Binance-Peg USDT (`18` dec), BSC Testnet (`97`) env-pinned USDT.
-- **Auth & Secret Hardening:** `SETUP_TOKEN` + 12-char passwords; fixed-window rate limiting (`429`); `HttpOnly; SameSite=Strict` session cookies (no `localStorage`); TOTP 2FA with replay protection and current-code requirement to disable/replace; at-rest authenticated encryption (`seal_secret` / `open_secret`) for TOTP and webhook secrets.
+- **Auth & Secret Hardening:** `SETUP_TOKEN` + 12-char passwords; fixed-window rate limiting (`429`); `HttpOnly; SameSite=Strict` session cookies (no `localStorage`); TOTP 2FA with replay protection and current-code requirement to disable/replace; TOTP and webhook secret values in the file secret provider (`SECRET_DIR`, `0600` files); the database stores only `secret://file/<name>` references plus SHA-256 fingerprints, and legacy sealed values are moved out and wiped at startup.
 - **Reorg & Watcher Safety:** Block-height confirmations (`eth_blockNumber`), `removed: true` handling, reorg-absence helper, round-robin fair scheduling, unique `(chain_id, tx_hash, log_index)` ledger.
 - **SSRF / DNS Rebinding Guard:** Blocks private/loopback/link-local/metadata URLs and re-resolves DNS right before webhook dispatch with redirects disabled.
 - **Container Hardening:** `tini` PID 1, random persisted `/data/.pg_password` & `/data/.session_secret` (`0600 root:root`), `scram-sha-256` Postgres auth, unprivileged `sweeproute` user via `setpriv`, `no-new-privileges:true`, loopback port bind, `HEALTHCHECK`, `docker/backup.sh`, `docker/restore.sh`.
@@ -33,7 +33,7 @@ pay.example.com {
 ## Contents
 - `src/` — Rust backend (`axum`, `sqlx` Postgres, `redis`, Argon2id, RFC 6238 TOTP 2FA, encrypted secrets, rate limiter, CREATE2 salt parity, block watcher, `sweepMany()` batcher + relayer client + receipt verifier, HMAC webhook worker).
 - `web/` — Embedded static SPA baked into the binary via `rust-embed` (zero Node.js runtime, zero inline scripts, zero `localStorage`).
-- `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`).
+- `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`, `0004_p0_1_exact_sweep_confirm.sql`, `0005_p0_2_idempotent_sweep.sql`, `0006_webhook_lease.sql`, `0007_secret_refs.sql`).
 - `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/backup.sh`, `docker/restore.sh`.
 - `CONTRACTS.md`, `scripts/verify_contracts.py`, `scripts/smoke_test.py`, `deny.toml`, `THIRD_PARTY_NOTICES.md`.
 

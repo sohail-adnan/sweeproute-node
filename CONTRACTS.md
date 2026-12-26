@@ -53,7 +53,7 @@
   - `C4.R3`: Configuring TOTP 2FA requires current password verification → `probe_totp_password_check_and_replay_rejection`
 - **Ensures:**
   - `C4.E1`: RFC 6238 SHA-1 TOTP code generation matches the standard test vector → `rfc6238_totp_sha1_vector`
-  - `C4.E2`: Reusing a previously accepted 30-second TOTP step is rejected both in unit tests and on live login → `totp_replay_is_rejected`, `probe_totp_password_check_and_replay_rejection`
+  - `C4.E2`: Reusing a previously accepted 30-second TOTP step is rejected both in unit tests and on live login; the step claim is atomic in the database so concurrent presentation of the same code succeeds exactly once → `totp_replay_is_rejected`, `probe_totp_password_check_and_replay_rejection`
   - `C4.E3`: `GET /api/sweeps` and `POST /api/sweeps/{id}/*` enforce strict `tenant_id` scoping (cross-tenant access returns `404` / filtered list) → `probe_tenant_isolation_on_sweeps`
 
 ---
@@ -64,7 +64,7 @@
   - `C5.R1`: Webhook URLs pointing to `localhost`, `.local`, `.internal`, cloud metadata (`169.254.169.254`), loopback, RFC1918, or non-HTTP(S) schemes are blocked → `ssrf_guard_blocks_internal_and_metadata_urls`, `probe_ssrf_and_project_validation`
 - **Ensures:**
   - `C5.E1`: Outbound deliveries carry deterministic HMAC-SHA256 timestamped signatures → `signature_header_is_deterministic_and_formatted`
-  - `C5.E2`: A project admin can set or clear the webhook URL and set or rotate the webhook secret via the API after project creation, tenant-scoped and SSRF-validated, with the secret sealed at rest and a rotated secret returned only once → `probe_webhook_config_lease_retry_dead_letter`
+  - `C5.E2`: A project admin can set or clear the webhook URL and set or rotate the webhook secret via the API after project creation, tenant-scoped and SSRF-validated, with the secret value in the file provider and only a `secret://` reference in the database (C13), and a rotated secret returned only once → `probe_webhook_config_lease_retry_dead_letter`
   - `C5.E3`: Every delivery attempt of one logical event carries the same stable event id in the `X-SweepRoute-Event-Id` header and the signed payload, and signature verification rejects a tampered body and a stale timestamp → `test_webhook_signature_verify_rejects_tamper_and_stale`, `test_webhook_envelope_event_id_is_stable`
   - `C5.E4`: Claiming a due delivery takes a lease (token plus expiry); a delivery under an unexpired lease is not claimed again, and only the current lease holder can record a result, so a stale worker cannot overwrite a delivered or dead-lettered row → `test_webhook_lease_sql_guards_stale_worker`, `probe_webhook_config_lease_retry_dead_letter`
   - `C5.E5`: A non-2xx or network failure retries the same event id with backoff and attempts are incremented atomically in the database (never from a stale caller count); after the maximum attempts, or on a permanent failure, the delivery dead-letters as visible `failed` with `deadLetteredAt` and does not block other deliveries → `test_webhook_outcome_dead_letters_after_max_attempts`, `probe_webhook_config_lease_retry_dead_letter`
@@ -195,3 +195,11 @@ confirmation is a defect, not the design.
   - `C12.E2`: `sweepMany()` calldata from `sol!` bindings matches the pre-migration golden calldata byte-for-byte, selector included, and encoding refuses any item with `min_net_amount == 0` (C11.E3 at the shared-crate boundary) → `alloy_sweep_many_calldata_golden_identical`
   - `C12.E3`: mixed-case addresses with a bad EIP-55 checksum and malformed addresses/bytes32 are rejected; valid checksummed, all-lower and all-upper addresses parse → `alloy_address_checksum_validation`
   - `C12.E4`: no hand-rolled keccak/CREATE2/EIP-55/ABI word-packing remains in node or the shared crate, and `tiny-keccak` is not a dependency → `ci_no_hand_rolled_evm`
+
+### C13. No credential values in the database; secret references only
+- **Path:** `src/secrets.rs`, `src/api.rs`, `src/webhooks.rs`, `src/db.rs`, `migrations/0007_secret_refs.sql`
+- **Ensures:**
+  - `C13.E1`: TOTP and webhook secrets are written only to the file secret provider (owner-only `0600` files in a `0700` directory, values held as `secrecy::SecretString`); the database stores only a `secret://file/<name>` reference plus a SHA-256 fingerprint, never the value or a sealed copy → `secret_ref_file_provider_roundtrip_owner_only`, `db_stores_secret_ref_and_fingerprint_only`
+  - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
+  - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
+  - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`

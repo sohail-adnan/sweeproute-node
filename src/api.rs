@@ -31,12 +31,13 @@ use uuid::Uuid;
 use crate::{
     auth::{
         can_create_invoices, can_manage_projects, constant_time_eq, encode_base32_nopad,
-        hash_password, issue_session_token, open_secret, random_hex, seal_secret, sha256_hex,
+        hash_password, issue_session_token, random_hex, sha256_hex,
         verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
         RateLimiter, SessionClaims,
     },
     cloud::CloudFailoverClient,
     db::NodeDb,
+    secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
 
@@ -46,6 +47,7 @@ struct WebAssets;
 
 pub struct NodeState {
     pub db: NodeDb,
+    pub secrets: Arc<FileSecretProvider>,
     pub valkey_url: Option<String>,
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
@@ -172,6 +174,26 @@ fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims,
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing session cookie or bearer token"))?;
     verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))
+}
+
+
+/// Resolves a user's TOTP secret from the provider via its database
+/// reference. Fail-closed: a missing reference or file is an error naming
+/// the reference only, never a value (CONTRACTS.md C13).
+fn resolve_totp_secret(
+    state: &NodeState,
+    user: &crate::db::UserRow,
+) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
+    let raw = user
+        .totp_secret_ref
+        .as_deref()
+        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "TOTP secret reference missing (fail-closed)"))?;
+    let reference = SecretRef::parse(raw)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    state
+        .secrets
+        .get(&reference)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 fn resolve_chain_token(state: &NodeState, chain_id: u64) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
@@ -301,12 +323,13 @@ async fn login(
     }
     if user.totp_enabled {
         let code = body.totp_code.as_deref().unwrap_or("");
-        let stored = user.totp_secret_hex.as_deref().unwrap_or("");
-        let secret = open_secret(&state.session_secret, stored)
-            .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
-        let matched_step = verify_totp_hex_step(&secret, code, user.last_totp_step)
+        let secret = resolve_totp_secret(&state, &user)?;
+        let matched_step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret), code, user.last_totp_step)
             .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required"))?;
-        let _ = state.db.update_last_totp_step(user.id, matched_step).await;
+        // Atomic step claim: concurrent replay of the same code loses here.
+        if !state.db.update_last_totp_step(user.id, matched_step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
     }
 
     let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
@@ -354,21 +377,25 @@ async fn totp_setup(
         return Err(err(StatusCode::UNAUTHORIZED, "current password required to configure 2FA"));
     }
     if user.totp_enabled {
-        let existing_plain = user
-            .totp_secret_hex
-            .as_deref()
-            .and_then(|s| open_secret(&state.session_secret, s))
-            .unwrap_or_default();
-        let step = verify_totp_disable(true, &existing_plain, body.current_code.as_deref(), user.last_totp_step)
+        let existing = resolve_totp_secret(&state, &user)?;
+        let step = verify_totp_disable(true, secrecy::ExposeSecret::expose_secret(&existing), body.current_code.as_deref(), user.last_totp_step)
             .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "current valid 6-digit TOTP code required to replace enabled 2FA"))?;
-        let _ = state.db.update_last_totp_step(user.id, step).await;
+        if !state.db.update_last_totp_step(user.id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
     }
     let secret_hex = random_hex(20);
-    let sealed = seal_secret(&state.session_secret, &secret_hex);
     let base32 = encode_base32_nopad(&hex::decode(&secret_hex).unwrap());
+    let (reference, fingerprint) = state
+        .secrets
+        .put(
+            &format!("totp-{}", claims.user_id),
+            &secrecy::SecretString::from(secret_hex),
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     state
         .db
-        .save_totp_secret(claims.user_id, &sealed, false)
+        .save_totp_secret_ref(claims.user_id, Some((reference.as_str(), &fingerprint)), false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let otpauth = format!("otpauth://totp/SweepRoute:{}?secret={}&issuer=SweepRoute", claims.email, base32);
@@ -393,14 +420,15 @@ async fn totp_verify(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
-    let stored = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
-    let secret_hex = open_secret(&state.session_secret, stored)
-        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
-    let step = verify_totp_hex_step(&secret_hex, &body.code, user.last_totp_step)
+    let reference = user.totp_secret_ref.clone().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
+    let secret_hex = resolve_totp_secret(&state, &user)?;
+    let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret_hex), &body.code, user.last_totp_step)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
-    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let sealed = seal_secret(&state.session_secret, &secret_hex);
-    state.db.save_totp_secret(claims.user_id, &sealed, true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
+    let fingerprint = crate::secrets::fingerprint_of(secrecy::ExposeSecret::expose_secret(&secret_hex));
+    state.db.save_totp_secret_ref(claims.user_id, Some((&reference, &fingerprint)), true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.enabled", json!({})).await;
     Ok(Json(json!({ "totpEnabled": true })))
 }
@@ -427,13 +455,17 @@ async fn totp_disable(
     if !verify_password(&body.password, &user.password_hash) {
         return Err(err(StatusCode::UNAUTHORIZED, "current password required to disable 2FA"));
     }
-    let stored = user.totp_secret_hex.as_deref().ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
-    let secret_hex = open_secret(&state.session_secret, stored)
-        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "failed to decrypt TOTP secret"))?;
-    let step = verify_totp_disable(user.totp_enabled, &secret_hex, Some(&body.code), user.last_totp_step)
+    let reference = user.totp_secret_ref.clone().ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
+    let secret_hex = resolve_totp_secret(&state, &user)?;
+    let step = verify_totp_disable(user.totp_enabled, secrecy::ExposeSecret::expose_secret(&secret_hex), Some(&body.code), user.last_totp_step)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required to disable 2FA"))?;
-    state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.db.save_totp_secret(claims.user_id, "", false).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
+    state.db.save_totp_secret_ref(claims.user_id, None, false).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Ok(parsed) = SecretRef::parse(&reference) {
+        let _ = state.secrets.delete(&parsed);
+    }
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.disabled", json!({})).await;
     Ok(Json(json!({ "totpEnabled": false })))
 }
@@ -532,9 +564,15 @@ async fn create_project(
     }
     let api_key = format!("sr_live_{}", random_hex(24));
     let webhook_secret = format!("whsec_{}", random_hex(24));
-    let sealed_webhook_secret = seal_secret(&state.session_secret, &webhook_secret);
+    let (webhook_ref, webhook_fingerprint) = state
+        .secrets
+        .put(
+            &format!("webhook-{}", Uuid::new_v4()),
+            &secrecy::SecretString::from(webhook_secret.clone()),
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    let proj = state
+    let proj = match state
         .db
         .create_project(
             claims.tenant_id,
@@ -542,12 +580,21 @@ async fn create_project(
             &recipient,
             &body.fee_payer_mode,
             body.webhook_url.as_deref(),
-            &sealed_webhook_secret,
+            webhook_ref.as_str(),
+            &webhook_fingerprint,
             &sha256_hex(&api_key),
             body.operator_fee_bps,
         )
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    {
+        Ok(proj) => proj,
+        Err(e) => {
+            // Do not leave an orphan secret file for a project that was
+            // never created.
+            let _ = state.secrets.delete(&webhook_ref);
+            return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+        }
+    };
 
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.created", json!({ "projectId": proj.id })).await;
     Ok((StatusCode::CREATED, Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret }))))
@@ -1020,7 +1067,7 @@ struct UpdateProjectWebhookReq {
     /// Present (string or null) sets/clears the URL; absent leaves it unchanged.
     #[serde(default, deserialize_with = "double_option")]
     webhook_url: Option<Option<String>>,
-    /// Caller-chosen secret (sealed at rest, never echoed back).
+    /// Caller-chosen secret (stored in the secret provider, never echoed back).
     #[serde(default)]
     webhook_secret: Option<String>,
     /// Generate a fresh secret and return it once.
@@ -1037,7 +1084,8 @@ where
 
 /// Merchant webhook configuration after project creation (P0-5): set/clear
 /// the delivery URL and set/rotate the signing secret, tenant-scoped,
-/// SSRF-validated, secret sealed at rest.
+/// SSRF-validated; the secret value goes to the file provider, only a
+/// `secret://` reference + fingerprint reach the database (C13).
 async fn update_project_webhook(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1068,27 +1116,57 @@ async fn update_project_webhook(
             }
         }
     };
-    let (sealed_secret, returned_secret) = if body.rotate_secret {
+    let (new_secret, returned_secret) = if body.rotate_secret {
         let secret = format!("whsec_{}", random_hex(24));
-        (Some(seal_secret(&state.session_secret, &secret)), Some(secret))
+        (Some(secret.clone()), Some(secret))
     } else if let Some(secret) = body.webhook_secret.as_deref() {
         if !(16..=256).contains(&secret.len()) {
             return Err(err(StatusCode::BAD_REQUEST, "webhookSecret must be 16..=256 characters"));
         }
-        (Some(seal_secret(&state.session_secret, secret)), None)
+        (Some(secret.to_string()), None)
     } else {
         (None, None)
     };
-    let project = state
+    // Random provider name: never overwrite another project's secret file
+    // before the tenant-scoped update proves ownership.
+    let stored_ref = match &new_secret {
+        Some(secret) => Some(
+            state
+                .secrets
+                .put(
+                    &format!("webhook-{}", Uuid::new_v4()),
+                    &secrecy::SecretString::from(secret.clone()),
+                )
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?,
+        ),
+        None => None,
+    };
+    let secret_arg = stored_ref
+        .as_ref()
+        .map(|(reference, fingerprint)| (reference.as_str(), fingerprint.as_str()));
+    let project = match state
         .db
-        .update_project_webhook(claims.tenant_id, project_id, webhook_url, sealed_secret.as_deref())
+        .update_project_webhook(claims.tenant_id, project_id, webhook_url, secret_arg)
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
+    {
+        Ok(Some(project)) => project,
+        Ok(None) => {
+            if let Some((reference, _)) = &stored_ref {
+                let _ = state.secrets.delete(reference);
+            }
+            return Err(err(StatusCode::NOT_FOUND, "project not found"));
+        }
+        Err(e) => {
+            if let Some((reference, _)) = &stored_ref {
+                let _ = state.secrets.delete(reference);
+            }
+            return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+        }
+    };
     state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.webhook_updated", json!({
         "projectId": project_id,
         "urlChanged": body.webhook_url.is_some(),
-        "secretChanged": sealed_secret.is_some(),
+        "secretChanged": stored_ref.is_some(),
     })).await;
     let mut resp = json!({ "project": project });
     if let Some(secret) = returned_secret {

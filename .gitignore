@@ -9,3 +9,6 @@ dist/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local secret provider values (never commit)
+secrets/
