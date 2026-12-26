@@ -15,6 +15,9 @@ use tracing::{info, warn};
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
+use sweeproute_core::ssrf::{
+    is_safe_ip, normalize_webhook_host, validate_resolved_ips, validate_webhook_url_with_policy,
+};
 use sweeproute_core::webhook::sign_webhook;
 #[cfg(test)]
 use sweeproute_core::webhook::{
@@ -63,44 +66,9 @@ pub fn is_safe_webhook_url(raw: &str) -> bool {
 }
 
 pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
-    let Ok(url) = reqwest::Url::parse(raw.trim()) else {
-        return false;
-    };
-    match url.scheme() {
-        "https" => {}
-        "http" if allow_http => {}
-        _ => return false,
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let lower = host.trim_end_matches('.').to_lowercase();
-    if lower.is_empty()
-        || lower == "localhost"
-        || lower.ends_with(".localhost")
-        || lower.ends_with(".local")
-        || lower.ends_with(".internal")
-        || lower == "metadata.google.internal"
-    {
-        return false;
-    }
-    if let Ok(ip) = lower.trim_matches(['[', ']']).parse::<IpAddr>() {
-        return is_safe_ip(ip);
-    }
-    true
-}
-
-/// Canonical webhook hostname: lower-case, no trailing root dot. The URL
-/// host, the DNS lookup, the pinned-client override and the cache key must
-/// all use this one form; otherwise a cached client built for
-/// `example.com` is reused for `example.com.` (same cache key) while its
-/// DNS override is registered under the other spelling, so reqwest misses
-/// the override and re-resolves DNS unpinned (rebinding window).
-pub fn normalize_webhook_host(host: &str) -> String {
-    host.trim_end_matches('.').to_lowercase()
+    // Pure policy lives in sweeproute-core (CORE-3, C21.E3); this adapter
+    // only maps the node env opt-in onto the core validator.
+    validate_webhook_url_with_policy(raw, allow_http).is_ok()
 }
 
 /// Builds a redirect-disabled HTTP client pinned exclusively to `pinned_addrs` for `host`,
@@ -280,76 +248,6 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
     Ok(())
 }
 
-/// Blocks loopback, RFC1918 private, link-local/metadata, CGNAT (100.64.0.0/10),
-/// IPv4-mapped IPv6 (`::ffff:*`), IPv6 link-local (`fe80::/10`), unique-local (`fc00::/7`),
-/// multicast, documentation, benchmarking, and reserved ranges.
-pub fn is_safe_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let o = v4.octets();
-            let is_this_net = o[0] == 0;
-            let is_cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
-            let is_ietf_proto = o[0] == 192 && o[1] == 0 && o[2] == 0;
-            let is_doc_v4 = (o[0] == 192 && o[1] == 0 && o[2] == 2)
-                || (o[0] == 198 && o[1] == 51 && o[2] == 100)
-                || (o[0] == 203 && o[1] == 0 && o[2] == 113);
-            let is_benchmark = o[0] == 198 && (o[1] == 18 || o[1] == 19);
-            let is_reserved = o[0] >= 240;
-
-            !v4.is_loopback()
-                && !v4.is_private()
-                && !v4.is_link_local()
-                && !v4.is_unspecified()
-                && !v4.is_broadcast()
-                && !v4.is_multicast()
-                && !is_this_net
-                && !is_cgnat
-                && !is_ietf_proto
-                && !is_doc_v4
-                && !is_benchmark
-                && !is_reserved
-        }
-        IpAddr::V6(v6) => {
-            if let Some(mapped_v4) = v6.to_ipv4_mapped() {
-                return is_safe_ip(IpAddr::V4(mapped_v4));
-            }
-            let s = v6.segments();
-            // Deprecated IPv4-compatible IPv6 (::a.b.c.d, excluding :: and ::1 handled below).
-            let is_v4_compat = s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0
-                && !v6.is_unspecified()
-                && !v6.is_loopback();
-            // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
-            let is_nat64_wk = s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0;
-            let is_nat64_local = s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001;
-            // 6to4 (2002::/16), Teredo (2001:0000::/32), Discard-Only (100::/64)
-            let is_6to4 = s[0] == 0x2002;
-            let is_teredo = s[0] == 0x2001 && s[1] == 0x0000;
-            let is_discard = s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0;
-            let is_ula = (s[0] & 0xfe00) == 0xfc00;
-            let is_link_local = (s[0] & 0xffc0) == 0xfe80;
-            let is_site_local = (s[0] & 0xffc0) == 0xfec0;
-            let is_doc_v6 = s[0] == 0x2001 && s[1] == 0x0db8;
-            !v6.is_loopback()
-                && !v6.is_unspecified()
-                && !v6.is_multicast()
-                && !is_v4_compat
-                && !is_nat64_wk
-                && !is_nat64_local
-                && !is_6to4
-                && !is_teredo
-                && !is_discard
-                && !is_ula
-                && !is_link_local
-                && !is_site_local
-                && !is_doc_v6
-        }
-    }
-}
-
-pub fn validate_resolved_ips(ips: &[IpAddr]) -> bool {
-    !ips.is_empty() && ips.iter().all(|&ip| is_safe_ip(ip))
-}
-
 /// Resolves DNS once, validates EVERY returned IP, and returns `(url, pinned_addrs)`
 /// so dispatch connects only to the validated IP(s) without re-resolving DNS.
 pub async fn resolve_and_pin_webhook_url(raw: &str) -> Result<(reqwest::Url, Vec<SocketAddr>), String> {
@@ -381,11 +279,6 @@ pub async fn resolve_and_pin_webhook_url(raw: &str) -> Result<(reqwest::Url, Vec
         return Err("DNS resolved to blocked/special/empty IP list".to_string());
     }
     Ok((url, addrs))
-}
-
-#[allow(dead_code)]
-pub async fn resolve_and_validate_webhook_url(raw: &str) -> bool {
-    resolve_and_pin_webhook_url(raw).await.is_ok()
 }
 
 #[cfg(test)]
@@ -545,6 +438,36 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             assert!(!sink_hit.load(std::sync::atomic::Ordering::SeqCst), "302 redirect MUST NOT be followed");
         });
+    }
+
+    #[test]
+    fn c_core_ssrf_stricter_than_pre_core_node_copy() {
+        // Documented core fix (CORE-3 mismatch log): the pre-core node copy
+        // allowed IPv4-mapped/compatible forms wrapping a public IPv4 and
+        // lacked single-label/internal-TLD, IETF-special, 3fff and
+        // 192.88.99 exclusions. Core blocks all of them, fail-closed.
+        for blocked in [
+            "https://[::ffff:93.184.216.34]/hook",
+            "https://[::93.184.216.34]/hook",
+            "https://metadata/hook",
+            "https://host.corp/hook",
+            "https://host.onion/hook",
+            "https://bad_host.example.com/hook",
+            "https://[2001:2::1]/hook",
+            "https://[3fff::1]/hook",
+            "https://[5f00::1]/hook",
+            "https://192.88.99.1/hook",
+        ] {
+            assert!(
+                !is_safe_webhook_url_with_policy(blocked, false),
+                "must block {blocked}"
+            );
+        }
+        assert!(!is_safe_ip("::ffff:93.184.216.34".parse().unwrap()));
+        assert!(is_safe_webhook_url_with_policy(
+            "https://merchant.example.com/hook",
+            false
+        ));
     }
 
     #[test]
