@@ -268,10 +268,13 @@ async function loadCheckout(id) {
   const disableClosedCheckout = (reason) => {
     walletBtn.disabled = true;
     walletBtn.textContent = "Payment Closed";
+    walletBtn.onclick = null;
     copyBtn.disabled = true;
     copyBtn.onclick = null;
     addrBtn.disabled = true;
+    addrBtn.onclick = null;
     uriBtn.disabled = true;
+    uriBtn.onclick = null;
     const ctx = coQrCanvas.getContext("2d");
     if (ctx) { ctx.clearRect(0, 0, coQrCanvas.width, coQrCanvas.height); }
     if (warnEl) warnEl.textContent = reason || "Invoice is closed or expired. Do not send additional funds.";

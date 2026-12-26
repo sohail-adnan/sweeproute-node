@@ -214,11 +214,39 @@ assert.equal(
   true
 );
 
-// 5. Client-side expiry disables QR, wallet pay, mode buttons, AND copy button when closed or at countdown zero.
-assert.match(appSrc, /copyBtn\.disabled\s*=\s*true/, "copy button MUST be disabled on closed/expired invoice");
-assert.match(appSrc, /walletBtn\.disabled\s*=\s*true/, "wallet pay button MUST be disabled on closed/expired invoice");
-assert.match(appSrc, /addrBtn\.disabled\s*=\s*true/, "address QR toggle MUST be disabled on closed/expired invoice");
-assert.match(appSrc, /uriBtn\.disabled\s*=\s*true/, "URI QR toggle MUST be disabled on closed/expired invoice");
-assert.match(appSrc, /if\s*\(rem\s*<=\s*0\)\s*\{[\s\S]*?disableClosedCheckout\(/, "countdown <= 0 MUST disable checkout controls");
+// 5. Behavioural test: execute disableClosedCheckout from web/app.js against mock DOM elements.
+const dceMatch = appSrc.match(/const disableClosedCheckout = \([\s\S]*?\n  \};/);
+assert.ok(dceMatch, "could not extract disableClosedCheckout from web/app.js");
+let clearedCanvas = false;
+const mkBtn = () => ({ disabled: false, textContent: "Active", onclick: () => { throw new Error("must not fire"); } });
+const mockWallet = mkBtn();
+const mockCopy = mkBtn();
+const mockAddr = mkBtn();
+const mockUri = mkBtn();
+const mockWarn = { textContent: "" };
+const mockCanvas = {
+  width: 220,
+  height: 220,
+  getContext: () => ({ clearRect: (x, y, w, h) => { clearedCanvas = (x === 0 && y === 0 && w === 220 && h === 220); } }),
+};
+const dceCtx = vm.createContext({
+  walletBtn: mockWallet,
+  copyBtn: mockCopy,
+  addrBtn: mockAddr,
+  uriBtn: mockUri,
+  coQrCanvas: mockCanvas,
+  warnEl: mockWarn,
+});
+vm.runInContext(`${dceMatch[0]}\ndisableClosedCheckout("Invoice expired.");`, dceCtx);
+assert.equal(mockWallet.disabled, true, "walletBtn must be disabled");
+assert.equal(mockCopy.disabled, true, "copyBtn must be disabled");
+assert.equal(mockAddr.disabled, true, "addrBtn must be disabled");
+assert.equal(mockUri.disabled, true, "uriBtn must be disabled");
+assert.equal(mockWallet.onclick, null, "walletBtn.onclick must be cleared");
+assert.equal(mockCopy.onclick, null, "copyBtn.onclick must be cleared");
+assert.equal(mockAddr.onclick, null, "addrBtn.onclick must be cleared");
+assert.equal(mockUri.onclick, null, "uriBtn.onclick must be cleared");
+assert.equal(clearedCanvas, true, "QR canvas must be cleared on close/expiry");
+assert.match(appSrc, /if\s*\(rem\s*<=\s*0\)\s*\{[\s\S]*?disableClosedCheckout\(/, "countdown <= 0 MUST invoke disableClosedCheckout");
 
-console.log("[PASS] ci_checkout_qr_decode_probe (C17.E1: 3 EIP-681 URIs decoded back byte-for-byte from QR matrices; partial/complete/expired/copy-disable enforced)");
+console.log("[PASS] ci_checkout_qr_decode_probe (C17.E1: 3 EIP-681 URIs decoded back byte-for-byte; behavioural close/expiry clears all 4 controls & QR canvas)");
