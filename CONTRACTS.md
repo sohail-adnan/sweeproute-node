@@ -23,7 +23,7 @@
   - `C2.R2`: Invoice creation rejects amounts where `total_fees >= gross_amount` (`sweepable == false`) → `small_deposit_is_never_seized`, `probe_api_key_invoice_and_non_seizing`
   - `C2.R3`: `feePayerMode` must be `merchant_absorbs` or `customer_pays` → `probe_ssrf_and_project_validation`
 - **Ensures:**
-  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH = 0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072`) → `golden_vector_matches_solidity_byte_for_byte`
+  - `C2.E1`: `salt` and derived deposit address match `sweeproute-contracts` byte-for-byte (`INIT_CODE_HASH = 0x767bdd18ac3ec41d8e9b6ad29594333b1b5079f4241c1b74bc7084e6bd5d36e8`) → `golden_vector_matches_solidity_byte_for_byte`
   - `C2.E2`: `customer_pays` gross-up delivers the full requested merchant net amount → `customer_pays_gross_up_delivers_full_net_amount`
   - `C2.E3`: Reusing an existing `orderId` returns `409 Conflict` instead of silently overwriting the deposit row → `probe_duplicate_order_id_conflict`
 - **Failure / Rollback:** Invalid token, tiny invoice, bad `feePayerMode`, or duplicate `orderId` returns `400`/`409` with zero row mutation. → `probe_c2_failure_rollback_no_row_mutation`

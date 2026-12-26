@@ -6,7 +6,7 @@ use tiny_keccak::{Hasher, Keccak};
 
 pub const ZERO_ADDRESS: [u8; 20] = [0u8; 20];
 pub const VERIFIED_INIT_CODE_HASH: &str =
-    "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072";
+    "0x767bdd18ac3ec41d8e9b6ad29594333b1b5079f4241c1b74bc7084e6bd5d36e8";
 
 pub const BPS_DENOMINATOR: u128 = 10_000;
 pub const USD_MICROS_SCALE: u128 = 1_000_000;
@@ -261,7 +261,7 @@ mod tests {
             format!("0x{}", hex::encode(salt)),
             "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5"
         );
-        assert_eq!(format_eip55(&dep), "0x886720A23dB65B9bB1bc49E7CC6096F024cb97AB");
+        assert_eq!(format_eip55(&dep), "0xA86616aD8A11C4FD7d66FcD2718324C034D4be53");
     }
 
     #[test]
