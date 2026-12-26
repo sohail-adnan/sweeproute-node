@@ -52,7 +52,7 @@ fn test_min_net_amount_positive() {
         payment_id: Uuid::new_v4(),
         deposit_address_id: Uuid::new_v4(),
         chain_id: 8453,
-        token_address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913".to_string(),
+        token_address: sweeproute_core::constants::BASE_MAINNET_USDC.to_string(),
         expected_decimals: 6,
         flat_fee_usd_micros: 1_000_000,
         platform_fee_bps: 100,
@@ -114,60 +114,6 @@ async fn test_sweep_submitted_by_relayer() {
     .await
     .unwrap();
     assert_eq!(got, tx);
-}
-
-#[test]
-fn test_sweep_exactly_once() {
-    let mut guard = SweepBatchGuard::default();
-    let p1 = Uuid::new_v4();
-    let b1 = Uuid::new_v4();
-    let b2 = Uuid::new_v4();
-    let tx = format!("0x{}", "12".repeat(32));
-
-    guard.queue(b1, vec![p1]).unwrap();
-    assert!(
-        guard.queue(b2, vec![p1]).is_err(),
-        "double-queue of locked payment must fail"
-    );
-    assert!(
-        guard.confirm(b1, Some(&tx), Some("0x1")).is_err(),
-        "cannot confirm before submit"
-    );
-    guard.mark_submitted(b1).unwrap();
-    assert!(guard.mark_submitted(b1).is_err(), "cannot submit twice");
-    assert_eq!(guard.confirm(b1, Some(&tx), Some("0x1")).unwrap(), tx);
-    assert!(
-        guard.requeue_on_failure(b1, "late-requeue").is_err(),
-        "confirmed batch cannot be requeued"
-    );
-    assert!(
-        guard.queue(b2, vec![p1]).is_err(),
-        "confirmed payment stays locked"
-    );
-}
-
-#[test]
-fn test_failed_sweep_requeues_safely() {
-    let mut guard = SweepBatchGuard::default();
-    let p1 = Uuid::new_v4();
-    let b1 = Uuid::new_v4();
-    let b2 = Uuid::new_v4();
-    let tx_fail = format!("0x{}", "ef".repeat(32));
-    let tx_ok = format!("0x{}", "34".repeat(32));
-
-    guard.queue(b1, vec![p1]).unwrap();
-    guard.mark_submitted(b1).unwrap();
-    let err = guard.confirm(b1, Some(&tx_fail), Some("0x0")).unwrap_err();
-    assert!(err.contains("reverted"), "got: {err}");
-
-    let unlocked = guard.requeue_on_failure(b1, &err).unwrap();
-    assert_eq!(unlocked, vec![p1]);
-    assert!(guard.requeue_on_failure(b1, "duplicate").is_err());
-
-    // Payment can now be safely re-queued and confirmed in a fresh batch.
-    guard.queue(b2, vec![p1]).unwrap();
-    guard.mark_submitted(b2).unwrap();
-    assert_eq!(guard.confirm(b2, Some(&tx_ok), Some("0x1")).unwrap(), tx_ok);
 }
 
 #[tokio::test]

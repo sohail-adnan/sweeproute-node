@@ -312,6 +312,11 @@ def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
     # Second trigger while locked MUST NOT double-queue
     st, _, t2 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)
     assert st == 200 and t2["queued"] is False, (st, t2)
+    # C8 DB proof: exactly one batch row claims this payment, exactly once.
+    out = psql(f"SELECT count(*) FROM sweep_batches b JOIN payments p ON p.sweep_batch_id=b.id WHERE p.id='{payment_id}';").stdout.strip()
+    assert out == "1", out
+    out = psql(f"SELECT sweep_batch_id FROM payments WHERE id='{payment_id}';").stdout.strip()
+    assert out == bid, (out, bid)
 
     # P0-1: queued -> confirmed MUST be rejected (409) before submission
     assert req("POST", f"/api/sweeps/{bid}/confirmed", {"txHash": tx_hash}, auth)[0] == 409
@@ -339,6 +344,49 @@ def probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key):
     b3 = req("POST", "/api/sweeps/trigger", {"chainId": 84532}, auth)[2]
     assert b3["queued"] is True and b3["batch"]["id"] != b2, b3
     print("[PASS] probe_reorg_ledger_and_exact_once_sweep")
+
+
+def probe_cross_project_same_order_distinct_deposit(root_token, api_key):
+    """C9: same orderId under two projects derives distinct deposit addresses."""
+    auth = {"Authorization": f"Bearer {root_token}"}
+    st, _, p2 = req("POST", "/api/projects", {
+        "name": "Second Store",
+        "recipientAddress": "0x0000000000000000000000000000000000000003",
+        "feePayerMode": "merchant_absorbs",
+        "operatorFeeBps": 200,
+    }, auth)
+    assert st == 201, (st, p2)
+    body = {"chainId": 84532, "orderId": "shared-order-1", "baseAmount": "50000000"}
+    st1, _, i1 = req("POST", "/api/v1/invoices", body, {"X-API-Key": api_key})
+    st2, _, i2 = req("POST", "/api/v1/invoices", body, {"X-API-Key": p2["apiKey"]})
+    assert st1 == 201 and st2 == 201, (st1, i1, st2, i2)
+    a1 = i1["payment"]["depositAddress"].lower()
+    a2 = i2["payment"]["depositAddress"].lower()
+    assert a1 != a2, (a1, a2)
+    print("[PASS] probe_cross_project_same_order_distinct_deposit")
+
+
+def probe_checkout_qr_http_and_csp(api_key):
+    """C17 HTTP layer: QR 200 + CSP, address mode, expired/complete 409."""
+    st, _, idata = req("POST", "/api/v1/invoices", {
+        "chainId": 84532, "orderId": "qr-http-1", "baseAmount": "50000000"
+    }, {"X-API-Key": api_key})
+    assert st == 201, (st, idata)
+    pid = idata["payment"]["id"]
+    st, hdrs, body = req("GET", f"/api/checkout/{pid}/qr.svg")
+    csp = hdrs.get("content-security-policy", hdrs.get("Content-Security-Policy", ""))
+    assert st == 200 and "<svg" in body, (st, body[:200])
+    assert "default-src 'self'" in csp and "img-src 'self' data:" in csp, csp
+    st, _, body = req("GET", f"/api/checkout/{pid}/qr.svg?mode=address")
+    assert st == 200 and "<svg" in body, st
+    # Expired by clock: no payable QR.
+    assert psql(f"UPDATE payments SET expires_at=now()-interval '1 minute' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Complete: no payable QR either.
+    assert psql(f"UPDATE payments SET status='complete', received_amount='50000000', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    assert req("GET", "/api/checkout/00000000-0000-0000-0000-000000000000/qr.svg")[0] == 404
+    print("[PASS] probe_checkout_qr_http_and_csp")
 
 
 def probe_tenant_isolation_on_sweeps(root_token):
@@ -598,6 +646,8 @@ def main():
         probe_duplicate_order_id_conflict(api_key)
         probe_c2_failure_rollback_no_row_mutation(root_token, api_key)
         probe_reorg_ledger_and_exact_once_sweep(root_token, payment_id, api_key)
+        probe_cross_project_same_order_distinct_deposit(root_token, api_key)
+        probe_checkout_qr_http_and_csp(api_key)
         probe_tenant_isolation_on_sweeps(root_token)
         probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)

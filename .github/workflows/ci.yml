@@ -68,8 +68,8 @@ jobs:
 
       - name: ci_docs_match_code_probe
         run: |
-          if grep -rnE "s6-overlay|alloy|Gas Station|0002_workers\.sql" README.md; then
-            echo "FAIL: stale unimplemented claim found in README.md"
+          if grep -rniE "s6-overlay|gas station|0002_workers\.sql|usdbc|fdusd|feePolicySigner|aws lambda|azure functions" README.md docs/; then
+            echo "FAIL: stale unimplemented claim found in README.md or docs/"
             exit 1
           fi
           grep -q "0002_stage4.sql" README.md
