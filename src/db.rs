@@ -75,21 +75,6 @@ fn is_reorg_downgrade(previous_status: &str, next_status: &str) -> bool {
     previous_status == "complete" && next_status != "complete"
 }
 
-async fn write_audit_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant_id: Uuid,
-    action: &str,
-    details: serde_json::Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(WRITE_AUDIT_TX_SQL)
-        .bind(tenant_id)
-        .bind(action)
-        .bind(details)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
 #[derive(Clone)]
 pub struct NodeDb {
     pool: PgPool,
@@ -798,6 +783,21 @@ impl NodeDb {
         .bind(details)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    async fn write_audit_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        action: &str,
+        details: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(WRITE_AUDIT_TX_SQL)
+            .bind(tenant_id)
+            .bind(action)
+            .bind(details)
+            .execute(&mut **tx)
+            .await?;
         Ok(())
     }
 
