@@ -114,6 +114,33 @@ pub fn validate_chain_confirmation(
 pub const BATCH_SWEEP_COMPLETED_TOPIC: &str =
     "0xe9fc6e4660911c2a56deab460c886890db086d7396941a7cf9c01d218c8d82d4";
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SweepVerificationError {
+    Reverted,
+    Other(String),
+}
+
+impl std::fmt::Display for SweepVerificationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Reverted => write!(f, "on-chain transaction reverted (status 0x0)"),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for SweepVerificationError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<&str> for SweepVerificationError {
+    fn from(message: &str) -> Self {
+        Self::Other(message.to_string())
+    }
+}
+
 async fn sweeper_rpc_call(
     http: &reqwest::Client,
     rpc_url: &str,
@@ -151,7 +178,7 @@ pub fn validate_sweep_tx_match(
     required_confirmations: u64,
     tx_obj: &serde_json::Value,
     receipt_obj: &serde_json::Value,
-) -> Result<String, String> {
+) -> Result<String, SweepVerificationError> {
     if got_chain_id != expected_chain_id {
         return Err(format!(
             "RPC chainId mismatch: expected {expected_chain_id}, got {got_chain_id}"
@@ -232,7 +259,11 @@ pub fn validate_sweep_tx_match(
     }
 
     let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
-    validate_chain_confirmation(Some(&clean_tx), status_hex)?;
+    if matches!(status_hex.map(str::trim), Some("0x0" | "0x00")) {
+        return Err(SweepVerificationError::Reverted);
+    }
+    validate_chain_confirmation(Some(&clean_tx), status_hex)
+        .map_err(SweepVerificationError::Other)?;
 
     let logs = receipt_obj
         .get("logs")
@@ -314,7 +345,7 @@ pub async fn verify_sweep_tx_on_chain(
     expected_calldata: &str,
     expected_tx_hash: &str,
     required_confirmations: u64,
-) -> Result<String, String> {
+) -> Result<String, SweepVerificationError> {
     let cid_val = sweeper_rpc_call(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
     let got_chain = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
     let blk_val = sweeper_rpc_call(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
@@ -489,14 +520,21 @@ pub async fn run_sweeper_loop(
                             .await
                             {
                                 Ok(verified) => {
-                                    let _ = db.mark_batch_confirmed(tid, b.id, Some(&verified)).await;
-                                    info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt");
+                                    match db.mark_batch_confirmed(tid, b.id, Some(&verified)).await {
+                                        Ok(true) => info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt"),
+                                        Ok(false) => warn!(batch_id = %b.id, %verified, "verified sweep tx no longer matched a submitted batch"),
+                                        Err(e) => warn!(batch_id = %b.id, %verified, error = %e, "failed to persist verified sweep confirmation"),
+                                    }
                                 }
-                                Err(e) if e.contains("reverted") => {
-                                    warn!(batch_id = %b.id, error = %e, "sweep tx verified reverted (0x0); unlocking payments for retry");
-                                    let _ = db.requeue_reverted_batch(tid, b.id, &e).await;
+                                Err(SweepVerificationError::Reverted) => {
+                                    let reason = "verified on-chain transaction reverted (status 0x0)";
+                                    match db.requeue_reverted_batch(tid, b.id, reason).await {
+                                        Ok(true) => warn!(batch_id = %b.id, error = reason, "sweep tx verified reverted (0x0); unlocked payments for retry"),
+                                        Ok(false) => warn!(batch_id = %b.id, "verified reverted sweep tx no longer matched a submitted batch"),
+                                        Err(e) => warn!(batch_id = %b.id, error = %e, "failed to persist verified revert; payments remain locked"),
+                                    }
                                 }
-                                Err(e) => {
+                                Err(SweepVerificationError::Other(e)) => {
                                     if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }
@@ -594,3 +632,7 @@ pub async fn run_sweeper_loop(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "sweeper/c8_tests.rs"]
+mod c8_tests;

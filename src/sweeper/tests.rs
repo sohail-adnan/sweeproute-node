@@ -442,7 +442,7 @@ async fn test_p0_2_idempotent_relayer_and_submission_unknown() {
     )
     .unwrap_err();
     assert!(
-        unconf_err.contains("confirmations"),
+        unconf_err.to_string().contains("confirmations"),
         "expected confirmations error before revert, got: {unconf_err}"
     );
     let conf_rev_err = validate_sweep_tx_match(
@@ -458,7 +458,7 @@ async fn test_p0_2_idempotent_relayer_and_submission_unknown() {
     )
     .unwrap_err();
     assert!(
-        conf_rev_err.contains("reverted"),
+        matches!(conf_rev_err, SweepVerificationError::Reverted),
         "expected reverted error once confirmed, got: {conf_rev_err}"
     );
 }

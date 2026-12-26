@@ -1727,17 +1727,10 @@ struct ConfirmSweepReq {
     tx_hash: Option<String>,
 }
 
-async fn mark_sweep_confirmed(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(batch_id): Path<Uuid>,
-    Json(body): Json<ConfirmSweepReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    let tx_hash_raw = body
+fn required_confirm_tx_hash(
+    body: &ConfirmSweepReq,
+) -> Result<&str, (StatusCode, Json<Value>)> {
+    let tx_hash = body
         .tx_hash
         .as_deref()
         .map(str::trim)
@@ -1748,7 +1741,21 @@ async fn mark_sweep_confirmed(
                 "txHash is required (confirm-without-tx is forbidden)",
             )
         })?;
-    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    parse_bytes32(tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(tx_hash)
+}
+
+async fn mark_sweep_confirmed(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(batch_id): Path<Uuid>,
+    Json(body): Json<ConfirmSweepReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let tx_hash_raw = required_confirm_tx_hash(&body)?;
 
     let batches = state
         .db
@@ -1825,7 +1832,7 @@ async fn mark_sweep_confirmed(
         rpc_cfg.confirmations,
     )
     .await
-    .map_err(|e| err(StatusCode::CONFLICT, e))?;
+    .map_err(|e| err(StatusCode::CONFLICT, e.to_string()))?;
 
     let ok = state
         .db
@@ -2111,3 +2118,7 @@ mod core_consumption_tests {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "api/c8_tests.rs"]
+mod c8_tests;
