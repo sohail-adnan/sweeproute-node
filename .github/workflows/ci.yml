@@ -63,8 +63,8 @@ jobs:
             echo "FAIL: browser web storage used for session token"
             exit 1
           fi
-          grep -q "HttpOnly; SameSite=Strict" src/api.rs
-          grep -q "sr_session" src/api.rs
+          grep -q "HttpOnly; SameSite=Strict" src/api.rs src/api/session.rs
+          grep -q "sr_session" src/api.rs src/api/session.rs
 
       - name: ci_docs_match_code_probe
         run: |
@@ -144,6 +144,9 @@ jobs:
         run: |
           cargo install --locked cargo-llvm-cov
           cargo llvm-cov --locked --fail-under-lines 30 --summary-only
+
+      - name: ci_backup_restore_observability_probe
+        run: python3 scripts/observability_probe.py
 
       - name: ci_verify_contract_clauses
         run: |

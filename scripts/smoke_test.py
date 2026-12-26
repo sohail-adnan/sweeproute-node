@@ -537,6 +537,24 @@ def probe_escrow_claim_dashboard_and_calldata(root_token):
     print("[PASS] probe_escrow_claim_dashboard_and_calldata")
 
 
+def probe_backup_restore_drill():
+    # C25.E1/E2: backup to file, restore into scratch DB, verify, drop it.
+    # Live DB is never the drill target.
+    run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-backup.sh /data/backups/drill.sql.gz")
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.sha256")
+    # Live restore without confirm must refuse.
+    bad = run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz", check=False)
+    assert bad.returncode != 0 and "SWEEPROUTE_RESTORE_CONFIRM" in (bad.stdout + bad.stderr), bad.stdout + bad.stderr
+    run(f"docker exec -e SWEEPROUTE_RESTORE_DB=sweeproute_drill {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz")
+    res = subprocess.run(
+        ["docker", "exec", CONTAINER, "su", "-", "postgres", "-c",
+         "psql -v ON_ERROR_STOP=1 -At -d sweeproute_drill -c \"SELECT count(*) FROM payments\""],
+        text=True, capture_output=True)
+    assert res.returncode == 0 and res.stdout.strip().isdigit(), res.stderr
+    run(f"docker exec {CONTAINER} su - postgres -c \"dropdb sweeproute_drill\"")
+    print("[PASS] probe_backup_restore_drill")
+
+
 def probe_spa_xss_free_and_backup_sigterm():
     st, _, html = req("GET", "/")
     assert st == 200 and "setupToken" in html and "sweep-trigger-form" in html
@@ -689,6 +707,7 @@ def main():
         probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)
         probe_escrow_claim_dashboard_and_calldata(root_token)
+        probe_backup_restore_drill()
         probe_spa_xss_free_and_backup_sigterm()
         print("ALL SMOKE PROBES PASSED")
     finally:

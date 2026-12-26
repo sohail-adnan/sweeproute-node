@@ -392,3 +392,9 @@ confirmation is a defect, not the design.
 ### C24. Tracked artefact guard (issue #107)
 - **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
 - **Ensures:** `C24.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`
+
+### C25. Backup/restore drill and observability (lane D, owner-approved 2026-12-26)
+- **Ensures:** `C25.E1`: PostgreSQL backup is atomic (temp file + rename, never a partial file at the final path), `gzip -t` integrity-checked, `0600`, with a `.sha256` sidecar and retention pruning only its own `sweeproute-*.sql.gz` pattern (`BACKUP_RETENTION_DAYS`, default 14) → `ci_backup_restore_observability_probe`, `probe_backup_restore_drill`
+- **Ensures:** `C25.E2`: live restore refuses without `SWEEPROUTE_RESTORE_CONFIRM=restore`, verifies gzip + sha256 sidecar before touching data, and takes a `pre-restore-*.sql.gz` snapshot first; restore into a scratch database (`SWEEPROUTE_RESTORE_DB`) needs no confirm and is the CI/operator drill path → `ci_backup_restore_observability_probe`, `probe_backup_restore_drill`
+- **Ensures:** `C25.E3`: operator events are one structured JSON log line (event/result/identifiers only, never secret values); free-MVP health/alert/backup-age rules are documented in `docs/OBSERVABILITY.md` with no paid service required → `ci_backup_restore_observability_probe`
+- **Failure/Rollback:** `C25.F1`: a failed/interrupted backup leaves no partial final file and exits non-zero (alertable); a corrupt archive is rejected before restore mutates anything → `ci_backup_restore_observability_probe`
