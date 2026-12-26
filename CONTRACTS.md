@@ -168,16 +168,18 @@ confirmation is a defect, not the design.
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
 
-### C12. Checkout QR and wallet-pay safety `[OPEN]`
-- **Ensures:** `C12.E1`: checkout defaults to an EIP-681 Pay URI QR encoding
+### C17. Checkout QR and wallet-pay safety `[OPEN]`
+- **Ensures:** `C17.E1`: checkout defaults to an EIP-681 Pay URI QR encoding
   exact `tokenAddress`, `chainId`, `depositAddress`, and **remaining** amount
   (`max(0, expected - received)`); Address-Only is secondary with an explicit
   warning; wallet pay sends remaining amount only and is disabled (along with
-  payable QR) when payment is `complete`, `confirmed`, `swept`, or `expired`;
-  CI decodes generated QR matrices back to the exact EIP-681 URI string
+  payable QR, QR mode toggles, and copy-address button) when payment is
+  `complete`, `confirmed`, `swept`, `expired`, OR client-side countdown reaches
+  zero (`expiresAt <= now`); CI decodes generated QR matrices back to the exact
+  EIP-681 URI string
   → `ci_checkout_qr_decode_probe`
 - **Forbidden:** double-payment or wrong-chain/wrong-token QR default, or
-  wallet pay sending full `expectedAmount` on a partial/complete/expired
+  wallet pay/QR/copy staying enabled on a partial-overpaid/complete/expired
   invoice → `ci_checkout_qr_decode_probe`
 
 ## Factory Amendment 2026-12-25 (Sohail) — binding on Muse and Antigravity

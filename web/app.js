@@ -110,6 +110,12 @@ function isPaymentPayable(payment) {
   if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired") {
     return false;
   }
+  if (payment.expiresAt) {
+    const expMs = Date.parse(payment.expiresAt);
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+      return false;
+    }
+  }
   try {
     return BigInt(computeRemainingAmount(payment)) > 0n;
   } catch {
@@ -253,30 +259,67 @@ async function loadCheckout(id) {
   document.getElementById("co-feemode").textContent = payment.feePayerMode || "";
   document.getElementById("co-address").textContent = payment.depositAddress || "";
 
-  renderCheckoutQr(payment);
+  const copyBtn = document.getElementById("co-copy");
   const walletBtn = document.getElementById("co-wallet-pay");
-  walletBtn.disabled = !payable;
-  walletBtn.textContent = payable ? "Pay Remaining with Browser Wallet" : "Payment Closed";
-  document.getElementById("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
-  document.getElementById("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
-  walletBtn.onclick = () => payWithBrowserWallet(payment);
-  document.getElementById("co-copy").onclick = async () => {
-    await navigator.clipboard.writeText(payment.depositAddress || "");
-    document.getElementById("co-msg").textContent = "Deposit address copied.";
+  const addrBtn = document.getElementById("co-qr-mode-addr");
+  const uriBtn = document.getElementById("co-qr-mode-uri");
+  const coQrCanvas = document.getElementById("co-qr");
+  const warnEl = document.getElementById("co-qr-warning");
+  const disableClosedCheckout = (reason) => {
+    walletBtn.disabled = true;
+    walletBtn.textContent = "Payment Closed";
+    copyBtn.disabled = true;
+    copyBtn.onclick = null;
+    addrBtn.disabled = true;
+    uriBtn.disabled = true;
+    const ctx = coQrCanvas.getContext("2d");
+    if (ctx) { ctx.clearRect(0, 0, coQrCanvas.width, coQrCanvas.height); }
+    if (warnEl) warnEl.textContent = reason || "Invoice is closed or expired. Do not send additional funds.";
   };
+
+  renderCheckoutQr(payment);
+  if (!payable) {
+    disableClosedCheckout("Invoice is closed, expired, or already paid. Do not send additional funds.");
+  } else {
+    walletBtn.disabled = false;
+    walletBtn.textContent = "Pay Remaining with Browser Wallet";
+    copyBtn.disabled = false;
+    addrBtn.onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
+    uriBtn.onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
+    walletBtn.onclick = () => payWithBrowserWallet(payment);
+    copyBtn.onclick = async () => {
+      if (!isPaymentPayable(payment)) {
+        disableClosedCheckout("Invoice expired. Do not send funds.");
+        return;
+      }
+      await navigator.clipboard.writeText(payment.depositAddress || "");
+      document.getElementById("co-msg").textContent = "Deposit address copied.";
+    };
+  }
 
   const cdEl = document.getElementById("co-countdown");
   const updateCountdown = () => {
     if (!payment.expiresAt) { cdEl.textContent = "—"; return; }
     const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
     if (Number.isNaN(rem)) { cdEl.textContent = "—"; return; }
-    if (rem <= 0) { cdEl.textContent = "Expired"; return; }
+    if (rem <= 0) {
+      cdEl.textContent = "Expired";
+      if (st !== "complete" && st !== "confirmed" && st !== "swept") {
+        coStatus.textContent = "EXPIRED";
+        coStatus.className = badgeClassForStatus("expired");
+      }
+      disableClosedCheckout("Invoice expired. Do not send funds.");
+      stopCheckoutTimers();
+      return;
+    }
     const mins = Math.floor(rem / 60);
     const secs = rem % 60;
     cdEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
   updateCountdown();
-  checkoutCountdownTimer = setInterval(updateCountdown, 1000);
+  if (isPaymentPayable(payment)) {
+    checkoutCountdownTimer = setInterval(updateCountdown, 1000);
+  }
 
   if (st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired") {
     checkoutPollTimer = setInterval(() => {

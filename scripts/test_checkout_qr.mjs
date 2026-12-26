@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real CI decode-back probe for checkout QR & wallet-pay safety (Node #8 / C12.E1).
+// Real CI decode-back probe for checkout QR & wallet-pay safety (Node #8 / C17.E1).
 // Loads web/qr.js and extracts real helpers from web/app.js, then independently decodes
 // the generated ISO/IEC 18004 QR matrix back into UTF-8 bytes to verify exact EIP-681 URI parity.
 import assert from "node:assert/strict";
@@ -198,11 +198,27 @@ const u3 = ctx.buildEip681Uri(pBsc);
 assert.equal(u3, `ethereum:${pBsc.tokenAddress}@56/transfer?address=${pBsc.depositAddress}&uint256=37500000000000000000`);
 assert.equal(decodeQrMatrix(qr.encodeQR(u3)), u3);
 
-// 4. Complete / expired / overpaid states MUST NOT be payable
+// 4. Complete / expired / overpaid / client-side-past-expiresAt states MUST NOT be payable
 assert.equal(ctx.isPaymentPayable({ ...pUnpaid, status: "complete", receivedAmount: "50000000" }), false);
 assert.equal(ctx.isPaymentPayable({ ...pUnpaid, status: "confirmed", receivedAmount: "50000000" }), false);
 assert.equal(ctx.isPaymentPayable({ ...pUnpaid, status: "swept", receivedAmount: "50000000" }), false);
 assert.equal(ctx.isPaymentPayable({ ...pUnpaid, status: "expired" }), false);
 assert.equal(ctx.isPaymentPayable({ ...pUnpaid, status: "pending", receivedAmount: "50000000" }), false);
+assert.equal(
+  ctx.isPaymentPayable({ ...pUnpaid, status: "pending", expiresAt: new Date(Date.now() - 1000).toISOString() }),
+  false,
+  "pending invoice with past expiresAt MUST NOT be payable client-side"
+);
+assert.equal(
+  ctx.isPaymentPayable({ ...pUnpaid, status: "pending", expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+  true
+);
 
-console.log("[PASS] ci_checkout_qr_decode_probe (3 EIP-681 URIs decoded back byte-for-byte from QR matrices; partial/complete/expired enforced)");
+// 5. Client-side expiry disables QR, wallet pay, mode buttons, AND copy button when closed or at countdown zero.
+assert.match(appSrc, /copyBtn\.disabled\s*=\s*true/, "copy button MUST be disabled on closed/expired invoice");
+assert.match(appSrc, /walletBtn\.disabled\s*=\s*true/, "wallet pay button MUST be disabled on closed/expired invoice");
+assert.match(appSrc, /addrBtn\.disabled\s*=\s*true/, "address QR toggle MUST be disabled on closed/expired invoice");
+assert.match(appSrc, /uriBtn\.disabled\s*=\s*true/, "URI QR toggle MUST be disabled on closed/expired invoice");
+assert.match(appSrc, /if\s*\(rem\s*<=\s*0\)\s*\{[\s\S]*?disableClosedCheckout\(/, "countdown <= 0 MUST disable checkout controls");
+
+console.log("[PASS] ci_checkout_qr_decode_probe (C17.E1: 3 EIP-681 URIs decoded back byte-for-byte from QR matrices; partial/complete/expired/copy-disable enforced)");
