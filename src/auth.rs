@@ -10,7 +10,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use sha1::Sha1;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
@@ -239,7 +239,7 @@ mod tests {
         let sealed = seal_secret(key, &secret_hex);
         assert!(sealed.starts_with("enc:v1:"));
         assert_ne!(sealed, secret_hex);
-        assert_eq!(open_secret(key, &sealed).unwrap(), secret_hex);
+        assert_eq!(open_secret(key, &sealed).unwrap().expose_secret(), secret_hex);
         assert!(open_secret(b"wrong-key", &sealed).is_none());
 
         let now_step = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 30;
@@ -306,16 +306,18 @@ pub fn seal_secret(master_key: &[u8], plaintext: &str) -> String {
     let mut mac_input = Vec::with_capacity(16 + ct.len());
     mac_input.extend_from_slice(&nonce);
     mac_input.extend_from_slice(&ct);
-    let tag = sign_hmac_sha256_hex(&mac_key, &mac_input);
+    let tag = sign_hmac_sha256_hex(&*mac_key, &mac_input);
     format!("enc:v1:{}:{}:{}", hex::encode(nonce), hex::encode(ct), tag)
 }
 
 /// LEGACY ONLY: decrypts a pre-C13 sealed database value during the startup
 /// migration into the secret provider. Rejects tampered ciphertexts or wrong keys.
-pub fn open_secret(master_key: &[u8], stored: &str) -> Option<String> {
+/// Returns the plaintext as a `SecretString` (redacted `Debug`, zeroized
+/// on drop); callers must not copy it into a plain `String`.
+pub fn open_secret(master_key: &[u8], stored: &str) -> Option<SecretString> {
     if !stored.starts_with("enc:v1:") {
         // Legacy plaintext row compatibility; re-sealed on next write.
-        return Some(stored.to_string());
+        return Some(SecretString::from(stored.to_owned().into_boxed_str()));
     }
     let rest = stored.strip_prefix("enc:v1:")?;
     let mut parts = rest.split(':');
@@ -327,7 +329,7 @@ pub fn open_secret(master_key: &[u8], stored: &str) -> Option<String> {
     }
     let nonce = hex::decode(nonce_hex).ok()?;
     let ct = hex::decode(ct_hex).ok()?;
-    let mac_key = Zeroizing::new(derive_subkey(master_key, b"sweeproute:mac:v1"));
+    let mac_key = derive_subkey(master_key, b"sweeproute:mac:v1");
     let mut mac_input = Vec::with_capacity(nonce.len() + ct.len());
     mac_input.extend_from_slice(&nonce);
     mac_input.extend_from_slice(&ct);
@@ -335,20 +337,19 @@ pub fn open_secret(master_key: &[u8], stored: &str) -> Option<String> {
     if !bool::from(expected.as_bytes().ct_eq(tag_hex.as_bytes())) {
         return None;
     }
-    let enc_key = Zeroizing::new(derive_subkey(master_key, b"sweeproute:enc:v1"));
+    let enc_key = derive_subkey(master_key, b"sweeproute:enc:v1");
     let mut pt = Zeroizing::new(Vec::with_capacity(ct.len()));
     for (i, chunk) in ct.chunks(32).enumerate() {
-        let ks = Zeroizing::new(keystream_block(&enc_key, &nonce, i as u64));
+        let ks = keystream_block(&enc_key, &nonce, i as u64);
         for (b, k) in chunk.iter().zip(ks.iter()) {
             pt.push(b ^ k);
         }
     }
-    String::from_utf8(pt.to_vec()).ok()
-}
-
-/// Returns a redacted `SecretString` whose `Debug` output never reveals plaintext and zeroizes on drop.
-pub fn open_secret_redacted(master_key: &[u8], stored: &str) -> Option<SecretString> {
-    open_secret(master_key, stored).map(|s| SecretString::from(s.into_boxed_str()))
+    // Move the buffer out of the Zeroizing wrapper: no plaintext copy.
+    let bytes = std::mem::take(&mut *pt);
+    String::from_utf8(bytes)
+        .ok()
+        .map(|s| SecretString::from(s.into_boxed_str()))
 }
 
 #[cfg(test)]
@@ -365,30 +366,30 @@ mod secrecy_tests {
         let key = Zeroizing::new(b"node-master-session-secret-32-bytes!".to_vec());
         let plain = "super-secret-webhook-value-99";
         let sealed = seal_secret(&key, plain);
-        let redacted = open_secret_redacted(&key, &sealed).expect("decrypts cleanly");
+        let redacted = open_secret(&key, &sealed).expect("decrypts cleanly");
         let dbg = format!("{redacted:?}");
         assert!(!dbg.contains(plain), "SecretString Debug MUST NOT leak plaintext: {dbg}");
         assert!(dbg.contains("Secret"), "unexpected Debug: {dbg}");
         assert_eq!(redacted.expose_secret(), plain);
-        assert!(open_secret_redacted(b"wrong-key", &sealed).is_none());
+        assert!(open_secret(b"wrong-key", &sealed).is_none());
     }
 }
 
-fn derive_subkey(master: &[u8], label: &[u8]) -> [u8; 32] {
+fn derive_subkey(master: &[u8], label: &[u8]) -> Zeroizing<[u8; 32]> {
     let mut mac = HmacSha256::new_from_slice(master).expect("HMAC key");
     mac.update(label);
     let bytes = mac.finalize().into_bytes();
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(&bytes);
     out
 }
 
-fn keystream_block(enc_key: &[u8; 32], nonce: &[u8], counter: u64) -> [u8; 32] {
+fn keystream_block(enc_key: &[u8; 32], nonce: &[u8], counter: u64) -> Zeroizing<[u8; 32]> {
     let mut mac = HmacSha256::new_from_slice(enc_key).expect("HMAC key");
     mac.update(nonce);
     mac.update(&counter.to_be_bytes());
     let bytes = mac.finalize().into_bytes();
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(&bytes);
     out
 }

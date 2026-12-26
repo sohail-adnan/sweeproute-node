@@ -180,8 +180,8 @@ confirmation is a defect, not the design.
 ### C20. Native `subtle`, `secrecy`, and `zeroize` secret handling `[OPEN]`
 - **Ensures:** `C20.E1`: all secret/HMAC/token comparisons use
   `subtle::ConstantTimeEq` (hand-rolled `constant_time_eq` deleted);
-  derived sealing subkeys and keystream blocks use `zeroize::Zeroizing`;
-  `open_secret_redacted()` returns `secrecy::SecretString` whose `Debug`
+  derived sealing subkeys and keystream blocks (seal and open) use `zeroize::Zeroizing`;
+  `open_secret()` returns `secrecy::SecretString` (adopted at call sites, no plaintext `String` copy) whose `Debug`
   never leaks plaintext → `test_subtle_constant_time_and_zeroize_redaction`
 - **Forbidden:** hand-rolled `constant_time_eq` retained or plaintext secret
   present in `Debug` output → `test_subtle_constant_time_and_zeroize_redaction`

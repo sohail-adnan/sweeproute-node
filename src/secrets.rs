@@ -174,11 +174,10 @@ pub fn migrate_legacy_sealed_value(
     master_key: &[u8],
     sealed: &str,
 ) -> Result<(SecretRef, String), String> {
-    let plain = Zeroizing::new(
-        crate::auth::open_secret(master_key, sealed)
-            .ok_or_else(|| format!("legacy sealed secret for {name} cannot be opened"))?,
-    );
-    let (reference, fingerprint) = provider.put(name, &SecretString::from(plain.to_string()))?;
+    // open_secret returns SecretString: no plaintext String copy here.
+    let plain = crate::auth::open_secret(master_key, sealed)
+        .ok_or_else(|| format!("legacy sealed secret for {name} cannot be opened"))?;
+    let (reference, fingerprint) = provider.put(name, &plain)?;
     let read_back = provider.get(&reference)?;
     if fingerprint_of(read_back.expose_secret()) != fingerprint {
         return Err(format!(
