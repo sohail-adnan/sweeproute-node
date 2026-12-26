@@ -23,6 +23,7 @@ use sweeproute_core::fees::{quote_split, SplitRequest};
 use sweeproute_core::ratelimit::RateLimiter;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
+use tracing::warn;
 use uuid::Uuid;
 
 use subtle::ConstantTimeEq;
@@ -1619,25 +1620,35 @@ async fn update_project_webhook(
     let secret_arg = stored_ref
         .as_ref()
         .map(|(reference, fingerprint)| (reference.as_str(), fingerprint.as_str()));
-    let project = match state
+    let (project, replaced_secret_ref) = match state
         .db
         .update_project_webhook(claims.tenant_id, project_id, webhook_url, secret_arg)
         .await
     {
-        Ok(Some(project)) => project,
+        Ok(Some(result)) => result,
         Ok(None) => {
             if let Some((reference, _)) = &stored_ref {
-                let _ = state.secrets.delete(reference);
+                if let Err(error) = state.secrets.delete(reference) {
+                    warn!(project_id = %project_id, error = %error, "failed to remove unused webhook secret");
+                }
             }
             return Err(err(StatusCode::NOT_FOUND, "project not found"));
         }
         Err(e) => {
             if let Some((reference, _)) = &stored_ref {
-                let _ = state.secrets.delete(reference);
+                if let Err(error) = state.secrets.delete(reference) {
+                    warn!(project_id = %project_id, error = %error, "failed to remove unused webhook secret");
+                }
             }
             return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
     };
+    if let Some(reference) = replaced_secret_ref {
+        let retire = SecretRef::parse(&reference).and_then(|r| state.secrets.delete(&r));
+        if let Err(error) = retire {
+            warn!(project_id = %project_id, error = %error, "failed to retire replaced webhook secret");
+        }
+    }
     state
         .db
         .write_audit(

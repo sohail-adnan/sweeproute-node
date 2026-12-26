@@ -17,6 +17,11 @@ fn test_webhook_lease_sql_guards_stale_worker() {
     assert!(PROMOTE_TOTP_PENDING_SQL.contains("last_totp_step < $3"));
     assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_secret_hex = NULL"));
     assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
+    assert!(
+        UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref AS previous_webhook_secret_ref")
+    );
+    assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("FOR UPDATE"));
+    assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("replaced_webhook_secret_ref"));
     assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("FOR UPDATE OF w SKIP LOCKED"));
 }
 

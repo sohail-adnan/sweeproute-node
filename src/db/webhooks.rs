@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     NodeDb, ProjectRecord, RetryWebhookOutcome, WebhookDeliveryRecord, WebhookJob,
-    CLAIM_DUE_WEBHOOKS_SQL, MARK_WEBHOOK_RESULT_SQL, RETRY_WEBHOOK_SQL,
+    CLAIM_DUE_WEBHOOKS_SQL, MARK_WEBHOOK_RESULT_SQL, RETRY_WEBHOOK_SQL, UPDATE_PROJECT_WEBHOOK_SQL,
 };
 
 impl NodeDb {
@@ -152,38 +152,34 @@ impl NodeDb {
         project_id: Uuid,
         webhook_url: Option<Option<&str>>,
         secret_ref: Option<(&str, &str)>,
-    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+    ) -> Result<Option<(ProjectRecord, Option<String>)>, sqlx::Error> {
         let (reference, fingerprint) = match secret_ref {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        let row = sqlx::query(
-            "UPDATE projects SET
-                webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
-                webhook_secret_ref = COALESCE($5, webhook_secret_ref),
-                webhook_secret_fingerprint = COALESCE($6, webhook_secret_fingerprint),
-                webhook_secret = NULL
-             WHERE id = $1 AND tenant_id = $2
-             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
-                       webhook_url, operator_fee_bps, created_at",
-        )
-        .bind(project_id)
-        .bind(tenant_id)
-        .bind(webhook_url.is_some())
-        .bind(webhook_url.flatten())
-        .bind(reference)
-        .bind(fingerprint)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| ProjectRecord {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            name: r.get("name"),
-            recipient_address: r.get("recipient_address"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            webhook_url: r.get("webhook_url"),
-            operator_fee_bps: r.get("operator_fee_bps"),
-            created_at: r.get("created_at"),
+        let row = sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
+            .bind(project_id)
+            .bind(tenant_id)
+            .bind(webhook_url.is_some())
+            .bind(webhook_url.flatten())
+            .bind(reference)
+            .bind(fingerprint)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| {
+            (
+                ProjectRecord {
+                    id: r.get("id"),
+                    tenant_id: r.get("tenant_id"),
+                    name: r.get("name"),
+                    recipient_address: r.get("recipient_address"),
+                    fee_payer_mode: r.get("fee_payer_mode"),
+                    webhook_url: r.get("webhook_url"),
+                    operator_fee_bps: r.get("operator_fee_bps"),
+                    created_at: r.get("created_at"),
+                },
+                r.get("replaced_webhook_secret_ref"),
+            )
         }))
     }
 }

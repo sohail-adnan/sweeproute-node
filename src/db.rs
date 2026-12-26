@@ -203,6 +203,22 @@ pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
     WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2 \
       AND w.status = 'failed'";
 
+pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
+    SELECT id, webhook_secret_ref AS previous_webhook_secret_ref FROM projects \
+    WHERE id = $1 AND tenant_id = $2 FOR UPDATE), \
+    updated AS ( \
+    UPDATE projects p SET \
+        webhook_url = CASE WHEN $3 THEN $4 ELSE p.webhook_url END, \
+        webhook_secret_ref = COALESCE($5, p.webhook_secret_ref), \
+        webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint), \
+        webhook_secret = NULL \
+    FROM target t WHERE p.id = t.id \
+    RETURNING p.id, p.tenant_id, p.name, p.recipient_address, p.fee_payer_mode, \
+              p.webhook_url, p.operator_fee_bps, p.created_at, \
+              CASE WHEN $5 IS NOT NULL THEN t.previous_webhook_secret_ref END \
+                  AS replaced_webhook_secret_ref) \
+    SELECT * FROM updated";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetryWebhookOutcome {
     Requeued,
