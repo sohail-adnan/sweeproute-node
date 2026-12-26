@@ -1,0 +1,524 @@
+//! Account handlers: first-run setup, login, TOTP enrolment and user
+//! invites (split from `api.rs` for SR-QUAL-04; behaviour unchanged,
+//! routes and wire shapes identical).
+
+use std::sync::Arc;
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use subtle::ConstantTimeEq;
+
+use super::session::{
+    auth_response, check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
+    delete_secret_ref, err, issue_auth_pair, require_auth, resolve_secret_ref, resolve_totp_secret,
+};
+use super::{
+    hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
+    verify_totp_hex_step, NodeState,
+};
+use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+
+pub(super) async fn setup_status(
+    State(state): State<Arc<NodeState>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let initialized = state
+        .db
+        .has_root_user()
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(
+        json!({ "initialized": initialized, "requiresSetupToken": state.setup_token.is_some() }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SetupReq {
+    setup_token: String,
+    tenant_name: String,
+    mode: String,
+    #[serde(default)]
+    operator_collector: Option<String>,
+    email: String,
+    password: String,
+}
+
+pub(super) async fn setup_root(
+    State(state): State<Arc<NodeState>>,
+    Json(body): Json<SetupReq>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    check_rate_limit(&state, "auth:setup")?;
+    let expected = state
+        .setup_token
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            err(
+                StatusCode::FORBIDDEN,
+                "SETUP_TOKEN not configured on server",
+            )
+        })?;
+    if !bool::from(
+        body.setup_token
+            .trim()
+            .as_bytes()
+            .ct_eq(expected.as_bytes()),
+    ) {
+        return Err(err(StatusCode::FORBIDDEN, "invalid setup token"));
+    }
+    if state
+        .db
+        .has_root_user()
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "root account already initialized",
+        ));
+    }
+    if !matches!(body.mode.as_str(), "merchant" | "operator" | "hybrid") {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "mode must be merchant, operator, or hybrid",
+        ));
+    }
+    if body.password.len() < 12 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "password must be at least 12 characters",
+        ));
+    }
+    let op_addr = match body
+        .operator_collector
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(s) => format_eip55(
+            &parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?,
+        ),
+        None => format_eip55(&ZERO_ADDRESS),
+    };
+    let hash =
+        hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let (tenant, user) = state
+        .db
+        .create_initial_setup(
+            body.tenant_name.trim(),
+            &body.mode,
+            &op_addr,
+            body.email.trim(),
+            &hash,
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    state
+        .db
+        .write_audit(
+            tenant.id,
+            Some(user.id),
+            "root.initialized",
+            json!({ "mode": body.mode }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let (token, refresh) =
+        issue_auth_pair(&state, user.id, tenant.id, &user.email, &user.role).await?;
+    Ok(auth_response(
+        StatusCode::CREATED,
+        json!({ "tenant": tenant }),
+        &token,
+        &refresh,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LoginReq {
+    email: String,
+    password: String,
+    #[serde(default)]
+    totp_code: Option<String>,
+}
+
+pub(super) async fn login(
+    State(state): State<Arc<NodeState>>,
+    Json(body): Json<LoginReq>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    check_sensitive_auth_rate_limit(
+        &state,
+        &format!("auth:login:{}", body.email.trim().to_lowercase()),
+    )?;
+    let user = state
+        .db
+        .find_user_by_email(body.email.trim())
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid credentials"))?;
+
+    if !verify_password(&body.password, &user.password_hash) {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    }
+    if user.totp_enabled {
+        let code = body.totp_code.as_deref().unwrap_or("");
+        let secret = resolve_totp_secret(&state, &user)?;
+        let matched_step = verify_totp_hex_step(
+            secrecy::ExposeSecret::expose_secret(&secret),
+            code,
+            user.last_totp_step,
+        )
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "valid fresh 6-digit TOTP code required",
+            )
+        })?;
+        // Atomic step claim: concurrent replay of the same code loses here.
+        if !state
+            .db
+            .update_last_totp_step(user.id, matched_step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
+    }
+
+    let (token, refresh) =
+        issue_auth_pair(&state, user.id, user.tenant_id, &user.email, &user.role).await?;
+    Ok(auth_response(
+        StatusCode::OK,
+        json!({ "user": { "id": user.id, "email": user.email, "role": user.role, "totpEnabled": user.totp_enabled } }),
+        &token,
+        &refresh,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TotpSetupReq {
+    password: String,
+    #[serde(default)]
+    current_code: Option<String>,
+}
+
+pub(super) async fn totp_setup(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TotpSetupReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers, "setup")?;
+    let claims = require_auth(&state, &headers).await?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if !verify_password(&body.password, &user.password_hash) {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "current password required to configure 2FA",
+        ));
+    }
+    if user.totp_enabled {
+        let existing = resolve_totp_secret(&state, &user)?;
+        let step = verify_totp_disable(
+            true,
+            secrecy::ExposeSecret::expose_secret(&existing),
+            body.current_code.as_deref(),
+            user.last_totp_step,
+        )
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "current valid 6-digit TOTP code required to replace enabled 2FA",
+            )
+        })?;
+        if !state
+            .db
+            .update_last_totp_step(user.id, step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+        }
+    }
+    let secret_hex = random_hex(20);
+    let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email);
+    // Unique provider name per generation: staging/promoting never
+    // overwrites the file the active reference points at.
+    let (reference, fingerprint) = state
+        .secrets
+        .put(
+            &format!("totp-{}-{}", claims.user_id, random_hex(8)),
+            &secrecy::SecretString::from(secret_hex),
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if user.totp_enabled {
+        // Replace: stage pending (ref+fingerprint+10m expiry in DB, value
+        // only in provider). Old 2FA stays active until verify promotes.
+        state
+            .db
+            .stage_totp_pending_secret_ref(claims.user_id, reference.as_str(), &fingerprint)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if let Some(old_pending) = user.totp_pending_secret_ref.as_deref() {
+            delete_secret_ref(&state, old_pending);
+        }
+        return Ok(Json(json!({
+            "base32Secret": base32, "otpauthUri": otpauth,
+            "pending": true, "pendingExpiresInSecs": 600
+        })));
+    }
+    state
+        .db
+        .save_totp_secret_ref(
+            claims.user_id,
+            Some((reference.as_str(), &fingerprint)),
+            false,
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(
+        json!({ "base32Secret": base32, "otpauthUri": otpauth, "pending": false }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct TotpVerifyReq {
+    code: String,
+}
+
+pub(super) async fn totp_verify(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TotpVerifyReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers, "verify")?;
+    let claims = require_auth(&state, &headers).await?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if let Some(pending_ref) = user.totp_pending_secret_ref.clone() {
+        let unexpired = user
+            .totp_pending_expires_at
+            .is_some_and(|exp| exp > time::OffsetDateTime::now_utc());
+        if !unexpired {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "pending TOTP replacement expired; run totp/setup again",
+            ));
+        }
+        let pending_secret = resolve_secret_ref(
+            &state,
+            &pending_ref,
+            user.totp_pending_secret_fingerprint.as_deref(),
+        )?;
+        let step = verify_totp_hex_step(
+            secrecy::ExposeSecret::expose_secret(&pending_secret),
+            &body.code,
+            user.last_totp_step,
+        )
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+        // Atomic: bound pending ref + unexpired + step claim in one UPDATE.
+        if !state
+            .db
+            .promote_totp_pending_secret_ref(claims.user_id, &pending_ref, step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            return Err(err(
+                StatusCode::UNAUTHORIZED,
+                "TOTP code already used or pending replacement superseded",
+            ));
+        }
+        if let Some(old_ref) = user.totp_secret_ref.as_deref() {
+            delete_secret_ref(&state, old_ref);
+        }
+        state
+            .db
+            .write_audit(
+                claims.tenant_id,
+                Some(claims.user_id),
+                "totp.replaced",
+                json!({}),
+            )
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        return Ok(Json(json!({ "totpEnabled": true })));
+    }
+    let reference = user
+        .totp_secret_ref
+        .clone()
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
+    let secret_hex = resolve_totp_secret(&state, &user)?;
+    let step = verify_totp_hex_step(
+        secrecy::ExposeSecret::expose_secret(&secret_hex),
+        &body.code,
+        user.last_totp_step,
+    )
+    .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+    if !state
+        .db
+        .update_last_totp_step(claims.user_id, step)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
+    let fingerprint =
+        crate::secrets::fingerprint_of(secrecy::ExposeSecret::expose_secret(&secret_hex));
+    state
+        .db
+        .save_totp_secret_ref(claims.user_id, Some((&reference, &fingerprint)), true)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "totp.enabled",
+            json!({}),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "totpEnabled": true })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct TotpDisableReq {
+    password: String,
+    code: String,
+}
+
+pub(super) async fn totp_disable(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TotpDisableReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers, "disable")?;
+    let claims = require_auth(&state, &headers).await?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if !verify_password(&body.password, &user.password_hash) {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "current password required to disable 2FA",
+        ));
+    }
+    let reference = user
+        .totp_secret_ref
+        .clone()
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
+    let secret_hex = resolve_totp_secret(&state, &user)?;
+    let step = verify_totp_disable(
+        user.totp_enabled,
+        secrecy::ExposeSecret::expose_secret(&secret_hex),
+        Some(&body.code),
+        user.last_totp_step,
+    )
+    .ok_or_else(|| {
+        err(
+            StatusCode::UNAUTHORIZED,
+            "valid fresh 6-digit TOTP code required to disable 2FA",
+        )
+    })?;
+    if !state
+        .db
+        .update_last_totp_step(claims.user_id, step)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
+    }
+    state
+        .db
+        .save_totp_secret_ref(claims.user_id, None, false)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    delete_secret_ref(&state, &reference);
+    if let Some(pending_ref) = user.totp_pending_secret_ref.as_deref() {
+        delete_secret_ref(&state, pending_ref);
+    }
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "totp.disabled",
+            json!({}),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "totpEnabled": false })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct InviteUserReq {
+    email: String,
+    password: String,
+    role: String,
+}
+
+pub(super) async fn invite_user(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<InviteUserReq>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "only root/operator_admin can invite users",
+        ));
+    }
+    if !matches!(
+        body.role.as_str(),
+        "operator_admin" | "merchant_admin" | "project_lead" | "viewer"
+    ) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid role"));
+    }
+    if body.password.len() < 12 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "password must be at least 12 characters",
+        ));
+    }
+    let hash =
+        hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let uid = state
+        .db
+        .create_user(claims.tenant_id, body.email.trim(), &hash, &body.role)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "user.invited",
+            json!({ "userId": uid, "role": body.role }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "userId": uid, "email": body.email, "role": body.role })),
+    ))
+}
