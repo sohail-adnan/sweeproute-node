@@ -299,7 +299,8 @@ async fn setup_root(
             "root.initialized",
             json!({ "mode": body.mode }),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let (token, refresh) =
         issue_auth_pair(&state, user.id, tenant.id, &user.email, &user.role).await?;
     Ok(auth_response(
@@ -525,7 +526,8 @@ async fn totp_verify(
                 "totp.replaced",
                 json!({}),
             )
-            .await;
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         return Ok(Json(json!({ "totpEnabled": true })));
     }
     let reference = user
@@ -562,7 +564,8 @@ async fn totp_verify(
             "totp.enabled",
             json!({}),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "totpEnabled": true })))
 }
 
@@ -632,7 +635,8 @@ async fn totp_disable(
             "totp.disabled",
             json!({}),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "totpEnabled": false })))
 }
 
@@ -682,7 +686,8 @@ async fn invite_user(
             "user.invited",
             json!({ "userId": uid, "role": body.role }),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "userId": uid, "email": body.email, "role": body.role })),
@@ -914,7 +919,8 @@ async fn create_project(
             "project.created",
             json!({ "projectId": proj.id }),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret })),
@@ -1644,7 +1650,8 @@ async fn update_project_webhook(
                 "secretChanged": stored_ref.is_some(),
             }),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut resp = json!({ "project": project });
     if let Some(secret) = returned_secret {
         resp["webhookSecret"] = json!(secret);

@@ -5,7 +5,12 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+mod ledger;
 mod webhooks;
+
+use ledger::{canonical_tx_hash, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECONCILE_CONFIRMATIONS_SQL};
+#[cfg(test)]
+use ledger::{is_reorg_downgrade, RECORD_DEPOSIT_EVENT_SQL, WRITE_AUDIT_TX_SQL};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
@@ -711,25 +716,6 @@ impl NodeDb {
         .await;
     }
 
-    pub async fn write_audit(
-        &self,
-        tenant_id: Uuid,
-        user_id: Option<Uuid>,
-        action: &str,
-        details: serde_json::Value,
-    ) {
-        let _ = sqlx::query(
-            "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
-        )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(action)
-        .bind(details)
-        .execute(&self.pool)
-        .await;
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_project(
         &self,
         tenant_id: Uuid,
@@ -974,6 +960,10 @@ impl NodeDb {
         expires_minutes: i64,
     ) -> Result<PaymentRecord, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_one(&mut *tx)
+            .await?;
         // Reject reused order_id cleanly via unique constraint (never silently overwrite).
         let dep_id = Uuid::new_v4();
         sqlx::query(
@@ -1027,6 +1017,20 @@ impl NodeDb {
         .bind(fee_payer_mode)
         .bind(expires_at)
         .fetch_one(&mut *tx)
+        .await?;
+
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "payment.created",
+            serde_json::json!({
+                "paymentId": payment_id,
+                "projectId": project_id,
+                "orderId": order_id,
+                "chainId": chain_id,
+                "depositAddress": deposit_address
+            }),
+        )
         .await?;
 
         tx.commit().await?;
@@ -1297,152 +1301,6 @@ impl NodeDb {
             .collect())
     }
 
-    pub async fn expire_stale_payments(&self) -> Result<u64, sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-        let rows = sqlx::query(
-            "UPDATE payments SET status = 'expired', updated_at = now()
-             WHERE status IN ('pending', 'scanning') AND expires_at < now()
-             RETURNING id, project_id",
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        for r in &rows {
-            let pid: Uuid = r.get("id");
-            let proj: Uuid = r.get("project_id");
-            sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,'payment.expired',$3)")
-                .bind(Uuid::new_v4())
-                .bind(proj)
-                .bind(serde_json::json!({ "event": "payment.expired", "paymentId": pid }))
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(rows.len() as u64)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn apply_deposit_event(
-        &self,
-        chain_id: i64,
-        to_address: &str,
-        token_address: &str,
-        amount: u128,
-        tx_hash: &str,
-        log_index: i32,
-        block_number: i64,
-        removed: bool,
-        latest_block: i64,
-        required_confirmations: u64,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-        let prow = sqlx::query(
-            "SELECT p.id, p.project_id, p.expected_amount, p.status
-             FROM payments p
-             JOIN deposit_addresses d ON d.id = p.deposit_address_id
-             WHERE p.chain_id = $1
-               AND lower(d.deposit_address) = lower($2)
-               AND lower(p.token_address) = lower($3)
-               AND p.sweep_batch_id IS NULL
-             ORDER BY p.created_at DESC LIMIT 1
-             FOR UPDATE",
-        )
-        .bind(chain_id)
-        .bind(to_address)
-        .bind(token_address)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let Some(r) = prow else {
-            tx.commit().await?;
-            return Ok(());
-        };
-
-        let payment_id: Uuid = r.get("id");
-        let project_id: Uuid = r.get("project_id");
-        let expected: u128 = r.get::<String, _>("expected_amount").parse().unwrap_or(0);
-        let prev_status: String = r.get("status");
-
-        sqlx::query(
-            "INSERT INTO deposit_events (id, payment_id, chain_id, tx_hash, log_index, block_number, amount, removed)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-             ON CONFLICT (chain_id, tx_hash, log_index) DO UPDATE SET
-                block_number = EXCLUDED.block_number,
-                removed = EXCLUDED.removed",
-        )
-        .bind(Uuid::new_v4())
-        .bind(payment_id)
-        .bind(chain_id)
-        .bind(tx_hash)
-        .bind(log_index)
-        .bind(block_number)
-        .bind(amount.to_string())
-        .bind(removed)
-        .execute(&mut *tx)
-        .await?;
-
-        // Recompute exact received sum & oldest/newest block from active (non-removed) events.
-        let evs = sqlx::query(
-            "SELECT amount, block_number FROM deposit_events WHERE payment_id = $1 AND NOT removed",
-        )
-        .bind(payment_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
-        let mut total: u128 = 0;
-        let mut max_block: i64 = 0;
-        for ev in &evs {
-            total = total.saturating_add(ev.get::<String, _>("amount").parse().unwrap_or(0));
-            let b: i64 = ev.get("block_number");
-            if b > max_block {
-                max_block = b;
-            }
-        }
-        let confs: u64 = if max_block > 0 && latest_block >= max_block {
-            (latest_block - max_block + 1) as u64
-        } else {
-            0
-        };
-        let next_status =
-            crate::watcher::next_payment_status(total, expected, confs, required_confirmations);
-
-        sqlx::query(
-            "UPDATE payments
-             SET received_amount = $2, status = $3, confirmations = $4, tx_hash = $5, log_index = $6, updated_at = now()
-             WHERE id = $1",
-        )
-        .bind(payment_id)
-        .bind(total.to_string())
-        .bind(next_status)
-        .bind(confs as i32)
-        .bind(tx_hash)
-        .bind(log_index)
-        .execute(&mut *tx)
-        .await?;
-
-        if next_status != prev_status {
-            let ev_type = format!("payment.{next_status}");
-            let reorged = prev_status == "complete" && next_status != "complete";
-            sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,$3,$4)")
-                .bind(Uuid::new_v4())
-                .bind(project_id)
-                .bind(&ev_type)
-                .bind(serde_json::json!({
-                    "event": ev_type,
-                    "paymentId": payment_id,
-                    "chainId": chain_id,
-                    "txHash": tx_hash,
-                    "receivedAmount": total.to_string(),
-                    "confirmations": confs,
-                    "previousStatus": prev_status,
-                    "reorged": reorged
-                }))
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     pub async fn reconcile_confirmations_by_block(
         &self,
         chain_id: i64,
@@ -1450,26 +1308,22 @@ impl NodeDb {
         required_confirmations: i64,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let rows = sqlx::query(
-            "SELECT p.id, p.project_id, p.received_amount, MAX(e.block_number) AS max_block
-             FROM payments p
-             JOIN deposit_events e ON e.payment_id = p.id AND NOT e.removed
-             WHERE p.chain_id = $1 AND p.status = 'confirming'
-             GROUP BY p.id, p.project_id, p.received_amount",
-        )
-        .bind(chain_id)
-        .fetch_all(&mut *tx)
-        .await?;
+        let rows = sqlx::query(RECONCILE_CONFIRMATIONS_SQL)
+            .bind(chain_id)
+            .fetch_all(&mut *tx)
+            .await?;
 
         for r in rows {
             let pid: Uuid = r.get("id");
-            let proj: Uuid = r.get("project_id");
+            let project_id: Uuid = r.get("project_id");
+            let tenant_id: Uuid = r.get("tenant_id");
             let recv: String = r.get("received_amount");
             let max_block: i64 = r.get("max_block");
             let confs = (latest_block - max_block + 1).max(0);
             let done = confs >= required_confirmations;
-            sqlx::query(
-                "UPDATE payments SET confirmations = $2, status = $3, updated_at = now() WHERE id = $1",
+            let changed = sqlx::query(
+                "UPDATE payments SET confirmations = $2, status = $3, updated_at = now()
+                 WHERE id = $1 AND status = 'confirming'",
             )
             .bind(pid)
             .bind(confs as i32)
@@ -1477,10 +1331,24 @@ impl NodeDb {
             .execute(&mut *tx)
             .await?;
 
-            if done {
+            if done && changed.rows_affected() > 0 {
+                Self::write_audit_tx(
+                    &mut tx,
+                    tenant_id,
+                    "payment.status_changed",
+                    serde_json::json!({
+                        "paymentId": pid,
+                        "previousStatus": "confirming",
+                        "status": "complete",
+                        "chainId": chain_id,
+                        "receivedAmount": recv.clone(),
+                        "confirmations": confs
+                    }),
+                )
+                .await?;
                 sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,'payment.complete',$3)")
                     .bind(Uuid::new_v4())
-                    .bind(proj)
+                    .bind(project_id)
                     .bind(serde_json::json!({
                         "event": "payment.complete",
                         "paymentId": pid,
@@ -1508,33 +1376,11 @@ impl NodeDb {
         manual: bool,
     ) -> Result<Option<SweepBatchRecord>, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let rows = sqlx::query(
-            "SELECT p.id AS payment_id, p.project_id, p.deposit_address_id, p.chain_id, p.token_address,
-                    p.received_amount, d.recipient_address, d.operator_collector, d.order_id_bytes32,
-                    d.expected_decimals, d.flat_fee_usd_micros, d.platform_fee_bps, d.operator_fee_bps,
-                    d.min_gross_amount,
-                    COALESCE(s.min_sweep_amount, '0') AS min_sweep_amount,
-                    COALESCE(s.max_sweep_wait_secs, 21600) AS max_sweep_wait_secs,
-                    s.last_swept_at
-             FROM payments p
-             JOIN deposit_addresses d ON d.id = p.deposit_address_id
-             JOIN projects pr ON pr.id = p.project_id
-             LEFT JOIN sweep_settings s
-               ON s.project_id = p.project_id
-              AND s.chain_id = p.chain_id
-              AND lower(s.token_address) = lower(p.token_address)
-             WHERE p.chain_id = $1
-               AND p.status = 'complete'
-               AND p.sweep_batch_id IS NULL
-               AND pr.tenant_id = $2
-             ORDER BY p.created_at ASC
-             LIMIT 50
-             FOR UPDATE OF p SKIP LOCKED",
-        )
-        .bind(chain_id)
-        .bind(tenant_id)
-        .fetch_all(&mut *tx)
-        .await?;
+        let rows = sqlx::query(CLAIM_DUE_SWEEP_PAYMENTS_SQL)
+            .bind(chain_id)
+            .bind(tenant_id)
+            .fetch_all(&mut *tx)
+            .await?;
 
         let now = OffsetDateTime::now_utc();
         let mut candidates = Vec::new();
@@ -1627,6 +1473,20 @@ impl NodeDb {
             .await?;
         }
 
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "sweep.claimed",
+            serde_json::json!({
+                "batchId": batch_id,
+                "chainId": chain_id,
+                "paymentIds": candidates.iter().map(|c| c.payment_id).collect::<Vec<_>>(),
+                "itemCount": item_count,
+                "triggerMode": trigger_mode
+            }),
+        )
+        .await?;
+
         tx.commit().await?;
         Ok(Some(SweepBatchRecord {
             id: batch_id,
@@ -1714,26 +1574,58 @@ impl NodeDb {
         tx_hash: &str,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let res = sqlx::query(
-            "UPDATE sweep_batches SET status = 'submitted', tx_hash = $3, updated_at = now()
-             WHERE id = $1 AND tenant_id = $2
-               AND (status = 'queued' OR (status = 'submitted' AND lower(tx_hash) = lower($3)))",
+        let current = sqlx::query(
+            "SELECT status, tx_hash FROM sweep_batches WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
         )
         .bind(batch_id)
         .bind(tenant_id)
-        .bind(tx_hash.trim().to_lowercase())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(current) = current else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        let current_status: String = current.get("status");
+        let current_hash: Option<String> = current.get("tx_hash");
+        let clean_hash = canonical_tx_hash(tx_hash);
+        if current_status == "submitted"
+            && current_hash
+                .as_deref()
+                .is_some_and(|stored| stored.eq_ignore_ascii_case(&clean_hash))
+        {
+            tx.commit().await?;
+            return Ok(true);
+        }
+        if current_status != "queued" {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        let res = sqlx::query(
+            "UPDATE sweep_batches SET status = 'submitted', tx_hash = $3, updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .bind(&clean_hash)
         .execute(&mut *tx)
         .await?;
         if res.rows_affected() == 0 {
             tx.rollback().await?;
             return Ok(false);
         }
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "sweep.submitted",
+            serde_json::json!({ "batchId": batch_id, "txHash": clean_hash }),
+        )
+        .await?;
         Self::enqueue_sweep_webhooks(
             &mut tx,
             batch_id,
             "sweep.submitted",
-            serde_json::json!({ "event": "sweep.submitted", "batchId": batch_id, "txHash": tx_hash }),
-            tx_hash,
+            serde_json::json!({ "event": "sweep.submitted", "batchId": batch_id, "txHash": clean_hash }),
+            &clean_hash,
         )
         .await?;
         tx.commit().await?;
@@ -1797,6 +1689,17 @@ impl NodeDb {
             .bind(batch_id)
             .fetch_one(&mut *tx)
             .await?;
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "sweep.confirmed",
+            serde_json::json!({
+                "batchId": batch_id,
+                "chainId": brow.get::<i64, _>("chain_id"),
+                "txHash": brow.get::<Option<String>, _>("tx_hash")
+            }),
+        )
+        .await?;
         Self::enqueue_sweep_webhooks(
             &mut tx,
             batch_id,
@@ -1823,6 +1726,7 @@ impl NodeDb {
         batch_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE sweep_batches
              SET status = 'submission_unknown', last_error = $3,
@@ -1833,9 +1737,21 @@ impl NodeDb {
         .bind(batch_id)
         .bind(tenant_id)
         .bind(reason)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(res.rows_affected() > 0)
+        if res.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "sweep.submission_unknown",
+            serde_json::json!({ "batchId": batch_id, "reason": reason }),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn list_batches_for_polling(
@@ -1897,37 +1813,58 @@ impl NodeDb {
         batch_id: Uuid,
         idempotency_key: &str,
     ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
         let first = sqlx::query(
             "UPDATE sweep_batches
              SET idempotency_key = COALESCE(idempotency_key, $3),
                  submission_attempted_at = now(),
                  updated_at = now()
              WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
-               AND submission_attempted_at IS NULL",
+               AND submission_attempted_at IS NULL
+               AND (idempotency_key IS NULL OR idempotency_key = $3)",
         )
         .bind(batch_id)
         .bind(tenant_id)
         .bind(idempotency_key)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
         if first.rows_affected() > 0 {
+            Self::write_audit_tx(
+                &mut tx,
+                tenant_id,
+                "sweep.submission_attempted",
+                serde_json::json!({ "batchId": batch_id, "idempotencyKey": idempotency_key }),
+            )
+            .await?;
+            tx.commit().await?;
             return Ok(true);
         }
-        // Not first attempt only if the batch is still queued with a prior
-        // attempt recorded; otherwise it left the queued state and the
-        // caller must not broadcast at all.
-        let still_queued_attempted: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sweep_batches
-                           WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
-                             AND submission_attempted_at IS NOT NULL)",
+        let previous_attempt = sqlx::query(
+            "SELECT status = 'queued' AND submission_attempted_at IS NOT NULL AS attempted,
+                    COALESCE(idempotency_key = $3, false) AS key_matches
+             FROM sweep_batches WHERE id = $1 AND tenant_id = $2",
         )
         .bind(batch_id)
         .bind(tenant_id)
-        .fetch_one(&self.pool)
+        .bind(idempotency_key)
+        .fetch_optional(&mut *tx)
         .await?;
-        if still_queued_attempted {
+        let Some(previous_attempt) = previous_attempt else {
+            tx.rollback().await?;
+            return Err(sqlx::Error::RowNotFound);
+        };
+        let attempted: bool = previous_attempt.get("attempted");
+        let key_matches: bool = previous_attempt.get("key_matches");
+        if attempted && key_matches {
+            tx.commit().await?;
             Ok(false)
+        } else if attempted {
+            tx.rollback().await?;
+            Err(sqlx::Error::Protocol(
+                "sweep batch idempotency key does not match recorded key".to_string(),
+            ))
         } else {
+            tx.rollback().await?;
             Err(sqlx::Error::RowNotFound)
         }
     }
@@ -2024,6 +1961,13 @@ impl NodeDb {
             .bind(batch_id)
             .execute(&mut *tx)
             .await?;
+        Self::write_audit_tx(
+            &mut tx,
+            tenant_id,
+            "sweep.failed",
+            serde_json::json!({ "batchId": batch_id, "reason": reason }),
+        )
+        .await?;
         Self::enqueue_sweep_webhooks(
             &mut tx,
             batch_id,
