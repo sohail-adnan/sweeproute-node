@@ -149,16 +149,21 @@ confirmation is a defect, not the design.
 - **Forbidden:** cross-project credit misattribution → `test_salt_binds_project`, `probe_cross_project_same_order_distinct_deposit`
 
 ### C10. Auth hardening
-- **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
-  routes → `test_auth_rate_limit_enforced`,
-  `c10_auth_route_rate_limits_are_enforced_over_http`
+- **Ensures:** `C10.E1`: login and TOTP endpoints allow at most five attempts
+  per normalized account/user per 60 seconds; rate limiting on setup and
+  API-key routes remains in effect → `test_auth_rate_limit_enforced`,
+  `c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute`,
+  `c10_auth_route_rate_limits_are_enforced_over_http`,
+  `probe_login_rate_limit`
 - **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +
   10-minute expiry, C13) and the old secret stays valid until the new code
   verifies and promotion atomically swaps the reference and claims the step;
   expired/wrong pending codes never replace the active secret
-  → `test_totp_disable_requires_current_code`, `probe_totp_password_check_and_replay_rejection`
+  → `test_totp_disable_requires_current_code`,
+  `c10_totp_secret_cleanup_removes_pending_secret_from_provider`,
+  `probe_totp_password_check_and_replay_rejection`
 - **Ensures:** `C10.E3`: session token is httpOnly cookie or equivalent, not
   `localStorage` → `ci_session_storage_probe`, `cookie_headers_are_httponly_strict_and_scoped`, `auth_response_keeps_refresh_token_cookie_only`, `extract_cookie_finds_named_nonempty_value`, `presented_refresh_token_prefers_body_then_cookie`
 

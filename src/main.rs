@@ -13,7 +13,7 @@ mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
-use api::{build_router, NodeState};
+use api::{build_router, NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
@@ -97,7 +97,10 @@ async fn main() {
             );
         }
     }
-    assert!(!factories.is_empty(), "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
+    assert!(
+        !factories.is_empty(),
+        "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)"
+    );
 
     let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
@@ -208,6 +211,12 @@ async fn main() {
         ),
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),
+        )),
+        sensitive_auth_rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+            sweeproute_core::ratelimit::RateLimiter::new(
+                SENSITIVE_AUTH_MAX_ATTEMPTS,
+                SENSITIVE_AUTH_WINDOW_SECS,
+            ),
         )),
     });
 
