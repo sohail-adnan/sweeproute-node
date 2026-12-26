@@ -159,8 +159,12 @@ confirmation is a defect, not the design.
 
 ### C11. Webhook and watcher safety `[OPEN]`
 - **Forbidden:** `C11.E1`: webhook URL resolving (including DNS rebinding)
-  to private/loopback/link-local/metadata addresses is refused at dispatch
-  → `test_webhook_dns_rebinding_refused`
+  to private/loopback/link-local/CGNAT/IPv4-mapped/multicast/doc/benchmark/metadata
+  addresses (incl. `::ffff:127.0.0.1`, `fe80::1`, `100.64.0.1`) is refused at
+  dispatch; dispatch MUST pin connections to the validated IP(s) preserving
+  TLS SNI with redirects disabled; HTTPS is required by default (`http://`
+  only behind explicit `ALLOW_INSECURE_HTTP_WEBHOOKS=true`)
+  → `test_webhook_dns_rebinding_refused`, `test_p0_7_ip_pinning_and_special_ranges`
 - **Ensures:** `C11.E2`: watcher paginates all active/unswept addresses with no 1000-address truncation, catches up outages >200 blocks via bounded spans from persisted cursor/lookback, isolates failing chunks/chains without blocking healthy ones, and cannot starve due payments behind not-due ones
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
