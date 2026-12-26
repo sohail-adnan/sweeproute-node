@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "LicenseRef-Proprietary"
+rust-version = "1.85"
 
 [workspace]
 members = ["."]
@@ -13,7 +14,7 @@ resolver = "2"
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
 mime_guess = "2"
@@ -26,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 secrecy = "0.10"
 serde_json = "1"
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "uuid", "migrate", "macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "time", "uuid", "migrate", "macros"] }
 subtle = "2"
 sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "6973276c08514d70d8dd02615e8b47ff5c1e1c23" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
@@ -36,6 +37,18 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+[lints]
+workspace = true
 
 [profile.release]
 opt-level = "s"

@@ -1,8 +1,8 @@
 //! Hardened PostgreSQL repository for unified Merchant & Operator `sweeproute-node`.
 
-use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
@@ -40,7 +40,7 @@ pub struct UserRow {
     pub role: String,
     pub totp_secret_ref: Option<String>,
     pub totp_pending_secret_ref: Option<String>,
-    pub totp_pending_expires_at: Option<DateTime<Utc>>,
+    pub totp_pending_expires_at: Option<OffsetDateTime>,
     pub totp_enabled: bool,
     pub last_totp_step: i64,
 }
@@ -55,7 +55,8 @@ pub struct ProjectRecord {
     pub fee_payer_mode: String,
     pub webhook_url: Option<String>,
     pub operator_fee_bps: i16,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,8 +73,10 @@ pub struct SweepSettingRecord {
     pub max_sweep_wait_secs: i32,
     pub fee_status: String,
     pub contract_rate_bps: i16,
-    pub last_swept_at: Option<DateTime<Utc>>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_swept_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,8 +99,10 @@ pub struct PaymentRecord {
     pub fee_payer_mode: String,
     pub status: String,
     pub confirmations: i32,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -135,8 +140,10 @@ pub struct SweepBatchRecord {
     pub trigger_mode: String,
     pub tx_hash: Option<String>,
     pub item_count: i32,
-    pub confirmed_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub confirmed_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -206,11 +213,16 @@ pub struct WebhookDeliveryRecord {
     pub status: String,
     pub last_http_status: Option<i32>,
     pub last_error: Option<String>,
-    pub next_retry_at: DateTime<Utc>,
-    pub delivered_at: Option<DateTime<Utc>>,
-    pub dead_lettered_at: Option<DateTime<Utc>>,
-    pub lease_expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub next_retry_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub delivered_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub dead_lettered_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub lease_expires_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
 }
 
 #[derive(Debug, Clone)]
@@ -275,13 +287,15 @@ impl NodeDb {
         let tenant_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
 
-        sqlx::query("INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)")
-            .bind(tenant_id)
-            .bind(tenant_name)
-            .bind(mode)
-            .bind(operator_collector)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(tenant_id)
+        .bind(tenant_name)
+        .bind(mode)
+        .bind(operator_collector)
+        .execute(&mut *tx)
+        .await?;
 
         sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,'root')")
             .bind(user_id)
@@ -322,14 +336,16 @@ impl NodeDb {
         role: &str,
     ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)")
-            .bind(id)
-            .bind(tenant_id)
-            .bind(email)
-            .bind(password_hash)
-            .bind(role)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(email)
+        .bind(password_hash)
+        .bind(role)
+        .execute(&self.pool)
+        .await?;
         Ok(id)
     }
 
@@ -417,11 +433,11 @@ impl NodeDb {
         step: i64,
     ) -> Result<bool, sqlx::Error> {
         let res = sqlx::query(PROMOTE_TOTP_PENDING_SQL)
-        .bind(user_id)
-        .bind(expected_pending_ref)
-        .bind(step)
-        .execute(&self.pool)
-        .await?;
+            .bind(user_id)
+            .bind(expected_pending_ref)
+            .bind(step)
+            .execute(&self.pool)
+            .await?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -494,20 +510,27 @@ impl NodeDb {
     /// Atomically claims a TOTP step. Returns false when the step was
     /// already claimed (concurrent replay): exactly one caller wins.
     /// Callers must reject on false, not ignore it.
-    pub async fn update_last_totp_step(&self, user_id: Uuid, step: i64) -> Result<bool, sqlx::Error> {
-        let res = sqlx::query("UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2")
-            .bind(user_id)
-            .bind(step)
-            .execute(&self.pool)
-            .await?;
+    pub async fn update_last_totp_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(
+            "UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2",
+        )
+        .bind(user_id)
+        .bind(step)
+        .execute(&self.pool)
+        .await?;
         Ok(res.rows_affected() > 0)
     }
 
     pub async fn get_tenant(&self, tenant_id: Uuid) -> Result<Option<TenantRecord>, sqlx::Error> {
-        let row = sqlx::query("SELECT id, name, mode, operator_collector FROM tenants WHERE id = $1")
-            .bind(tenant_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row =
+            sqlx::query("SELECT id, name, mode, operator_collector FROM tenants WHERE id = $1")
+                .bind(tenant_id)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(row.map(|r| TenantRecord {
             id: r.get("id"),
             name: r.get("name"),
@@ -515,7 +538,6 @@ impl NodeDb {
             operator_collector: r.get("operator_collector"),
         }))
     }
-
 
     // ---- Refresh-token rotation / replay revocation (issue #30) ----
 
@@ -528,20 +550,28 @@ impl NodeDb {
         ttl_days: i64,
     ) -> Result<Uuid, sqlx::Error> {
         let family_id = Uuid::new_v4();
-        let expires_at = Utc::now() + Duration::days(ttl_days);
+        let expires_at = OffsetDateTime::now_utc() + Duration::days(ttl_days);
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO refresh_token_families (id, tenant_id, user_id, expires_at)
              VALUES ($1,$2,$3,$4)",
         )
-        .bind(family_id).bind(tenant_id).bind(user_id).bind(expires_at)
-        .execute(&mut *tx).await?;
+        .bind(family_id)
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
              VALUES ($1,$2,$3,$4)",
         )
-        .bind(Uuid::new_v4()).bind(family_id).bind(token_hash).bind(expires_at)
-        .execute(&mut *tx).await?;
+        .bind(Uuid::new_v4())
+        .bind(family_id)
+        .bind(token_hash)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(family_id)
     }
@@ -576,42 +606,52 @@ impl NodeDb {
         let family_id: Uuid = row.get("family_id");
         let tenant_id: Uuid = row.get("tenant_id");
         let user_id: Uuid = row.get("user_id");
-        if row.get::<Option<DateTime<Utc>>, _>("revoked_at").is_some() {
+        if row.get::<Option<OffsetDateTime>, _>("revoked_at").is_some() {
             tx.rollback().await?;
             return Ok(RefreshRotate::Invalid);
         }
-        if row.get::<Option<DateTime<Utc>>, _>("used_at").is_some() {
+        if row.get::<Option<OffsetDateTime>, _>("used_at").is_some() {
             // Replay of a rotated token: revoke the entire family.
             sqlx::query(
                 "UPDATE refresh_token_families
                  SET revoked_at = now(), revoke_reason = 'refresh_replay'
                  WHERE id = $1 AND revoked_at IS NULL",
             )
-            .bind(family_id).execute(&mut *tx).await?;
+            .bind(family_id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query(
                 "INSERT INTO audit_logs (tenant_id, user_id, action, details)
                  VALUES ($1,$2,'auth.refresh_replay_revoked',$3)",
             )
-            .bind(tenant_id).bind(user_id)
+            .bind(tenant_id)
+            .bind(user_id)
             .bind(serde_json::json!({ "familyId": family_id }))
-            .execute(&mut *tx).await?;
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
             return Ok(RefreshRotate::Replay);
         }
-        let now = Utc::now();
-        let family_expires_at: DateTime<Utc> = row.get("family_expires_at");
-        if row.get::<DateTime<Utc>, _>("token_expires_at") <= now || family_expires_at <= now {
+        let now = OffsetDateTime::now_utc();
+        let family_expires_at: OffsetDateTime = row.get("family_expires_at");
+        if row.get::<OffsetDateTime, _>("token_expires_at") <= now || family_expires_at <= now {
             tx.rollback().await?;
             return Ok(RefreshRotate::Invalid);
         }
         sqlx::query("UPDATE refresh_tokens SET used_at = now() WHERE id = $1")
-            .bind(row.get::<Uuid, _>("token_id")).execute(&mut *tx).await?;
+            .bind(row.get::<Uuid, _>("token_id"))
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
              VALUES ($1,$2,$3,$4)",
         )
-        .bind(Uuid::new_v4()).bind(family_id).bind(new_token_hash).bind(family_expires_at)
-        .execute(&mut *tx).await?;
+        .bind(Uuid::new_v4())
+        .bind(family_id)
+        .bind(new_token_hash)
+        .bind(family_expires_at)
+        .execute(&mut *tx)
+        .await?;
         let session = RefreshSession {
             family_id,
             tenant_id,
@@ -633,10 +673,11 @@ impl NodeDb {
                            WHERE id = $1 AND user_id = $2
                              AND revoked_at IS NULL AND expires_at > now()) AS present",
         )
-        .bind(family_id).bind(user_id)
-        .fetch_one(&self.pool).await
-        .map(|r| r.get::<bool, _>("present"))
-        .unwrap_or(false)
+        .bind(family_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .is_ok_and(|r| r.get::<bool, _>("present"))
     }
 
     pub async fn revoke_refresh_family(&self, family_id: Uuid, reason: &str) {
@@ -644,7 +685,10 @@ impl NodeDb {
             "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
              WHERE id = $1 AND revoked_at IS NULL",
         )
-        .bind(family_id).bind(reason).execute(&self.pool).await;
+        .bind(family_id)
+        .bind(reason)
+        .execute(&self.pool)
+        .await;
     }
 
     pub async fn revoke_refresh_family_by_token(&self, token_hash: &str, reason: &str) {
@@ -653,17 +697,28 @@ impl NodeDb {
              WHERE revoked_at IS NULL
                AND id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
         )
-        .bind(token_hash).bind(reason).execute(&self.pool).await;
+        .bind(token_hash)
+        .bind(reason)
+        .execute(&self.pool)
+        .await;
     }
 
-    pub async fn write_audit(&self, tenant_id: Uuid, user_id: Option<Uuid>, action: &str, details: serde_json::Value) {
-        let _ = sqlx::query("INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)")
-            .bind(tenant_id)
-            .bind(user_id)
-            .bind(action)
-            .bind(details)
-            .execute(&self.pool)
-            .await;
+    pub async fn write_audit(
+        &self,
+        tenant_id: Uuid,
+        user_id: Option<Uuid>,
+        action: &str,
+        details: serde_json::Value,
+    ) {
+        let _ = sqlx::query(
+            "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(action)
+        .bind(details)
+        .execute(&self.pool)
+        .await;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -714,7 +769,10 @@ impl NodeDb {
         })
     }
 
-    pub async fn find_project_by_api_key_hash(&self, key_hash: &str) -> Result<Option<ProjectRecord>, sqlx::Error> {
+    pub async fn find_project_by_api_key_hash(
+        &self,
+        key_hash: &str,
+    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
                     webhook_url, operator_fee_bps, created_at
@@ -759,7 +817,11 @@ impl NodeDb {
             .collect())
     }
 
-    pub async fn get_project(&self, tenant_id: Uuid, project_id: Uuid) -> Result<Option<ProjectRecord>, sqlx::Error> {
+    pub async fn get_project(
+        &self,
+        tenant_id: Uuid,
+        project_id: Uuid,
+    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
                     webhook_url, operator_fee_bps, created_at
@@ -845,7 +907,10 @@ impl NodeDb {
         })
     }
 
-    pub async fn list_sweep_settings(&self, project_id: Uuid) -> Result<Vec<SweepSettingRecord>, sqlx::Error> {
+    pub async fn list_sweep_settings(
+        &self,
+        project_id: Uuid,
+    ) -> Result<Vec<SweepSettingRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, project_id, chain_id, token_address, token_symbol, token_decimals,
                     address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
@@ -930,7 +995,8 @@ impl NodeDb {
         .await?;
 
         let payment_id = Uuid::new_v4();
-        let expires_at = Utc::now() + Duration::minutes(expires_minutes.clamp(5, 1440));
+        let expires_at =
+            OffsetDateTime::now_utc() + Duration::minutes(expires_minutes.clamp(5, 1440));
         let prow = sqlx::query(
             "INSERT INTO payments (
                 id, project_id, deposit_address_id, chain_id, token_address, token_symbol, token_decimals,
@@ -979,7 +1045,11 @@ impl NodeDb {
         })
     }
 
-    pub async fn list_payments(&self, tenant_id: Uuid, limit: i64) -> Result<Vec<PaymentRecord>, sqlx::Error> {
+    pub async fn list_payments(
+        &self,
+        tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<PaymentRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
                     d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
@@ -1022,7 +1092,10 @@ impl NodeDb {
             .collect())
     }
 
-    pub async fn get_public_checkout(&self, payment_id: Uuid) -> Result<Option<PaymentRecord>, sqlx::Error> {
+    pub async fn get_public_checkout(
+        &self,
+        payment_id: Uuid,
+    ) -> Result<Option<PaymentRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
                     d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
@@ -1064,14 +1137,19 @@ impl NodeDb {
     // -------------------------------------------------------------------------
 
     pub async fn get_last_processed_block(&self, chain_id: i64) -> Result<i64, sqlx::Error> {
-        let row = sqlx::query("SELECT last_processed_block FROM chain_sync_state WHERE chain_id = $1")
-            .bind(chain_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| r.get("last_processed_block")).unwrap_or(0))
+        let row =
+            sqlx::query("SELECT last_processed_block FROM chain_sync_state WHERE chain_id = $1")
+                .bind(chain_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map_or(0, |r| r.get("last_processed_block")))
     }
 
-    pub async fn set_last_processed_block(&self, chain_id: i64, block: i64) -> Result<(), sqlx::Error> {
+    pub async fn set_last_processed_block(
+        &self,
+        chain_id: i64,
+        block: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
              VALUES ($1, $2, NULL, now())
@@ -1087,7 +1165,11 @@ impl NodeDb {
         Ok(())
     }
 
-    pub async fn record_chain_error(&self, chain_id: i64, err_msg: &str) -> Result<(), sqlx::Error> {
+    pub async fn record_chain_error(
+        &self,
+        chain_id: i64,
+        err_msg: &str,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
              VALUES ($1, 0, $2, now())
@@ -1100,16 +1182,19 @@ impl NodeDb {
         Ok(())
     }
 
-    pub async fn get_chain_sync_row(&self, chain_id: i64) -> Result<(i64, Option<String>), sqlx::Error> {
-        let row = sqlx::query("SELECT last_processed_block, last_error FROM chain_sync_state WHERE chain_id = $1")
-            .bind(chain_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| (r.get("last_processed_block"), r.get("last_error"))).unwrap_or((0, None)))
-    }
-
-    pub async fn list_watched_addresses(&self, chain_id: i64) -> Result<Vec<WatchedAddress>, sqlx::Error> {
-        self.list_watched_addresses_page(chain_id, None, 1000).await
+    pub async fn get_chain_sync_row(
+        &self,
+        chain_id: i64,
+    ) -> Result<(i64, Option<String>), sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT last_processed_block, last_error FROM chain_sync_state WHERE chain_id = $1",
+        )
+        .bind(chain_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map_or((0, None), |r| {
+            (r.get("last_processed_block"), r.get("last_error"))
+        }))
     }
 
     /// Keyset-paginated active + unswept-complete watched addresses so >1000/5000 invoices never starve.
@@ -1152,7 +1237,12 @@ impl NodeDb {
             .fetch_all(&self.pool)
             .await?
         };
-        Ok(rows.into_iter().map(|r| WatchedAddress { deposit_address: r.get("deposit_address") }).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| WatchedAddress {
+                deposit_address: r.get("deposit_address"),
+            })
+            .collect())
     }
 
     pub async fn list_active_events_in_window(
@@ -1283,24 +1373,29 @@ impl NodeDb {
         .await?;
 
         // Recompute exact received sum & oldest/newest block from active (non-removed) events.
-        let evs = sqlx::query("SELECT amount, block_number FROM deposit_events WHERE payment_id = $1 AND NOT removed")
-            .bind(payment_id)
-            .fetch_all(&mut *tx)
-            .await?;
+        let evs = sqlx::query(
+            "SELECT amount, block_number FROM deposit_events WHERE payment_id = $1 AND NOT removed",
+        )
+        .bind(payment_id)
+        .fetch_all(&mut *tx)
+        .await?;
 
         let mut total: u128 = 0;
         let mut max_block: i64 = 0;
         for ev in &evs {
             total = total.saturating_add(ev.get::<String, _>("amount").parse().unwrap_or(0));
             let b: i64 = ev.get("block_number");
-            if b > max_block { max_block = b; }
+            if b > max_block {
+                max_block = b;
+            }
         }
         let confs: u64 = if max_block > 0 && latest_block >= max_block {
             (latest_block - max_block + 1) as u64
         } else {
             0
         };
-        let next_status = crate::watcher::next_payment_status(total, expected, confs, required_confirmations);
+        let next_status =
+            crate::watcher::next_payment_status(total, expected, confs, required_confirmations);
 
         sqlx::query(
             "UPDATE payments
@@ -1433,15 +1528,22 @@ impl NodeDb {
         .fetch_all(&mut *tx)
         .await?;
 
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let mut candidates = Vec::new();
         for r in &rows {
             let recv_str: String = r.get("received_amount");
             let recv: u128 = recv_str.parse().unwrap_or(0);
             let min_amt: u128 = r.get::<String, _>("min_sweep_amount").parse().unwrap_or(0);
             let max_wait: i32 = r.get("max_sweep_wait_secs");
-            let last_swept: Option<DateTime<Utc>> = r.get("last_swept_at");
-            if crate::sweeper::should_trigger_sweep(recv, min_amt, i64::from(max_wait), last_swept, now, manual) {
+            let last_swept: Option<OffsetDateTime> = r.get("last_swept_at");
+            if crate::sweeper::should_trigger_sweep(
+                recv,
+                min_amt,
+                i64::from(max_wait),
+                last_swept,
+                now,
+                manual,
+            ) {
                 candidates.push(SweepCandidate {
                     payment_id: r.get("payment_id"),
                     deposit_address_id: r.get("deposit_address_id"),
@@ -1465,7 +1567,9 @@ impl NodeDb {
             return Ok(None);
         }
 
-        let Ok((calldata, total_gross)) = crate::sweeper::build_calldata_from_candidates(&candidates) else {
+        let Ok((calldata, total_gross)) =
+            crate::sweeper::build_calldata_from_candidates(&candidates)
+        else {
             tx.commit().await?;
             return Ok(None);
         };
@@ -1506,11 +1610,13 @@ impl NodeDb {
             .execute(&mut *tx)
             .await?;
 
-            sqlx::query("UPDATE payments SET sweep_batch_id = $2, updated_at = now() WHERE id = $1")
-                .bind(c.payment_id)
-                .bind(batch_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE payments SET sweep_batch_id = $2, updated_at = now() WHERE id = $1",
+            )
+            .bind(c.payment_id)
+            .bind(batch_id)
+            .execute(&mut *tx)
+            .await?;
         }
 
         tx.commit().await?;
@@ -1530,7 +1636,11 @@ impl NodeDb {
         }))
     }
 
-    pub async fn list_sweep_batches(&self, tenant_id: Uuid, limit: i64) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+    pub async fn list_sweep_batches(
+        &self,
+        tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, tenant_id, chain_id, status, factory_address, calldata, total_gross,
                     trigger_mode, tx_hash, item_count, confirmed_at, created_at
@@ -1589,7 +1699,12 @@ impl NodeDb {
         Ok(())
     }
 
-    pub async fn mark_batch_submitted(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: &str) -> Result<bool, sqlx::Error> {
+    pub async fn mark_batch_submitted(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        tx_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let res = sqlx::query(
             "UPDATE sweep_batches SET status = 'submitted', tx_hash = $3, updated_at = now()
@@ -1617,8 +1732,16 @@ impl NodeDb {
         Ok(true)
     }
 
-    pub async fn mark_batch_confirmed(&self, tenant_id: Uuid, batch_id: Uuid, tx_hash: Option<&str>) -> Result<bool, sqlx::Error> {
-        let Some(clean_tx) = tx_hash.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) else {
+    pub async fn mark_batch_confirmed(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        tx_hash: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let Some(clean_tx) = tx_hash
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(false);
         };
         let mut tx = self.pool.begin().await?;
@@ -1638,10 +1761,12 @@ impl NodeDb {
             return Ok(false);
         }
 
-        sqlx::query("UPDATE payments SET swept_at = now(), updated_at = now() WHERE sweep_batch_id = $1")
-            .bind(batch_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE payments SET swept_at = now(), updated_at = now() WHERE sweep_batch_id = $1",
+        )
+        .bind(batch_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("UPDATE sweep_items SET status = 'swept' WHERE batch_id = $1")
             .bind(batch_id)
             .execute(&mut *tx)
@@ -1705,7 +1830,10 @@ impl NodeDb {
         Ok(res.rows_affected() > 0)
     }
 
-    pub async fn list_batches_for_polling(&self, tenant_id: Uuid) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+    pub async fn list_batches_for_polling(
+        &self,
+        tenant_id: Uuid,
+    ) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, tenant_id, chain_id, status, factory_address, calldata, total_gross,
                     trigger_mode, tx_hash, item_count, confirmed_at, created_at
@@ -1735,7 +1863,11 @@ impl NodeDb {
             .collect())
     }
 
-    pub async fn sweep_batch_exists_for_tenant(&self, tenant_id: Uuid, batch_id: Uuid) -> Result<bool, sqlx::Error> {
+    pub async fn sweep_batch_exists_for_tenant(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
         let row = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM sweep_batches WHERE id = $1 AND tenant_id = $2)",
         )
@@ -1792,7 +1924,10 @@ impl NodeDb {
         }
     }
 
-    pub async fn list_queued_batches_for_submission(&self, tenant_id: Uuid) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
+    pub async fn list_queued_batches_for_submission(
+        &self,
+        tenant_id: Uuid,
+    ) -> Result<Vec<SweepBatchRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, tenant_id, chain_id, status, factory_address, calldata, total_gross,
                     trigger_mode, tx_hash, item_count, confirmed_at, created_at
@@ -1831,7 +1966,8 @@ impl NodeDb {
         batch_id: Uuid,
         reason: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, false).await
+        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, false)
+            .await
     }
 
     pub async fn requeue_reverted_batch(
@@ -1840,7 +1976,8 @@ impl NodeDb {
         batch_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), true).await
+        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), true)
+            .await
     }
 
     async fn requeue_failed_batch_inner(
@@ -1928,14 +2065,20 @@ impl NodeDb {
         permanent: bool,
         error_msg: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
-        use sweeproute_core::webhook::{classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome};
+        use sweeproute_core::webhook::{
+            classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome,
+        };
         let outcome = classify_delivery_outcome(prior_attempts, http_status, permanent);
         let (status, delay_secs) = match outcome {
             DeliveryOutcome::Delivered => ("delivered", 0),
             DeliveryOutcome::DeadLetter => ("failed", 0),
             DeliveryOutcome::Retry => ("pending", next_retry_delay_secs(prior_attempts + 1)),
         };
-        let last_error = if outcome == DeliveryOutcome::Delivered { None } else { error_msg };
+        let last_error = if outcome == DeliveryOutcome::Delivered {
+            None
+        } else {
+            error_msg
+        };
         let res = sqlx::query(MARK_WEBHOOK_RESULT_SQL)
             .bind(id)
             .bind(lease_token)
@@ -1948,7 +2091,11 @@ impl NodeDb {
         Ok(res.rows_affected() > 0)
     }
 
-    pub async fn list_webhook_deliveries(&self, tenant_id: Uuid, limit: i64) -> Result<Vec<WebhookDeliveryRecord>, sqlx::Error> {
+    pub async fn list_webhook_deliveries(
+        &self,
+        tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<WebhookDeliveryRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT w.id, w.project_id, w.event_type, w.attempts, w.status,
                     w.last_http_status, w.last_error, w.next_retry_at, w.delivered_at,
@@ -1981,7 +2128,11 @@ impl NodeDb {
             .collect())
     }
 
-    pub async fn retry_webhook(&self, tenant_id: Uuid, webhook_id: Uuid) -> Result<RetryWebhookOutcome, sqlx::Error> {
+    pub async fn retry_webhook(
+        &self,
+        tenant_id: Uuid,
+        webhook_id: Uuid,
+    ) -> Result<RetryWebhookOutcome, sqlx::Error> {
         let res = sqlx::query(RETRY_WEBHOOK_SQL)
             .bind(webhook_id)
             .bind(tenant_id)
@@ -2011,6 +2162,7 @@ impl NodeDb {
     /// provider (C13); the database stores ref + fingerprint and any legacy
     /// sealed copy is wiped. `webhook_url: None` leaves the URL unchanged;
     /// `Some(None)` clears it. Returns `None` for an unknown/cross-tenant project.
+    #[allow(clippy::option_option)] // absent vs null vs value
     pub async fn update_project_webhook(
         &self,
         tenant_id: Uuid,

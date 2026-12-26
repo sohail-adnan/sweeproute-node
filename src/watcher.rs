@@ -48,16 +48,30 @@ pub struct ParsedTransferLog {
 }
 
 pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
-    let h = s.trim().strip_prefix("0x").or_else(|| s.trim().strip_prefix("0X")).unwrap_or(s.trim());
-    if h.is_empty() { return Ok(0); }
+    let h = s
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| s.trim().strip_prefix("0X"))
+        .unwrap_or(s.trim());
+    if h.is_empty() {
+        return Ok(0);
+    }
     u64::from_str_radix(h, 16).map_err(|e| format!("invalid hex u64 '{s}': {e}"))
 }
 
 pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
-    let h = s.trim().strip_prefix("0x").or_else(|| s.trim().strip_prefix("0X")).unwrap_or(s.trim());
+    let h = s
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| s.trim().strip_prefix("0X"))
+        .unwrap_or(s.trim());
     let trimmed = h.trim_start_matches('0');
-    if trimmed.is_empty() { return Ok(0); }
-    if trimmed.len() > 32 { return Err(format!("uint256 overflows u128: {s}")); }
+    if trimmed.is_empty() {
+        return Ok(0);
+    }
+    if trimmed.len() > 32 {
+        return Err(format!("uint256 overflows u128: {s}"));
+    }
     u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
 }
 
@@ -68,13 +82,17 @@ pub fn address_to_topic(addr_hex: &str) -> String {
         .or_else(|| addr_hex.trim().strip_prefix("0X"))
         .unwrap_or(addr_hex.trim())
         .to_lowercase();
-    format!("0x{:0>64}", clean)
+    format!("0x{clean:0>64}")
 }
 
 pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     let topics = log.get("topics")?.as_array()?;
-    if topics.len() < 3 { return None; }
-    if topics[0].as_str()?.to_lowercase() != ERC20_TRANSFER_TOPIC { return None; }
+    if topics.len() < 3 {
+        return None;
+    }
+    if topics[0].as_str()?.to_lowercase() != ERC20_TRANSFER_TOPIC {
+        return None;
+    }
 
     let to_bytes = parse_bytes32(topics[2].as_str()?).ok()?;
     let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
@@ -117,9 +135,19 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
     let mut map = HashMap::new();
     for (chain_id, url_var, conf_var, default_conf) in [
         (8453u64, "BASE_RPC_URL", "BASE_CONFIRMATIONS", 6u64),
-        (84532u64, "BASE_SEPOLIA_RPC_URL", "BASE_SEPOLIA_CONFIRMATIONS", 2u64),
+        (
+            84532u64,
+            "BASE_SEPOLIA_RPC_URL",
+            "BASE_SEPOLIA_CONFIRMATIONS",
+            2u64,
+        ),
         (56u64, "BSC_RPC_URL", "BSC_CONFIRMATIONS", 12u64),
-        (97u64, "BSC_TESTNET_RPC_URL", "BSC_TESTNET_CONFIRMATIONS", 3u64),
+        (
+            97u64,
+            "BSC_TESTNET_RPC_URL",
+            "BSC_TESTNET_CONFIRMATIONS",
+            3u64,
+        ),
     ] {
         if let Ok(url) = std::env::var(url_var) {
             let trimmed = url.trim().to_string();
@@ -144,7 +172,12 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
     map
 }
 
-async fn rpc_call(http: &reqwest::Client, url: &str, method: &str, params: Value) -> Result<Value, String> {
+async fn rpc_call(
+    http: &reqwest::Client,
+    url: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
     let resp = http
         .post(url)
         .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
@@ -158,7 +191,9 @@ async fn rpc_call(http: &reqwest::Client, url: &str, method: &str, params: Value
     if let Some(err) = val.get("error") {
         return Err(format!("RPC error ({method}): {err}"));
     }
-    val.get("result").cloned().ok_or_else(|| format!("RPC missing result ({method})"))
+    val.get("result")
+        .cloned()
+        .ok_or_else(|| format!("RPC missing result ({method})"))
 }
 
 pub async fn run_watcher_loop(
@@ -178,7 +213,10 @@ pub async fn run_watcher_loop(
         .unwrap_or(10)
         .clamp(3, 300);
 
-    info!(chains = rpcs.len(), poll_secs, "deposit watcher worker started");
+    info!(
+        chains = rpcs.len(),
+        poll_secs, "deposit watcher worker started"
+    );
     let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
     let mut cursors: HashMap<u64, usize> = HashMap::new();
 
@@ -220,7 +258,8 @@ pub fn compute_sync_window(
     start_block_override: Option<u64>,
 ) -> Option<(u64, u64)> {
     let from_block = if last_block == 0 {
-        start_block_override.unwrap_or_else(|| latest_block.saturating_sub(initial_lookback.max(overlap.max(5))))
+        start_block_override
+            .unwrap_or_else(|| latest_block.saturating_sub(initial_lookback.max(overlap.max(5))))
     } else {
         last_block.saturating_sub(overlap)
     };
@@ -267,7 +306,10 @@ pub async fn fetch_logs_chunks_isolated(
                 ok_chunks.push((selected_owned, parsed));
             }
             Err(e) => {
-                errors.push(format!("eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): {e}", selected_owned.len()));
+                errors.push(format!(
+                    "eth_getLogs chunk [{from_block}..{to_block}] ({} addrs): {e}",
+                    selected_owned.len()
+                ));
             }
         }
     }
@@ -305,7 +347,10 @@ async fn sync_chain_once(
     let chain_hex = rpc_call(http, &cfg.rpc_url, "eth_chainId", json!([])).await?;
     let got_chain = parse_hex_u64(chain_hex.as_str().unwrap_or("0x0"))?;
     if got_chain != cfg.chain_id {
-        return Err(format!("RPC chainId mismatch: expected {}, got {}", cfg.chain_id, got_chain));
+        return Err(format!(
+            "RPC chainId mismatch: expected {}, got {}",
+            cfg.chain_id, got_chain
+        ));
     }
 
     let latest_hex = rpc_call(http, &cfg.rpc_url, "eth_blockNumber", json!([])).await?;
@@ -315,9 +360,10 @@ async fn sync_chain_once(
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(2000);
-    let start_block_override: Option<u64> = std::env::var(format!("WATCHER_START_BLOCK_{}", cfg.chain_id))
-        .ok()
-        .and_then(|v| v.parse().ok());
+    let start_block_override: Option<u64> =
+        std::env::var(format!("WATCHER_START_BLOCK_{}", cfg.chain_id))
+            .ok()
+            .and_then(|v| v.parse().ok());
     let overlap = cfg.confirmations.max(20);
 
     let addrs = load_all_watched_addresses(db, cfg.chain_id as i64).await?;
@@ -325,7 +371,9 @@ async fn sync_chain_once(
         Vec::new()
     } else {
         let len = addrs.len();
-        let rot: Vec<String> = (0..len).map(|i| addrs[(*cursor + i) % len].clone()).collect();
+        let rot: Vec<String> = (0..len)
+            .map(|i| addrs[(*cursor + i) % len].clone())
+            .collect();
         *cursor = (*cursor + LOG_ADDR_CHUNK_SIZE.min(len)) % len;
         rot
     };
@@ -336,13 +384,17 @@ async fn sync_chain_once(
             if nf > latest_block {
                 None
             } else {
-                Some((nf, latest_block.min(nf.saturating_add(cfg.max_block_span.max(1)))))
+                Some((
+                    nf,
+                    latest_block.min(nf.saturating_add(cfg.max_block_span.max(1))),
+                ))
             }
         } else {
             let last_block = db
                 .get_last_processed_block(cfg.chain_id as i64)
                 .await
-                .map_err(|e| format!("get_last_processed_block failed: {e}"))? as u64;
+                .map_err(|e| format!("get_last_processed_block failed: {e}"))?
+                as u64;
             compute_sync_window(
                 last_block,
                 latest_block,
@@ -406,7 +458,9 @@ async fn sync_chain_once(
                     .iter()
                     .map(|(tx, idx, blk, _, _, _)| (tx.clone(), *idx, *blk))
                     .collect();
-                for (abs_tx, abs_idx) in find_absent_events_in_window(&recorded_keys, &seen_active, from_block, to_block) {
+                for (abs_tx, abs_idx) in
+                    find_absent_events_in_window(&recorded_keys, &seen_active, from_block, to_block)
+                {
                     if let Some((_, _, blk, to_addr, tok_addr, amt)) = recorded_full
                         .iter()
                         .find(|(tx, idx, _, _, _, _)| tx == &abs_tx && *idx == abs_idx)
@@ -431,9 +485,13 @@ async fn sync_chain_once(
         }
 
         // Compute real block-based confirmations against `latest_block` (never swallow DB error!).
-        db.reconcile_confirmations_by_block(cfg.chain_id as i64, latest_block as i64, cfg.confirmations as i64)
-            .await
-            .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
+        db.reconcile_confirmations_by_block(
+            cfg.chain_id as i64,
+            latest_block as i64,
+            cfg.confirmations as i64,
+        )
+        .await
+        .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
 
         if !span_errors.is_empty() {
             // Do NOT advance cursor when any chunk failed — report error so it is retried next tick.
@@ -451,6 +509,38 @@ async fn sync_chain_once(
     }
 
     Ok(())
+}
+
+/// Identifies deposit events previously recorded inside `[from_block, to_block]` that disappeared
+/// from the canonical `eth_getLogs` response (reorg absence), so they can be marked `removed = true`.
+pub fn find_absent_events_in_window(
+    recorded: &[(String, i32, u64)],
+    seen: &[(String, i32)],
+    from_block: u64,
+    to_block: u64,
+) -> Vec<(String, i32)> {
+    recorded
+        .iter()
+        .filter(|(tx, idx, blk)| {
+            *blk >= from_block
+                && *blk <= to_block
+                && !seen
+                    .iter()
+                    .any(|(stx, sidx)| stx.eq_ignore_ascii_case(tx) && sidx == idx)
+        })
+        .map(|(tx, idx, _)| (tx.clone(), *idx))
+        .collect()
+}
+
+/// Round-robin slice helper ensuring due watched addresses never starve behind not-due ones.
+#[cfg(test)]
+pub fn rotate_watched_fair<T: Copy>(items: &[T], cursor: usize, batch_size: usize) -> Vec<T> {
+    if items.is_empty() || batch_size == 0 {
+        return Vec::new();
+    }
+    let len = items.len();
+    let take = batch_size.min(len);
+    (0..take).map(|i| items[(cursor + i) % len]).collect()
 }
 
 #[cfg(test)]
@@ -521,7 +611,10 @@ mod tests {
         // Span smaller than overlap must still advance past last_block.
         let (f_stall, t_stall) = compute_sync_window(1000, 5000, 64, 2000, 10, None).unwrap();
         assert_eq!(f_stall, 936);
-        assert!(t_stall > 1000, "cursor must advance, got to_block={t_stall}");
+        assert!(
+            t_stall > 1000,
+            "cursor must advance, got to_block={t_stall}"
+        );
 
         // 2. Outage >200 blocks produces contiguous catch-up spans with zero skipped blocks.
         let (f0, t0) = compute_sync_window(1000, 1500, 20, 2000, 200, None).unwrap();
@@ -584,41 +677,21 @@ mod tests {
             "0x1111111111111111111111111111111111111111".to_string(),
             healthy_addr.to_string(),
         ];
-        let (ok_chunks, errs) = fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
-        assert_eq!(errs.len(), 1, "poison chunk error must be captured so cursor cannot advance");
+        let (ok_chunks, errs) =
+            fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
+        assert_eq!(
+            errs.len(),
+            1,
+            "poison chunk error must be captured so cursor cannot advance"
+        );
         assert!(errs[0].contains("poison chunk"));
-        assert_eq!(ok_chunks.len(), 1, "healthy chunk must still be processed despite poison chunk");
+        assert_eq!(
+            ok_chunks.len(),
+            1,
+            "healthy chunk must still be processed despite poison chunk"
+        );
         assert_eq!(ok_chunks[0].1.len(), 1);
         assert_eq!(ok_chunks[0].1[0].amount, 50_000_000);
         assert_eq!(ok_chunks[0].1[0].to_address.to_lowercase(), healthy_addr);
     }
-}
-
-/// Identifies deposit events previously recorded inside `[from_block, to_block]` that disappeared
-/// from the canonical `eth_getLogs` response (reorg absence), so they can be marked `removed = true`.
-pub fn find_absent_events_in_window(
-    recorded: &[(String, i32, u64)],
-    seen: &[(String, i32)],
-    from_block: u64,
-    to_block: u64,
-) -> Vec<(String, i32)> {
-    recorded
-        .iter()
-        .filter(|(tx, idx, blk)| {
-            *blk >= from_block
-                && *blk <= to_block
-                && !seen.iter().any(|(stx, sidx)| stx.eq_ignore_ascii_case(tx) && sidx == idx)
-        })
-        .map(|(tx, idx, _)| (tx.clone(), *idx))
-        .collect()
-}
-
-/// Round-robin slice helper ensuring due watched addresses never starve behind not-due ones.
-pub fn rotate_watched_fair<T: Copy>(items: &[T], cursor: usize, batch_size: usize) -> Vec<T> {
-    if items.is_empty() || batch_size == 0 {
-        return Vec::new();
-    }
-    let len = items.len();
-    let take = batch_size.min(len);
-    (0..take).map(|i| items[(cursor + i) % len]).collect()
 }

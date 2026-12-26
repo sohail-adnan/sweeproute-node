@@ -18,11 +18,13 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: ci_cargo_deny_licenses
         run: |
           cargo install --locked cargo-deny
-          cargo deny check licenses
+          cargo deny --locked check licenses advisories bans sources
 
       - name: ci_static_zero_signing_keys
         run: |
@@ -95,7 +97,7 @@ jobs:
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
 
       - name: ci_cargo_test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Build hardened Docker image
         run: docker build -t sweeproute-node:test .
@@ -105,6 +107,28 @@ jobs:
 
       - name: ci_escrow_claim_probe
         run: node scripts/escrow_claim_probe.mjs
+
+      - name: ci_rust_quality_gate
+        run: |
+          python3 scripts/quality_gate.py --self-test
+          python3 scripts/quality_gate.py --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
+
+      - name: ci_rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: ci_clippy_pedantic
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic -A clippy::module_name_repetitions -A clippy::must_use_candidate -A clippy::missing_errors_doc -A clippy::missing_panics_doc -A clippy::cast_possible_truncation -A clippy::cast_sign_loss -A clippy::cast_possible_wrap -A clippy::cast_precision_loss -A clippy::too_many_lines -A clippy::too_many_arguments -A clippy::similar_names -A clippy::many_single_char_names -A clippy::doc_markdown -A clippy::needless_pass_by_value -A clippy::redundant_closure_for_method_calls -A clippy::match_same_arms -A clippy::if_not_else -A clippy::unused_self -A clippy::struct_excessive_bools -A clippy::fn_params_excessive_bools -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic
+
+      - name: ci_cargo_audit
+        run: |
+          cargo install --locked cargo-audit
+          cargo audit --deny warnings
+
+      - name: ci_coverage_gate
+        run: |
+          cargo install --locked cargo-llvm-cov
+          cargo llvm-cov --locked --fail-under-lines 30 --summary-only
 
       - name: ci_verify_contract_clauses
         run: python3 scripts/verify_contracts.py --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"

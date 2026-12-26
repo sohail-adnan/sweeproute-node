@@ -24,7 +24,10 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 fn env_non_empty(key: &str) -> Option<String> {
-    env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    env::var(key)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 #[tokio::main]
@@ -37,12 +40,14 @@ async fn main() {
         .init();
 
     // Fail closed if DATABASE_URL is missing or unreachable.
-    let db_url = env_non_empty("DATABASE_URL")
-        .expect("FATAL: DATABASE_URL must be set (fail-closed)");
+    let db_url =
+        env_non_empty("DATABASE_URL").expect("FATAL: DATABASE_URL must be set (fail-closed)");
     let db = NodeDb::connect(&db_url, 12)
         .await
         .expect("FATAL: failed to connect to PostgreSQL");
-    db.migrate().await.expect("FATAL: PostgreSQL migration failed");
+    db.migrate()
+        .await
+        .expect("FATAL: PostgreSQL migration failed");
     info!("PostgreSQL connected & migrated");
 
     let session_secret = env_non_empty("SESSION_SECRET")
@@ -55,12 +60,11 @@ async fn main() {
     // Secret provider: credential values live here, never in the database
     // (CONTRACTS.md C13). Fail closed if the directory is unusable or a
     // legacy sealed value cannot be moved and verified.
-    let secret_dir = env_non_empty("SECRET_DIR").unwrap_or_else(|| {
-        match env_non_empty("DATA_DIR") {
+    let secret_dir =
+        env_non_empty("SECRET_DIR").unwrap_or_else(|| match env_non_empty("DATA_DIR") {
             Some(data) => format!("{data}/secrets"),
             None => "secrets".to_string(),
-        }
-    });
+        });
     let secret_provider = std::sync::Arc::new(
         secrets::FileSecretProvider::new(&secret_dir)
             .unwrap_or_else(|e| panic!("FATAL: secret provider unavailable (fail-closed): {e}")),
@@ -70,7 +74,7 @@ async fn main() {
         .unwrap_or_else(|e| panic!("FATAL: legacy secret migration failed (fail-closed): {e}"));
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
-    let allow_dev = env::var("ALLOW_DEV_DEFAULTS").map(|v| v == "true").unwrap_or(false);
+    let allow_dev = env::var("ALLOW_DEV_DEFAULTS").is_ok_and(|v| v == "true");
     let mut factories = HashMap::new();
     for (chain_id, var) in [
         (8453u64, "BASE_FACTORY"),
@@ -84,12 +88,13 @@ async fn main() {
                 factories.insert(chain_id, addr);
             }
         } else if allow_dev && chain_id == 84532 {
-            factories.insert(chain_id, parse_address("0x1000000000000000000000000000000000000001").unwrap());
+            factories.insert(
+                chain_id,
+                parse_address("0x1000000000000000000000000000000000000001").unwrap(),
+            );
         }
     }
-    if factories.is_empty() {
-        panic!("FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
-    }
+    assert!(!factories.is_empty(), "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
 
     let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
@@ -123,12 +128,26 @@ async fn main() {
             .await
             {
                 Ok(()) => {
-                    chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: true, error: None });
+                    chain_integrity.insert(
+                        chain_id,
+                        ChainIntegrityStatus {
+                            chain_id,
+                            verified: true,
+                            error: None,
+                        },
+                    );
                 }
                 Err(e) => {
                     // Degrade only this chain rather than panicking the entire node on a transient RPC outage.
                     warn!(chain_id, error = %e, "chain integrity preflight failed; chain degraded (invoices blocked)");
-                    chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: false, error: Some(e) });
+                    chain_integrity.insert(
+                        chain_id,
+                        ChainIntegrityStatus {
+                            chain_id,
+                            verified: false,
+                            error: Some(e),
+                        },
+                    );
                 }
             }
         } else if allow_dev {
@@ -138,7 +157,9 @@ async fn main() {
                 ChainIntegrityStatus {
                     chain_id,
                     verified: false,
-                    error: Some("ALLOW_DEV_DEFAULTS=true (RPC preflight skipped; unproven)".to_string()),
+                    error: Some(
+                        "ALLOW_DEV_DEFAULTS=true (RPC preflight skipped; unproven)".to_string(),
+                    ),
                 },
             );
         } else {
@@ -156,9 +177,22 @@ async fn main() {
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     let worker_handles = vec![
-        tokio::spawn(watcher::run_watcher_loop(db.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
-        tokio::spawn(sweeper::run_sweeper_loop(db.clone(), factories.clone(), chain_rpcs.clone(), shutdown_rx.clone())),
-        tokio::spawn(webhooks::run_webhook_loop(db.clone(), secret_provider.clone(), shutdown_rx.clone())),
+        tokio::spawn(watcher::run_watcher_loop(
+            db.clone(),
+            chain_rpcs.clone(),
+            shutdown_rx.clone(),
+        )),
+        tokio::spawn(sweeper::run_sweeper_loop(
+            db.clone(),
+            factories.clone(),
+            chain_rpcs.clone(),
+            shutdown_rx.clone(),
+        )),
+        tokio::spawn(webhooks::run_webhook_loop(
+            db.clone(),
+            secret_provider.clone(),
+            shutdown_rx.clone(),
+        )),
     ];
 
     let state = Arc::new(NodeState {
@@ -174,13 +208,22 @@ async fn main() {
         chain_rpcs,
         chain_integrity,
         allow_dev_defaults: allow_dev,
-        cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
-        rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(sweeproute_core::ratelimit::RateLimiter::new(60, 60))),
+        cloud: CloudFailoverClient::from_csv(
+            &env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default(),
+        ),
+        rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+            sweeproute_core::ratelimit::RateLimiter::new(60, 60),
+        )),
     });
 
-    let port: u16 = env::var("PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(8080);
+    let port: u16 = env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8080);
     let bind = format!("0.0.0.0:{port}");
-    let listener = tokio::net::TcpListener::bind(&bind).await.expect("bind failed");
+    let listener = tokio::net::TcpListener::bind(&bind)
+        .await
+        .expect("bind failed");
     info!(%bind, "sweeproute-node listening (hardened, fail-closed)");
 
     axum::serve(listener, build_router(state))
@@ -195,7 +238,9 @@ async fn main() {
 }
 
 async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
-    let ctrl_c = async { let _ = tokio::signal::ctrl_c().await; };
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
     #[cfg(unix)]
     let terminate = async {
         let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -205,7 +250,7 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     };
     #[cfg(not(unix))]
     let terminate = std::future::pending::<()>();
-    tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
+    tokio::select! { () = ctrl_c => {}, () = terminate => {} }
     let _ = shutdown_tx.send(true);
     info!("graceful shutdown signal broadcast to workers");
 }

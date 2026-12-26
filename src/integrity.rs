@@ -17,7 +17,7 @@ use sweeproute_core::evm::{
 };
 
 const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()
-const SEL_PINNED_TOKEN: &str = "0x7fe625a8";   // pinnedToken()
+const SEL_PINNED_TOKEN: &str = "0x7fe625a8"; // pinnedToken()
 const SEL_PINNED_DECIMALS: &str = "0x04f519fa"; // pinnedDecimals()
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,11 +52,15 @@ pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<Bytes32, String
 
 /// Verifies `init_code_hash` reproduces the pinned cross-repo golden CREATE2 salt and address.
 pub fn verify_golden_prediction_vector(init_code_hash: &Bytes32) -> Result<(), String> {
-    let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211").map_err(|e| e.to_string())?;
-    let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598").map_err(|e| e.to_string())?;
+    let factory =
+        parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211").map_err(|e| e.to_string())?;
+    let token =
+        parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598").map_err(|e| e.to_string())?;
     let terms = DepositTerms {
-        recipient: parse_address("0x000000000000000000000000000000000000A001").map_err(|e| e.to_string())?,
-        operator_collector: parse_address("0x00000000000000000000000000000000000009E2").map_err(|e| e.to_string())?,
+        recipient: parse_address("0x000000000000000000000000000000000000A001")
+            .map_err(|e| e.to_string())?,
+        operator_collector: parse_address("0x00000000000000000000000000000000000009E2")
+            .map_err(|e| e.to_string())?,
         order_id: normalize_order_id("golden-order-1").map_err(|e| e.to_string())?,
         token,
         expected_decimals: 6,
@@ -114,7 +118,10 @@ async fn json_rpc(
     if let Some(err) = val.get("error") {
         return Err(format!("RPC error ({method}): {err}"));
     }
-    Ok(val.get("result").cloned().unwrap_or(serde_json::Value::Null))
+    Ok(val
+        .get("result")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null))
 }
 
 fn decode_abi_word_32(hex_val: &str, label: &str) -> Result<[u8; 32], String> {
@@ -124,7 +131,10 @@ fn decode_abi_word_32(hex_val: &str, label: &str) -> Result<[u8; 32], String> {
         .or_else(|| hex_val.trim().strip_prefix("0X"))
         .unwrap_or(hex_val.trim());
     if clean.len() != 64 {
-        return Err(format!("{label} returned invalid ABI word length: {}", clean.len()));
+        return Err(format!(
+            "{label} returned invalid ABI word length: {}",
+            clean.len()
+        ));
     }
     let bytes = hex::decode(clean).map_err(|e| format!("{label} returned invalid hex: {e}"))?;
     let mut out = [0u8; 32];
@@ -151,7 +161,13 @@ pub async fn verify_chain_factory_on_rpc(
         ));
     }
 
-    let code_val = json_rpc(http, rpc_url, "eth_getCode", json!([factory_address, "latest"])).await?;
+    let code_val = json_rpc(
+        http,
+        rpc_url,
+        "eth_getCode",
+        json!([factory_address, "latest"]),
+    )
+    .await?;
     let code = code_val.as_str().unwrap_or("0x").trim().to_lowercase();
     if code == "0x" || code == "0x0" || code.len() <= 2 {
         return Err(format!(
@@ -231,8 +247,14 @@ mod tests {
         // 1. Stale hash rejected with plain-English upgrade error.
         let stale = "0xde35543700000000000000000000000000000000000000000000000000000000";
         let err = load_init_code_hash_strict(Some(stale.to_string())).unwrap_err();
-        assert!(err.contains("stale or invalid INIT_CODE_HASH"), "unexpected err: {err}");
-        assert!(err.contains(VERIFIED_INIT_CODE_HASH), "upgrade msg must name expected hash: {err}");
+        assert!(
+            err.contains("stale or invalid INIT_CODE_HASH"),
+            "unexpected err: {err}"
+        );
+        assert!(
+            err.contains(VERIFIED_INIT_CODE_HASH),
+            "upgrade msg must name expected hash: {err}"
+        );
 
         // 2. Malformed hash rejected.
         assert!(load_init_code_hash_strict(Some("not-a-hash".to_string())).is_err());
@@ -244,10 +266,24 @@ mod tests {
 
         // 4. Unproven / dev-mode chain is never reported verified.
         let mut map = HashMap::new();
-        map.insert(84532u64, ChainIntegrityStatus { chain_id: 84532, verified: false, error: Some("RPC missing".into()) });
+        map.insert(
+            84532u64,
+            ChainIntegrityStatus {
+                chain_id: 84532,
+                verified: false,
+                error: Some("RPC missing".into()),
+            },
+        );
         assert!(is_chain_proven(&map, 84532).is_err());
         assert!(is_chain_proven(&map, 8453).is_err());
-        map.insert(84532u64, ChainIntegrityStatus { chain_id: 84532, verified: true, error: None });
+        map.insert(
+            84532u64,
+            ChainIntegrityStatus {
+                chain_id: 84532,
+                verified: true,
+                error: None,
+            },
+        );
         assert!(is_chain_proven(&map, 84532).is_ok());
 
         // 5. Mock RPC preflight tests: wrong chainId, empty bytecode, wrong INIT_CODE_HASH() getter,
@@ -258,7 +294,7 @@ mod tests {
             let addr = listener.local_addr().unwrap();
             let ok_hash_word = VERIFIED_INIT_CODE_HASH.to_string();
             let bad_hash_word = format!("0x{}", "22".repeat(32));
-            let tok_word = format!("0x000000000000000000000000036cbd53842c5426634e7929541ec2318f3dcf7e");
+            let tok_word = "0x000000000000000000000000036cbd53842c5426634e7929541ec2318f3dcf7e".to_string();
             let dec_ok = format!("0x{:064x}", 6u64);
             let dec_bad = format!("0x{:064x}", 18u64);
             tokio::spawn(async move {

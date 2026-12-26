@@ -42,22 +42,27 @@ fn pinned_client_cache() -> &'static Mutex<HashMap<PinnedClientKey, reqwest::Cli
 /// Builds the exact signed body for a delivery. The stable event id (the
 /// delivery row id) is embedded as `id`/`eventId` so every retry of one
 /// logical event is byte-identical and receivers can dedupe on it.
-pub fn build_delivery_body(event_id: uuid::Uuid, event_type: &str, payload: &serde_json::Value) -> Vec<u8> {
+pub fn build_delivery_body(
+    event_id: uuid::Uuid,
+    event_type: &str,
+    payload: &serde_json::Value,
+) -> Vec<u8> {
     let mut body = match payload {
         serde_json::Value::Object(map) => map.clone(),
         _ => serde_json::Map::new(),
     };
     body.insert("id".to_string(), serde_json::json!(event_id.to_string()));
-    body.insert("eventId".to_string(), serde_json::json!(event_id.to_string()));
+    body.insert(
+        "eventId".to_string(),
+        serde_json::json!(event_id.to_string()),
+    );
     body.entry("event".to_string())
         .or_insert_with(|| serde_json::json!(event_type));
     serde_json::to_vec(&serde_json::Value::Object(body)).unwrap_or_default()
 }
 
 fn allow_insecure_http_webhooks() -> bool {
-    std::env::var("ALLOW_INSECURE_HTTP_WEBHOOKS")
-        .map(|v| v == "true")
-        .unwrap_or(false)
+    std::env::var("ALLOW_INSECURE_HTTP_WEBHOOKS").is_ok_and(|v| v == "true")
 }
 
 /// Validates a webhook URL against SSRF, credentials-in-URL, and cleartext HTTP (unless explicitly opted in).
@@ -73,7 +78,10 @@ pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
 
 /// Builds a redirect-disabled HTTP client pinned exclusively to `pinned_addrs` for `host`,
 /// eliminating validate-then-re-resolve DNS-rebinding TOCTOU while preserving TLS SNI verification.
-pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
+pub fn build_pinned_client(
+    host: &str,
+    pinned_addrs: &[SocketAddr],
+) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         // An env-configured proxy would resolve/connect itself and defeat
@@ -83,7 +91,11 @@ pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<re
     // Literal IP URLs bypass DNS already; only pin hostname resolutions.
     // Register both spellings so a cached client pins either URL form.
     let normalized = normalize_webhook_host(host);
-    if normalized.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+    if normalized
+        .trim_matches(['[', ']'])
+        .parse::<IpAddr>()
+        .is_err()
+    {
         builder = builder
             .resolve_to_addrs(&normalized, pinned_addrs)
             .resolve_to_addrs(&format!("{normalized}."), pinned_addrs);
@@ -94,7 +106,10 @@ pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<re
 }
 
 /// Returns a cached redirect-disabled pinned client (bounded to `MAX_PINNED_CLIENTS`) to reuse TLS pools.
-pub fn get_or_build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
+pub fn get_or_build_pinned_client(
+    host: &str,
+    pinned_addrs: &[SocketAddr],
+) -> Result<reqwest::Client, String> {
     let mut sorted = pinned_addrs.to_vec();
     sorted.sort();
     let key = (normalize_webhook_host(host), sorted.clone());
@@ -115,17 +130,24 @@ pub fn get_or_build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Re
 
 #[cfg(test)]
 fn pinned_client_cache_len() -> usize {
-    pinned_client_cache().lock().map(|c| c.len()).unwrap_or(0)
+    pinned_client_cache().lock().map_or(0, |c| c.len())
 }
 
-pub async fn run_webhook_loop(db: NodeDb, secrets: Arc<FileSecretProvider>, mut shutdown: watch::Receiver<bool>) {
+pub async fn run_webhook_loop(
+    db: NodeDb,
+    secrets: Arc<FileSecretProvider>,
+    mut shutdown: watch::Receiver<bool>,
+) {
     let poll_secs: u64 = std::env::var("WEBHOOK_POLL_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(5)
         .clamp(2, 120);
 
-    info!(poll_secs, "outbound HMAC webhook worker started (DNS-pinned, redirects disabled)");
+    info!(
+        poll_secs,
+        "outbound HMAC webhook worker started (DNS-pinned, redirects disabled)"
+    );
     let mut ticker = tokio::time::interval(Duration::from_secs(poll_secs));
 
     loop {
@@ -155,7 +177,14 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
             // Retryable: the merchant may set a URL via the API before the
             // next attempt; dead-letters after MAX_WEBHOOK_ATTEMPTS.
             let _ = db
-                .mark_webhook_result(job.id, job.lease_token, job.attempts, None, false, Some("missing webhook_url"))
+                .mark_webhook_result(
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    None,
+                    false,
+                    Some("missing webhook_url"),
+                )
                 .await;
             continue;
         };
@@ -188,13 +217,27 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
         };
         let Some(host) = parsed_url.host_str() else {
             let _ = db
-                .mark_webhook_result(job.id, job.lease_token, job.attempts, None, true, Some("missing webhook host"))
+                .mark_webhook_result(
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    None,
+                    true,
+                    Some("missing webhook host"),
+                )
                 .await;
             continue;
         };
         let Ok(pinned_http) = get_or_build_pinned_client(host, &pinned_addrs) else {
             let _ = db
-                .mark_webhook_result(job.id, job.lease_token, job.attempts, None, false, Some("failed to pin webhook client"))
+                .mark_webhook_result(
+                    job.id,
+                    job.lease_token,
+                    job.attempts,
+                    None,
+                    false,
+                    Some("failed to pin webhook client"),
+                )
                 .await;
             continue;
         };
@@ -210,12 +253,22 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
             Ok(secret) => secret,
             Err(e) => {
                 let _ = db
-                    .mark_webhook_result(job.id, job.lease_token, job.attempts, None, true, Some(&e))
+                    .mark_webhook_result(
+                        job.id,
+                        job.lease_token,
+                        job.attempts,
+                        None,
+                        true,
+                        Some(&e),
+                    )
                     .await;
                 continue;
             }
         };
-        let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let body = build_delivery_body(job.id, &job.event_type, &job.payload);
         let sig = sign_webhook(plain_secret.expose_secret().as_bytes(), ts, &body);
 
@@ -231,16 +284,34 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
             .await
         {
             Ok(resp) => {
-                let code = resp.status().as_u16() as i32;
+                let code = i32::from(resp.status().as_u16());
                 // Redirect responses are NEVER followed and are treated as failed deliveries.
-                let err_msg = if resp.status().is_success() { None } else { Some(format!("HTTP {code}")) };
+                let err_msg = if resp.status().is_success() {
+                    None
+                } else {
+                    Some(format!("HTTP {code}"))
+                };
                 let _ = db
-                    .mark_webhook_result(job.id, job.lease_token, job.attempts, Some(code), false, err_msg.as_deref())
+                    .mark_webhook_result(
+                        job.id,
+                        job.lease_token,
+                        job.attempts,
+                        Some(code),
+                        false,
+                        err_msg.as_deref(),
+                    )
                     .await;
             }
             Err(e) => {
                 let _ = db
-                    .mark_webhook_result(job.id, job.lease_token, job.attempts, None, false, Some(&e.to_string()))
+                    .mark_webhook_result(
+                        job.id,
+                        job.lease_token,
+                        job.attempts,
+                        None,
+                        false,
+                        Some(&e.to_string()),
+                    )
                     .await;
             }
         }
@@ -250,8 +321,11 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
 
 /// Resolves DNS once, validates EVERY returned IP, and returns `(url, pinned_addrs)`
 /// so dispatch connects only to the validated IP(s) without re-resolving DNS.
-pub async fn resolve_and_pin_webhook_url(raw: &str) -> Result<(reqwest::Url, Vec<SocketAddr>), String> {
-    let mut url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("invalid webhook URL: {e}"))?;
+pub async fn resolve_and_pin_webhook_url(
+    raw: &str,
+) -> Result<(reqwest::Url, Vec<SocketAddr>), String> {
+    let mut url =
+        reqwest::Url::parse(raw.trim()).map_err(|e| format!("invalid webhook URL: {e}"))?;
     let host_owned = normalize_webhook_host(url.host_str().ok_or("webhook URL missing host")?);
     let host = host_owned.as_str();
     // Dispatch must use the canonical host so it matches the pin override.
@@ -289,12 +363,16 @@ mod tests {
     fn ssrf_guard_blocks_internal_and_metadata_urls() {
         assert!(!is_safe_webhook_url("http://127.0.0.1:8080/hook"));
         assert!(!is_safe_webhook_url("http://localhost/hook"));
-        assert!(!is_safe_webhook_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!is_safe_webhook_url(
+            "http://169.254.169.254/latest/meta-data"
+        ));
         assert!(!is_safe_webhook_url("http://10.0.0.1/internal"));
         assert!(!is_safe_webhook_url("http://192.168.1.5/admin"));
         assert!(!is_safe_webhook_url("http://[::1]/hook"));
         assert!(!is_safe_webhook_url("file:///etc/passwd"));
-        assert!(is_safe_webhook_url("https://merchant.example.com/webhooks/sweeproute"));
+        assert!(is_safe_webhook_url(
+            "https://merchant.example.com/webhooks/sweeproute"
+        ));
     }
 
     #[test]
@@ -327,11 +405,23 @@ mod tests {
     #[test]
     fn test_p0_7_ip_pinning_and_special_ranges() {
         // HTTPS required by default (plain http blocked unless explicit dev/testnet opt-in)
-        assert!(!is_safe_webhook_url_with_policy("http://merchant.example.com/hook", false));
-        assert!(is_safe_webhook_url_with_policy("http://merchant.example.com/hook", true));
-        assert!(is_safe_webhook_url_with_policy("https://merchant.example.com/hook", false));
+        assert!(!is_safe_webhook_url_with_policy(
+            "http://merchant.example.com/hook",
+            false
+        ));
+        assert!(is_safe_webhook_url_with_policy(
+            "http://merchant.example.com/hook",
+            true
+        ));
+        assert!(is_safe_webhook_url_with_policy(
+            "https://merchant.example.com/hook",
+            false
+        ));
         // Credentials in URL rejected
-        assert!(!is_safe_webhook_url_with_policy("https://user:pass@merchant.example.com/hook", false));
+        assert!(!is_safe_webhook_url_with_policy(
+            "https://user:pass@merchant.example.com/hook",
+            false
+        ));
         // Special IP literals, transition prefixes, trailing-dot names, and shorthand/hex/octal IPv4 rejected even on https://
         for blocked in [
             "https://[::ffff:127.0.0.1]/hook",
@@ -355,12 +445,20 @@ mod tests {
             "https://0x7f000001/hook",
             "https://2130706433/hook",
         ] {
-            assert!(!is_safe_webhook_url_with_policy(blocked, false), "must block {blocked}");
+            assert!(
+                !is_safe_webhook_url_with_policy(blocked, false),
+                "must block {blocked}"
+            );
         }
         // Public IPv6-literal HTTPS URL MUST be accepted.
         let pub_v6_url = "https://[2606:2800:220:1:248:1893:25c8:1946]/hook";
-        assert!(is_safe_webhook_url_with_policy(pub_v6_url, false), "must allow public IPv6 literal");
-        assert!(is_safe_ip("2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()));
+        assert!(
+            is_safe_webhook_url_with_policy(pub_v6_url, false),
+            "must allow public IPv6 literal"
+        );
+        assert!(is_safe_ip(
+            "2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()
+        ));
         assert!(!is_safe_webhook_url("http://merchant.example.com/hook"));
 
         // Live TCP E2E proof: cached pinned client hits the pinned socket address directly
@@ -472,7 +570,11 @@ mod tests {
 
     #[test]
     fn signature_header_is_deterministic_and_formatted() {
-        let sig = sign_webhook(b"whsec_test", 1_700_000_000, br#"{"event":"payment.complete"}"#);
+        let sig = sign_webhook(
+            b"whsec_test",
+            1_700_000_000,
+            br#"{"event":"payment.complete"}"#,
+        );
         // Golden HMAC-SHA256 vector: byte-identical to the pre-core node copy.
         assert_eq!(
             sig,
@@ -484,12 +586,48 @@ mod tests {
     fn test_webhook_signature_verify_rejects_tamper_and_stale() {
         let body = br#"{"event":"payment.complete","paymentId":"p1"}"#;
         let sig = sign_webhook(b"whsec_test", 1_700_000_000, body);
-        assert!(verify_webhook(b"whsec_test", &sig, body, 1_700_000_100, 300));
-        assert!(!verify_webhook(b"whsec_test", &sig, br#"{"event":"payment.complete","paymentId":"p2"}"#, 1_700_000_100, 300));
-        assert!(!verify_webhook(b"whsec_other", &sig, body, 1_700_000_100, 300));
-        assert!(!verify_webhook(b"whsec_test", &sig, body, 1_700_000_000 + 301, 300));
-        assert!(!verify_webhook(b"whsec_test", &sig, body, 1_700_000_000 - 301, 300));
-        assert!(!verify_webhook(b"whsec_test", "garbage", body, 1_700_000_100, 300));
+        assert!(verify_webhook(
+            b"whsec_test",
+            &sig,
+            body,
+            1_700_000_100,
+            300
+        ));
+        assert!(!verify_webhook(
+            b"whsec_test",
+            &sig,
+            br#"{"event":"payment.complete","paymentId":"p2"}"#,
+            1_700_000_100,
+            300
+        ));
+        assert!(!verify_webhook(
+            b"whsec_other",
+            &sig,
+            body,
+            1_700_000_100,
+            300
+        ));
+        assert!(!verify_webhook(
+            b"whsec_test",
+            &sig,
+            body,
+            1_700_000_000 + 301,
+            300
+        ));
+        assert!(!verify_webhook(
+            b"whsec_test",
+            &sig,
+            body,
+            1_700_000_000 - 301,
+            300
+        ));
+        assert!(!verify_webhook(
+            b"whsec_test",
+            "garbage",
+            body,
+            1_700_000_100,
+            300
+        ));
     }
 
     #[test]
@@ -498,7 +636,10 @@ mod tests {
         let payload = serde_json::json!({ "event": "sweep.confirmed", "batchId": "b1" });
         let first = build_delivery_body(id, "sweep.confirmed", &payload);
         let retry = build_delivery_body(id, "sweep.confirmed", &payload);
-        assert_eq!(first, retry, "retry of one logical event must send identical body/event id");
+        assert_eq!(
+            first, retry,
+            "retry of one logical event must send identical body/event id"
+        );
         let parsed: serde_json::Value = serde_json::from_slice(&first).unwrap();
         assert_eq!(parsed["id"], id.to_string());
         assert_eq!(parsed["eventId"], id.to_string());
@@ -508,14 +649,26 @@ mod tests {
 
     #[test]
     fn test_webhook_outcome_dead_letters_after_max_attempts() {
-        assert_eq!(classify_delivery_outcome(0, Some(500), false), DeliveryOutcome::Retry);
-        assert_eq!(classify_delivery_outcome(1, Some(200), false), DeliveryOutcome::Delivered);
-        assert_eq!(classify_delivery_outcome(0, None, false), DeliveryOutcome::Retry);
+        assert_eq!(
+            classify_delivery_outcome(0, Some(500), false),
+            DeliveryOutcome::Retry
+        );
+        assert_eq!(
+            classify_delivery_outcome(1, Some(200), false),
+            DeliveryOutcome::Delivered
+        );
+        assert_eq!(
+            classify_delivery_outcome(0, None, false),
+            DeliveryOutcome::Retry
+        );
         assert_eq!(
             classify_delivery_outcome(MAX_WEBHOOK_ATTEMPTS - 1, Some(500), false),
             DeliveryOutcome::DeadLetter
         );
-        assert_eq!(classify_delivery_outcome(0, Some(400), true), DeliveryOutcome::DeadLetter);
+        assert_eq!(
+            classify_delivery_outcome(0, Some(400), true),
+            DeliveryOutcome::DeadLetter
+        );
         assert_eq!(
             [1, 2, 3, 4, 5].map(next_retry_delay_secs),
             [30, 120, 600, 3600, 21600]

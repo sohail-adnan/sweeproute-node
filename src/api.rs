@@ -36,10 +36,9 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     auth::{
-        can_create_invoices, can_manage_projects, hash_password,
-        issue_session_token, random_hex, sha256_hex, totp_enrollment,
-        verify_password, verify_session_token, verify_totp_disable, verify_totp_hex_step,
-        SessionClaims,
+        can_create_invoices, can_manage_projects, hash_password, issue_session_token, random_hex,
+        sha256_hex, totp_enrollment, verify_password, verify_session_token, verify_totp_disable,
+        verify_totp_hex_step, SessionClaims,
     },
     cloud::CloudFailoverClient,
     db::{NodeDb, RefreshRotate},
@@ -71,11 +70,14 @@ pub struct NodeState {
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
-    let cors = match state.allowed_origin.as_deref().filter(|s| !s.trim().is_empty()) {
+    let cors = match state
+        .allowed_origin
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(o) => o
             .parse::<HeaderValue>()
-            .map(|hv| CorsLayer::new().allow_origin(hv))
-            .unwrap_or_else(|_| CorsLayer::new()),
+            .map_or_else(|_| CorsLayer::new(), |hv| CorsLayer::new().allow_origin(hv)),
         None => CorsLayer::new(), // No wildcard CORS `*`
     };
 
@@ -108,7 +110,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/sweeps/{id}/confirmed", post(mark_sweep_confirmed))
         .route("/api/sweeps/{id}/requeue", post(requeue_sweep))
         .route("/api/webhooks/deliveries", get(list_webhook_deliveries))
-        .route("/api/webhooks/deliveries/{id}/retry", post(retry_webhook_delivery))
+        .route(
+            "/api/webhooks/deliveries/{id}/retry",
+            post(retry_webhook_delivery),
+        )
         .route("/api/checkout/{id}", get(public_checkout))
         .route("/api/checkout/{id}/qr.svg", get(public_checkout_qr_svg))
         .fallback(serve_spa)
@@ -120,9 +125,15 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
 
 async fn add_security_headers(mut resp: Response) -> Response {
     let h = resp.headers_mut();
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
@@ -135,12 +146,14 @@ fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) 
 }
 
 fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     let ok = state
         .rate_limiter
         .lock()
-        .map(|mut rl| rl.allow(key, now))
-        .unwrap_or(false);
+        .is_ok_and(|mut rl| rl.allow(key, now));
     if !ok {
         return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
     }
@@ -153,8 +166,9 @@ const ACCESS_TOKEN_TTL_SECS: u64 = 900;
 const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
 
 fn cookie_header(name: &str, value: &str, path: &str, max_age: u64) -> HeaderValue {
-    let secure = std::env::var("COOKIE_SECURE").map(|v| v == "true").unwrap_or(false);
-    let mut val = format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
+    let secure = std::env::var("COOKIE_SECURE").is_ok_and(|v| v == "true");
+    let mut val =
+        format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
     if secure {
         val.push_str("; Secure");
     }
@@ -167,12 +181,21 @@ fn session_cookie_header(token: &str) -> HeaderValue {
 }
 
 fn refresh_cookie_header(token: &str) -> HeaderValue {
-    cookie_header("sr_refresh", token, "/api/auth", (REFRESH_TOKEN_TTL_DAYS as u64) * 86_400)
+    cookie_header(
+        "sr_refresh",
+        token,
+        "/api/auth",
+        (REFRESH_TOKEN_TTL_DAYS as u64) * 86_400,
+    )
 }
 
 fn clear_auth_cookies(resp: &mut Response) {
-    resp.headers_mut().append(header::SET_COOKIE, cookie_header("sr_session", "", "/", 0));
-    resp.headers_mut().append(header::SET_COOKIE, cookie_header("sr_refresh", "", "/api/auth", 0));
+    resp.headers_mut()
+        .append(header::SET_COOKIE, cookie_header("sr_session", "", "/", 0));
+    resp.headers_mut().append(
+        header::SET_COOKIE,
+        cookie_header("sr_refresh", "", "/api/auth", 0),
+    );
 }
 
 fn new_refresh_token() -> String {
@@ -187,7 +210,11 @@ fn issue_access_token(
     role: &str,
     family_id: Uuid,
 ) -> Result<String, (StatusCode, Json<Value>)> {
-    let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + ACCESS_TOKEN_TTL_SECS;
+    let exp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + ACCESS_TOKEN_TTL_SECS;
     issue_session_token(
         &state.session_secret,
         &SessionClaims {
@@ -213,7 +240,12 @@ async fn issue_auth_pair(
     let refresh = new_refresh_token();
     let family_id = state
         .db
-        .create_refresh_family(tenant_id, user_id, &sha256_hex(&refresh), REFRESH_TOKEN_TTL_DAYS)
+        .create_refresh_family(
+            tenant_id,
+            user_id,
+            &sha256_hex(&refresh),
+            REFRESH_TOKEN_TTL_DAYS,
+        )
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let access = issue_access_token(state, user_id, tenant_id, email, role, family_id)?;
@@ -228,8 +260,10 @@ fn auth_response(status: StatusCode, mut body: Value, access: &str, refresh: &st
         obj.insert("expiresIn".to_string(), json!(ACCESS_TOKEN_TTL_SECS));
     }
     let mut resp = (status, Json(body)).into_response();
-    resp.headers_mut().append(header::SET_COOKIE, session_cookie_header(access));
-    resp.headers_mut().append(header::SET_COOKIE, refresh_cookie_header(refresh));
+    resp.headers_mut()
+        .append(header::SET_COOKIE, session_cookie_header(access));
+    resp.headers_mut()
+        .append(header::SET_COOKIE, refresh_cookie_header(refresh));
     resp
 }
 
@@ -252,9 +286,8 @@ struct RefreshReq {
     refresh_token: Option<String>,
 }
 
-fn presented_refresh_token(headers: &HeaderMap, body: &Option<Json<RefreshReq>>) -> Option<String> {
-    body.as_ref()
-        .and_then(|Json(b)| b.refresh_token.as_deref())
+fn presented_refresh_token(headers: &HeaderMap, body: Option<&Json<RefreshReq>>) -> Option<String> {
+    body.and_then(|Json(b)| b.refresh_token.as_deref())
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .map(str::to_string)
@@ -269,9 +302,12 @@ async fn refresh_session(
     headers: HeaderMap,
     body: Option<Json<RefreshReq>>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    let presented = presented_refresh_token(&headers, &body)
+    let presented = presented_refresh_token(&headers, body.as_ref())
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
-    check_rate_limit(&state, &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]))?;
+    check_rate_limit(
+        &state,
+        &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]),
+    )?;
     let next_refresh = new_refresh_token();
     let outcome = state
         .db
@@ -307,8 +343,11 @@ async fn logout(
     body: Option<Json<RefreshReq>>,
 ) -> Response {
     // Revoke the whole family so neither token works after logout.
-    if let Some(refresh) = presented_refresh_token(&headers, &body) {
-        state.db.revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout").await;
+    if let Some(refresh) = presented_refresh_token(&headers, body.as_ref()) {
+        state
+            .db
+            .revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout")
+            .await;
     } else if let Some(raw) = extract_cookie(&headers, "sr_session") {
         if let Some(claims) = verify_session_token(&state.session_secret, raw) {
             if let Some(family_id) = claims.family_id {
@@ -321,13 +360,21 @@ async fn logout(
     resp
 }
 
-async fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
+async fn require_auth(
+    state: &NodeState,
+    headers: &HeaderMap,
+) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
     let raw = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .or_else(|| extract_cookie(headers, "sr_session"))
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing session cookie or bearer token"))?;
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "missing session cookie or bearer token",
+            )
+        })?;
     let claims = verify_session_token(&state.session_secret, raw)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
     // Family must still be live: replay/logout revocation kills access
@@ -335,12 +382,15 @@ async fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionC
     let family_id = claims
         .family_id
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    if !state.db.session_family_active(family_id, claims.user_id).await {
+    if !state
+        .db
+        .session_family_active(family_id, claims.user_id)
+        .await
+    {
         return Err(err(StatusCode::UNAUTHORIZED, "session revoked"));
     }
     Ok(claims)
 }
-
 
 /// Resolves a user's TOTP secret from the provider via its database
 /// reference. Fail-closed: a missing reference or file is an error naming
@@ -349,10 +399,12 @@ fn resolve_totp_secret(
     state: &NodeState,
     user: &crate::db::UserRow,
 ) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
-    let raw = user
-        .totp_secret_ref
-        .as_deref()
-        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "TOTP secret reference missing (fail-closed)"))?;
+    let raw = user.totp_secret_ref.as_deref().ok_or_else(|| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "TOTP secret reference missing (fail-closed)",
+        )
+    })?;
     resolve_secret_ref(state, raw)
 }
 
@@ -360,32 +412,51 @@ fn resolve_secret_ref(
     state: &NodeState,
     raw: &str,
 ) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
-    let reference = SecretRef::parse(raw)
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let reference = SecretRef::parse(raw).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     state
         .secrets
         .get(&reference)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
-fn resolve_chain_token(state: &NodeState, chain_id: u64) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
+fn resolve_chain_token(
+    state: &NodeState,
+    chain_id: u64,
+) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
     if let Some((addr, sym, dec)) = pinned_token_for_chain(chain_id) {
         return Ok((addr.to_string(), sym, dec));
     }
     if chain_id == 97 {
-        if let Some(addr) = state.bsc_testnet_usdt.as_deref().filter(|s| !s.trim().is_empty()) {
-            let norm = format_eip55(&parse_address(addr).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?);
+        if let Some(addr) = state
+            .bsc_testnet_usdt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            let norm = format_eip55(
+                &parse_address(addr)
+                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+            );
             return Ok((norm, "USDT", 18));
         }
     }
-    Err(err(StatusCode::BAD_REQUEST, format!("chainId {chain_id} has no allowlisted v1 token configured")))
+    Err(err(
+        StatusCode::BAD_REQUEST,
+        format!("chainId {chain_id} has no allowlisted v1 token configured"),
+    ))
 }
 
 async fn check_valkey(url: Option<&str>) -> bool {
     let Some(u) = url else { return false };
-    let Ok(client) = redis::Client::open(u) else { return false };
-    let Ok(mut conn) = client.get_connection_manager().await else { return false };
-    redis::cmd("PING").query_async::<String>(&mut conn).await.map(|s| s == "PONG").unwrap_or(false)
+    let Ok(client) = redis::Client::open(u) else {
+        return false;
+    };
+    let Ok(mut conn) = client.get_connection_manager().await else {
+        return false;
+    };
+    redis::cmd("PING")
+        .query_async::<String>(&mut conn)
+        .await
+        .is_ok_and(|s| s == "PONG")
 }
 
 /// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
@@ -395,14 +466,17 @@ async fn health(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let has_credentials = headers.contains_key("authorization")
-        || extract_cookie(&headers, "sr_session").is_some();
+    let has_credentials =
+        headers.contains_key("authorization") || extract_cookie(&headers, "sr_session").is_some();
     let access = health_access(
         has_credentials,
         has_credentials && require_auth(&state, &headers).await.is_ok(),
     );
     if access == HealthAccess::Reject {
-        return Err(err(StatusCode::UNAUTHORIZED, "invalid or expired session token"));
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "invalid or expired session token",
+        ));
     }
     let db_ok = state.db.health().await;
     let code = if db_ok {
@@ -430,9 +504,17 @@ async fn cloud_status(
     Ok(Json(json!(state.cloud.probe().await)))
 }
 
-async fn setup_status(State(state): State<Arc<NodeState>>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let initialized = state.db.has_root_user().await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "initialized": initialized, "requiresSetupToken": state.setup_token.is_some() })))
+async fn setup_status(
+    State(state): State<Arc<NodeState>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let initialized = state
+        .db
+        .has_root_user()
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(
+        json!({ "initialized": initialized, "requiresSetupToken": state.setup_token.is_some() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -456,33 +538,84 @@ async fn setup_root(
         .setup_token
         .as_deref()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| err(StatusCode::FORBIDDEN, "SETUP_TOKEN not configured on server"))?;
-    if !bool::from(body.setup_token.trim().as_bytes().ct_eq(expected.as_bytes())) {
+        .ok_or_else(|| {
+            err(
+                StatusCode::FORBIDDEN,
+                "SETUP_TOKEN not configured on server",
+            )
+        })?;
+    if !bool::from(
+        body.setup_token
+            .trim()
+            .as_bytes()
+            .ct_eq(expected.as_bytes()),
+    ) {
         return Err(err(StatusCode::FORBIDDEN, "invalid setup token"));
     }
-    if state.db.has_root_user().await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
-        return Err(err(StatusCode::CONFLICT, "root account already initialized"));
+    if state
+        .db
+        .has_root_user()
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "root account already initialized",
+        ));
     }
     if !matches!(body.mode.as_str(), "merchant" | "operator" | "hybrid") {
-        return Err(err(StatusCode::BAD_REQUEST, "mode must be merchant, operator, or hybrid"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "mode must be merchant, operator, or hybrid",
+        ));
     }
     if body.password.len() < 12 {
-        return Err(err(StatusCode::BAD_REQUEST, "password must be at least 12 characters"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "password must be at least 12 characters",
+        ));
     }
-    let op_addr = match body.operator_collector.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(s) => format_eip55(&parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?),
+    let op_addr = match body
+        .operator_collector
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        Some(s) => format_eip55(
+            &parse_address(s).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?,
+        ),
         None => format_eip55(&ZERO_ADDRESS),
     };
-    let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let hash =
+        hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let (tenant, user) = state
         .db
-        .create_initial_setup(body.tenant_name.trim(), &body.mode, &op_addr, body.email.trim(), &hash)
+        .create_initial_setup(
+            body.tenant_name.trim(),
+            &body.mode,
+            &op_addr,
+            body.email.trim(),
+            &hash,
+        )
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    state.db.write_audit(tenant.id, Some(user.id), "root.initialized", json!({ "mode": body.mode })).await;
-    let (token, refresh) = issue_auth_pair(&state, user.id, tenant.id, &user.email, &user.role).await?;
-    Ok(auth_response(StatusCode::CREATED, json!({ "tenant": tenant }), &token, &refresh))
+    state
+        .db
+        .write_audit(
+            tenant.id,
+            Some(user.id),
+            "root.initialized",
+            json!({ "mode": body.mode }),
+        )
+        .await;
+    let (token, refresh) =
+        issue_auth_pair(&state, user.id, tenant.id, &user.email, &user.role).await?;
+    Ok(auth_response(
+        StatusCode::CREATED,
+        json!({ "tenant": tenant }),
+        &token,
+        &refresh,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -498,7 +631,10 @@ async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    check_rate_limit(&state, &format!("auth:login:{}", body.email.trim().to_lowercase()))?;
+    check_rate_limit(
+        &state,
+        &format!("auth:login:{}", body.email.trim().to_lowercase()),
+    )?;
     let user = state
         .db
         .find_user_by_email(body.email.trim())
@@ -512,10 +648,24 @@ async fn login(
     if user.totp_enabled {
         let code = body.totp_code.as_deref().unwrap_or("");
         let secret = resolve_totp_secret(&state, &user)?;
-        let matched_step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret), code, user.last_totp_step)
-            .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required"))?;
+        let matched_step = verify_totp_hex_step(
+            secrecy::ExposeSecret::expose_secret(&secret),
+            code,
+            user.last_totp_step,
+        )
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "valid fresh 6-digit TOTP code required",
+            )
+        })?;
         // Atomic step claim: concurrent replay of the same code loses here.
-        if !state.db.update_last_totp_step(user.id, matched_step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        if !state
+            .db
+            .update_last_totp_step(user.id, matched_step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
             return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
         }
     }
@@ -552,19 +702,36 @@ async fn totp_setup(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
     if !verify_password(&body.password, &user.password_hash) {
-        return Err(err(StatusCode::UNAUTHORIZED, "current password required to configure 2FA"));
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "current password required to configure 2FA",
+        ));
     }
     if user.totp_enabled {
         let existing = resolve_totp_secret(&state, &user)?;
-        let step = verify_totp_disable(true, secrecy::ExposeSecret::expose_secret(&existing), body.current_code.as_deref(), user.last_totp_step)
-            .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "current valid 6-digit TOTP code required to replace enabled 2FA"))?;
-        if !state.db.update_last_totp_step(user.id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        let step = verify_totp_disable(
+            true,
+            secrecy::ExposeSecret::expose_secret(&existing),
+            body.current_code.as_deref(),
+            user.last_totp_step,
+        )
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "current valid 6-digit TOTP code required to replace enabled 2FA",
+            )
+        })?;
+        if !state
+            .db
+            .update_last_totp_step(user.id, step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
             return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
         }
     }
     let secret_hex = random_hex(20);
-    let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email)
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let (base32, otpauth) = totp_enrollment(&hex::decode(&secret_hex).unwrap(), &claims.email);
     // Unique provider name per generation: staging/promoting never
     // overwrites the file the active reference points at.
     let (reference, fingerprint) = state
@@ -594,10 +761,16 @@ async fn totp_setup(
     }
     state
         .db
-        .save_totp_secret_ref(claims.user_id, Some((reference.as_str(), &fingerprint)), false)
+        .save_totp_secret_ref(
+            claims.user_id,
+            Some((reference.as_str(), &fingerprint)),
+            false,
+        )
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "base32Secret": base32, "otpauthUri": otpauth, "pending": false })))
+    Ok(Json(
+        json!({ "base32Secret": base32, "otpauthUri": otpauth, "pending": false }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -621,36 +794,83 @@ async fn totp_verify(
     if let Some(pending_ref) = user.totp_pending_secret_ref.clone() {
         let unexpired = user
             .totp_pending_expires_at
-            .map(|exp| exp > chrono::Utc::now())
-            .unwrap_or(false);
+            .is_some_and(|exp| exp > time::OffsetDateTime::now_utc());
         if !unexpired {
-            return Err(err(StatusCode::BAD_REQUEST, "pending TOTP replacement expired; run totp/setup again"));
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "pending TOTP replacement expired; run totp/setup again",
+            ));
         }
         let pending_secret = resolve_secret_ref(&state, &pending_ref)?;
-        let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&pending_secret), &body.code, user.last_totp_step)
-            .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+        let step = verify_totp_hex_step(
+            secrecy::ExposeSecret::expose_secret(&pending_secret),
+            &body.code,
+            user.last_totp_step,
+        )
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
         // Atomic: bound pending ref + unexpired + step claim in one UPDATE.
-        if !state.db.promote_totp_pending_secret_ref(claims.user_id, &pending_ref, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
-            return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used or pending replacement superseded"));
+        if !state
+            .db
+            .promote_totp_pending_secret_ref(claims.user_id, &pending_ref, step)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            return Err(err(
+                StatusCode::UNAUTHORIZED,
+                "TOTP code already used or pending replacement superseded",
+            ));
         }
         if let Some(old_ref) = user.totp_secret_ref.as_deref() {
             if let Ok(parsed) = SecretRef::parse(old_ref) {
                 let _ = state.secrets.delete(&parsed);
             }
         }
-        state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.replaced", json!({})).await;
+        state
+            .db
+            .write_audit(
+                claims.tenant_id,
+                Some(claims.user_id),
+                "totp.replaced",
+                json!({}),
+            )
+            .await;
         return Ok(Json(json!({ "totpEnabled": true })));
     }
-    let reference = user.totp_secret_ref.clone().ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
+    let reference = user
+        .totp_secret_ref
+        .clone()
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "run totp/setup first"))?;
     let secret_hex = resolve_totp_secret(&state, &user)?;
-    let step = verify_totp_hex_step(secrecy::ExposeSecret::expose_secret(&secret_hex), &body.code, user.last_totp_step)
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
-    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+    let step = verify_totp_hex_step(
+        secrecy::ExposeSecret::expose_secret(&secret_hex),
+        &body.code,
+        user.last_totp_step,
+    )
+    .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid or replayed TOTP code"))?;
+    if !state
+        .db
+        .update_last_totp_step(claims.user_id, step)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
         return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
     }
-    let fingerprint = crate::secrets::fingerprint_of(secrecy::ExposeSecret::expose_secret(&secret_hex));
-    state.db.save_totp_secret_ref(claims.user_id, Some((&reference, &fingerprint)), true).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.enabled", json!({})).await;
+    let fingerprint =
+        crate::secrets::fingerprint_of(secrecy::ExposeSecret::expose_secret(&secret_hex));
+    state
+        .db
+        .save_totp_secret_ref(claims.user_id, Some((&reference, &fingerprint)), true)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "totp.enabled",
+            json!({}),
+        )
+        .await;
     Ok(Json(json!({ "totpEnabled": true })))
 }
 
@@ -674,20 +894,53 @@ async fn totp_disable(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
     if !verify_password(&body.password, &user.password_hash) {
-        return Err(err(StatusCode::UNAUTHORIZED, "current password required to disable 2FA"));
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "current password required to disable 2FA",
+        ));
     }
-    let reference = user.totp_secret_ref.clone().ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
+    let reference = user
+        .totp_secret_ref
+        .clone()
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "2FA is not enabled"))?;
     let secret_hex = resolve_totp_secret(&state, &user)?;
-    let step = verify_totp_disable(user.totp_enabled, secrecy::ExposeSecret::expose_secret(&secret_hex), Some(&body.code), user.last_totp_step)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "valid fresh 6-digit TOTP code required to disable 2FA"))?;
-    if !state.db.update_last_totp_step(claims.user_id, step).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+    let step = verify_totp_disable(
+        user.totp_enabled,
+        secrecy::ExposeSecret::expose_secret(&secret_hex),
+        Some(&body.code),
+        user.last_totp_step,
+    )
+    .ok_or_else(|| {
+        err(
+            StatusCode::UNAUTHORIZED,
+            "valid fresh 6-digit TOTP code required to disable 2FA",
+        )
+    })?;
+    if !state
+        .db
+        .update_last_totp_step(claims.user_id, step)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
         return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
     }
-    state.db.save_totp_secret_ref(claims.user_id, None, false).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .save_totp_secret_ref(claims.user_id, None, false)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if let Ok(parsed) = SecretRef::parse(&reference) {
         let _ = state.secrets.delete(&parsed);
     }
-    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "totp.disabled", json!({})).await;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "totp.disabled",
+            json!({}),
+        )
+        .await;
     Ok(Json(json!({ "totpEnabled": false })))
 }
 
@@ -705,22 +958,43 @@ async fn invite_user(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     if !matches!(claims.role.as_str(), "root" | "operator_admin") {
-        return Err(err(StatusCode::FORBIDDEN, "only root/operator_admin can invite users"));
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "only root/operator_admin can invite users",
+        ));
     }
-    if !matches!(body.role.as_str(), "operator_admin" | "merchant_admin" | "project_lead" | "viewer") {
+    if !matches!(
+        body.role.as_str(),
+        "operator_admin" | "merchant_admin" | "project_lead" | "viewer"
+    ) {
         return Err(err(StatusCode::BAD_REQUEST, "invalid role"));
     }
     if body.password.len() < 12 {
-        return Err(err(StatusCode::BAD_REQUEST, "password must be at least 12 characters"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "password must be at least 12 characters",
+        ));
     }
-    let hash = hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let hash =
+        hash_password(&body.password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let uid = state
         .db
         .create_user(claims.tenant_id, body.email.trim(), &hash, &body.role)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "user.invited", json!({ "userId": uid, "role": body.role })).await;
-    Ok((StatusCode::CREATED, Json(json!({ "userId": uid, "email": body.email, "role": body.role }))))
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "user.invited",
+            json!({ "userId": uid, "role": body.role }),
+        )
+        .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "userId": uid, "email": body.email, "role": body.role })),
+    ))
 }
 
 async fn overview(
@@ -728,9 +1002,21 @@ async fn overview(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let payments = state.db.list_payments(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let projects = state
+        .db
+        .list_projects(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let payments = state
+        .db
+        .list_payments(claims.tenant_id, 50)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({
         "tenant": tenant,
         "projectCount": projects.len(),
@@ -739,7 +1025,6 @@ async fn overview(
         "defaultFeeModel": "$1.00 USDT/USDC + 1.0% (salt-committed)"
     })))
 }
-
 
 /// GET /api/escrow (issue #122, C18.E1): pendingEscrow[beneficiary] per
 /// configured chain/factory for tenant beneficiary wallets. Read-only
@@ -750,8 +1035,17 @@ async fn escrow_rows(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
-    let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let projects = state
+        .db
+        .list_projects(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut beneficiaries: Vec<(String, String)> = Vec::new();
     for proj in &projects {
         let addr = proj.recipient_address.to_lowercase();
@@ -782,14 +1076,15 @@ async fn escrow_rows(
         for (addr, label) in &beneficiaries {
             let beneficiary = parse_address(addr)
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let (pending, rpc_configured, read_error) =
-                match state.chain_rpcs.get(&chain_id) {
-                    Some(cfg) => match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
+            let (pending, rpc_configured, read_error) = match state.chain_rpcs.get(&chain_id) {
+                Some(cfg) => {
+                    match fetch_pending_escrow(&http, &cfg.rpc_url, &factory, &beneficiary).await {
                         Ok(v) => (Some(v), true, None),
                         Err(e) => (None, true, Some(e)),
-                    },
-                    None => (None, false, None),
-                };
+                    }
+                }
+                None => (None, false, None),
+            };
             rows.push(json!({
                 "chainId": chain_id,
                 "factory": format_eip55(&factory),
@@ -818,7 +1113,9 @@ struct CreateProjectReq {
     #[serde(default)]
     operator_fee_bps: i16,
 }
-fn default_fee_payer() -> String { "merchant_absorbs".to_string() }
+fn default_fee_payer() -> String {
+    "merchant_absorbs".to_string()
+}
 
 async fn create_project(
     State(state): State<Arc<NodeState>>,
@@ -829,25 +1126,52 @@ async fn create_project(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    if !matches!(body.fee_payer_mode.as_str(), "merchant_absorbs" | "customer_pays") {
-        return Err(err(StatusCode::BAD_REQUEST, "feePayerMode must be merchant_absorbs or customer_pays"));
+    if !matches!(
+        body.fee_payer_mode.as_str(),
+        "merchant_absorbs" | "customer_pays"
+    ) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "feePayerMode must be merchant_absorbs or customer_pays",
+        ));
     }
     if !(0..=1500).contains(&body.operator_fee_bps) {
-        return Err(err(StatusCode::BAD_REQUEST, "operatorFeeBps must be 0..=1500"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "operatorFeeBps must be 0..=1500",
+        ));
     }
     if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty()) {
         if !is_safe_webhook_url(url) {
-            return Err(err(StatusCode::BAD_REQUEST, "webhookUrl rejected by SSRF policy"));
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "webhookUrl rejected by SSRF policy",
+            ));
         }
     }
-    let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
-    let op_zero = tenant.operator_collector.to_lowercase() == "0x0000000000000000000000000000000000000000";
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let op_zero =
+        tenant.operator_collector.to_lowercase() == "0x0000000000000000000000000000000000000000";
     if op_zero && body.operator_fee_bps != 0 {
-        return Err(err(StatusCode::BAD_REQUEST, "cannot set operatorFeeBps without a tenant operatorCollector"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "cannot set operatorFeeBps without a tenant operatorCollector",
+        ));
     }
-    let recipient = format_eip55(&parse_address(&body.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?);
+    let recipient = format_eip55(
+        &parse_address(&body.recipient_address)
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?,
+    );
     if recipient.to_lowercase() == "0x0000000000000000000000000000000000000000" {
-        return Err(err(StatusCode::BAD_REQUEST, "recipientAddress cannot be zero"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "recipientAddress cannot be zero",
+        ));
     }
     let api_key = format!("sr_live_{}", random_hex(24));
     let webhook_secret = format!("whsec_{}", random_hex(24));
@@ -883,8 +1207,19 @@ async fn create_project(
         }
     };
 
-    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.created", json!({ "projectId": proj.id })).await;
-    Ok((StatusCode::CREATED, Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret }))))
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "project.created",
+            json!({ "projectId": proj.id }),
+        )
+        .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret })),
+    ))
 }
 
 async fn list_projects(
@@ -892,7 +1227,11 @@ async fn list_projects(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let list = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let list = state
+        .db
+        .list_projects(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "projects": list })))
 }
 
@@ -902,10 +1241,20 @@ async fn list_sweep_settings(
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if state.db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
+    if state
+        .db
+        .get_project(claims.tenant_id, project_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .is_none()
+    {
         return Err(err(StatusCode::NOT_FOUND, "project not found"));
     }
-    let settings = state.db.list_sweep_settings(project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let settings = state
+        .db
+        .list_sweep_settings(project_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "settings": settings })))
 }
 
@@ -924,10 +1273,18 @@ struct UpsertSweepSettingReq {
     #[serde(default = "default_rate")]
     contract_rate_bps: i16,
 }
-fn default_zero() -> String { "0".to_string() }
-fn default_wait() -> i32 { 21600 }
-fn default_status() -> String { "planned".to_string() }
-fn default_rate() -> i16 { 100 }
+fn default_zero() -> String {
+    "0".to_string()
+}
+fn default_wait() -> i32 {
+    21600
+}
+fn default_status() -> String {
+    "planned".to_string()
+}
+fn default_rate() -> i16 {
+    100
+}
 
 async fn upsert_sweep_setting(
     State(state): State<Arc<NodeState>>,
@@ -940,9 +1297,18 @@ async fn upsert_sweep_setting(
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     if !matches!(body.fee_status.trim(), "planned" | "pending" | "live") {
-        return Err(err(StatusCode::BAD_REQUEST, "feeStatus must be planned, pending, or live"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "feeStatus must be planned, pending, or live",
+        ));
     }
-    if state.db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
+    if state
+        .db
+        .get_project(claims.tenant_id, project_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .is_none()
+    {
         return Err(err(StatusCode::NOT_FOUND, "project not found"));
     }
     let (token_addr, token_sym, token_dec) = resolve_chain_token(&state, body.chain_id)?;
@@ -953,7 +1319,7 @@ async fn upsert_sweep_setting(
             body.chain_id as i64,
             &token_addr,
             token_sym,
-            token_dec as i16,
+            i16::from(token_dec),
             body.address_activation_balance.trim(),
             body.min_sweep_amount.trim(),
             body.max_sweep_wait_secs,
@@ -975,7 +1341,9 @@ struct CreatePaymentReq {
     #[serde(default = "default_exp")]
     expires_minutes: i64,
 }
-fn default_exp() -> i64 { 30 }
+fn default_exp() -> i64 {
+    30
+}
 
 async fn create_payment_inner(
     state: &NodeState,
@@ -986,23 +1354,39 @@ async fn create_payment_inner(
     base_amount_str: &str,
     expires_minutes: i64,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    let tenant = state.db.get_tenant(tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
-    let factory = state.factories.get(&chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no SweepFactory configured for chainId {chain_id}")))?;
+    let tenant = state
+        .db
+        .get_tenant(tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
+    let factory = state.factories.get(&chain_id).ok_or_else(|| {
+        err(
+            StatusCode::BAD_REQUEST,
+            format!("no SweepFactory configured for chainId {chain_id}"),
+        )
+    })?;
     if !state.allow_dev_defaults {
         crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
             .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     }
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
-    let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let tenant_collector = parse_address(&tenant.operator_collector).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let token_bytes = parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let recipient = parse_address(&proj.recipient_address)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let tenant_collector = parse_address(&tenant.operator_collector)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let token_bytes =
+        parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     // Core vocabulary is merchant/invoice/operator (C21); the stored
     // tenant/project ids bind the order id with the identical byte layout.
     let order_b32 = derive_invoice_order_id(tenant_id.as_bytes(), proj.id.as_bytes(), order_id)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
-    let base_amt: u128 = base_amount_str.trim().parse().map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
+    let base_amt: u128 = base_amount_str
+        .trim()
+        .parse()
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
     let customer_pays = proj.fee_payer_mode == "customer_pays";
     let op_bps = proj.operator_fee_bps.max(0) as u16;
     // Core CORE-1 (C21.E4): an operator collector committed with 0
@@ -1021,7 +1405,10 @@ async fn create_payment_inner(
     .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
     if !split.sweepable {
-        return Err(err(StatusCode::BAD_REQUEST, "invoice amount is too small to cover fees (merchant net must be > 0)"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "invoice amount is too small to cover fees (merchant net must be > 0)",
+        ));
     }
 
     let terms = DepositTerms {
@@ -1050,7 +1437,7 @@ async fn create_payment_inner(
             &format_eip55(&deposit),
             &token_addr,
             token_sym,
-            token_dec as i16,
+            i16::from(token_dec),
             MAX_PLATFORM_FLAT_USD_MICROS as i32,
             MAX_PLATFORM_FEE_BPS as i16,
             op_bps as i16,
@@ -1063,7 +1450,12 @@ async fn create_payment_inner(
             expires_minutes,
         )
         .await
-        .map_err(|e| err(StatusCode::CONFLICT, format!("order creation failed (duplicate orderId?): {e}")))?;
+        .map_err(|e| {
+            err(
+                StatusCode::CONFLICT,
+                format!("order creation failed (duplicate orderId?): {e}"),
+            )
+        })?;
 
     Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
 }
@@ -1075,7 +1467,10 @@ async fn create_payment(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     if !can_create_invoices(&claims.role) {
-        return Err(err(StatusCode::FORBIDDEN, "viewer role cannot create invoices"));
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "viewer role cannot create invoices",
+        ));
     }
     let proj = state
         .db
@@ -1083,7 +1478,16 @@ async fn create_payment(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
-    let res = create_payment_inner(&state, claims.tenant_id, proj, body.chain_id, &body.order_id, &body.base_amount, body.expires_minutes).await?;
+    let res = create_payment_inner(
+        &state,
+        claims.tenant_id,
+        proj,
+        body.chain_id,
+        &body.order_id,
+        &body.base_amount,
+        body.expires_minutes,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(res)))
 }
 
@@ -1115,7 +1519,16 @@ async fn create_payment_via_api_key(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid API key"))?;
-    let res = create_payment_inner(&state, proj.tenant_id, proj, body.chain_id, &body.order_id, &body.base_amount, body.expires_minutes).await?;
+    let res = create_payment_inner(
+        &state,
+        proj.tenant_id,
+        proj,
+        body.chain_id,
+        &body.order_id,
+        &body.base_amount,
+        body.expires_minutes,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(res)))
 }
 
@@ -1124,7 +1537,11 @@ async fn list_payments(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let list = state.db.list_payments(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let list = state
+        .db
+        .list_payments(claims.tenant_id, 100)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "payments": list })))
 }
 
@@ -1159,16 +1576,16 @@ async fn public_checkout_qr_svg(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
     let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
-    let svg_body = crate::qr::render_checkout_qr_svg(&payment, mode, chrono::Utc::now()).map_err(
-        |(kind, msg)| {
-            let status = match kind {
-                crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
-                crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
-                crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
-            };
-            err(status, msg)
-        },
-    )?;
+    let svg_body =
+        crate::qr::render_checkout_qr_svg(&payment, mode, time::OffsetDateTime::now_utc())
+            .map_err(|(kind, msg)| {
+                let status = match kind {
+                    crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
+                    crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
+                    crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
+                };
+                err(status, msg)
+            })?;
     let resp = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
@@ -1185,16 +1602,20 @@ async fn watcher_status(
     let _claims = require_auth(&state, &headers).await?;
     let mut chains = Vec::new();
     for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
-        let (last_block, last_error) = state.db.get_chain_sync_row(chain_id as i64).await.unwrap_or((0, None));
+        let (last_block, last_error) = state
+            .db
+            .get_chain_sync_row(chain_id as i64)
+            .await
+            .unwrap_or((0, None));
         let rpc_cfg = state.chain_rpcs.get(&chain_id);
         let integrity = state.chain_integrity.get(&chain_id);
         chains.push(crate::watcher::WatcherChainStatus {
             chain_id,
             rpc_configured: rpc_cfg.is_some(),
-            confirmations_required: rpc_cfg.map(|c| c.confirmations).unwrap_or(0),
+            confirmations_required: rpc_cfg.map_or(0, |c| c.confirmations),
             last_processed_block: last_block,
             last_error,
-            integrity_verified: integrity.map(|i| i.verified).unwrap_or(false),
+            integrity_verified: integrity.is_some_and(|i| i.verified),
             integrity_error: integrity.and_then(|i| i.error.clone()),
         });
     }
@@ -1206,7 +1627,11 @@ async fn list_sweeps(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let batches = state.db.list_sweep_batches(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let batches = state
+        .db
+        .list_sweep_batches(claims.tenant_id, 50)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "batches": batches })))
 }
 
@@ -1225,10 +1650,18 @@ async fn trigger_sweep(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    let factory = state.factories.get(&body.chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, "no factory for chainId"))?;
+    let factory = state
+        .factories
+        .get(&body.chain_id)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "no factory for chainId"))?;
     let batch = state
         .db
-        .queue_due_sweep_batch(body.chain_id as i64, &format_eip55(factory), claims.tenant_id, true)
+        .queue_due_sweep_batch(
+            body.chain_id as i64,
+            &format_eip55(factory),
+            claims.tenant_id,
+            true,
+        )
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "queued": batch.is_some(), "batch": batch })))
@@ -1251,9 +1684,20 @@ async fn mark_sweep_submitted(
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let ok = state.db.mark_batch_submitted(claims.tenant_id, batch_id, body.tx_hash.trim()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if !ok { return Err(err(StatusCode::NOT_FOUND, "batch not found or invalid state")); }
-    Ok(Json(json!({ "status": "submitted", "batchId": batch_id, "txHash": body.tx_hash })))
+    let ok = state
+        .db
+        .mark_batch_submitted(claims.tenant_id, batch_id, body.tx_hash.trim())
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if !ok {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "batch not found or invalid state",
+        ));
+    }
+    Ok(Json(
+        json!({ "status": "submitted", "batchId": batch_id, "txHash": body.tx_hash }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1278,7 +1722,12 @@ async fn mark_sweep_confirmed(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "txHash is required (confirm-without-tx is forbidden)"))?;
+        .ok_or_else(|| {
+            err(
+                StatusCode::BAD_REQUEST,
+                "txHash is required (confirm-without-tx is forbidden)",
+            )
+        })?;
     parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
     let batches = state
@@ -1293,7 +1742,10 @@ async fn mark_sweep_confirmed(
     if batch.status != "submitted" {
         return Err(err(
             StatusCode::CONFLICT,
-            format!("batch must be in submitted state to confirm (current: {})", batch.status),
+            format!(
+                "batch must be in submitted state to confirm (current: {})",
+                batch.status
+            ),
         ));
     }
     let stored_tx = batch
@@ -1301,7 +1753,12 @@ async fn mark_sweep_confirmed(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| err(StatusCode::CONFLICT, "batch has no recorded submitted txHash"))?;
+        .ok_or_else(|| {
+            err(
+                StatusCode::CONFLICT,
+                "batch has no recorded submitted txHash",
+            )
+        })?;
     if !stored_tx.eq_ignore_ascii_case(tx_hash_raw) {
         return Err(err(
             StatusCode::CONFLICT,
@@ -1312,7 +1769,12 @@ async fn mark_sweep_confirmed(
         .factory_address
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| err(StatusCode::CONFLICT, "batch missing recorded factory_address"))?;
+        .ok_or_else(|| {
+            err(
+                StatusCode::CONFLICT,
+                "batch missing recorded factory_address",
+            )
+        })?;
     let expected_calldata = batch
         .calldata
         .as_deref()
@@ -1322,7 +1784,12 @@ async fn mark_sweep_confirmed(
     let rpc_cfg = state
         .chain_rpcs
         .get(&(batch.chain_id as u64))
-        .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "chain RPC required to verify on-chain sweep receipt"))?;
+        .ok_or_else(|| {
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "chain RPC required to verify on-chain sweep receipt",
+            )
+        })?;
 
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -1346,9 +1813,14 @@ async fn mark_sweep_confirmed(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if !ok {
-        return Err(err(StatusCode::CONFLICT, "batch not found or invalid state"));
+        return Err(err(
+            StatusCode::CONFLICT,
+            "batch not found or invalid state",
+        ));
     }
-    Ok(Json(json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true })))
+    Ok(Json(
+        json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1367,15 +1839,28 @@ async fn requeue_sweep(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    let ok = state.db.requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref()).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let ok = state
+        .db
+        .requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref())
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if !ok {
-        let exists = state.db.sweep_batch_exists_for_tenant(claims.tenant_id, batch_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let exists = state
+            .db
+            .sweep_batch_exists_for_tenant(claims.tenant_id, batch_id)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         if exists {
-            return Err(err(StatusCode::CONFLICT, "batch cannot be manually requeued after broadcast"));
+            return Err(err(
+                StatusCode::CONFLICT,
+                "batch cannot be manually requeued after broadcast",
+            ));
         }
         return Err(err(StatusCode::NOT_FOUND, "batch not found"));
     }
-    Ok(Json(json!({ "status": "failed_requeued", "batchId": batch_id })))
+    Ok(Json(
+        json!({ "status": "failed_requeued", "batchId": batch_id }),
+    ))
 }
 
 async fn list_webhook_deliveries(
@@ -1383,7 +1868,11 @@ async fn list_webhook_deliveries(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let list = state.db.list_webhook_deliveries(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let list = state
+        .db
+        .list_webhook_deliveries(claims.tenant_id, 100)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "deliveries": list })))
 }
 
@@ -1396,11 +1885,19 @@ async fn retry_webhook_delivery(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    use crate::db::RetryWebhookOutcome;
-    match state.db.retry_webhook(claims.tenant_id, webhook_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
-        RetryWebhookOutcome::Requeued => Ok(Json(json!({ "requeued": true, "id": webhook_id }))),
-        RetryWebhookOutcome::NotFound => Err(err(StatusCode::NOT_FOUND, "webhook delivery not found")),
-        RetryWebhookOutcome::NotRetryable => Err(err(
+    match state
+        .db
+        .retry_webhook(claims.tenant_id, webhook_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        crate::db::RetryWebhookOutcome::Requeued => {
+            Ok(Json(json!({ "requeued": true, "id": webhook_id })))
+        }
+        crate::db::RetryWebhookOutcome::NotFound => {
+            Err(err(StatusCode::NOT_FOUND, "webhook delivery not found"))
+        }
+        crate::db::RetryWebhookOutcome::NotRetryable => Err(err(
             StatusCode::CONFLICT,
             "only a dead-lettered (failed) webhook delivery can be retried",
         )),
@@ -1412,6 +1909,7 @@ async fn retry_webhook_delivery(
 struct UpdateProjectWebhookReq {
     /// Present (string or null) sets/clears the URL; absent leaves it unchanged.
     #[serde(default, deserialize_with = "double_option")]
+    #[allow(clippy::option_option)] // absent vs null vs value
     webhook_url: Option<Option<String>>,
     /// Caller-chosen secret (stored in the secret provider, never echoed back).
     #[serde(default)]
@@ -1421,6 +1919,7 @@ struct UpdateProjectWebhookReq {
     rotate_secret: bool,
 }
 
+#[allow(clippy::option_option)] // absent vs null vs value
 fn double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -1443,10 +1942,16 @@ async fn update_project_webhook(
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     if body.webhook_url.is_none() && body.webhook_secret.is_none() && !body.rotate_secret {
-        return Err(err(StatusCode::BAD_REQUEST, "nothing to update: provide webhookUrl, webhookSecret, or rotateSecret"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "nothing to update: provide webhookUrl, webhookSecret, or rotateSecret",
+        ));
     }
     if body.webhook_secret.is_some() && body.rotate_secret {
-        return Err(err(StatusCode::BAD_REQUEST, "provide webhookSecret or rotateSecret, not both"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "provide webhookSecret or rotateSecret, not both",
+        ));
     }
     let webhook_url: Option<Option<&str>> = match &body.webhook_url {
         None => None,
@@ -1456,7 +1961,10 @@ async fn update_project_webhook(
             if url.is_empty() {
                 Some(None)
             } else if !is_safe_webhook_url(url) {
-                return Err(err(StatusCode::BAD_REQUEST, "webhookUrl rejected by SSRF policy"));
+                return Err(err(
+                    StatusCode::BAD_REQUEST,
+                    "webhookUrl rejected by SSRF policy",
+                ));
             } else {
                 Some(Some(url))
             }
@@ -1467,7 +1975,10 @@ async fn update_project_webhook(
         (Some(secret.clone()), Some(secret))
     } else if let Some(secret) = body.webhook_secret.as_deref() {
         if !(16..=256).contains(&secret.len()) {
-            return Err(err(StatusCode::BAD_REQUEST, "webhookSecret must be 16..=256 characters"));
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "webhookSecret must be 16..=256 characters",
+            ));
         }
         (Some(secret.to_string()), None)
     } else {
@@ -1509,11 +2020,19 @@ async fn update_project_webhook(
             return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
     };
-    state.db.write_audit(claims.tenant_id, Some(claims.user_id), "project.webhook_updated", json!({
-        "projectId": project_id,
-        "urlChanged": body.webhook_url.is_some(),
-        "secretChanged": stored_ref.is_some(),
-    })).await;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "project.webhook_updated",
+            json!({
+                "projectId": project_id,
+                "urlChanged": body.webhook_url.is_some(),
+                "secretChanged": stored_ref.is_some(),
+            }),
+        )
+        .await;
     let mut resp = json!({ "project": project });
     if let Some(secret) = returned_secret {
         resp["webhookSecret"] = json!(secret);
@@ -1533,17 +2052,14 @@ async fn serve_spa(uri: Uri) -> Response {
             let mime = if path.is_empty() || !path.contains('.') {
                 "text/html; charset=utf-8".to_string()
             } else {
-                mime_guess::from_path(path).first_or_octet_stream().to_string()
+                mime_guess::from_path(path)
+                    .first_or_octet_stream()
+                    .to_string()
             };
             ([(header::CONTENT_TYPE, mime)], content.data).into_response()
         }
         None => (StatusCode::NOT_FOUND, "UI asset not found").into_response(),
     }
-}
-
-pub fn load_init_code_hash(raw: Option<String>) -> Bytes32 {
-    crate::integrity::load_init_code_hash_strict(raw)
-        .unwrap_or_else(|e| panic!("FATAL: {e}"))
 }
 
 /// Operator collector committed in the deposit terms (C21.E4): zero when
@@ -1566,6 +2082,12 @@ mod core_consumption_tests {
         let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
         assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
         assert_eq!(effective_operator_collector(collector, 200), collector);
-        assert_eq!(effective_operator_collector(ZERO_ADDRESS, 200), ZERO_ADDRESS);
+        assert_eq!(
+            effective_operator_collector(ZERO_ADDRESS, 200),
+            ZERO_ADDRESS
+        );
     }
 }
+
+#[cfg(test)]
+mod tests;

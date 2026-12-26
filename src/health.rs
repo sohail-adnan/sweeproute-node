@@ -63,16 +63,12 @@ mod tests {
         );
         let body = public_health_body(true).to_string();
         for leaked in [
-            "service",
-            "version",
-            "worker",
-            "postgres",
-            "valkey",
-            "custody",
-            "chains",
-            "http",
+            "service", "version", "worker", "postgres", "valkey", "custody", "chains", "http",
         ] {
-            assert!(!body.contains(leaked), "public health leaks {leaked}: {body}");
+            assert!(
+                !body.contains(leaked),
+                "public health leaks {leaked}: {body}"
+            );
         }
     }
 
