@@ -301,7 +301,12 @@ mod tests {
         assert!(migration.contains("totp_secret_fingerprint"));
         assert!(migration.contains("webhook_secret_ref"));
         assert!(migration.contains("webhook_secret_fingerprint"));
-        let db_src = include_str!("db.rs");
+        // SR-QUAL-04 split: the same assertions cover every db module file.
+        let db_src = concat!(
+            include_str!("db.rs"),
+            include_str!("db/users.rs"),
+            include_str!("db/records.rs")
+        );
         assert!(db_src.contains("totp_pending_secret_fingerprint"));
         assert!(db_src.contains("p.webhook_secret_fingerprint"));
         assert!(db_src.contains("previous_webhook_secret_ref"));
