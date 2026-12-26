@@ -190,7 +190,8 @@ confirmation is a defect, not the design.
   bytecode; transient RPC failures degrade only that chain (`verified: false`,
   never panics); dev mode (`ALLOW_DEV_DEFAULTS=true`) NEVER reports
   `verified: true`; unproven chains refuse invoice creation (503, zero row
-  mutation) unless explicitly overridden in dev mode → `test_p0_6_startup_integrity_seal`
+  mutation) unless explicitly overridden in dev mode → `test_p0_6_startup_integrity_seal`,
+  `unproven_invoice_chain_returns_503_before_database_access`
 
 ### C16. Rust baseline is machine-enforced, not advisory
 - **Ensures:** `C16.E1`: rustfmt, clippy pedantic-selected with warnings denied, cargo-deny (licences/advisories/bans/sources), cargo-audit, locked dependencies and pinned toolchain/MSRV run in CI on every PR → `ci_rust_quality_gate`, `ci_rustfmt`, `ci_clippy_pedantic`, `ci_cargo_audit`, `ci_coverage_gate`
@@ -387,3 +388,7 @@ confirmation is a defect, not the design.
   → `ci_verify_contract_clauses`
 - **Failure/Rollback:** `C23.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
   → `ci_verify_contract_clauses`
+
+### C24. Tracked artefact guard (issue #107)
+- **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
+- **Ensures:** `C24.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`
