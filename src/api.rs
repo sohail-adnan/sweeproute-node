@@ -160,6 +160,26 @@ fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Jso
     Ok(())
 }
 
+fn check_totp_rate_limit(
+    state: &NodeState,
+    headers: &HeaderMap,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let raw = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .or_else(|| extract_cookie(headers, "sr_session"))
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "missing session cookie or bearer token",
+            )
+        })?;
+    let claims = verify_session_token(&state.session_secret, raw)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    check_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
+}
+
 /// Access tokens are short-lived; the rotating refresh token (issue #30)
 /// carries the long session and can revoke the whole family on replay.
 const ACCESS_TOKEN_TTL_SECS: u64 = 900;
@@ -693,8 +713,8 @@ async fn totp_setup(
     headers: HeaderMap,
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers)?;
     let claims = require_auth(&state, &headers).await?;
-    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
         .find_user_by_email(&claims.email)
@@ -783,8 +803,8 @@ async fn totp_verify(
     headers: HeaderMap,
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers)?;
     let claims = require_auth(&state, &headers).await?;
-    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
         .find_user_by_email(&claims.email)
@@ -885,8 +905,8 @@ async fn totp_disable(
     headers: HeaderMap,
     Json(body): Json<TotpDisableReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    check_totp_rate_limit(&state, &headers)?;
     let claims = require_auth(&state, &headers).await?;
-    check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
         .find_user_by_email(&claims.email)

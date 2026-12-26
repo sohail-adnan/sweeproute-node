@@ -270,7 +270,7 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
             .unwrap_or_default()
             .as_secs();
         let body = build_delivery_body(job.id, &job.event_type, &job.payload);
-        let sig = sign_webhook(plain_secret.expose_secret().as_bytes(), ts, &body);
+        let sig = sign_delivery_signature(plain_secret.expose_secret().as_bytes(), ts, &body);
 
         match pinned_http
             .post(parsed_url)
@@ -317,6 +317,10 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
         }
     }
     Ok(())
+}
+
+fn sign_delivery_signature(secret: &[u8], timestamp: u64, body: &[u8]) -> String {
+    sign_webhook(secret, timestamp, body)
 }
 
 /// Resolves DNS once, validates EVERY returned IP, and returns `(url, pinned_addrs)`
@@ -628,6 +632,95 @@ mod tests {
             1_700_000_100,
             300
         ));
+    }
+
+    #[tokio::test]
+    async fn c20_webhook_hmac_verification_behaves_over_http() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let receiver = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 1024];
+                let (header_end, content_length) = loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "request ended before headers");
+                    request.extend_from_slice(&buf[..n]);
+                    if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+                        let length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .and_then(|n| n.parse::<usize>().ok())
+                            .expect("content length");
+                        break (end + 4, length);
+                    }
+                };
+                while request.len() < header_end + content_length {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "request ended before body");
+                    request.extend_from_slice(&buf[..n]);
+                }
+                let headers = String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
+                let signature = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("x-sweeproute-signature: "))
+                    .expect("signature header");
+                let timestamp = signature
+                    .strip_prefix("t=")
+                    .and_then(|value| value.split_once(",v1="))
+                    .and_then(|(ts, _)| ts.parse::<u64>().ok())
+                    .expect("signature timestamp");
+                let body = &request[header_end..header_end + content_length];
+                let status = if verify_webhook(b"whsec_http_test", signature, body, timestamp, 300)
+                {
+                    "200 OK"
+                } else {
+                    "401 Unauthorized"
+                };
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let body = br#"{"event":"payment.complete","paymentId":"p1"}"#;
+        let timestamp = 1_700_000_000;
+        let signature = sign_delivery_signature(b"whsec_http_test", timestamp, body);
+        let response = reqwest::Client::new()
+            .post(format!("http://{addr}/hook"))
+            .header("X-SweepRoute-Signature", signature)
+            .body(body.to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let response = reqwest::Client::new()
+            .post(format!("http://{addr}/hook"))
+            .header(
+                "X-SweepRoute-Signature",
+                sign_delivery_signature(b"whsec_http_test", timestamp, body),
+            )
+            .body(br#"{"event":"payment.complete","paymentId":"p2"}"#.to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 401);
+        receiver.await.unwrap();
+        assert!(
+            include_str!("webhooks.rs").contains(
+                "let sig = sign_delivery_signature(plain_secret.expose_secret().as_bytes(), ts, &body);"
+            ),
+            "webhook dispatch must use the tested core HMAC signer"
+        );
     }
 
     #[test]

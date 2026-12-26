@@ -150,7 +150,8 @@ confirmation is a defect, not the design.
 
 ### C10. Auth hardening
 - **Ensures:** `C10.E1`: rate limiting on login, TOTP, setup and API-key
-  routes → `test_auth_rate_limit_enforced`
+  routes → `test_auth_rate_limit_enforced`,
+  `c10_auth_route_rate_limits_are_enforced_over_http`
 - **Forbidden:** `C10.E2`: TOTP cannot be disabled/reset without the current
   code; replacing enabled TOTP stages a pending secret (value only in the
   file provider, database holds only `secret://` reference + fingerprint +
@@ -178,8 +179,9 @@ confirmation is a defect, not the design.
   → `test_watcher_no_starvation`, `test_p0_4_watcher_catchup_pagination_and_isolation`
 - **Ensures:** `C11.E3`: sweep calldata sets `min_net_amount > 0`
   → `test_min_net_amount_positive`
-- **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
-  alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
+- **Ensures:** `C11.E4`: spec/docs claim only what exists (Alloy support was
+  implemented and its EVM path is now consumed from shared core; no s6-overlay,
+  Gas Station, or extra-token claims) → `ci_docs_match_code_probe`
 - **Ensures:** `C11.E5`: startup integrity seal fails closed on stale/wrong
   `INIT_CODE_HASH` (with plain-English upgrade error) and golden CREATE2
   prediction vector mismatch; per-chain RPC preflight verifies `eth_chainId`,
@@ -252,7 +254,11 @@ confirmation is a defect, not the design.
   `subtle::ConstantTimeEq` (hand-rolled `constant_time_eq` deleted);
   derived sealing subkeys and keystream blocks (seal and open) use `zeroize::Zeroizing`;
   `open_secret()` returns `secrecy::SecretString` (adopted at call sites, no plaintext `String` copy) whose `Debug`
-  never leaks plaintext → `test_subtle_constant_time_and_zeroize_redaction`
+  never leaks plaintext; production token auth and the core webhook HMAC path
+  have HTTP behavior probes and signer/verifier call-site assertions
+  → `test_subtle_constant_time_and_zeroize_redaction`,
+  `c20_session_signature_is_checked_on_the_http_auth_path`,
+  `c20_webhook_hmac_verification_behaves_over_http`
 - **Forbidden:** hand-rolled `constant_time_eq` retained or plaintext secret
   present in `Debug` output → `test_subtle_constant_time_and_zeroize_redaction`
 

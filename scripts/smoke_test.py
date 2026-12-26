@@ -479,6 +479,16 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     assert req("POST", "/api/auth/login", {
         "email": "root@example.com", "password": ROOT_PW, "totpCode": cur_code(new2_b32)
     })[0] == 200
+    reset_step()
+    disable_codes = {totp(new2_b32, int(time.time()) // 30 + d) for d in (-1, 0, 1)}
+    wrong_disable_code = next(c for c in ("000000", "111111", "222222", "333333")
+                              if c not in disable_codes)
+    assert req("POST", "/api/auth/totp/disable",
+               {"password": ROOT_PW, "code": wrong_disable_code}, auth)[0] == 401
+    reset_step()
+    st, _, disabled = req("POST", "/api/auth/totp/disable",
+                         {"password": ROOT_PW, "code": cur_code(new2_b32)}, auth)
+    assert st == 200 and disabled.get("totpEnabled") is False, (st, disabled)
     print("[PASS] probe_totp_password_check_and_replay_rejection")
 
 
