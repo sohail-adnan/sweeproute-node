@@ -24,6 +24,12 @@ impl QrMode {
     }
 }
 
+/// Exact remaining amount due (expected minus received, saturating at
+/// zero); invalid persisted amounts are an error, never a guessed zero.
+pub fn remaining_amount(expected: &str, received: &str) -> Result<u128, String> {
+    parse_remaining_amount(expected, received)
+}
+
 fn parse_remaining_amount(expected: &str, received: &str) -> Result<u128, String> {
     let exp = expected
         .trim()

@@ -43,6 +43,19 @@ pub(super) async fn public_checkout(
     let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
     crate::qr::validate_qr_chain_token(&payment, &allowed_token)
         .map_err(|msg| err(StatusCode::BAD_REQUEST, msg))?;
+    // Server is the only remaining-amount authority; the checkout UI must
+    // never recompute it from expected/received (partial-payment drift).
+    let remaining = crate::qr::remaining_amount(&payment.expected_amount, &payment.received_amount)
+        .map_err(|msg| err(StatusCode::INTERNAL_SERVER_ERROR, msg))?;
+    let mut payment = serde_json::to_value(payment)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(fields) = payment.as_object_mut() else {
+        return Err(err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid checkout response",
+        ));
+    };
+    fields.insert("remainingAmount".to_string(), json!(remaining.to_string()));
     Ok(Json(json!({ "payment": payment })))
 }
 
