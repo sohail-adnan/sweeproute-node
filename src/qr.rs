@@ -2,6 +2,9 @@
 //! Replaces the hand-rolled client-side `web/qr.js` encoder with zero extra runtime dependencies.
 
 use qrcode::{render::svg, EcLevel, QrCode};
+#[cfg(test)]
+use sweeproute_core::constants::pinned_token_for_chain;
+use sweeproute_core::evm::parse_address;
 use time::OffsetDateTime;
 
 use crate::db::PaymentRecord;
@@ -21,33 +24,68 @@ impl QrMode {
     }
 }
 
-/// Computes `max(0, expected - received)` using exact `u128` base-unit arithmetic.
-pub fn compute_remaining_amount(expected: &str, received: &str) -> u128 {
-    let exp = expected.trim().parse::<u128>().unwrap_or(0);
-    let rec = received.trim().parse::<u128>().unwrap_or(0);
-    exp.saturating_sub(rec)
+fn parse_remaining_amount(expected: &str, received: &str) -> Result<u128, String> {
+    let exp = expected
+        .trim()
+        .parse::<u128>()
+        .map_err(|_| "invalid expected amount".to_string())?;
+    let rec = received
+        .trim()
+        .parse::<u128>()
+        .map_err(|_| "invalid received amount".to_string())?;
+    Ok(exp.saturating_sub(rec))
 }
 
 /// Returns true only when the payment is open, unexpired, and has positive remaining balance.
 pub fn is_payment_payable(payment: &PaymentRecord, now: OffsetDateTime) -> bool {
     let st = payment.status.trim().to_ascii_lowercase();
-    if matches!(st.as_str(), "complete" | "confirmed" | "swept" | "expired") {
+    if matches!(
+        st.as_str(),
+        "complete"
+            | "confirmed"
+            | "swept"
+            | "expired"
+            | "cancelled"
+            | "closed"
+            | "failed"
+            | "failed_requeued"
+    ) {
         return false;
     }
     if payment.expires_at <= now {
         return false;
     }
-    compute_remaining_amount(&payment.expected_amount, &payment.received_amount) > 0
+    parse_remaining_amount(&payment.expected_amount, &payment.received_amount)
+        .is_ok_and(|remaining| remaining > 0)
 }
 
 /// Builds the canonical EIP-681 ERC-20 transfer URI for the **remaining** amount due.
+#[cfg(test)]
 pub fn build_eip681_uri(payment: &PaymentRecord) -> Result<String, String> {
+    let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
+        return Err("payment chain or token is not allowlisted".to_string());
+    };
+    build_eip681_uri_for_allowed_token(payment, allowed_token)
+}
+
+/// Builds an EIP-681 URI only after matching the payment to the route-resolved
+/// allowlisted token for its chain.
+pub fn build_eip681_uri_for_allowed_token(
+    payment: &PaymentRecord,
+    allowed_token: &str,
+) -> Result<String, String> {
     let token = payment.token_address.trim();
     let dep = payment.deposit_address.trim();
     if token.is_empty() || dep.is_empty() || payment.chain_id <= 0 {
         return Err("payment missing token, deposit address, or chain id".to_string());
     }
-    let remaining = compute_remaining_amount(&payment.expected_amount, &payment.received_amount);
+    parse_address(token).map_err(|_| "invalid payment token address".to_string())?;
+    parse_address(dep).map_err(|_| "invalid payment deposit address".to_string())?;
+    parse_address(allowed_token).map_err(|_| "invalid allowlisted token address".to_string())?;
+    if !token.eq_ignore_ascii_case(allowed_token.trim()) {
+        return Err("payment token does not match the allowlisted chain token".to_string());
+    }
+    let remaining = parse_remaining_amount(&payment.expected_amount, &payment.received_amount)?;
     if remaining == 0 {
         return Err("payment has zero remaining balance".to_string());
     }
@@ -57,18 +95,78 @@ pub fn build_eip681_uri(payment: &PaymentRecord) -> Result<String, String> {
     ))
 }
 
-/// Renders an SVG QR code for a payable checkout invoice (default: EIP-681 Pay URI).
-pub fn render_checkout_qr_svg(
+/// Validates chain/token/deposit identity before either QR mode is rendered.
+pub fn validate_qr_chain_token(payment: &PaymentRecord, allowed_token: &str) -> Result<(), String> {
+    if payment.chain_id <= 0 {
+        return Err("invalid payment chain id".to_string());
+    }
+    parse_address(payment.token_address.trim())
+        .map_err(|_| "invalid payment token address".to_string())?;
+    parse_address(payment.deposit_address.trim())
+        .map_err(|_| "invalid payment deposit address".to_string())?;
+    parse_address(allowed_token).map_err(|_| "invalid allowlisted token address".to_string())?;
+    if !payment
+        .token_address
+        .trim()
+        .eq_ignore_ascii_case(allowed_token.trim())
+    {
+        return Err("payment token does not match the allowlisted chain token".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+fn validate_default_qr_chain_token(payment: &PaymentRecord) -> Result<(), String> {
+    if payment.chain_id <= 0 {
+        return Err("invalid payment chain id".to_string());
+    }
+    let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
+        return Err("payment chain or token is not allowlisted".to_string());
+    };
+    validate_qr_chain_token(payment, allowed_token)
+}
+
+fn validate_qr_payability(
     payment: &PaymentRecord,
-    mode: QrMode,
     now: OffsetDateTime,
-) -> Result<String, (QrRenderError, String)> {
+) -> Result<(), (QrRenderError, String)> {
+    parse_remaining_amount(&payment.expected_amount, &payment.received_amount)
+        .map_err(|e| (QrRenderError::InvalidInput, e))?;
     if !is_payment_payable(payment, now) {
         return Err((
             QrRenderError::NotPayable,
             "invoice is closed, expired, or already paid".to_string(),
         ));
     }
+    Ok(())
+}
+
+fn render_payload(payload: &str) -> Result<String, (QrRenderError, String)> {
+    let code =
+        QrCode::with_error_correction_level(payload.as_bytes(), EcLevel::M).map_err(|e| {
+            (
+                QrRenderError::EncodeFailed,
+                format!("QR encode failed: {e}"),
+            )
+        })?;
+    Ok(code
+        .render::<svg::Color>()
+        .min_dimensions(220, 220)
+        .quiet_zone(true)
+        .dark_color(svg::Color("#000000"))
+        .light_color(svg::Color("#ffffff"))
+        .build())
+}
+
+/// Renders an SVG QR code for a payable checkout invoice (default: EIP-681 Pay URI).
+#[cfg(test)]
+fn render_checkout_qr_svg(
+    payment: &PaymentRecord,
+    mode: QrMode,
+    now: OffsetDateTime,
+) -> Result<String, (QrRenderError, String)> {
+    validate_default_qr_chain_token(payment).map_err(|e| (QrRenderError::InvalidInput, e))?;
+    validate_qr_payability(payment, now)?;
     let payload = match mode {
         QrMode::Uri => build_eip681_uri(payment).map_err(|e| (QrRenderError::InvalidInput, e))?,
         QrMode::Address => {
@@ -82,21 +180,26 @@ pub fn render_checkout_qr_svg(
             addr.to_string()
         }
     };
-    let code =
-        QrCode::with_error_correction_level(payload.as_bytes(), EcLevel::M).map_err(|e| {
-            (
-                QrRenderError::EncodeFailed,
-                format!("QR encode failed: {e}"),
-            )
-        })?;
-    let svg_doc = code
-        .render::<svg::Color>()
-        .min_dimensions(220, 220)
-        .quiet_zone(true)
-        .dark_color(svg::Color("#000000"))
-        .light_color(svg::Color("#ffffff"))
-        .build();
-    Ok(svg_doc)
+    render_payload(&payload)
+}
+
+/// Production renderer variant that accepts the route-resolved allowlisted
+/// token, including the configured BSC testnet token.
+pub fn render_checkout_qr_svg_for_allowed_token(
+    payment: &PaymentRecord,
+    mode: QrMode,
+    now: OffsetDateTime,
+    allowed_token: &str,
+) -> Result<String, (QrRenderError, String)> {
+    validate_qr_chain_token(payment, allowed_token)
+        .map_err(|e| (QrRenderError::InvalidInput, e))?;
+    validate_qr_payability(payment, now)?;
+    let payload = match mode {
+        QrMode::Uri => build_eip681_uri_for_allowed_token(payment, allowed_token)
+            .map_err(|e| (QrRenderError::InvalidInput, e))?,
+        QrMode::Address => payment.deposit_address.trim().to_string(),
+    };
+    render_payload(&payload)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,8 +366,17 @@ mod tests {
             "0xA86616aD8A11C4FD7d66FcD2718324C034D4be53"
         );
 
-        // 6. Closed, expired, and overpaid invoices MUST refuse QR rendering.
-        for status in ["complete", "confirmed", "swept", "expired"] {
+        // 6. Closed, expired, cancelled, and paid/overpaid invoices refuse QR rendering.
+        for status in [
+            "complete",
+            "confirmed",
+            "swept",
+            "expired",
+            "cancelled",
+            "closed",
+            "failed",
+            "failed_requeued",
+        ] {
             let p_closed = sample_payment(
                 8453,
                 "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -299,6 +411,74 @@ mod tests {
                 .unwrap_err()
                 .0,
             QrRenderError::NotPayable
+        );
+        let p_over = sample_payment(
+            8453,
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "50000000",
+            "60000000",
+            "pending",
+        );
+        assert_eq!(
+            render_checkout_qr_svg(&p_over, QrMode::Uri, now)
+                .unwrap_err()
+                .0,
+            QrRenderError::NotPayable
+        );
+        let p_zero = sample_payment(
+            8453,
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "50000000",
+            "50000000",
+            "pending",
+        );
+        assert_eq!(
+            render_checkout_qr_svg(&p_zero, QrMode::Uri, now)
+                .unwrap_err()
+                .0,
+            QrRenderError::NotPayable
+        );
+    }
+
+    #[test]
+    fn test_qr_rejects_wrong_chain_token_and_malformed_amounts() {
+        let now = OffsetDateTime::now_utc();
+        let mut p = sample_payment(
+            8453,
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "50000000",
+            "20000000",
+            "pending",
+        );
+        p.chain_id = 1;
+        assert_eq!(
+            render_checkout_qr_svg(&p, QrMode::Uri, now).unwrap_err().0,
+            QrRenderError::InvalidInput
+        );
+
+        p.chain_id = 8453;
+        p.token_address = "0x0000000000000000000000000000000000000001".to_string();
+        let allowed = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+        assert_eq!(
+            render_checkout_qr_svg_for_allowed_token(&p, QrMode::Uri, now, allowed)
+                .unwrap_err()
+                .0,
+            QrRenderError::InvalidInput
+        );
+        assert_eq!(
+            render_checkout_qr_svg_for_allowed_token(&p, QrMode::Address, now, allowed)
+                .unwrap_err()
+                .0,
+            QrRenderError::InvalidInput
+        );
+
+        p.token_address = allowed.to_string();
+        p.received_amount = "not-a-number".to_string();
+        assert_eq!(
+            render_checkout_qr_svg_for_allowed_token(&p, QrMode::Uri, now, allowed)
+                .unwrap_err()
+                .0,
+            QrRenderError::InvalidInput
         );
     }
 }
