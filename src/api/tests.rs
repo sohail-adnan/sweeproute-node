@@ -1,7 +1,18 @@
+use super::session::{
+    new_refresh_token, presented_refresh_token, refresh_cookie_header, session_cookie_header,
+    RefreshReq,
+};
+use super::terms::effective_operator_collector;
 use super::*;
+use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::auth::{issue_session_token, SessionClaims};
 
 fn test_state(
     rate_limiter: RateLimiter,
+    sensitive_auth_rate_limiter: RateLimiter,
     session_secret: Vec<u8>,
 ) -> (Arc<NodeState>, std::path::PathBuf) {
     let secrets_dir = std::env::temp_dir().join(format!("sweeproute-api-test-{}", Uuid::new_v4()));
@@ -9,7 +20,6 @@ fn test_state(
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
         secrets: Arc::new(FileSecretProvider::new(&secrets_dir).expect("test secret directory")),
-        valkey_url: None,
         setup_token: Some("setup-test-token".to_string()),
         allowed_origin: None,
         session_secret,
@@ -22,6 +32,7 @@ fn test_state(
         allow_dev_defaults: true,
         cloud: CloudFailoverClient::from_csv(""),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
+        sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
     };
     (Arc::new(state), secrets_dir)
 }
@@ -37,6 +48,56 @@ async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinH
             .expect("test server");
     });
     (format!("http://{addr}"), server)
+}
+
+#[tokio::test]
+async fn unproven_invoice_chain_returns_503_before_database_access() {
+    let (mut state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        vec![0; 32],
+    );
+    let state = Arc::get_mut(&mut state).expect("unique test state");
+    state.allow_dev_defaults = false;
+    state.factories.insert(
+        84532,
+        parse_address("0x1000000000000000000000000000000000000001").expect("factory address"),
+    );
+    state.chain_integrity.insert(
+        84532,
+        crate::integrity::ChainIntegrityStatus {
+            chain_id: 84532,
+            verified: false,
+            error: Some("RPC preflight failed".to_string()),
+        },
+    );
+    let project = crate::db::ProjectRecord {
+        id: Uuid::new_v4(),
+        tenant_id: Uuid::new_v4(),
+        name: "test".to_string(),
+        recipient_address: "0x0000000000000000000000000000000000000001".to_string(),
+        fee_payer_mode: "merchant_absorbs".to_string(),
+        webhook_url: None,
+        operator_fee_bps: 0,
+        created_at: time::OffsetDateTime::now_utc(),
+    };
+    let result = create_payment_inner(
+        state,
+        project.tenant_id,
+        project,
+        84532,
+        "unproven-chain",
+        "50000000",
+        30,
+    )
+    .await;
+    let (status, Json(body)) = result.unwrap_err();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body["error"]
+        .as_str()
+        .unwrap()
+        .contains("integrity unproven"));
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
 #[tokio::test]
@@ -64,8 +125,6 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     let api_key = "sr_live_http_rate_limit_test";
     let keys = [
         "auth:setup".to_string(),
-        "auth:login:admin@example.com".to_string(),
-        format!("auth:totp:{user_id}"),
         format!("apikey:{}", &sha256_hex(api_key)[..12]),
     ];
     let now = SystemTime::now()
@@ -76,7 +135,19 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     for key in keys {
         assert!(limiter.allow(&key, now));
     }
-    let (state, secrets_dir) = test_state(limiter, session_secret);
+    let mut sensitive_auth_limiter =
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS);
+    for key in [
+        "auth:login:admin@example.com".to_string(),
+        format!("auth:totp:setup:{user_id}"),
+        format!("auth:totp:verify:{user_id}"),
+        format!("auth:totp:disable:{user_id}"),
+    ] {
+        for _ in 0..SENSITIVE_AUTH_MAX_ATTEMPTS {
+            assert!(sensitive_auth_limiter.allow(&key, now));
+        }
+    }
+    let (state, secrets_dir) = test_state(limiter, sensitive_auth_limiter, session_secret);
     let (base, server) = start_test_server(state).await;
     let client = reqwest::Client::new();
     let requests = [
@@ -112,10 +183,56 @@ async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
+#[test]
+fn c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute() {
+    assert_eq!(SENSITIVE_AUTH_MAX_ATTEMPTS, 5);
+    assert_eq!(SENSITIVE_AUTH_WINDOW_SECS, 60);
+    let mut limiter = RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS);
+    let now = 1_000;
+    for _ in 0..SENSITIVE_AUTH_MAX_ATTEMPTS {
+        assert!(limiter.allow("auth:login:user@example.com", now));
+        assert!(limiter.allow("auth:totp:user-1", now));
+    }
+    assert!(!limiter.allow("auth:login:user@example.com", now));
+    assert!(!limiter.allow("auth:totp:user-1", now));
+    assert!(limiter.allow("auth:login:other@example.com", now));
+    assert!(limiter.allow("auth:totp:user-2", now));
+    assert!(limiter.allow(
+        "auth:login:user@example.com",
+        now + SENSITIVE_AUTH_WINDOW_SECS,
+    ));
+}
+
+#[tokio::test]
+async fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        b"test-session-secret-with-at-least-32-bytes".to_vec(),
+    );
+    let (reference, _) = state
+        .secrets
+        .put(
+            "pending-totp-test",
+            &secrecy::SecretString::from("pending-secret"),
+        )
+        .expect("store pending TOTP secret");
+    assert!(state.secrets.get(&reference).is_ok());
+
+    delete_secret_ref(&state, reference.as_str());
+
+    assert!(state.secrets.get(&reference).is_err());
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
 #[tokio::test]
 async fn c20_session_signature_is_checked_on_the_http_auth_path() {
     let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
-    let (state, secrets_dir) = test_state(RateLimiter::new(60, 60), session_secret.clone());
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        session_secret.clone(),
+    );
     let (base, server) = start_test_server(state).await;
     let claims = SessionClaims {
         user_id: Uuid::new_v4(),
@@ -252,4 +369,93 @@ fn c_core_zero_operator_bps_zeroes_collector() {
         effective_operator_collector(ZERO_ADDRESS, 200),
         ZERO_ADDRESS
     );
+}
+
+#[test]
+fn c8_empty_ui_confirmation_payload_is_rejected_before_database_access() {
+    let request: ConfirmSweepReq = serde_json::from_value(json!({})).unwrap();
+    let (status, Json(body)) = required_confirm_tx_hash(&request).unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["error"],
+        "txHash is required (confirm-without-tx is forbidden)"
+    );
+}
+
+#[test]
+fn caller_fee_overrides_are_ignored_and_project_terms_are_reused() {
+    let request = json!({
+        "projectId": Uuid::new_v4(),
+        "chainId": 84532,
+        "orderId": "caller-fees",
+        "baseAmount": "50000000",
+        "expiresMinutes": 60,
+        "feePayerMode": "customer_pays",
+        "flatFeeUsdMicros": 0,
+        "platformFeeBps": 0,
+        "operatorFeeBps": 0
+    });
+    let session_request: CreatePaymentReq =
+        serde_json::from_value(request.clone()).expect("session invoice request");
+    let api_key_request: ApiInvoiceReq =
+        serde_json::from_value(request).expect("API-key invoice request");
+
+    assert_eq!(session_request.expires_minutes, 60);
+    assert_eq!(api_key_request.expires_minutes, 60);
+    assert_eq!(session_request.base_amount, "50000000");
+    assert_eq!(api_key_request.base_amount, "50000000");
+
+    let configured_collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+    let fees = resolve_invoice_fees("merchant_absorbs", 200, configured_collector)
+        .expect("project fee terms");
+    assert!(!fees.customer_pays);
+    assert_eq!(fees.operator_fee_bps, 200);
+    assert_eq!(fees.operator_collector, configured_collector);
+    assert_eq!(fees.flat_fee_usd_micros, MAX_PLATFORM_FLAT_USD_MICROS);
+    assert_eq!(fees.platform_fee_bps, MAX_PLATFORM_FEE_BPS);
+
+    let split = quote_split(&SplitRequest {
+        amount: 50_000_000,
+        token_decimals: 6,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
+        has_operator: fees.operator_collector != ZERO_ADDRESS,
+        customer_pays: fees.customer_pays,
+    })
+    .expect("configured project fee quote");
+    assert!(split.sweepable);
+    assert_eq!(split.gross_amount, 50_000_000);
+    assert!(split.platform_fee > 0);
+    assert!(split.operator_fee > 0);
+
+    let terms = DepositTerms {
+        recipient: parse_address("0x0000000000000000000000000000000000000003").unwrap(),
+        operator_collector: fees.operator_collector,
+        order_id: [0; 32],
+        token: parse_address("0x0000000000000000000000000000000000000004").unwrap(),
+        expected_decimals: 6,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
+        min_gross_amount: split.gross_amount,
+    };
+    assert_eq!(terms.operator_collector, configured_collector);
+    assert_eq!(terms.flat_fee_usd_micros, MAX_PLATFORM_FLAT_USD_MICROS);
+    assert_eq!(terms.platform_fee_bps, MAX_PLATFORM_FEE_BPS);
+    assert_eq!(terms.operator_fee_bps, 200);
+    assert_eq!(terms.min_gross_amount, split.gross_amount);
+
+    assert!(resolve_invoice_fees("nobody_pays", 200, configured_collector).is_err());
+}
+
+#[test]
+fn invoice_expiry_defaults_to_thirty_minutes() {
+    let request: ApiInvoiceReq = serde_json::from_value(json!({
+        "chainId": 84532,
+        "orderId": "default-expiry",
+        "baseAmount": "50000000"
+    }))
+    .expect("API-key invoice request");
+    assert_eq!(request.expires_minutes, 30);
 }

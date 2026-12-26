@@ -25,6 +25,42 @@ pub fn encode_pending_escrow_calldata(beneficiary: &Address) -> String {
     encode_address_call("pendingEscrow(address)", beneficiary)
 }
 
+/// Verify the configured RPC endpoint is serving the expected chain.
+pub async fn verify_rpc_chain_id(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    expected_chain_id: u64,
+) -> Result<(), String> {
+    let body = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []
+    });
+    let resp: Value = http
+        .post(rpc_url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("rpc chain id request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("rpc chain id HTTP status error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("rpc chain id response parse failed: {e}"))?;
+    if let Some(err) = resp.get("error") {
+        return Err(format!("rpc eth_chainId error: {err}"));
+    }
+    let chain_id = resp
+        .get("result")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "rpc eth_chainId missing result".to_string())
+        .and_then(crate::watcher::parse_hex_u64)?;
+    if chain_id != expected_chain_id {
+        return Err(format!(
+            "rpc eth_chainId mismatch: expected {expected_chain_id}, got {chain_id}"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub fn encode_claim_escrow_calldata(to: &Address) -> String {
     encode_address_call("claimEscrow(address)", to)
@@ -80,6 +116,8 @@ pub async fn fetch_pending_escrow(
         .send()
         .await
         .map_err(|e| format!("rpc request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("rpc HTTP status error: {e}"))?
         .json()
         .await
         .map_err(|e| format!("rpc response parse failed: {e}"))?;
@@ -97,6 +135,56 @@ pub async fn fetch_pending_escrow(
 mod tests {
     use super::*;
     use sweeproute_core::evm::parse_address;
+
+    #[tokio::test]
+    async fn test_escrow_rpc_chain_id_must_match() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for chain_id in ["0x1", "0x14a34"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf)
+                    .await
+                    .unwrap();
+                let body = json!({ "jsonrpc": "2.0", "id": 1, "result": chain_id }).to_string();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                tokio::io::AsyncWriteExt::write_all(&mut socket, response.as_bytes())
+                    .await
+                    .unwrap();
+            }
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf)
+                .await
+                .unwrap();
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }).to_string();
+            let response = format!(
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            tokio::io::AsyncWriteExt::write_all(&mut socket, response.as_bytes())
+                .await
+                .unwrap();
+        });
+        let http = reqwest::Client::new();
+        let url = format!("http://{addr}");
+        assert!(verify_rpc_chain_id(&http, &url, 84532)
+            .await
+            .unwrap_err()
+            .contains("eth_chainId mismatch"));
+        assert!(verify_rpc_chain_id(&http, &url, 84532).await.is_ok());
+        assert!(verify_rpc_chain_id(&http, &url, 84532)
+            .await
+            .unwrap_err()
+            .contains("HTTP status error"));
+        server.await.unwrap();
+    }
 
     #[test]
     fn test_escrow_calldata_exact_vectors() {

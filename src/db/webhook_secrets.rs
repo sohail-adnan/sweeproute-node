@@ -1,4 +1,7 @@
-use super::*;
+use sqlx::Row;
+use uuid::Uuid;
+
+use super::{NodeDb, ProjectRecord, UPDATE_PROJECT_WEBHOOK_SQL};
 
 impl NodeDb {
     /// Sets/clears a project's webhook URL and/or replaces its secret
@@ -39,7 +42,7 @@ impl NodeDb {
                     operator_fee_bps: r.get("operator_fee_bps"),
                     created_at: r.get("created_at"),
                 },
-                r.get("previous_webhook_secret_ref"),
+                r.get("replaced_webhook_secret_ref"),
             )
         }))
     }

@@ -114,6 +114,33 @@ pub fn validate_chain_confirmation(
 pub const BATCH_SWEEP_COMPLETED_TOPIC: &str =
     "0xe9fc6e4660911c2a56deab460c886890db086d7396941a7cf9c01d218c8d82d4";
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SweepVerificationError {
+    Reverted,
+    Other(String),
+}
+
+impl std::fmt::Display for SweepVerificationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Reverted => write!(f, "on-chain transaction reverted (status 0x0)"),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for SweepVerificationError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<&str> for SweepVerificationError {
+    fn from(message: &str) -> Self {
+        Self::Other(message.to_string())
+    }
+}
+
 async fn sweeper_rpc_call(
     http: &reqwest::Client,
     rpc_url: &str,
@@ -151,20 +178,24 @@ pub fn validate_sweep_tx_match(
     required_confirmations: u64,
     tx_obj: &serde_json::Value,
     receipt_obj: &serde_json::Value,
-) -> Result<String, String> {
+) -> Result<String, SweepVerificationError> {
     if got_chain_id != expected_chain_id {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "RPC chainId mismatch: expected {expected_chain_id}, got {got_chain_id}"
-        ));
+        )));
     }
     let clean_tx = expected_tx_hash.trim().to_lowercase();
     parse_bytes32(&clean_tx).map_err(|e| e.to_string())?;
 
     if tx_obj.is_null() {
-        return Err("on-chain transaction not found".to_string());
+        return Err(SweepVerificationError::Other(
+            "on-chain transaction not found".to_string(),
+        ));
     }
     if receipt_obj.is_null() {
-        return Err("on-chain receipt missing or unconfirmed".to_string());
+        return Err(SweepVerificationError::Other(
+            "on-chain receipt missing or unconfirmed".to_string(),
+        ));
     }
 
     // The RPC answers must be about the exact stored tx, not some other
@@ -178,12 +209,16 @@ pub fn validate_sweep_tx_match(
     if !tx_hash_field.eq_ignore_ascii_case(&clean_tx)
         || !rc_hash_field.eq_ignore_ascii_case(&clean_tx)
     {
-        return Err("tx/receipt hash does not match batch's submitted txHash".to_string());
+        return Err(SweepVerificationError::Other(
+            "tx/receipt hash does not match batch's submitted txHash".to_string(),
+        ));
     }
     // sweepMany is non-payable; a value-bearing tx is not our submission.
     if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str()) {
         if crate::watcher::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
-            return Err("sweep tx carries native value; refusing to confirm".to_string());
+            return Err(SweepVerificationError::Other(
+                "sweep tx carries native value; refusing to confirm".to_string(),
+            ));
         }
     }
 
@@ -199,9 +234,9 @@ pub fn validate_sweep_tx_match(
         .to_lowercase();
     let exp_fac = expected_factory.trim().to_lowercase();
     if tx_to != exp_fac || rc_to != exp_fac {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "tx target factory mismatch: expected {exp_fac}, got tx.to={tx_to} receipt.to={rc_to}"
-        ));
+        )));
     }
 
     let tx_input = tx_obj
@@ -211,7 +246,9 @@ pub fn validate_sweep_tx_match(
         .to_lowercase();
     let exp_data = expected_calldata.trim().to_lowercase();
     if exp_data.is_empty() || tx_input != exp_data {
-        return Err("tx calldata does not match batch sweepMany() calldata".to_string());
+        return Err(SweepVerificationError::Other(
+            "tx calldata does not match batch sweepMany() calldata".to_string(),
+        ));
     }
 
     let blk_hex = receipt_obj
@@ -225,14 +262,18 @@ pub fn validate_sweep_tx_match(
         0
     };
     if confs < required_confirmations.max(1) {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "insufficient confirmations: got {confs}, required {}",
             required_confirmations.max(1)
-        ));
+        )));
     }
 
     let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
-    validate_chain_confirmation(Some(&clean_tx), status_hex)?;
+    if matches!(status_hex.map(str::trim), Some("0x0" | "0x00")) {
+        return Err(SweepVerificationError::Reverted);
+    }
+    validate_chain_confirmation(Some(&clean_tx), status_hex)
+        .map_err(SweepVerificationError::Other)?;
 
     let logs = receipt_obj
         .get("logs")
@@ -252,7 +293,9 @@ pub fn validate_sweep_tx_match(
         addr_ok && topic_ok
     });
     let Some(batch_event) = batch_event else {
-        return Err("receipt missing BatchSweepCompleted event from pinned factory".to_string());
+        return Err(SweepVerificationError::Other(
+            "receipt missing BatchSweepCompleted event from pinned factory".to_string(),
+        ));
     };
     // SweepFactory emits BatchSweepCompleted(totalItems, sweptCount,
     // emptyCount, skippedCount, failedCount) even when every item was
@@ -263,7 +306,9 @@ pub fn validate_sweep_tx_match(
     let calldata_bytes = hex::decode(exp_data.strip_prefix("0x").unwrap_or(&exp_data))
         .map_err(|e| format!("stored calldata is not hex: {e}"))?;
     if calldata_bytes.len() < 68 || (calldata_bytes.len() - 68) % 320 != 0 {
-        return Err("stored calldata is not a well-formed sweepMany() batch".to_string());
+        return Err(SweepVerificationError::Other(
+            "stored calldata is not a well-formed sweepMany() batch".to_string(),
+        ));
     }
     let item_count = u64::from_be_bytes(
         calldata_bytes[60..68]
@@ -271,7 +316,9 @@ pub fn validate_sweep_tx_match(
             .map_err(|_| "stored calldata missing item count".to_string())?,
     );
     if item_count == 0 || item_count as usize != (calldata_bytes.len() - 68) / 320 {
-        return Err("stored calldata item count does not match its length".to_string());
+        return Err(SweepVerificationError::Other(
+            "stored calldata item count does not match its length".to_string(),
+        ));
     }
     let data_hex = batch_event
         .get("data")
@@ -282,7 +329,9 @@ pub fn validate_sweep_tx_match(
     let data =
         hex::decode(data_hex).map_err(|e| format!("BatchSweepCompleted data not hex: {e}"))?;
     if data.len() != 160 {
-        return Err("BatchSweepCompleted data must be 5 uint256 counts".to_string());
+        return Err(SweepVerificationError::Other(
+            "BatchSweepCompleted data must be 5 uint256 counts".to_string(),
+        ));
     }
     let count = |i: usize| -> u64 {
         // Counts are small; any non-zero high byte means a bogus log.
@@ -297,9 +346,9 @@ pub fn validate_sweep_tx_match(
     };
     let (total, swept, empty, skipped, failed) = (count(0), count(1), count(2), count(3), count(4));
     if total != item_count || swept != total || empty != 0 || skipped != 0 || failed != 0 {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "BatchSweepCompleted counts total={total} swept={swept} empty={empty} skipped={skipped} failed={failed} do not prove all {item_count} items swept"
-        ));
+        )));
     }
 
     Ok(clean_tx)
@@ -314,7 +363,7 @@ pub async fn verify_sweep_tx_on_chain(
     expected_calldata: &str,
     expected_tx_hash: &str,
     required_confirmations: u64,
-) -> Result<String, String> {
+) -> Result<String, SweepVerificationError> {
     let cid_val = sweeper_rpc_call(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
     let got_chain = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
     let blk_val = sweeper_rpc_call(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
@@ -489,14 +538,21 @@ pub async fn run_sweeper_loop(
                             .await
                             {
                                 Ok(verified) => {
-                                    let _ = db.mark_batch_confirmed(tid, b.id, Some(&verified)).await;
-                                    info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt");
+                                    match db.mark_batch_confirmed(tid, b.id, Some(&verified)).await {
+                                        Ok(true) => info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt"),
+                                        Ok(false) => warn!(batch_id = %b.id, %verified, "verified sweep tx no longer matched a submitted batch"),
+                                        Err(e) => warn!(batch_id = %b.id, %verified, error = %e, "failed to persist verified sweep confirmation"),
+                                    }
                                 }
-                                Err(e) if e.contains("reverted") => {
-                                    warn!(batch_id = %b.id, error = %e, "sweep tx verified reverted (0x0); unlocking payments for retry");
-                                    let _ = db.requeue_reverted_batch(tid, b.id, &e).await;
+                                Err(SweepVerificationError::Reverted) => {
+                                    let reason = "verified on-chain transaction reverted (status 0x0)";
+                                    match db.requeue_reverted_batch(tid, b.id, reason).await {
+                                        Ok(true) => warn!(batch_id = %b.id, error = reason, "sweep tx verified reverted (0x0); unlocked payments for retry"),
+                                        Ok(false) => warn!(batch_id = %b.id, "verified reverted sweep tx no longer matched a submitted batch"),
+                                        Err(e) => warn!(batch_id = %b.id, error = %e, "failed to persist verified revert; payments remain locked"),
+                                    }
                                 }
-                                Err(e) => {
+                                Err(SweepVerificationError::Other(e)) => {
                                     if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }

@@ -13,11 +13,14 @@ mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
-use api::{build_router, NodeState};
+use api::{build_router, NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
-use integrity::{load_init_code_hash_strict, verify_chain_factory_on_rpc, ChainIntegrityStatus};
+use integrity::{
+    dev_mode_integrity_status, load_init_code_hash_strict, verify_chain_factory_on_rpc,
+    ChainIntegrityStatus,
+};
 use sweeproute_core::constants::{BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT};
 use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
@@ -94,7 +97,10 @@ async fn main() {
             );
         }
     }
-    assert!(!factories.is_empty(), "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
+    assert!(
+        !factories.is_empty(),
+        "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)"
+    );
 
     let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
@@ -107,6 +113,11 @@ async fn main() {
     let mut chain_integrity = HashMap::new();
     let bsc_testnet_usdt = env_non_empty("BSC_TESTNET_USDT");
     for (&chain_id, factory) in &factories {
+        if allow_dev {
+            // Dev mode MUST NEVER report an on-chain verification as production-proven.
+            chain_integrity.insert(chain_id, dev_mode_integrity_status(chain_id));
+            continue;
+        }
         let (exp_tok, exp_dec): (Option<&str>, Option<u8>) = match chain_id {
             8453 => (Some(BASE_MAINNET_USDC), Some(6)),
             84532 => (Some(BASE_SEPOLIA_USDC), Some(6)),
@@ -150,18 +161,6 @@ async fn main() {
                     );
                 }
             }
-        } else if allow_dev {
-            // Dev mode MUST NEVER falsely report verified: true.
-            chain_integrity.insert(
-                chain_id,
-                ChainIntegrityStatus {
-                    chain_id,
-                    verified: false,
-                    error: Some(
-                        "ALLOW_DEV_DEFAULTS=true (RPC preflight skipped; unproven)".to_string(),
-                    ),
-                },
-            );
         } else {
             chain_integrity.insert(
                 chain_id,
@@ -198,7 +197,6 @@ async fn main() {
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
-        valkey_url: env_non_empty("VALKEY_URL"),
         setup_token: env_non_empty("SETUP_TOKEN"),
         allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
         session_secret,
@@ -213,6 +211,12 @@ async fn main() {
         ),
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),
+        )),
+        sensitive_auth_rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+            sweeproute_core::ratelimit::RateLimiter::new(
+                SENSITIVE_AUTH_MAX_ATTEMPTS,
+                SENSITIVE_AUTH_WINDOW_SECS,
+            ),
         )),
     });
 

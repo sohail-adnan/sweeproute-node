@@ -1,4 +1,4 @@
-# All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL + Valkey/Redis)
+# All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL)
 FROM rust:alpine AS builder
 RUN apk add --no-cache musl-dev git ca-certificates
 WORKDIR /src
@@ -14,7 +14,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates openssl procps tini postgresql \
-    && (apt-get install -y --no-install-recommends valkey-server || apt-get install -y --no-install-recommends redis-server) \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system sweeproute \
     && useradd --system --gid sweeproute --no-create-home --shell /usr/sbin/nologin sweeproute
@@ -27,8 +26,7 @@ RUN chmod 755 /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoin
               /usr/local/bin/sweeproute-backup.sh /usr/local/bin/sweeproute-restore.sh
 
 ENV PORT=8080 \
-    DATA_DIR=/data \
-    VALKEY_URL=redis://127.0.0.1:6379
+    DATA_DIR=/data
 
 VOLUME ["/data"]
 EXPOSE 8080

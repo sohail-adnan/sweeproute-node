@@ -1,4 +1,18 @@
-use super::*;
+use std::sync::Arc;
+
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use super::{
+    can_manage_projects, delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth,
+    NodeState,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,23 +130,10 @@ pub(super) async fn update_project_webhook(
             return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
     };
-    if stored_ref.is_some() {
-        if let Some(previous_ref) = previous_secret_ref.as_deref() {
-            match SecretRef::parse(previous_ref) {
-                Ok(reference) => {
-                    if let Err(error) = state.secrets.delete(&reference) {
-                        tracing::warn!(
-                            reference = %reference.as_str(),
-                            error = %error,
-                            "unable to remove secret file"
-                        );
-                    }
-                }
-                Err(error) => tracing::warn!(
-                    error = %error,
-                    "unable to parse replaced webhook secret reference"
-                ),
-            }
+    if let (Some((new_ref, _)), Some(previous_ref)) = (&stored_ref, previous_secret_ref.as_deref())
+    {
+        if previous_ref != new_ref.as_str() {
+            delete_secret_ref(&state, previous_ref);
         }
     }
     state
@@ -147,7 +148,8 @@ pub(super) async fn update_project_webhook(
                 "secretChanged": stored_ref.is_some(),
             }),
         )
-        .await;
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut resp = json!({ "project": project });
     if return_secret {
         if let Some(secret) = new_secret.as_ref() {

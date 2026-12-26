@@ -37,13 +37,12 @@ pub fn public_health_body(db_ok: bool) -> Value {
 }
 
 /// Authenticated component detail. Still no service/version or URLs.
-pub fn detailed_health_body(db_ok: bool, valkey_ok: bool, chains: &[u64]) -> Value {
+pub fn detailed_health_body(db_ok: bool, chains: &[u64]) -> Value {
     let mut chains: Vec<u64> = chains.to_vec();
     chains.sort_unstable();
     json!({
         "status": if db_ok { "ok" } else { "unavailable" },
         "postgres": db_ok,
-        "valkey": valkey_ok,
         "custody": "none",
         "chains": chains,
     })
@@ -78,16 +77,25 @@ mod tests {
         assert_eq!(health_access(true, true), HealthAccess::Detailed);
         assert_eq!(health_access(true, false), HealthAccess::Reject);
 
-        let detail = detailed_health_body(true, true, &[84532, 97]);
+        let detail = detailed_health_body(true, &[84532, 97]);
         assert_eq!(detail["status"], "ok");
         assert_eq!(detail["postgres"], true);
-        assert_eq!(detail["valkey"], true);
+        assert!(detail.get("valkey").is_none());
         assert_eq!(detail["chains"], json!([97, 84532]));
         assert!(detail.get("service").is_none());
         assert!(detail.get("version").is_none());
 
-        let degraded = detailed_health_body(false, false, &[]);
+        let degraded = detailed_health_body(false, &[]);
         assert_eq!(degraded["status"], "unavailable");
         assert_eq!(degraded["postgres"], false);
+    }
+
+    #[test]
+    fn test_health_detail_has_no_valkey_component() {
+        // C26.E2: no ping-only cache component is reported, ever.
+        let detail = detailed_health_body(true, &[84532]);
+        assert!(detail.get("valkey").is_none(), "detail: {detail}");
+        assert_eq!(detail["postgres"], true);
+        assert_eq!(detail["custody"], "none");
     }
 }

@@ -203,9 +203,10 @@ pub fn migrate_legacy_sealed_value(
 ) -> Result<(SecretRef, String), String> {
     // open_secret returns SecretString: no plaintext String copy here.
     let plain = crate::auth::open_secret(master_key, sealed).ok_or_else(|| {
-        let reference = SecretRef::for_name(name)
-            .map(|reference| reference.as_str().to_string())
-            .unwrap_or_else(|_| "invalid secret reference".to_string());
+        let reference = SecretRef::for_name(name).map_or_else(
+            |_| "invalid secret reference".to_string(),
+            |reference| reference.as_str().to_string(),
+        );
         format!("legacy sealed secret for {reference} cannot be opened")
     })?;
     let (reference, fingerprint) = provider.put(name, &plain)?;
@@ -379,5 +380,17 @@ mod tests {
         assert!(
             SecretRef::parse("secret://file/totp-550e8400-e29b-41d4-a716-446655440000").is_ok()
         );
+    }
+
+    #[test]
+    fn invalid_secret_reference_error_does_not_echo_input() {
+        for candidate in [
+            "credential-value-that-is-not-a-reference",
+            "secret://file/credential-value/../outside",
+        ] {
+            let error = SecretRef::parse(candidate).unwrap_err();
+            assert!(!error.contains(candidate));
+            assert!(!error.contains("credential-value"));
+        }
     }
 }

@@ -40,11 +40,17 @@
     return BigInt("0x" + clean).toString(10);
   }
 
+  function unavailableReason(row) {
+    return row.rpcConfigured
+      ? "configured RPC read failed or reported the wrong chain"
+      : "no RPC configured";
+  }
+
   /* Pure claim gate, asserted by the probe. Returns {ok, reason}. */
   function claimGate(g) {
     if (!g || !isAddress(g.beneficiary)) return { ok: false, reason: "invalid beneficiary" };
     if (g.pending === null || g.pending === undefined) {
-      return { ok: false, reason: "escrow balance unavailable (no RPC configured)" };
+      return { ok: false, reason: "escrow balance unavailable (" + unavailableReason(g) + ")" };
     }
     let pending;
     try { pending = BigInt(String(g.pending)); } catch { return { ok: false, reason: "invalid escrow balance" }; }
@@ -153,7 +159,7 @@
     rows.forEach((row) => {
       const chainName = (deps.chainMeta[row.chainId] || {}).name || ("Chain " + row.chainId);
       const amountText = row.pending === null || row.pending === undefined
-        ? "unavailable (no RPC configured for this chain)"
+        ? "unavailable (" + unavailableReason(row) + ")"
         : deps.formatTokenUnits(row.pending, row.tokenDecimals) + " " + row.tokenSymbol +
           " (" + row.pending + " smallest units)";
       const dest = el("input", {
@@ -204,7 +210,7 @@
 
   const api = {
     CLAIM_SELECTOR, PENDING_SELECTOR, WARNING, isAddress, sameAddress,
-    encodeClaimEscrow, encodePendingEscrow, decodeUint256, claimGate,
+    encodeClaimEscrow, encodePendingEscrow, decodeUint256, unavailableReason, claimGate,
     claimWithWallet, waitReceipt, refresh,
   };
   global.SweepRouteEscrow = api;
