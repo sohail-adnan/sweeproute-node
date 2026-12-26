@@ -587,6 +587,11 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(resp.status().as_u16(), 302);
+            // Server sets hit_flag after write_all; poll briefly (race).
+            for _ in 0..100 {
+                if hit_flag.load(std::sync::atomic::Ordering::SeqCst) { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
             assert!(hit_flag.load(std::sync::atomic::Ordering::SeqCst));
             // Regression: the cached client must also pin the trailing-dot
             // URL form. Before the fix the cache key stripped the dot but
