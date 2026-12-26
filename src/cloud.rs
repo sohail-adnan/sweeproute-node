@@ -65,7 +65,11 @@ impl CloudFailoverClient {
     }
 
     #[allow(dead_code)]
-    pub async fn post_json_failover(&self, path: &str, body: &Value) -> Result<(String, Value), String> {
+    pub async fn post_json_failover(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(String, Value), String> {
         let mut last_err = "no cloud endpoints configured".to_string();
         for ep in &self.endpoints {
             let url = format!("{ep}{path}");
@@ -82,5 +86,40 @@ impl CloudFailoverClient {
             }
         }
         Err(last_err)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_csv_trims_and_strips_trailing_slashes() {
+        let client = CloudFailoverClient::from_csv(" https://a.example/ , ,https://b.example ");
+        assert_eq!(
+            client.endpoints,
+            vec!["https://a.example", "https://b.example"]
+        );
+        assert!(CloudFailoverClient::from_csv("").endpoints.is_empty());
+    }
+
+    #[tokio::test]
+    async fn probe_standalone_when_no_endpoints() {
+        let status = CloudFailoverClient::from_csv("").probe().await;
+        assert!(!status.healthy);
+        assert_eq!(status.mode, "standalone");
+        assert!(status.active_endpoint.is_none());
+    }
+
+    #[tokio::test]
+    async fn probe_degraded_when_endpoints_unreachable() {
+        let client = CloudFailoverClient::from_csv("http://127.0.0.1:9");
+        let status = client.probe().await;
+        assert!(!status.healthy);
+        assert_eq!(status.mode, "degraded_offline");
+        let err = client
+            .post_json_failover("/x", &serde_json::json!({}))
+            .await
+            .unwrap_err();
+        assert!(err.contains("unreachable"), "{err}");
     }
 }

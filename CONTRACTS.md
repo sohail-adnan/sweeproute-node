@@ -190,6 +190,13 @@ confirmation is a defect, not the design.
   `verified: true`; unproven chains refuse invoice creation (503, zero row
   mutation) unless explicitly overridden in dev mode → `test_p0_6_startup_integrity_seal`
 
+### C16. Rust baseline is machine-enforced, not advisory
+- **Ensures:** `C16.E1`: rustfmt, clippy pedantic-selected with warnings denied, cargo-deny (licences/advisories/bans/sources), cargo-audit, locked dependencies and pinned toolchain/MSRV run in CI on every PR → `ci_rust_quality_gate`, `ci_rustfmt`, `ci_clippy_pedantic`, `ci_cargo_audit`, `ci_coverage_gate`
+- **Forbidden:** `C16.E2`: new production `unsafe`, `unwrap`, `expect`, `panic!`, `todo!`, oversized modules or duplicated blocks beyond the frozen ratchet baseline → `ci_rust_quality_gate`
+- **Invariants:** `C16.I1`: quality baseline counts and file-line caps only ratchet down; raising them requires explicit owner approval in the commit message → `ci_rust_quality_gate`
+- **Ensures:** `C16.E3`: quality baseline counts/caps are diffed against the PR base in CI and any raise fails the gate; a PR cannot raise its own caps → `ci_rust_quality_gate`
+- **Failure/Rollback:** `C16.F1`: a quality-gate failure blocks merge; fix code or split modules, never weaken the gate to fit the change → `ci_rust_quality_gate`
+
 <!-- Clause numbering: C14 refresh, C15 health, C16 quality gates (#114, reserved), C17 checkout QR (this, renumbered from C18 absorbing #121), C18 escrow claim (#123), C19 totp-rs, C20 subtle/secrecy. -->
 
 ### C17. Server-rendered checkout QR (`qrcode` crate) `[OPEN]`

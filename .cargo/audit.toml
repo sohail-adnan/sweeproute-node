@@ -1,0 +1,19 @@
+# cargo-audit ignores, each verified 2026-12-26 against the actual build
+# graph (`cargo tree -i <crate>` on the node target). The lockfile carries
+# optional-feature packages that are never compiled into the node binary;
+# cargo-audit scans the whole lockfile, cargo-deny advisories (target-aware)
+# already passes. New advisories not listed here still fail CI.
+[advisories]
+ignore = [
+  # Not in build graph: optional sqlx/alloy feature deps in lockfile only.
+  "RUSTSEC-2026-0387", # crypto-bigint (rsa/alloy signer feature, unused)
+  "RUSTSEC-2026-0459", # libsqlite3-sys (sqlx sqlite feature, unused; node is Postgres)
+  "RUSTSEC-2023-0071", # rsa (alloy signer feature, unused; node holds no keys)
+  "RUSTSEC-2026-0543", # chrono (serde_with optional; node migrated to time)
+  "RUSTSEC-2024-0388", # derivative (optional dep, unused)
+  # Build-time proc-macro only, unmaintained, no fix; not in shipped binary.
+  "RUSTSEC-2024-0436", # paste via syn-solidity
+  # Dev-dependency only (rqrr QR decode-back test), never shipped.
+  "RUSTSEC-2026-0002", # lru via rqrr
+  "RUSTSEC-2026-0253", # lru via rqrr
+]

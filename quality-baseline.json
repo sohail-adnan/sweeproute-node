@@ -1,0 +1,15 @@
+{
+  "note": "First introduction post-core-consumption: api/db caps frozen at current sizes (incl. RFC3339 serde attrs from chrono->time migration), ratchet down only; sweeper tests split under 800 in this PR.",
+  "production_counts": {
+    "unwrap": 3,
+    "expect": 12,
+    "panic": 3,
+    "todo": 0,
+    "unsafe": 0
+  },
+  "file_line_caps": {
+    "src/api.rs": 2093,
+    "src/db.rs": 2230
+  },
+  "duplicate_10line_windows": 1
+}

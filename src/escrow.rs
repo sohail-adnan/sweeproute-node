@@ -25,6 +25,7 @@ pub fn encode_pending_escrow_calldata(beneficiary: &Address) -> String {
     encode_address_call("pendingEscrow(address)", beneficiary)
 }
 
+#[cfg(test)]
 pub fn encode_claim_escrow_calldata(to: &Address) -> String {
     encode_address_call("claimEscrow(address)", to)
 }
@@ -43,7 +44,7 @@ pub fn decode_uint256_decimal(hex_str: &str) -> Result<String, String> {
     let mut digits: Vec<u8> = vec![0];
     for byte in bytes {
         let mut carry = u32::from(byte);
-        for digit in digits.iter_mut() {
+        for digit in &mut digits {
             let value = u32::from(*digit) * 256 + carry;
             *digit = (value % 10) as u8;
             carry = value / 10;
