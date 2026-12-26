@@ -48,6 +48,9 @@ use crate::{
     webhooks::is_safe_webhook_url,
 };
 
+mod terms;
+use terms::effective_operator_collector;
+
 #[derive(Embed)]
 #[folder = "web/"]
 struct WebAssets;
@@ -2094,33 +2097,6 @@ async fn serve_spa(uri: Uri) -> Response {
             ([(header::CONTENT_TYPE, mime)], content.data).into_response()
         }
         None => (StatusCode::NOT_FOUND, "UI asset not found").into_response(),
-    }
-}
-
-/// Operator collector committed in the deposit terms (C21.E4): zero when
-/// no operator fee is charged, because core/Solidity quote a collector
-/// present with 0 operator bps as unsweepable.
-fn effective_operator_collector(collector: Address, operator_fee_bps: u16) -> Address {
-    if operator_fee_bps == 0 {
-        ZERO_ADDRESS
-    } else {
-        collector
-    }
-}
-
-#[cfg(test)]
-mod core_consumption_tests {
-    use super::*;
-
-    #[test]
-    fn c_core_zero_operator_bps_zeroes_collector() {
-        let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
-        assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
-        assert_eq!(effective_operator_collector(collector, 200), collector);
-        assert_eq!(
-            effective_operator_collector(ZERO_ADDRESS, 200),
-            ZERO_ADDRESS
-        );
     }
 }
 
