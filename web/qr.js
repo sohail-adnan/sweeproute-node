@@ -175,7 +175,11 @@
 
     for (const r of centers) {
       for (const c of centers) {
-        if (m[r][c] !== -1) continue;
+        const overlapsFinder =
+          (r <= 8 && c <= 8) ||
+          (r <= 8 && c >= size - 8) ||
+          (r >= size - 8 && c <= 8);
+        if (overlapsFinder) continue;
         drawAlignment(m, r, c);
       }
     }

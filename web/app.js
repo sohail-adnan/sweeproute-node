@@ -95,12 +95,34 @@ function formatTokenUnits(rawStr, decimals) {
   }
 }
 
+function computeRemainingAmount(payment) {
+  try {
+    const exp = BigInt(String(payment.expectedAmount || "0"));
+    const rec = BigInt(String(payment.receivedAmount || "0"));
+    return exp > rec ? (exp - rec).toString() : "0";
+  } catch {
+    return "0";
+  }
+}
+
+function isPaymentPayable(payment) {
+  const st = String(payment.status || "pending").toLowerCase();
+  if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired") {
+    return false;
+  }
+  try {
+    return BigInt(computeRemainingAmount(payment)) > 0n;
+  } catch {
+    return false;
+  }
+}
+
 function buildEip681Uri(payment) {
   const token = String(payment.tokenAddress || "").trim();
   const dep = String(payment.depositAddress || "").trim();
   const cid = Number(payment.chainId || 0);
-  const amt = String(payment.expectedAmount || "0").trim();
-  if (!token || !dep || !cid) return dep;
+  const amt = computeRemainingAmount(payment);
+  if (!token || !dep || !cid) return "";
   return `ethereum:${token}@${cid}/transfer?address=${dep}&uint256=${amt}`;
 }
 
@@ -112,7 +134,7 @@ function encodeErc20Transfer(toAddr, amountStr) {
 
 let checkoutPollTimer = null;
 let checkoutCountdownTimer = null;
-let checkoutQrMode = "address";
+let checkoutQrMode = "uri";
 
 function stopCheckoutTimers() {
   if (checkoutPollTimer) { clearInterval(checkoutPollTimer); checkoutPollTimer = null; }
@@ -123,9 +145,24 @@ function renderCheckoutQr(payment) {
   const canvas = document.getElementById("co-qr");
   const addrBtn = document.getElementById("co-qr-mode-addr");
   const uriBtn = document.getElementById("co-qr-mode-uri");
+  const warnEl = document.getElementById("co-qr-warning");
   const msg = document.getElementById("co-msg");
+  const payable = isPaymentPayable(payment);
   addrBtn.className = "btn btn-sm " + (checkoutQrMode === "address" ? "btn-primary" : "btn-ghost");
   uriBtn.className = "btn btn-sm " + (checkoutQrMode === "uri" ? "btn-primary" : "btn-ghost");
+  addrBtn.disabled = !payable;
+  uriBtn.disabled = !payable;
+  if (!payable) {
+    const ctx = canvas.getContext("2d");
+    if (ctx) { ctx.clearRect(0, 0, canvas.width, canvas.height); }
+    if (warnEl) warnEl.textContent = "Invoice is closed or already paid. Do not send additional funds.";
+    return;
+  }
+  if (warnEl) {
+    warnEl.textContent = checkoutQrMode === "address"
+      ? "Warning: Address-only QR omits token, chain ID, and remaining amount. Double-check all three in your wallet."
+      : "Encodes exact token, chain ID, and remaining amount (EIP-681).";
+  }
   const payload = checkoutQrMode === "uri" ? buildEip681Uri(payment) : String(payment.depositAddress || "");
   if (window.SweepRouteQR && payload) {
     try {
@@ -138,8 +175,13 @@ function renderCheckoutQr(payment) {
 
 async function payWithBrowserWallet(payment) {
   const msg = document.getElementById("co-msg");
+  if (!isPaymentPayable(payment)) {
+    msg.textContent = "Payment is already complete, expired, or has zero remaining balance.";
+    return;
+  }
+  const remainingAmt = computeRemainingAmount(payment);
   if (!window.ethereum || typeof window.ethereum.request !== "function") {
-    msg.textContent = "No browser wallet detected. Scan the QR code or copy the address to pay from your wallet app.";
+    msg.textContent = "No browser wallet detected. Scan the EIP-681 QR code to pay from your wallet app.";
     return;
   }
   const chainIdNum = Number(payment.chainId);
@@ -167,7 +209,7 @@ async function payWithBrowserWallet(payment) {
         throw swErr;
       }
     }
-    const data = encodeErc20Transfer(payment.depositAddress, payment.expectedAmount);
+    const data = encodeErc20Transfer(payment.depositAddress, remainingAmt);
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
       params: [{ from, to: payment.tokenAddress, data, value: "0x0" }],
@@ -189,6 +231,8 @@ async function loadCheckout(id) {
   show("view-checkout");
   const { payment } = await api(`/api/checkout/${encodeURIComponent(id)}`);
   const st = String(payment.status || "pending").toLowerCase();
+  const payable = isPaymentPayable(payment);
+  const remainingAmt = computeRemainingAmount(payment);
   const coStatus = document.getElementById("co-status");
   coStatus.textContent = st.toUpperCase();
   coStatus.className = badgeClassForStatus(st);
@@ -202,17 +246,20 @@ async function loadCheckout(id) {
   const sym = payment.tokenSymbol || "USDC";
   document.getElementById("co-order").textContent = payment.orderId || "";
   document.getElementById("co-chain").textContent = meta ? `${meta.name} (${payment.chainId})` : `Chain ID ${payment.chainId}`;
-  document.getElementById("co-amount").textContent = `${formatTokenUnits(payment.expectedAmount, dec)} ${sym}`;
-  document.getElementById("co-raw").textContent = `${payment.expectedAmount} (${dec} dec)`;
+  document.getElementById("co-amount").textContent = `${formatTokenUnits(remainingAmt, dec)} ${sym}`;
+  document.getElementById("co-raw").textContent = `${remainingAmt} remaining / ${payment.expectedAmount} total (${dec} dec)`;
   document.getElementById("co-received").textContent = `${formatTokenUnits(payment.receivedAmount || "0", dec)} ${sym}`;
   document.getElementById("co-confs").textContent = String(payment.confirmations || 0);
   document.getElementById("co-feemode").textContent = payment.feePayerMode || "";
   document.getElementById("co-address").textContent = payment.depositAddress || "";
 
   renderCheckoutQr(payment);
+  const walletBtn = document.getElementById("co-wallet-pay");
+  walletBtn.disabled = !payable;
+  walletBtn.textContent = payable ? "Pay Remaining with Browser Wallet" : "Payment Closed";
   document.getElementById("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
   document.getElementById("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
-  document.getElementById("co-wallet-pay").onclick = () => payWithBrowserWallet(payment);
+  walletBtn.onclick = () => payWithBrowserWallet(payment);
   document.getElementById("co-copy").onclick = async () => {
     await navigator.clipboard.writeText(payment.depositAddress || "");
     document.getElementById("co-msg").textContent = "Deposit address copied.";
