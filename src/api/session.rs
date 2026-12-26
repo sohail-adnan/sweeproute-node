@@ -384,7 +384,7 @@ pub(super) fn delete_totp_secret_best_effort(state: &NodeState, raw: &str) {
             }
         }
         Err(error) => {
-            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup")
+            tracing::warn!(error = %error, "invalid TOTP secret reference during cleanup");
         }
     }
 }
