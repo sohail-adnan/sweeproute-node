@@ -45,6 +45,8 @@ mod terms;
 use terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
 
 mod checkout;
+mod sweep;
+use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 
 use session::{
     auth_response, check_rate_limit, check_totp_rate_limit, err, extract_cookie, issue_auth_pair,
@@ -1328,13 +1330,6 @@ async fn mark_sweep_submitted(
     ))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ConfirmSweepReq {
-    #[serde(default)]
-    tx_hash: Option<String>,
-}
-
 async fn mark_sweep_confirmed(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1345,18 +1340,7 @@ async fn mark_sweep_confirmed(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    let tx_hash_raw = body
-        .tx_hash
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            err(
-                StatusCode::BAD_REQUEST,
-                "txHash is required (confirm-without-tx is forbidden)",
-            )
-        })?;
-    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let tx_hash_raw = required_confirm_tx_hash(&body)?;
 
     let batches = state
         .db
@@ -1433,7 +1417,7 @@ async fn mark_sweep_confirmed(
         rpc_cfg.confirmations,
     )
     .await
-    .map_err(|e| err(StatusCode::CONFLICT, e))?;
+    .map_err(|e| err(StatusCode::CONFLICT, e.to_string()))?;
 
     let ok = state
         .db
