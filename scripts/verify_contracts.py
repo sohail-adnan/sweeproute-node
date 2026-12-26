@@ -61,6 +61,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CLAUSE_ID_RE = re.compile(r"\b(?:C\d+\.[REIF]\d+|STD-\d+)\b")
@@ -604,7 +605,7 @@ def gate_approved(text):
 
 def gate_regressions(base_text, current_text, approved=()):
     """Weakening/regression vs base: deletion, proof-ref drop, normative
-    text shrink >20% (>=8 words), or a closed clause/section reopening.
+    text shrink, or a closed clause/section reopening.
     Owner-approved removal/weakening markers exempt the named clause."""
     approved = set(approved) | gate_approved(current_text)
     base, base_sec = gate_clause_map(base_text)
@@ -620,7 +621,7 @@ def gate_regressions(base_text, current_text, approved=()):
         dropped = sorted(b["refs"] - c["refs"])
         if dropped:
             failures.append(f"{cid}: proof ref(s) dropped vs base {dropped} (weakening)")
-        if b["words"] - c["words"] >= 8 and c["words"] < 0.8 * b["words"]:
+        if c["words"] < b["words"]:
             failures.append(f"{cid}: clause text shrank {b['words']}->{c['words']} words vs base (weakening)")
         if c["open"] and not b["open"]:
             failures.append(f"{cid}: closed clause reopened vs base (regression)")
@@ -635,6 +636,73 @@ def gate_orphan_ids(text):
     return sorted(cid for cid, c in clauses.items() if not c["refs"])
 
 
+def gate_workflow_step(workflow, name):
+    lines = workflow.splitlines()
+    starts = [i for i, line in enumerate(lines)
+              if re.fullmatch(r" {6}- name:\s*" + re.escape(name) + r"\s*", line)]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(r"^ {6}- ", lines[i])), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def gate_workflow_job(workflow, step_name):
+    lines = workflow.splitlines()
+    step_lines = [i for i, line in enumerate(lines)
+                  if re.fullmatch(r" {6}- name:\s*" + re.escape(step_name) + r"\s*", line)]
+    if len(step_lines) != 1:
+        return None
+    jobs_line = next((i for i, line in enumerate(lines[:step_lines[0]])
+                      if re.fullmatch(r"jobs:\s*", line)), None)
+    if jobs_line is None:
+        return None
+    starts = [i for i in range(jobs_line + 1, step_lines[0])
+              if re.fullmatch(r" {2}[A-Za-z0-9_-]+:\s*", lines[i])]
+    if not starts:
+        return None
+    start = starts[-1]
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(r"^ {2}[A-Za-z0-9_-]+:\s*$", lines[i])), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def gate_step_commands(step):
+    lines = step.splitlines()
+    run_lines = [i for i, line in enumerate(lines)
+                 if re.fullmatch(r" {8}run:\s*\|\s*", line)]
+    if len(run_lines) != 1:
+        return None
+    commands = []
+    for line in lines[run_lines[0] + 1:]:
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) < 10:
+            break
+        commands.append(line.strip())
+    return commands
+
+
+def gate_required_step_failures(workflow, name, expected_commands, label):
+    step = gate_workflow_step(workflow, name)
+    if step is None:
+        return [f"{label} verifier step {name!r} missing or duplicated"]
+    failures = []
+    job = gate_workflow_job(workflow, name)
+    if job is None:
+        failures.append(f"{label} verifier job missing or duplicated")
+    elif re.search(r"(?m)^ {4}(?:if|continue-on-error)\s*:", job):
+        failures.append(f"{label} verifier job has a conditional or continue-on-error")
+    if re.search(r"(?m)^ {8}continue-on-error:\s*true\s*(?:#.*)?$", step):
+        failures.append(f"{label} verifier step has continue-on-error: true")
+    if re.search(r"(?m)^ {8}if\s*:", step):
+        failures.append(f"{label} verifier step has a conditional and may be skipped")
+    if gate_step_commands(step) != expected_commands:
+        failures.append(f"{label} verifier step commands changed or can mask verifier failure")
+    return failures
+
+
 def gate_open_fails(open_count, gate):
     return gate == "done" and open_count > 0
 
@@ -646,10 +714,42 @@ def gate_workflow_failures(root):
     wf = pathlib.Path(root) / ".github" / "workflows"
     ci_path, done_path = wf / "ci.yml", wf / "done-gate.yml"
     ci = ci_path.read_text(encoding="utf-8") if ci_path.is_file() else ""
-    if not re.search(r"(?m)^\s*(?:-\s+)?(?:run:\s*)?python3\s+scripts/verify_contracts\.py[^\n]*--gate pr\b", ci):
-        failures.append("ci.yml does not run verify_contracts.py --gate pr (PR gate missing)")
+    if not re.search(r"(?m)^  pull_request:\s*(?:#.*)?$", ci):
+        failures.append("ci.yml lacks a pull_request trigger")
+    else:
+        lines = ci.splitlines()
+        pr_line = next(i for i, line in enumerate(lines)
+                       if re.fullmatch(r"  pull_request:\s*(?:#.*)?", line))
+        pr_block = []
+        for line in lines[pr_line + 1:]:
+            if line.strip() and len(line) - len(line.lstrip()) <= 2:
+                break
+            pr_block.append(line)
+        types_match = re.search(r"(?m)^ {4}types:\s*(.*)$", "\n".join(pr_block))
+        if types_match:
+            types_line = next(i for i, line in enumerate(pr_block)
+                              if re.match(r"^ {4}types:", line))
+            types = [types_match.group(1)]
+            for line in pr_block[types_line + 1:]:
+                if not line.strip():
+                    continue
+                if len(line) - len(line.lstrip()) < 6:
+                    break
+                types.append(line.strip())
+            if not all(re.search(r"\b" + event + r"\b", " ".join(types))
+                       for event in ("opened", "synchronize", "reopened")):
+                failures.append("ci.yml pull_request trigger omits opened/synchronize/reopened events")
     if "--allow-open" in ci:
         failures.append("ci.yml invokes verify_contracts.py with --allow-open (forbidden)")
+    failures.extend(gate_required_step_failures(
+        ci,
+        "ci_verify_contract_clauses",
+        [
+            "python3 scripts/verify_contracts.py --self-test",
+            'python3 scripts/verify_contracts.py --gate pr --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"',
+        ],
+        "ci.yml PR",
+    ))
     if not done_path.is_file():
         failures.append(".github/workflows/done-gate.yml missing (Done gate deleted = weakening)")
         return failures
@@ -662,8 +762,18 @@ def gate_workflow_failures(root):
     push_block = done[push_m.start():push_m.start() + 300] if push_m else ""
     if not re.search(r"branches:\s*(\[\s*main\s*\]|\n\s*-\s*main\b)", push_block):
         failures.append("done-gate.yml push trigger is not restricted to main")
-    if not re.search(r"(?m)^\s*(?:-\s+)?(?:run:\s*)?python3\s+scripts/verify_contracts\.py[^\n]*--gate done\b", done) or "--gate pr" in done or "--allow-open" in done:
-        failures.append("done-gate.yml does not run verify_contracts.py --gate done exclusively")
+    if "--gate pr" in done or "--allow-open" in done:
+        failures.append("done-gate.yml invokes a forbidden gate mode or --allow-open")
+    failures.extend(gate_required_step_failures(
+        done,
+        "done_gate_verify_contracts",
+        [
+            'BASE="${{ github.event.before }}"',
+            "python3 scripts/verify_contracts.py --self-test",
+            'python3 scripts/verify_contracts.py --gate done --base-ref "${BASE:-HEAD~1}"',
+        ],
+        "done-gate.yml",
+    ))
     if "workflow_dispatch" not in done or "schedule" not in done:
         failures.append("done-gate.yml lacks schedule/workflow_dispatch triggers")
     return failures
@@ -702,12 +812,92 @@ def gate_self_test():
                    bool(gate_regressions(base, base.replace(
                        "the widget always pays the merchant in full and never "
                        "redirects funds to any other address at any time", "it pays")))))
+    long_words = " ".join(f"term{i}" for i in range(100))
+    shortened_words = " ".join(f"term{i}" for i in range(85))
+    long_base = f"### C7. Long clause\n- **Ensures:** `C7.E1`: {long_words} → `test_long_clause`\n"
+    long_short = f"### C7. Long clause\n- **Ensures:** `C7.E1`: {shortened_words} → `test_long_clause`\n"
+    long_reflow = (
+        "### C7. Long clause\n- **Ensures:** `C7.E1`: "
+        + " ".join(f"term{i}" for i in range(50))
+        + "\n  "
+        + " ".join(f"term{i}" for i in range(50, 100))
+        + " → `test_long_clause`\n"
+    )
+    checks.append(("weakening: modest clause text reduction fails",
+                   any("C7.E1: clause text shrank" in failure
+                       for failure in gate_regressions(long_base, long_short))))
+    checks.append(("format-only clause reflow passes",
+                   gate_regressions(long_base, long_reflow) == []))
     checks.append(("regression: closed section reopened fails",
                    bool(gate_regressions(base, base.replace("### C1. Closed thing",
                                                             "### C1. Closed thing `[OPEN]`")))))
     checks.append(("orphan clause fixture is rejected as orphan",
                    gate_orphan_ids("- **Ensures:** `C9.E1`: no proof named here at all\n") == ["C9.E1"]
                    and gate_orphan_ids(base) == []))
+    ci_valid = """name: CI
+on:
+  pull_request:
+jobs:
+  verify:
+    steps:
+      - name: ci_verify_contract_clauses
+        run: |
+          python3 scripts/verify_contracts.py --self-test
+          python3 scripts/verify_contracts.py --gate pr --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
+"""
+    done_valid = """name: Done gate
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+jobs:
+  done:
+    steps:
+      - name: done_gate_verify_contracts
+        run: |
+          BASE="${{ github.event.before }}"
+          python3 scripts/verify_contracts.py --self-test
+          python3 scripts/verify_contracts.py --gate done --base-ref "${BASE:-HEAD~1}"
+"""
+
+    def check_workflows(ci_text=ci_valid, done_text=done_valid):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            wf_dir = pathlib.Path(temp_dir) / ".github" / "workflows"
+            wf_dir.mkdir(parents=True)
+            (wf_dir / "ci.yml").write_text(ci_text, encoding="utf-8")
+            (wf_dir / "done-gate.yml").write_text(done_text, encoding="utf-8")
+            return gate_workflow_failures(temp_dir)
+
+    checks.append(("workflow gate steps pass baseline fixture",
+                   check_workflows() == []))
+    checks.append(("workflow bypass: missing PR trigger rejected",
+                   bool(check_workflows(ci_valid.replace("  pull_request:\n", "")))))
+    checks.append(("workflow bypass: closed-only PR trigger rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "  pull_request:\n", "  pull_request:\n    types: [closed]\n")))))
+    checks.append(("workflow bypass: PR gate || true rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "--gate pr --base-ref", "--gate pr || true --base-ref")))))
+    checks.append(("workflow bypass: PR continue-on-error rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "        run: |", "        continue-on-error: true\n        run: |")))))
+    checks.append(("workflow bypass: PR job continue-on-error rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "  verify:\n", "  verify:\n    continue-on-error: true\n")))))
+    checks.append(("workflow bypass: conditional PR gate rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "        run: |", "        if: false\n        run: |")))))
+    checks.append(("workflow bypass: conditional PR job rejected",
+                   bool(check_workflows(ci_valid.replace(
+                       "  verify:\n", "  verify:\n    if: false\n")))))
+    checks.append(("workflow bypass: Done gate && true rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       "--gate done --base-ref", "--gate done && true --base-ref")))))
+    checks.append(("workflow bypass: Done continue-on-error rejected",
+                   bool(check_workflows(done_text=done_valid.replace(
+                       "        run: |", "        continue-on-error: true\n        run: |")))))
     failed = [name for name, ok in checks if not ok]
     for name, ok in checks:
         print(f"  self-test {'ok' if ok else 'FAIL'}: {name}")
