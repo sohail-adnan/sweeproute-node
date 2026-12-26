@@ -588,8 +588,10 @@ def gate_clause_map(text):
         tail = joined.rsplit("→", 1)[-1].rsplit("->", 1)[-1] if ("→" in joined or "->" in joined) else ""
         if tail:
             refs = set(GATE_REF_RE.findall(tail))
-        clauses.setdefault(ids[0], {"refs": refs, "words": len(head.split()),
-                                    "open": sec_open or "[OPEN]" in joined})
+        entry = {"refs": refs, "words": len(head.split()),
+                 "open": sec_open or "[OPEN]" in joined}
+        if ids[0] not in clauses or (not clauses[ids[0]]["refs"] and refs):
+            clauses[ids[0]] = entry
     return clauses, sections
 
 
