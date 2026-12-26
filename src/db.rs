@@ -39,7 +39,9 @@ pub struct UserRow {
     pub password_hash: String,
     pub role: String,
     pub totp_secret_ref: Option<String>,
+    pub totp_secret_fingerprint: Option<String>,
     pub totp_pending_secret_ref: Option<String>,
+    pub totp_pending_secret_fingerprint: Option<String>,
     pub totp_pending_expires_at: Option<OffsetDateTime>,
     pub totp_enabled: bool,
     pub last_totp_step: i64,
@@ -156,6 +158,7 @@ pub struct WebhookJob {
     pub lease_token: Uuid,
     pub webhook_url: Option<String>,
     pub webhook_secret_ref: Option<String>,
+    pub webhook_secret_fingerprint: Option<String>,
 }
 
 /// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
@@ -172,7 +175,25 @@ pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
     FROM due, projects p \
     WHERE w.id = due.id AND p.id = w.project_id \
     RETURNING w.id, w.event_type, w.payload, w.attempts, w.lease_token, \
-              p.webhook_url, p.webhook_secret_ref";
+              p.webhook_url, p.webhook_secret_ref, p.webhook_secret_fingerprint";
+
+const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH previous AS MATERIALIZED (
+                 SELECT webhook_secret_ref
+                 FROM projects
+                 WHERE id = $1 AND tenant_id = $2
+                 FOR UPDATE
+             ), updated AS (
+                 UPDATE projects SET
+                    webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
+                    webhook_secret_ref = COALESCE($5, webhook_secret_ref),
+                    webhook_secret_fingerprint = COALESCE($6, webhook_secret_fingerprint),
+                    webhook_secret = NULL
+                 WHERE id = $1 AND tenant_id = $2
+                 RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
+                           webhook_url, operator_fee_bps, created_at
+             )
+             SELECT updated.*, previous.webhook_secret_ref AS previous_webhook_secret_ref
+             FROM updated CROSS JOIN previous";
 
 /// Record one attempt outcome. Guarded by the lease token and `pending`
 /// status, and increments `attempts` atomically, so a stale worker whose
@@ -326,7 +347,9 @@ impl NodeDb {
                 password_hash: password_hash.to_string(),
                 role: "root".to_string(),
                 totp_secret_ref: None,
+                totp_secret_fingerprint: None,
                 totp_pending_secret_ref: None,
+                totp_pending_secret_fingerprint: None,
                 totp_pending_expires_at: None,
                 totp_enabled: false,
                 last_totp_step: 0,
@@ -357,7 +380,9 @@ impl NodeDb {
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
         let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_pending_secret_ref, totp_pending_expires_at, totp_enabled, last_totp_step
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
+                    totp_pending_secret_ref, totp_pending_secret_fingerprint,
+                    totp_pending_expires_at, totp_enabled, last_totp_step
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
@@ -370,7 +395,9 @@ impl NodeDb {
             password_hash: r.get("password_hash"),
             role: r.get("role"),
             totp_secret_ref: r.get("totp_secret_ref"),
+            totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
             totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
+            totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
             totp_pending_expires_at: r.get("totp_pending_expires_at"),
             totp_enabled: r.get("totp_enabled"),
             last_totp_step: r.get("last_totp_step"),
@@ -2053,6 +2080,7 @@ impl NodeDb {
                 lease_token: r.get("lease_token"),
                 webhook_url: r.get("webhook_url"),
                 webhook_secret_ref: r.get("webhook_secret_ref"),
+                webhook_secret_fingerprint: r.get("webhook_secret_fingerprint"),
             })
             .collect())
     }
@@ -2175,38 +2203,34 @@ impl NodeDb {
         project_id: Uuid,
         webhook_url: Option<Option<&str>>,
         secret_ref: Option<(&str, &str)>,
-    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+    ) -> Result<Option<(ProjectRecord, Option<String>)>, sqlx::Error> {
         let (reference, fingerprint) = match secret_ref {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        let row = sqlx::query(
-            "UPDATE projects SET
-                webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
-                webhook_secret_ref = COALESCE($5, webhook_secret_ref),
-                webhook_secret_fingerprint = COALESCE($6, webhook_secret_fingerprint),
-                webhook_secret = NULL
-             WHERE id = $1 AND tenant_id = $2
-             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
-                       webhook_url, operator_fee_bps, created_at",
-        )
-        .bind(project_id)
-        .bind(tenant_id)
-        .bind(webhook_url.is_some())
-        .bind(webhook_url.flatten())
-        .bind(reference)
-        .bind(fingerprint)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| ProjectRecord {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            name: r.get("name"),
-            recipient_address: r.get("recipient_address"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            webhook_url: r.get("webhook_url"),
-            operator_fee_bps: r.get("operator_fee_bps"),
-            created_at: r.get("created_at"),
+        let row = sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
+            .bind(project_id)
+            .bind(tenant_id)
+            .bind(webhook_url.is_some())
+            .bind(webhook_url.flatten())
+            .bind(reference)
+            .bind(fingerprint)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| {
+            (
+                ProjectRecord {
+                    id: r.get("id"),
+                    tenant_id: r.get("tenant_id"),
+                    name: r.get("name"),
+                    recipient_address: r.get("recipient_address"),
+                    fee_payer_mode: r.get("fee_payer_mode"),
+                    webhook_url: r.get("webhook_url"),
+                    operator_fee_bps: r.get("operator_fee_bps"),
+                    created_at: r.get("created_at"),
+                },
+                r.get("previous_webhook_secret_ref"),
+            )
         }))
     }
 }
@@ -2232,5 +2256,14 @@ mod webhook_lease_tests {
         assert!(PROMOTE_TOTP_PENDING_SQL.contains("last_totp_step < $3"));
         assert!(PROMOTE_TOTP_PENDING_SQL.contains("totp_secret_hex = NULL"));
         assert!(RETRY_WEBHOOK_SQL.contains("lease_token = NULL"));
+        assert!(CLAIM_DUE_WEBHOOKS_SQL.contains("p.webhook_secret_fingerprint"));
+    }
+
+    #[test]
+    fn webhook_secret_rotation_is_tenant_scoped_and_returns_old_reference() {
+        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("WHERE id = $1 AND tenant_id = $2"));
+        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("FOR UPDATE"));
+        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("previous_webhook_secret_ref"));
+        assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref = COALESCE($5"));
     }
 }

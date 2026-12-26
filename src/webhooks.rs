@@ -248,8 +248,15 @@ async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result
             .as_deref()
             .ok_or_else(|| "webhook secret reference missing (fail-closed)".to_string())
             .and_then(SecretRef::parse)
-            .and_then(|reference| secrets.get(&reference))
-        {
+            .and_then(|reference| {
+                let fingerprint = job.webhook_secret_fingerprint.as_deref().ok_or_else(|| {
+                    format!(
+                        "secret {} fingerprint missing (fail-closed)",
+                        reference.as_str()
+                    )
+                })?;
+                secrets.get_verified(&reference, fingerprint)
+            }) {
             Ok(secret) => secret,
             Err(e) => {
                 let _ = db

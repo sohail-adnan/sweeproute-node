@@ -425,18 +425,43 @@ fn resolve_totp_secret(
             "TOTP secret reference missing (fail-closed)",
         )
     })?;
-    resolve_secret_ref(state, raw)
+    resolve_secret_ref(state, raw, user.totp_secret_fingerprint.as_deref())
 }
 
 fn resolve_secret_ref(
     state: &NodeState,
     raw: &str,
+    fingerprint: Option<&str>,
 ) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
     let reference = SecretRef::parse(raw).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let fingerprint = fingerprint.ok_or_else(|| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!(
+                "secret {} fingerprint missing (fail-closed)",
+                reference.as_str()
+            ),
+        )
+    })?;
     state
         .secrets
-        .get(&reference)
+        .get_verified(&reference, fingerprint)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+fn delete_secret_ref(state: &NodeState, raw: &str) {
+    match SecretRef::parse(raw) {
+        Ok(reference) => {
+            if let Err(error) = state.secrets.delete(&reference) {
+                tracing::warn!(
+                    reference = %reference.as_str(),
+                    error = %error,
+                    "unable to remove secret file"
+                );
+            }
+        }
+        Err(error) => tracing::warn!(error = %error, "unable to parse replaced secret reference"),
+    }
 }
 
 fn resolve_chain_token(
@@ -770,9 +795,7 @@ async fn totp_setup(
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         if let Some(old_pending) = user.totp_pending_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_pending) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_secret_ref(&state, old_pending);
         }
         return Ok(Json(json!({
             "base32Secret": base32, "otpauthUri": otpauth,
@@ -821,7 +844,11 @@ async fn totp_verify(
                 "pending TOTP replacement expired; run totp/setup again",
             ));
         }
-        let pending_secret = resolve_secret_ref(&state, &pending_ref)?;
+        let pending_secret = resolve_secret_ref(
+            &state,
+            &pending_ref,
+            user.totp_pending_secret_fingerprint.as_deref(),
+        )?;
         let step = verify_totp_hex_step(
             secrecy::ExposeSecret::expose_secret(&pending_secret),
             &body.code,
@@ -841,9 +868,7 @@ async fn totp_verify(
             ));
         }
         if let Some(old_ref) = user.totp_secret_ref.as_deref() {
-            if let Ok(parsed) = SecretRef::parse(old_ref) {
-                let _ = state.secrets.delete(&parsed);
-            }
+            delete_secret_ref(&state, old_ref);
         }
         state
             .db
@@ -949,9 +974,7 @@ async fn totp_disable(
         .save_totp_secret_ref(claims.user_id, None, false)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if let Ok(parsed) = SecretRef::parse(&reference) {
-        let _ = state.secrets.delete(&parsed);
-    }
+    delete_secret_ref(&state, &reference);
     state
         .db
         .write_audit(
@@ -1194,13 +1217,10 @@ async fn create_project(
         ));
     }
     let api_key = format!("sr_live_{}", random_hex(24));
-    let webhook_secret = format!("whsec_{}", random_hex(24));
+    let webhook_secret = secrecy::SecretString::from(format!("whsec_{}", random_hex(24)));
     let (webhook_ref, webhook_fingerprint) = state
         .secrets
-        .put(
-            &format!("webhook-{}", Uuid::new_v4()),
-            &secrecy::SecretString::from(webhook_secret.clone()),
-        )
+        .put(&format!("webhook-{}", Uuid::new_v4()), &webhook_secret)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let proj = match state
@@ -1222,7 +1242,7 @@ async fn create_project(
         Err(e) => {
             // Do not leave an orphan secret file for a project that was
             // never created.
-            let _ = state.secrets.delete(&webhook_ref);
+            delete_secret_ref(&state, webhook_ref.as_str());
             return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
     };
@@ -1238,7 +1258,11 @@ async fn create_project(
         .await;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "project": proj, "apiKey": api_key, "webhookSecret": webhook_secret })),
+        Json(json!({
+            "project": proj,
+            "apiKey": api_key,
+            "webhookSecret": secrecy::ExposeSecret::expose_secret(&webhook_secret)
+        })),
     ))
 }
 
@@ -1990,19 +2014,22 @@ async fn update_project_webhook(
             }
         }
     };
-    let (new_secret, returned_secret) = if body.rotate_secret {
-        let secret = format!("whsec_{}", random_hex(24));
-        (Some(secret.clone()), Some(secret))
-    } else if let Some(secret) = body.webhook_secret.as_deref() {
+    let return_secret = body.rotate_secret;
+    let new_secret = if body.rotate_secret {
+        Some(secrecy::SecretString::from(format!(
+            "whsec_{}",
+            random_hex(24)
+        )))
+    } else if let Some(secret) = body.webhook_secret {
         if !(16..=256).contains(&secret.len()) {
             return Err(err(
                 StatusCode::BAD_REQUEST,
                 "webhookSecret must be 16..=256 characters",
             ));
         }
-        (Some(secret.to_string()), None)
+        Some(secrecy::SecretString::from(secret))
     } else {
-        (None, None)
+        None
     };
     // Random provider name: never overwrite another project's secret file
     // before the tenant-scoped update proves ownership.
@@ -2010,10 +2037,7 @@ async fn update_project_webhook(
         Some(secret) => Some(
             state
                 .secrets
-                .put(
-                    &format!("webhook-{}", Uuid::new_v4()),
-                    &secrecy::SecretString::from(secret.clone()),
-                )
+                .put(&format!("webhook-{}", Uuid::new_v4()), secret)
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?,
         ),
         None => None,
@@ -2021,25 +2045,44 @@ async fn update_project_webhook(
     let secret_arg = stored_ref
         .as_ref()
         .map(|(reference, fingerprint)| (reference.as_str(), fingerprint.as_str()));
-    let project = match state
+    let (project, previous_secret_ref) = match state
         .db
         .update_project_webhook(claims.tenant_id, project_id, webhook_url, secret_arg)
         .await
     {
-        Ok(Some(project)) => project,
+        Ok(Some(updated)) => updated,
         Ok(None) => {
             if let Some((reference, _)) = &stored_ref {
-                let _ = state.secrets.delete(reference);
+                delete_secret_ref(&state, reference.as_str());
             }
             return Err(err(StatusCode::NOT_FOUND, "project not found"));
         }
         Err(e) => {
             if let Some((reference, _)) = &stored_ref {
-                let _ = state.secrets.delete(reference);
+                delete_secret_ref(&state, reference.as_str());
             }
             return Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
         }
     };
+    if stored_ref.is_some() {
+        if let Some(previous_ref) = previous_secret_ref.as_deref() {
+            match SecretRef::parse(previous_ref) {
+                Ok(reference) => {
+                    if let Err(error) = state.secrets.delete(&reference) {
+                        tracing::warn!(
+                            reference = %reference.as_str(),
+                            error = %error,
+                            "unable to remove secret file"
+                        );
+                    }
+                }
+                Err(error) => tracing::warn!(
+                    error = %error,
+                    "unable to parse replaced webhook secret reference"
+                ),
+            }
+        }
+    }
     state
         .db
         .write_audit(
@@ -2054,8 +2097,10 @@ async fn update_project_webhook(
         )
         .await;
     let mut resp = json!({ "project": project });
-    if let Some(secret) = returned_secret {
-        resp["webhookSecret"] = json!(secret);
+    if return_secret {
+        if let Some(secret) = new_secret.as_ref() {
+            resp["webhookSecret"] = json!(secrecy::ExposeSecret::expose_secret(secret));
+        }
     }
     Ok(Json(resp))
 }
