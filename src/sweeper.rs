@@ -180,18 +180,22 @@ pub fn validate_sweep_tx_match(
     receipt_obj: &serde_json::Value,
 ) -> Result<String, SweepVerificationError> {
     if got_chain_id != expected_chain_id {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "RPC chainId mismatch: expected {expected_chain_id}, got {got_chain_id}"
-        ));
+        )));
     }
     let clean_tx = expected_tx_hash.trim().to_lowercase();
     parse_bytes32(&clean_tx).map_err(|e| e.to_string())?;
 
     if tx_obj.is_null() {
-        return Err("on-chain transaction not found".to_string());
+        return Err(SweepVerificationError::Other(
+            "on-chain transaction not found".to_string(),
+        ));
     }
     if receipt_obj.is_null() {
-        return Err("on-chain receipt missing or unconfirmed".to_string());
+        return Err(SweepVerificationError::Other(
+            "on-chain receipt missing or unconfirmed".to_string(),
+        ));
     }
 
     // The RPC answers must be about the exact stored tx, not some other
@@ -205,12 +209,16 @@ pub fn validate_sweep_tx_match(
     if !tx_hash_field.eq_ignore_ascii_case(&clean_tx)
         || !rc_hash_field.eq_ignore_ascii_case(&clean_tx)
     {
-        return Err("tx/receipt hash does not match batch's submitted txHash".to_string());
+        return Err(SweepVerificationError::Other(
+            "tx/receipt hash does not match batch's submitted txHash".to_string(),
+        ));
     }
     // sweepMany is non-payable; a value-bearing tx is not our submission.
     if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str()) {
         if crate::watcher::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
-            return Err("sweep tx carries native value; refusing to confirm".to_string());
+            return Err(SweepVerificationError::Other(
+                "sweep tx carries native value; refusing to confirm".to_string(),
+            ));
         }
     }
 
@@ -226,9 +234,9 @@ pub fn validate_sweep_tx_match(
         .to_lowercase();
     let exp_fac = expected_factory.trim().to_lowercase();
     if tx_to != exp_fac || rc_to != exp_fac {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "tx target factory mismatch: expected {exp_fac}, got tx.to={tx_to} receipt.to={rc_to}"
-        ));
+        )));
     }
 
     let tx_input = tx_obj
@@ -238,7 +246,9 @@ pub fn validate_sweep_tx_match(
         .to_lowercase();
     let exp_data = expected_calldata.trim().to_lowercase();
     if exp_data.is_empty() || tx_input != exp_data {
-        return Err("tx calldata does not match batch sweepMany() calldata".to_string());
+        return Err(SweepVerificationError::Other(
+            "tx calldata does not match batch sweepMany() calldata".to_string(),
+        ));
     }
 
     let blk_hex = receipt_obj
@@ -252,10 +262,10 @@ pub fn validate_sweep_tx_match(
         0
     };
     if confs < required_confirmations.max(1) {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "insufficient confirmations: got {confs}, required {}",
             required_confirmations.max(1)
-        ));
+        )));
     }
 
     let status_hex = receipt_obj.get("status").and_then(|v| v.as_str());
@@ -283,7 +293,9 @@ pub fn validate_sweep_tx_match(
         addr_ok && topic_ok
     });
     let Some(batch_event) = batch_event else {
-        return Err("receipt missing BatchSweepCompleted event from pinned factory".to_string());
+        return Err(SweepVerificationError::Other(
+            "receipt missing BatchSweepCompleted event from pinned factory".to_string(),
+        ));
     };
     // SweepFactory emits BatchSweepCompleted(totalItems, sweptCount,
     // emptyCount, skippedCount, failedCount) even when every item was
@@ -294,7 +306,9 @@ pub fn validate_sweep_tx_match(
     let calldata_bytes = hex::decode(exp_data.strip_prefix("0x").unwrap_or(&exp_data))
         .map_err(|e| format!("stored calldata is not hex: {e}"))?;
     if calldata_bytes.len() < 68 || (calldata_bytes.len() - 68) % 320 != 0 {
-        return Err("stored calldata is not a well-formed sweepMany() batch".to_string());
+        return Err(SweepVerificationError::Other(
+            "stored calldata is not a well-formed sweepMany() batch".to_string(),
+        ));
     }
     let item_count = u64::from_be_bytes(
         calldata_bytes[60..68]
@@ -302,7 +316,9 @@ pub fn validate_sweep_tx_match(
             .map_err(|_| "stored calldata missing item count".to_string())?,
     );
     if item_count == 0 || item_count as usize != (calldata_bytes.len() - 68) / 320 {
-        return Err("stored calldata item count does not match its length".to_string());
+        return Err(SweepVerificationError::Other(
+            "stored calldata item count does not match its length".to_string(),
+        ));
     }
     let data_hex = batch_event
         .get("data")
@@ -313,7 +329,9 @@ pub fn validate_sweep_tx_match(
     let data =
         hex::decode(data_hex).map_err(|e| format!("BatchSweepCompleted data not hex: {e}"))?;
     if data.len() != 160 {
-        return Err("BatchSweepCompleted data must be 5 uint256 counts".to_string());
+        return Err(SweepVerificationError::Other(
+            "BatchSweepCompleted data must be 5 uint256 counts".to_string(),
+        ));
     }
     let count = |i: usize| -> u64 {
         // Counts are small; any non-zero high byte means a bogus log.
@@ -328,9 +346,9 @@ pub fn validate_sweep_tx_match(
     };
     let (total, swept, empty, skipped, failed) = (count(0), count(1), count(2), count(3), count(4));
     if total != item_count || swept != total || empty != 0 || skipped != 0 || failed != 0 {
-        return Err(format!(
+        return Err(SweepVerificationError::Other(format!(
             "BatchSweepCompleted counts total={total} swept={swept} empty={empty} skipped={skipped} failed={failed} do not prove all {item_count} items swept"
-        ));
+        )));
     }
 
     Ok(clean_tx)
