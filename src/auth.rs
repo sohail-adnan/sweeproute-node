@@ -252,7 +252,10 @@ mod tests {
         for i in 0..10_000 {
             assert!(rl2.allow(&format!("k{i}"), 1000));
         }
-        assert!(!rl2.allow("k10000", 1000), "new key at cap must fail closed");
+        assert!(
+            !rl2.allow("k10000", 1000),
+            "new key at cap must fail closed"
+        );
         assert!(rl2.allow("k0", 1000), "existing key still counts at cap");
         assert!(rl2.allow("fresh", 1000 + 3600));
         assert!(
