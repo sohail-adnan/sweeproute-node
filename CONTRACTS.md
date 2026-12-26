@@ -203,3 +203,18 @@ confirmation is a defect, not the design.
   - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
   - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
   - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`
+
+
+### C14. Refresh-token rotation with replay revocation (issue #30)
+- **Ensures:** `C14.E1`: login/setup issue a short-lived access token plus an
+  opaque, single-use refresh token; only the refresh token's SHA-256 hash is
+  stored, the refresh token itself is delivered only in the HttpOnly cookie (never in a JSON body), and normal rotation returns a new access+refresh pair in the same
+  session family → `probe_refresh_rotation_replay_revokes_family`
+- **Ensures:** `C14.E2`: presenting an already-rotated refresh token is replay:
+  the whole session family is revoked (current refresh token and every access
+  token issued for that family stop working) and an
+  `auth.refresh_replay_revoked` audit row is written
+  → `probe_refresh_rotation_replay_revokes_family`, `test_refresh_replay_family_claim_required`
+- **Failure/Rollback:** `C14.F1`: an unknown refresh token returns `401` and
+  revokes nothing; logout revokes the caller's session family
+  → `probe_refresh_rotation_replay_revokes_family`

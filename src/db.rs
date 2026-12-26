@@ -199,6 +199,25 @@ pub struct WebhookDeliveryRecord {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+pub struct RefreshSession {
+    pub family_id: Uuid,
+    pub tenant_id: Uuid,
+    pub user_id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub totp_enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum RefreshRotate {
+    Rotated(RefreshSession),
+    /// Unknown, expired, or already-revoked token. Nothing was revoked.
+    Invalid,
+    /// Already-rotated token presented again; the family is now revoked.
+    Replay,
+}
+
 impl NodeDb {
     pub async fn connect(database_url: &str, max_conns: u32) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
@@ -433,6 +452,146 @@ impl NodeDb {
             mode: r.get("mode"),
             operator_collector: r.get("operator_collector"),
         }))
+    }
+
+
+    // ---- Refresh-token rotation / replay revocation (issue #30) ----
+
+    /// Creates a session family holding one refresh token (hash only).
+    pub async fn create_refresh_family(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        token_hash: &str,
+        ttl_days: i64,
+    ) -> Result<Uuid, sqlx::Error> {
+        let family_id = Uuid::new_v4();
+        let expires_at = Utc::now() + Duration::days(ttl_days);
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO refresh_token_families (id, tenant_id, user_id, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(family_id).bind(tenant_id).bind(user_id).bind(expires_at)
+        .execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(Uuid::new_v4()).bind(family_id).bind(token_hash).bind(expires_at)
+        .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(family_id)
+    }
+
+    /// Atomically rotates a refresh token. The row lock serialises concurrent
+    /// presentations of the same token: exactly one rotates; a later
+    /// presentation of an already-rotated token is replay and revokes the
+    /// whole family (plus an audit row) in the same transaction.
+    pub async fn rotate_refresh_token(
+        &self,
+        presented_hash: &str,
+        new_token_hash: &str,
+    ) -> Result<RefreshRotate, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT rt.id AS token_id, rt.family_id, rt.used_at, rt.expires_at AS token_expires_at,
+                    f.tenant_id, f.user_id, f.expires_at AS family_expires_at, f.revoked_at,
+                    u.email, u.role, u.totp_enabled
+             FROM refresh_tokens rt
+             JOIN refresh_token_families f ON f.id = rt.family_id
+             JOIN users u ON u.id = f.user_id
+             WHERE rt.token_hash = $1
+             FOR UPDATE OF rt, f",
+        )
+        .bind(presented_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        };
+        let family_id: Uuid = row.get("family_id");
+        let tenant_id: Uuid = row.get("tenant_id");
+        let user_id: Uuid = row.get("user_id");
+        if row.get::<Option<DateTime<Utc>>, _>("revoked_at").is_some() {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        }
+        if row.get::<Option<DateTime<Utc>>, _>("used_at").is_some() {
+            // Replay of a rotated token: revoke the entire family.
+            sqlx::query(
+                "UPDATE refresh_token_families
+                 SET revoked_at = now(), revoke_reason = 'refresh_replay'
+                 WHERE id = $1 AND revoked_at IS NULL",
+            )
+            .bind(family_id).execute(&mut *tx).await?;
+            sqlx::query(
+                "INSERT INTO audit_logs (tenant_id, user_id, action, details)
+                 VALUES ($1,$2,'auth.refresh_replay_revoked',$3)",
+            )
+            .bind(tenant_id).bind(user_id)
+            .bind(serde_json::json!({ "familyId": family_id }))
+            .execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(RefreshRotate::Replay);
+        }
+        let now = Utc::now();
+        let family_expires_at: DateTime<Utc> = row.get("family_expires_at");
+        if row.get::<DateTime<Utc>, _>("token_expires_at") <= now || family_expires_at <= now {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        }
+        sqlx::query("UPDATE refresh_tokens SET used_at = now() WHERE id = $1")
+            .bind(row.get::<Uuid, _>("token_id")).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(Uuid::new_v4()).bind(family_id).bind(new_token_hash).bind(family_expires_at)
+        .execute(&mut *tx).await?;
+        let session = RefreshSession {
+            family_id,
+            tenant_id,
+            user_id,
+            email: row.get("email"),
+            role: row.get("role"),
+            totp_enabled: row.get("totp_enabled"),
+        };
+        tx.commit().await?;
+        Ok(RefreshRotate::Rotated(session))
+    }
+
+    /// True only while the family exists, belongs to the user, is unrevoked
+    /// and unexpired. Checked on every authenticated request so family
+    /// revocation also kills already-issued access tokens.
+    pub async fn session_family_active(&self, family_id: Uuid, user_id: Uuid) -> bool {
+        sqlx::query(
+            "SELECT EXISTS(SELECT 1 FROM refresh_token_families
+                           WHERE id = $1 AND user_id = $2
+                             AND revoked_at IS NULL AND expires_at > now()) AS present",
+        )
+        .bind(family_id).bind(user_id)
+        .fetch_one(&self.pool).await
+        .map(|r| r.get::<bool, _>("present"))
+        .unwrap_or(false)
+    }
+
+    pub async fn revoke_refresh_family(&self, family_id: Uuid, reason: &str) {
+        let _ = sqlx::query(
+            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+             WHERE id = $1 AND revoked_at IS NULL",
+        )
+        .bind(family_id).bind(reason).execute(&self.pool).await;
+    }
+
+    pub async fn revoke_refresh_family_by_token(&self, token_hash: &str, reason: &str) {
+        let _ = sqlx::query(
+            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+             WHERE revoked_at IS NULL
+               AND id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
+        )
+        .bind(token_hash).bind(reason).execute(&self.pool).await;
     }
 
     pub async fn write_audit(&self, tenant_id: Uuid, user_id: Option<Uuid>, action: &str, details: serde_json::Value) {

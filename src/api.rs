@@ -36,7 +36,7 @@ use crate::{
         RateLimiter, SessionClaims,
     },
     cloud::CloudFailoverClient,
-    db::NodeDb,
+    db::{NodeDb, RefreshRotate},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
@@ -77,6 +77,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/setup", post(setup_root))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
+        .route("/api/auth/refresh", post(refresh_session))
         .route("/api/auth/totp/setup", post(totp_setup))
         .route("/api/auth/totp/verify", post(totp_verify))
         .route("/api/auth/totp/disable", post(totp_disable))
@@ -134,14 +135,90 @@ fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Jso
     Ok(())
 }
 
-fn session_cookie_header(token: &str) -> HeaderValue {
+/// Access tokens are short-lived; the rotating refresh token (issue #30)
+/// carries the long session and can revoke the whole family on replay.
+const ACCESS_TOKEN_TTL_SECS: u64 = 900;
+const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
+
+fn cookie_header(name: &str, value: &str, path: &str, max_age: u64) -> HeaderValue {
     let secure = std::env::var("COOKIE_SECURE").map(|v| v == "true").unwrap_or(false);
-    let val = if secure {
-        format!("sr_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400; Secure")
-    } else {
-        format!("sr_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400")
-    };
-    HeaderValue::from_str(&val).unwrap_or_else(|_| HeaderValue::from_static("sr_session=; HttpOnly; Path=/; Max-Age=0"))
+    let mut val = format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
+    if secure {
+        val.push_str("; Secure");
+    }
+    HeaderValue::from_str(&val)
+        .unwrap_or_else(|_| HeaderValue::from_static("sr_session=; HttpOnly; Path=/; Max-Age=0"))
+}
+
+fn session_cookie_header(token: &str) -> HeaderValue {
+    cookie_header("sr_session", token, "/", ACCESS_TOKEN_TTL_SECS)
+}
+
+fn refresh_cookie_header(token: &str) -> HeaderValue {
+    cookie_header("sr_refresh", token, "/api/auth", (REFRESH_TOKEN_TTL_DAYS as u64) * 86_400)
+}
+
+fn clear_auth_cookies(resp: &mut Response) {
+    resp.headers_mut().append(header::SET_COOKIE, cookie_header("sr_session", "", "/", 0));
+    resp.headers_mut().append(header::SET_COOKIE, cookie_header("sr_refresh", "", "/api/auth", 0));
+}
+
+fn new_refresh_token() -> String {
+    format!("sr_refresh_{}", random_hex(32))
+}
+
+fn issue_access_token(
+    state: &NodeState,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    email: &str,
+    role: &str,
+    family_id: Uuid,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + ACCESS_TOKEN_TTL_SECS;
+    issue_session_token(
+        &state.session_secret,
+        &SessionClaims {
+            user_id,
+            tenant_id,
+            email: email.to_string(),
+            role: role.to_string(),
+            exp,
+            family_id: Some(family_id),
+        },
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+/// Starts a new session family and returns (access token, refresh token).
+async fn issue_auth_pair(
+    state: &NodeState,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    email: &str,
+    role: &str,
+) -> Result<(String, String), (StatusCode, Json<Value>)> {
+    let refresh = new_refresh_token();
+    let family_id = state
+        .db
+        .create_refresh_family(tenant_id, user_id, &sha256_hex(&refresh), REFRESH_TOKEN_TTL_DAYS)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let access = issue_access_token(state, user_id, tenant_id, email, role, family_id)?;
+    Ok((access, refresh))
+}
+
+fn auth_response(status: StatusCode, mut body: Value, access: &str, refresh: &str) -> Response {
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("token".to_string(), json!(access));
+        // Refresh token is cookie-only (HttpOnly): putting the long-lived
+        // token in JSON defeats httpOnly against XSS/log capture.
+        obj.insert("expiresIn".to_string(), json!(ACCESS_TOKEN_TTL_SECS));
+    }
+    let mut resp = (status, Json(body)).into_response();
+    resp.headers_mut().append(header::SET_COOKIE, session_cookie_header(access));
+    resp.headers_mut().append(header::SET_COOKIE, refresh_cookie_header(refresh));
+    resp
 }
 
 fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -156,24 +233,100 @@ fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     None
 }
 
-async fn logout() -> Response {
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct RefreshReq {
+    #[serde(default)]
+    refresh_token: Option<String>,
+}
+
+fn presented_refresh_token(headers: &HeaderMap, body: &Option<Json<RefreshReq>>) -> Option<String> {
+    body.as_ref()
+        .and_then(|Json(b)| b.refresh_token.as_deref())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .or_else(|| extract_cookie(headers, "sr_refresh").map(str::to_string))
+}
+
+/// Rotates the refresh token (issue #30). Replaying an already-rotated token
+/// revokes the whole session family in the DB layer; the response stays a
+/// generic 401 so an attacker learns nothing beyond "invalid".
+async fn refresh_session(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    body: Option<Json<RefreshReq>>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let presented = presented_refresh_token(&headers, &body)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
+    check_rate_limit(&state, &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]))?;
+    let next_refresh = new_refresh_token();
+    let outcome = state
+        .db
+        .rotate_refresh_token(&sha256_hex(&presented), &sha256_hex(&next_refresh))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match outcome {
+        RefreshRotate::Rotated(session) => {
+            let access = issue_access_token(
+                &state,
+                session.user_id,
+                session.tenant_id,
+                &session.email,
+                &session.role,
+                session.family_id,
+            )?;
+            Ok(auth_response(
+                StatusCode::OK,
+                json!({ "user": { "id": session.user_id, "email": session.email, "role": session.role, "totpEnabled": session.totp_enabled } }),
+                &access,
+                &next_refresh,
+            ))
+        }
+        RefreshRotate::Invalid | RefreshRotate::Replay => {
+            Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"))
+        }
+    }
+}
+
+async fn logout(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    body: Option<Json<RefreshReq>>,
+) -> Response {
+    // Revoke the whole family so neither token works after logout.
+    if let Some(refresh) = presented_refresh_token(&headers, &body) {
+        state.db.revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout").await;
+    } else if let Some(raw) = extract_cookie(&headers, "sr_session") {
+        if let Some(claims) = verify_session_token(&state.session_secret, raw) {
+            if let Some(family_id) = claims.family_id {
+                state.db.revoke_refresh_family(family_id, "logout").await;
+            }
+        }
+    }
     let mut resp = Json(json!({ "ok": true })).into_response();
-    resp.headers_mut().insert(
-        header::SET_COOKIE,
-        HeaderValue::from_static("sr_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"),
-    );
+    clear_auth_cookies(&mut resp);
     resp
 }
 
-fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
+async fn require_auth(state: &NodeState, headers: &HeaderMap) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
     let raw = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .or_else(|| extract_cookie(headers, "sr_session"))
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing session cookie or bearer token"))?;
-    verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))
+    let claims = verify_session_token(&state.session_secret, raw)
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    // Family must still be live: replay/logout revocation kills access
+    // tokens too, and pre-#30 tokens without a family are not accepted.
+    let family_id = claims
+        .family_id
+        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+    if !state.db.session_family_active(family_id, claims.user_id).await {
+        return Err(err(StatusCode::UNAUTHORIZED, "session revoked"));
+    }
+    Ok(claims)
 }
 
 
@@ -286,15 +439,8 @@ async fn setup_root(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     state.db.write_audit(tenant.id, Some(user.id), "root.initialized", json!({ "mode": body.mode })).await;
-    let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
-    let token = issue_session_token(
-        &state.session_secret,
-        &SessionClaims { user_id: user.id, tenant_id: tenant.id, email: user.email, role: user.role, exp },
-    )
-    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let mut resp = (StatusCode::CREATED, Json(json!({ "token": token, "tenant": tenant }))).into_response();
-    resp.headers_mut().insert(header::SET_COOKIE, session_cookie_header(&token));
-    Ok(resp)
+    let (token, refresh) = issue_auth_pair(&state, user.id, tenant.id, &user.email, &user.role).await?;
+    Ok(auth_response(StatusCode::CREATED, json!({ "tenant": tenant }), &token, &refresh))
 }
 
 #[derive(Deserialize)]
@@ -332,24 +478,14 @@ async fn login(
         }
     }
 
-    let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 86_400;
-    let token = issue_session_token(
-        &state.session_secret,
-        &SessionClaims {
-            user_id: user.id,
-            tenant_id: user.tenant_id,
-            email: user.email.clone(),
-            role: user.role.clone(),
-            exp,
-        },
-    )
-    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let mut resp = Json(json!({
-        "token": token,
-        "user": { "id": user.id, "email": user.email, "role": user.role, "totpEnabled": user.totp_enabled }
-    })).into_response();
-    resp.headers_mut().insert(header::SET_COOKIE, session_cookie_header(&token));
-    Ok(resp)
+    let (token, refresh) =
+        issue_auth_pair(&state, user.id, user.tenant_id, &user.email, &user.role).await?;
+    Ok(auth_response(
+        StatusCode::OK,
+        json!({ "user": { "id": user.id, "email": user.email, "role": user.role, "totpEnabled": user.totp_enabled } }),
+        &token,
+        &refresh,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -365,7 +501,7 @@ async fn totp_setup(
     headers: HeaderMap,
     Json(body): Json<TotpSetupReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
@@ -412,7 +548,7 @@ async fn totp_verify(
     headers: HeaderMap,
     Json(body): Json<TotpVerifyReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
@@ -444,7 +580,7 @@ async fn totp_disable(
     headers: HeaderMap,
     Json(body): Json<TotpDisableReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     check_rate_limit(&state, &format!("auth:totp:{}", claims.user_id))?;
     let user = state
         .db
@@ -482,7 +618,7 @@ async fn invite_user(
     headers: HeaderMap,
     Json(body): Json<InviteUserReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !matches!(claims.role.as_str(), "root" | "operator_admin") {
         return Err(err(StatusCode::FORBIDDEN, "only root/operator_admin can invite users"));
     }
@@ -506,7 +642,7 @@ async fn overview(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let tenant = state.db.get_tenant(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let projects = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let payments = state.db.list_payments(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -538,7 +674,7 @@ async fn create_project(
     headers: HeaderMap,
     Json(body): Json<CreateProjectReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -604,7 +740,7 @@ async fn list_projects(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let list = state.db.list_projects(claims.tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "projects": list })))
 }
@@ -614,7 +750,7 @@ async fn list_sweep_settings(
     headers: HeaderMap,
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if state.db.get_project(claims.tenant_id, project_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.is_none() {
         return Err(err(StatusCode::NOT_FOUND, "project not found"));
     }
@@ -648,7 +784,7 @@ async fn upsert_sweep_setting(
     Path(project_id): Path<Uuid>,
     Json(body): Json<UpsertSweepSettingReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -767,7 +903,7 @@ async fn create_payment(
     headers: HeaderMap,
     Json(body): Json<CreatePaymentReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_create_invoices(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "viewer role cannot create invoices"));
     }
@@ -817,7 +953,7 @@ async fn list_payments(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let list = state.db.list_payments(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "payments": list })))
 }
@@ -839,7 +975,7 @@ async fn watcher_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let _claims = require_auth(&state, &headers)?;
+    let _claims = require_auth(&state, &headers).await?;
     let mut chains = Vec::new();
     for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
         let (last_block, last_error) = state.db.get_chain_sync_row(chain_id as i64).await.unwrap_or((0, None));
@@ -859,7 +995,7 @@ async fn list_sweeps(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let batches = state.db.list_sweep_batches(claims.tenant_id, 50).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "batches": batches })))
 }
@@ -875,7 +1011,7 @@ async fn trigger_sweep(
     headers: HeaderMap,
     Json(body): Json<TriggerSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -900,7 +1036,7 @@ async fn mark_sweep_submitted(
     Path(batch_id): Path<Uuid>,
     Json(body): Json<SubmitSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -923,7 +1059,7 @@ async fn mark_sweep_confirmed(
     Path(batch_id): Path<Uuid>,
     Json(body): Json<ConfirmSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -1017,7 +1153,7 @@ async fn requeue_sweep(
     Path(batch_id): Path<Uuid>,
     Json(body): Json<RequeueSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -1036,7 +1172,7 @@ async fn list_webhook_deliveries(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     let list = state.db.list_webhook_deliveries(claims.tenant_id, 100).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "deliveries": list })))
 }
@@ -1046,7 +1182,7 @@ async fn retry_webhook_delivery(
     headers: HeaderMap,
     Path(webhook_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
@@ -1092,7 +1228,7 @@ async fn update_project_webhook(
     Path(project_id): Path<Uuid>,
     Json(body): Json<UpdateProjectWebhookReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers)?;
+    let claims = require_auth(&state, &headers).await?;
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }

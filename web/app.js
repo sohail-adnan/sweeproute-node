@@ -39,10 +39,18 @@ function show(id) {
   document.getElementById("logout-btn").classList.toggle("hidden", id !== "view-dashboard");
 }
 
-async function api(path, opts = {}) {
+async function api(path, opts = {}, retried = false) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   const resp = await fetch(API + path, { credentials: "same-origin", ...opts, headers });
   const data = await resp.json().catch(() => ({}));
+  if (resp.status === 401 && !retried && !path.startsWith("/api/auth/")) {
+    // Access token expired: rotate the HttpOnly refresh cookie once, retry.
+    const refreshed = await fetch(API + "/api/auth/refresh", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}",
+    }).catch(() => null);
+    if (refreshed && refreshed.ok) return api(path, opts, true);
+  }
   if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
   return data;
 }

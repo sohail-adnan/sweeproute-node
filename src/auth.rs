@@ -24,6 +24,11 @@ pub struct SessionClaims {
     pub email: String,
     pub role: String,
     pub exp: u64,
+    /// Refresh-token family this access token belongs to. Revoking the family
+    /// (replay/logout) invalidates every access token carrying it. Tokens
+    /// minted before issue #30 have no family and are rejected.
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
 }
 
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -169,12 +174,31 @@ mod tests {
             tenant_id: Uuid::new_v4(),
             email: "admin@example.com".to_string(),
             role: "root".to_string(),
+            family_id: Some(Uuid::new_v4()),
             exp: SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600,
         };
         let token = issue_session_token(secret, &claims).unwrap();
         let parsed = verify_session_token(secret, &token).unwrap();
         assert_eq!(parsed.email, "admin@example.com");
         assert!(verify_session_token(b"wrong-secret", &token).is_none());
+        assert_eq!(parsed.family_id, claims.family_id);
+    }
+
+    #[test]
+    fn test_refresh_replay_family_claim_required() {
+        // A pre-#30 token (no family_id claim) must not be usable as a session:
+        // require_auth rejects family_id=None, so replay revocation cannot be
+        // bypassed with an old stateless token.
+        let secret = b"0123456789abcdef0123456789abcdef";
+        let exp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 3600;
+        let payload = serde_json::json!({
+            "user_id": Uuid::new_v4(), "tenant_id": Uuid::new_v4(),
+            "email": "a@example.com", "role": "root", "exp": exp
+        });
+        let b64 = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap());
+        let legacy = format!("{b64}.{}", sign_hmac_sha256_hex(secret, b64.as_bytes()));
+        let parsed = verify_session_token(secret, &legacy).expect("signature valid");
+        assert!(parsed.family_id.is_none(), "legacy token must carry no family");
     }
 
     #[test]
@@ -203,6 +227,13 @@ mod tests {
         assert!(!rl.allow("login:1.2.3.4", 1003));
         assert!(rl.allow("login:5.6.7.8", 1003));
         assert!(rl.allow("login:1.2.3.4", 1060));
+        // Stale buckets are evicted instead of growing forever.
+        let mut rl2 = RateLimiter::new(60, 60);
+        for i in 0..10_001 {
+            assert!(rl2.allow(&format!("k{i}"), 1000));
+        }
+        assert!(rl2.allow("fresh", 1000 + 3600));
+        assert!(rl2.buckets.len() < 10_001, "stale buckets retained: {}", rl2.buckets.len());
     }
 
     #[test]
@@ -242,6 +273,11 @@ impl RateLimiter {
 
     pub fn allow(&mut self, key: &str, now_secs: u64) -> bool {
         let win = now_secs / self.window_secs;
+        // Keys are attacker-influenced (emails, token hashes): evict stale
+        // windows so the bucket map cannot grow without bound.
+        if self.buckets.len() > 10_000 {
+            self.buckets.retain(|_, (w, _)| *w >= win.saturating_sub(1));
+        }
         let entry = self.buckets.entry(key.to_string()).or_insert((win, 0));
         if entry.0 != win {
             *entry = (win, 0);
