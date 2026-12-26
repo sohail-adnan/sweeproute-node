@@ -446,3 +446,22 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
         "DB error must leave the complete payment untouched"
     );
 }
+
+#[test]
+fn c11_large_backlog_resume_is_chunk_bounded() {
+    // 10,000 watched addresses: the first fetched/applied unit is one
+    // 100-address chunk, and rotation loses none of them.
+    let all: Vec<usize> = (0..10_000).collect();
+    let (rotated, cursor) = rotate_watched_addresses(&all, 0, LOG_ADDR_CHUNK_SIZE);
+    assert_eq!(rotated.len(), 10_000);
+    let chunks: Vec<&[usize]> = rotated.chunks(LOG_ADDR_CHUNK_SIZE).collect();
+    assert_eq!(chunks.len(), 100);
+    assert_eq!(chunks[0].len(), 100);
+    assert_eq!(cursor, 100);
+    // A stale cursor resumes in bounded spans: the first span covers at
+    // most max_block_span blocks past the overlap, never the whole gap.
+    let (from, to) = compute_sync_window(1_000, 500_000, 20, 2000, 1000, None).unwrap();
+    assert_eq!(from, 980);
+    assert!(to - from <= 1000, "first resume span must be bounded");
+    assert_eq!(MAX_CATCHUP_SPANS, 20);
+}

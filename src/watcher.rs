@@ -446,13 +446,17 @@ async fn sync_chain_once_on_endpoint(
         };
 
         let mut span_errors: Vec<LogChunkError> = Vec::new();
-        if !addr_refs.is_empty() {
+        // C11.E6: stream chunk by chunk. Each 100-address chunk is
+        // fetched, applied and absence-reconciled before the next chunk
+        // is fetched, so a paid invoice in an early chunk is never
+        // trapped behind a full large-backlog scan.
+        for addr_chunk in addr_refs.chunks(LOG_ADDR_CHUNK_SIZE) {
             let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
                 http,
                 rpc_url,
                 from_block,
                 to_block,
-                &addr_refs,
+                addr_chunk,
                 LOG_ADDR_CHUNK_SIZE,
             )
             .await;
