@@ -155,15 +155,32 @@ pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
     true
 }
 
+/// Canonical webhook hostname: lower-case, no trailing root dot. The URL
+/// host, the DNS lookup, the pinned-client override and the cache key must
+/// all use this one form; otherwise a cached client built for
+/// `example.com` is reused for `example.com.` (same cache key) while its
+/// DNS override is registered under the other spelling, so reqwest misses
+/// the override and re-resolves DNS unpinned (rebinding window).
+pub fn normalize_webhook_host(host: &str) -> String {
+    host.trim_end_matches('.').to_lowercase()
+}
+
 /// Builds a redirect-disabled HTTP client pinned exclusively to `pinned_addrs` for `host`,
 /// eliminating validate-then-re-resolve DNS-rebinding TOCTOU while preserving TLS SNI verification.
 pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
+        // An env-configured proxy would resolve/connect itself and defeat
+        // the IP pin entirely; webhook dispatch must connect directly.
+        .no_proxy()
         .redirect(Policy::none());
     // Literal IP URLs bypass DNS already; only pin hostname resolutions.
-    if host.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
-        builder = builder.resolve_to_addrs(host, pinned_addrs);
+    // Register both spellings so a cached client pins either URL form.
+    let normalized = normalize_webhook_host(host);
+    if normalized.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+        builder = builder
+            .resolve_to_addrs(&normalized, pinned_addrs)
+            .resolve_to_addrs(&format!("{normalized}."), pinned_addrs);
     }
     builder
         .build()
@@ -174,13 +191,13 @@ pub fn build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<re
 pub fn get_or_build_pinned_client(host: &str, pinned_addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
     let mut sorted = pinned_addrs.to_vec();
     sorted.sort();
-    let key = (host.trim_end_matches('.').to_lowercase(), sorted.clone());
+    let key = (normalize_webhook_host(host), sorted.clone());
     if let Ok(cache) = pinned_client_cache().lock() {
         if let Some(existing) = cache.get(&key) {
             return Ok(existing.clone());
         }
     }
-    let client = build_pinned_client(host, &sorted)?;
+    let client = build_pinned_client(&key.0, &sorted)?;
     if let Ok(mut cache) = pinned_client_cache().lock() {
         if cache.len() >= MAX_PINNED_CLIENTS {
             cache.clear();
@@ -398,8 +415,14 @@ pub fn validate_resolved_ips(ips: &[IpAddr]) -> bool {
 /// Resolves DNS once, validates EVERY returned IP, and returns `(url, pinned_addrs)`
 /// so dispatch connects only to the validated IP(s) without re-resolving DNS.
 pub async fn resolve_and_pin_webhook_url(raw: &str) -> Result<(reqwest::Url, Vec<SocketAddr>), String> {
-    let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("invalid webhook URL: {e}"))?;
-    let host = url.host_str().ok_or("webhook URL missing host")?.trim_end_matches('.');
+    let mut url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("invalid webhook URL: {e}"))?;
+    let host_owned = normalize_webhook_host(url.host_str().ok_or("webhook URL missing host")?);
+    let host = host_owned.as_str();
+    // Dispatch must use the canonical host so it matches the pin override.
+    if host.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+        url.set_host(Some(host))
+            .map_err(|_| "invalid webhook host".to_string())?;
+    }
     let port = url.port_or_known_default().unwrap_or(443);
     if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
         if !is_safe_ip(ip) {
@@ -526,6 +549,7 @@ mod tests {
             let hit_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let hit_clone = hit_flag.clone();
             tokio::spawn(async move {
+              for _ in 0..2 {
                 if let Ok((mut sock, _)) = target.accept().await {
                     let mut buf = [0u8; 2048];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
@@ -537,6 +561,7 @@ mod tests {
                     let _ = sock.write_all(resp.as_bytes()).await;
                     hit_clone.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
+              }
             });
 
             let sink_hit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -550,7 +575,7 @@ mod tests {
             let before_cache = pinned_client_cache_len();
             let client = get_or_build_pinned_client("rebind.invalid", &[target_addr]).unwrap();
             let after_first = pinned_client_cache_len();
-            let _cached = get_or_build_pinned_client("rebind.invalid.", &[target_addr]).unwrap();
+            let cached = get_or_build_pinned_client("rebind.invalid.", &[target_addr]).unwrap();
             assert_eq!(pinned_client_cache_len(), after_first, "trailing-dot alias must hit same cache entry");
             assert!(after_first >= before_cache);
 
@@ -562,6 +587,18 @@ mod tests {
                 .unwrap();
             assert_eq!(resp.status().as_u16(), 302);
             assert!(hit_flag.load(std::sync::atomic::Ordering::SeqCst));
+            // Regression: the cached client must also pin the trailing-dot
+            // URL form. Before the fix the cache key stripped the dot but
+            // the DNS override did not, so this request re-resolved DNS
+            // (rebind.invalid has no DNS) instead of hitting the pin.
+            assert_eq!(normalize_webhook_host("Rebind.INVALID."), "rebind.invalid");
+            let resp_dot = cached
+                .post(format!("http://rebind.invalid.:{}/hook", target_addr.port()))
+                .body("{}")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp_dot.status().as_u16(), 302);
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             assert!(!sink_hit.load(std::sync::atomic::Ordering::SeqCst), "302 redirect MUST NOT be followed");
         });
