@@ -51,6 +51,8 @@ use crate::{
 mod terms;
 use terms::effective_operator_collector;
 
+mod checkout;
+
 #[derive(Embed)]
 #[folder = "web/"]
 struct WebAssets;
@@ -105,7 +107,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             "/api/projects/{id}/sweep-settings",
             get(list_sweep_settings).put(upsert_sweep_setting),
         )
-        .route("/api/payments", get(list_payments).post(create_payment))
+        .route(
+            "/api/payments",
+            get(checkout::list_payments).post(create_payment),
+        )
         .route("/api/v1/invoices", post(create_payment_via_api_key))
         .route("/api/sweeps", get(list_sweeps))
         .route("/api/sweeps/trigger", post(trigger_sweep))
@@ -117,8 +122,11 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             "/api/webhooks/deliveries/{id}/retry",
             post(retry_webhook_delivery),
         )
-        .route("/api/checkout/{id}", get(public_checkout))
-        .route("/api/checkout/{id}/qr.svg", get(public_checkout_qr_svg))
+        .route("/api/checkout/{id}", get(checkout::public_checkout))
+        .route(
+            "/api/checkout/{id}/qr.svg",
+            get(checkout::public_checkout_qr_svg),
+        )
         .fallback(serve_spa)
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))
@@ -1383,12 +1391,6 @@ async fn create_payment_inner(
     base_amount_str: &str,
     expires_minutes: i64,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
-    let tenant = state
-        .db
-        .get_tenant(tenant_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let factory = state.factories.get(&chain_id).ok_or_else(|| {
         err(
             StatusCode::BAD_REQUEST,
@@ -1399,6 +1401,12 @@ async fn create_payment_inner(
         crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
             .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     }
+    let tenant = state
+        .db
+        .get_tenant(tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
     let recipient = parse_address(&proj.recipient_address)
@@ -1559,69 +1567,6 @@ async fn create_payment_via_api_key(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(res)))
-}
-
-async fn list_payments(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let list = state
-        .db
-        .list_payments(claims.tenant_id, 100)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "payments": list })))
-}
-
-async fn public_checkout(
-    State(state): State<Arc<NodeState>>,
-    Path(payment_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let payment = state
-        .db
-        .get_public_checkout(payment_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
-    Ok(Json(json!({ "payment": payment })))
-}
-
-#[derive(Deserialize)]
-struct QrQuery {
-    #[serde(default)]
-    mode: Option<String>,
-}
-
-async fn public_checkout_qr_svg(
-    State(state): State<Arc<NodeState>>,
-    Path(payment_id): Path<Uuid>,
-    axum::extract::Query(q): axum::extract::Query<QrQuery>,
-) -> Result<Response, (StatusCode, Json<Value>)> {
-    let payment = state
-        .db
-        .get_public_checkout(payment_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
-    let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
-    let svg_body =
-        crate::qr::render_checkout_qr_svg(&payment, mode, time::OffsetDateTime::now_utc())
-            .map_err(|(kind, msg)| {
-                let status = match kind {
-                    crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
-                    crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
-                    crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
-                };
-                err(status, msg)
-            })?;
-    let resp = Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(axum::body::Body::from(svg_body))
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(resp)
 }
 
 async fn watcher_status(
