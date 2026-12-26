@@ -97,9 +97,8 @@
     <section id="view-dashboard" class="hidden">
       <div class="grid stats">
         <div class="card stat"><span class="muted">Mode</span><strong id="st-mode">—</strong></div>
-        <div class="card stat"><span class="muted">Projects</span><strong id="st-projects">0</strong></div>
-        <div class="card stat"><span class="muted">Recent Payments</span><strong id="st-payments">0</strong></div>
-        <div class="card stat"><span class="muted">Default Fee</span><strong>$1 + 1.0%</strong></div>
+        <div class="card stat"><span class="muted">Projects</span><strong id="st-projects">—</strong></div>
+        <div class="card stat"><span class="muted">Recent Payments</span><strong id="st-payments">—</strong></div>
       </div>
 
       <div class="grid two-col">
@@ -134,8 +133,8 @@
               </select>
             </label>
             <label>Order ID <input name="orderId" required placeholder="inv-1001" /></label>
-            <label>Base Amount (<span id="pay-unit-hint">smallest units, 6 decimals = 1 USDC is 1000000</span>)
-              <input name="baseAmount" required value="50000000" inputmode="numeric" />
+            <label>Base Amount (token smallest units)
+              <input name="baseAmount" required inputmode="numeric" />
             </label>
             <button class="btn btn-primary" type="submit">Generate Deposit Address</button>
             <p id="pay-msg" class="muted small wrap"></p>

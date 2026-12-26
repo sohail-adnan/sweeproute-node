@@ -7,6 +7,8 @@ import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -124,12 +126,48 @@ def probe_security_headers_and_cors():
     st, hdrs, data = req("GET", "/health")
     assert st == 200 and data == {"status": "ok"}, (st, data)
     lh = {k.lower(): v for k, v in hdrs.items()}
-    assert "script-src 'self'" in lh.get("content-security-policy", ""), lh
+    csp = lh.get("content-security-policy", "")
+    assert csp == (
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+    ), csp
     assert lh.get("x-frame-options") == "DENY", lh
     assert lh.get("x-content-type-options") == "nosniff", lh
     assert lh.get("referrer-policy") == "no-referrer", lh
     assert "access-control-allow-origin" not in lh, lh
     print("[PASS] probe_security_headers_and_cors")
+
+
+def probe_checkout_ui_contract():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    app = (root / "web" / "app.js").read_text(encoding="utf-8")
+    api = (root / "src" / "api.rs").read_text(encoding="utf-8")
+    qr = (root / "src" / "qr.rs").read_text(encoding="utf-8")
+    web_sources = [p.read_text(encoding="utf-8") for p in (root / "web").glob("*")]
+    web_text = "\n".join(web_sources)
+
+    assert "localStorage" not in web_text and "sessionStorage" not in web_text
+    assert not re.search(r"\bon(click|submit|change|load)\s*=", html, re.I)
+    assert not re.search(r"innerHTML|outerHTML|document\.write", web_text)
+    assert 'name="baseAmount" required inputmode="numeric"' in html
+    assert 'value="50000000"' not in html and "Default Fee" not in html
+    assert "computeRemainingAmount" not in app
+    assert "payment.remainingAmount" in app and "remainingAmount" in api
+    assert "crate::qr::compute_remaining_amount" in api
+    assert 'if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;' in app
+    assert '"cancelled"' in qr
+    assert "rem <= 0" in app and "walletBtn.disabled = true" in app
+    assert "copyBtn.disabled = true" in app
+    assert "addrBtn.disabled = true" in app and "uriBtn.disabled = true" in app
+    assert "Invoice expiry is unavailable" in app
+    assert 'disableClosedCheckout("Invoice expired. Do not send funds.")' in app
+    assert "latestPayment.remainingAmount !== payment.remainingAmount" in app
+    assert "encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount)" in app
+    assert 'payment.tokenSymbol || "USDC"' not in app
+    assert "tokenDecimals ||" not in app and '"Unavailable"' in app
+    assert "OLD beneficiary wallet" in web_text and "does NOT move escrow" in web_text
+    print("[PASS] probe_checkout_ui_contract")
 
 
 def probe_setup_token_and_password_policy():
@@ -373,6 +411,13 @@ def probe_checkout_qr_http_and_csp(api_key):
     }, {"X-API-Key": api_key})
     assert st == 201, (st, idata)
     pid = idata["payment"]["id"]
+    st, _, checkout = req("GET", f"/api/checkout/{pid}")
+    assert st == 200 and checkout["payment"]["remainingAmount"] == "50000000", checkout
+    assert psql(
+        f"UPDATE payments SET received_amount='12345000' WHERE id='{pid}';"
+    ).returncode == 0
+    st, _, checkout = req("GET", f"/api/checkout/{pid}")
+    assert st == 200 and checkout["payment"]["remainingAmount"] == "37655000", checkout
     st, hdrs, body = req("GET", f"/api/checkout/{pid}/qr.svg")
     csp = hdrs.get("content-security-policy", hdrs.get("Content-Security-Policy", ""))
     assert st == 200 and "<svg" in body, (st, body[:200])
@@ -384,6 +429,9 @@ def probe_checkout_qr_http_and_csp(api_key):
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
     # Complete: no payable QR either.
     assert psql(f"UPDATE payments SET status='complete', received_amount='50000000', expires_at=now()+interval '1 hour' WHERE id='{pid}';").returncode == 0
+    assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
+    # Cancelled invoices retain a positive balance but are still closed.
+    assert psql(f"UPDATE payments SET status='cancelled', received_amount='0' WHERE id='{pid}';").returncode == 0
     assert req("GET", f"/api/checkout/{pid}/qr.svg")[0] == 409
     assert req("GET", "/api/checkout/00000000-0000-0000-0000-000000000000/qr.svg")[0] == 404
     print("[PASS] probe_checkout_qr_http_and_csp")
@@ -643,6 +691,7 @@ def probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key
 
 def main():
     try:
+        probe_checkout_ui_contract()
         probe_fail_closed_without_factory()
         start_hardened_container()
         probe_non_root_scram_secret_perms()

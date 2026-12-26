@@ -31,7 +31,10 @@ pub fn compute_remaining_amount(expected: &str, received: &str) -> u128 {
 /// Returns true only when the payment is open, unexpired, and has positive remaining balance.
 pub fn is_payment_payable(payment: &PaymentRecord, now: OffsetDateTime) -> bool {
     let st = payment.status.trim().to_ascii_lowercase();
-    if matches!(st.as_str(), "complete" | "confirmed" | "swept" | "expired") {
+    if matches!(
+        st.as_str(),
+        "complete" | "confirmed" | "swept" | "expired" | "cancelled"
+    ) {
         return false;
     }
     if payment.expires_at <= now {
@@ -264,7 +267,7 @@ mod tests {
         );
 
         // 6. Closed, expired, and overpaid invoices MUST refuse QR rendering.
-        for status in ["complete", "confirmed", "swept", "expired"] {
+        for status in ["complete", "confirmed", "swept", "expired", "cancelled"] {
             let p_closed = sample_payment(
                 8453,
                 "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",

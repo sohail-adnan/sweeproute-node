@@ -77,7 +77,7 @@ async function refreshBadges() {
 function badgeClassForStatus(status) {
   const s = String(status || "").toLowerCase();
   if (s === "confirmed" || s === "swept" || s === "live" || s === "completed") return "badge badge-ok";
-  if (s === "failed" || s === "failed_requeued" || s === "expired") return "badge badge-err";
+  if (s === "failed" || s === "failed_requeued" || s === "expired" || s === "cancelled") return "badge badge-err";
   return "badge badge-pending";
 }
 
@@ -89,52 +89,39 @@ const CHAIN_META = {
 };
 
 function formatTokenUnits(rawStr, decimals) {
-  const dec = Number(decimals || 6);
-  try {
-    const val = BigInt(String(rawStr || "0"));
-    if (dec <= 0) return val.toString();
-    const s = val.toString().padStart(dec + 1, "0");
-    const intPart = s.slice(0, s.length - dec);
-    let fracPart = s.slice(s.length - dec).replace(/0+$/, "");
-    if (fracPart.length < 2) fracPart = fracPart.padEnd(2, "0");
-    return `${intPart}.${fracPart}`;
-  } catch {
-    return String(rawStr || "0");
-  }
-}
-
-function computeRemainingAmount(payment) {
-  try {
-    const exp = BigInt(String(payment.expectedAmount || "0"));
-    const rec = BigInt(String(payment.receivedAmount || "0"));
-    return exp > rec ? (exp - rec).toString() : "0";
-  } catch {
-    return "0";
-  }
+  if (typeof rawStr !== "string" || !/^\d+$/.test(rawStr)) return "Unavailable";
+  if (decimals === null || decimals === undefined || !/^\d+$/.test(String(decimals))) return "Unavailable";
+  const dec = Number(decimals);
+  if (!Number.isSafeInteger(dec) || dec < 0) return "Unavailable";
+  const val = BigInt(rawStr);
+  if (dec === 0) return val.toString();
+  const s = val.toString().padStart(dec + 1, "0");
+  const intPart = s.slice(0, s.length - dec);
+  let fracPart = s.slice(s.length - dec).replace(/0+$/, "");
+  if (fracPart.length < 2) fracPart = fracPart.padEnd(2, "0");
+  return `${intPart}.${fracPart}`;
 }
 
 function isPaymentPayable(payment) {
-  const st = String(payment.status || "pending").toLowerCase();
-  if (st === "complete" || st === "confirmed" || st === "swept" || st === "expired") return false;
-  if (payment.expiresAt) {
-    const expMs = Date.parse(payment.expiresAt);
-    if (!Number.isNaN(expMs) && expMs <= Date.now()) return false;
-  }
-  try { return BigInt(computeRemainingAmount(payment)) > 0n; } catch { return false; }
-}
-
-function buildEip681Uri(payment) {
-  const token = String(payment.tokenAddress || "").trim();
-  const dep = String(payment.depositAddress || "").trim();
-  const cid = Number(payment.chainId || 0);
-  const amt = computeRemainingAmount(payment);
-  if (!token || !dep || !cid) return "";
-  return `ethereum:${token}@${cid}/transfer?address=${dep}&uint256=${amt}`;
+  const st = String(payment.status || "").toLowerCase();
+  if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;
+  if (typeof payment.remainingAmount !== "string" || !/^\d+$/.test(payment.remainingAmount)) return false;
+  if (BigInt(payment.remainingAmount) <= 0n) return false;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(String(payment.tokenAddress || "")) ||
+      !/^0x[0-9a-fA-F]{40}$/.test(String(payment.depositAddress || ""))) return false;
+  if (!Number.isSafeInteger(Number(payment.chainId)) || Number(payment.chainId) <= 0) return false;
+  if (!payment.expiresAt) return false;
+  const expMs = Date.parse(payment.expiresAt);
+  return !Number.isNaN(expMs) && expMs > Date.now();
 }
 
 function encodeErc20Transfer(toAddr, amountStr) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(String(toAddr || "")) ||
+      typeof amountStr !== "string" || !/^\d+$/.test(amountStr)) {
+    throw new Error("payment amount or token address is unavailable");
+  }
   const cleanTo = String(toAddr || "").replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-  const amtHex = BigInt(String(amountStr || "0")).toString(16).padStart(64, "0");
+  const amtHex = BigInt(amountStr).toString(16).padStart(64, "0");
   return `0xa9059cbb${cleanTo}${amtHex}`;
 }
 
@@ -207,10 +194,26 @@ async function payWithBrowserWallet(payment) {
         throw swErr;
       }
     }
-    const data = encodeErc20Transfer(payment.depositAddress, computeRemainingAmount(payment));
+    const { payment: latestPayment } = await api(`/api/checkout/${encodeURIComponent(payment.id)}`);
+    if (!isPaymentPayable(latestPayment)) {
+      msg.textContent = "Invoice is closed, expired, or has no remaining balance. Do not send funds.";
+      return;
+    }
+    if (Number(latestPayment.chainId) !== chainIdNum) {
+      throw new Error("Invoice chain changed; reload checkout before paying.");
+    }
+    if (latestPayment.status !== payment.status ||
+        latestPayment.remainingAmount !== payment.remainingAmount ||
+        latestPayment.receivedAmount !== payment.receivedAmount ||
+        latestPayment.expiresAt !== payment.expiresAt) {
+      msg.textContent = "Invoice updated. Review the refreshed amount before paying.";
+      await loadCheckout(payment.id);
+      return;
+    }
+    const data = encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount);
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
-      params: [{ from, to: payment.tokenAddress, data, value: "0x0" }],
+      params: [{ from, to: latestPayment.tokenAddress, data, value: "0x0" }],
     });
     clear(msg);
     msg.appendChild(document.createTextNode("Sent! Tx: "));
@@ -228,9 +231,9 @@ async function loadCheckout(id) {
   stopCheckoutTimers();
   show("view-checkout");
   const { payment } = await api(`/api/checkout/${encodeURIComponent(id)}`);
-  const st = String(payment.status || "pending").toLowerCase();
+  const st = String(payment.status || "").toLowerCase();
   const coStatus = document.getElementById("co-status");
-  coStatus.textContent = st.toUpperCase();
+  coStatus.textContent = st ? st.toUpperCase() : "UNAVAILABLE";
   coStatus.className = badgeClassForStatus(st);
 
   document.getElementById("step-1").classList.toggle("active", st === "pending" || st === "scanning");
@@ -238,17 +241,38 @@ async function loadCheckout(id) {
   document.getElementById("step-3").classList.toggle("active", st === "confirmed" || st === "complete" || st === "swept");
 
   const meta = CHAIN_META[Number(payment.chainId)];
-  const dec = Number(payment.tokenDecimals || (Number(payment.chainId) === 56 || Number(payment.chainId) === 97 ? 18 : 6));
-  const sym = payment.tokenSymbol || "USDC";
-  document.getElementById("co-order").textContent = payment.orderId || "";
-  document.getElementById("co-chain").textContent = meta ? `${meta.name} (${payment.chainId})` : `Chain ID ${payment.chainId}`;
-  const remainingAmt = computeRemainingAmount(payment);
-  document.getElementById("co-amount").textContent = `${formatTokenUnits(remainingAmt, dec)} ${sym}`;
-  document.getElementById("co-raw").textContent = `${remainingAmt} remaining / ${payment.expectedAmount} total (${dec} dec)`;
-  document.getElementById("co-received").textContent = `${formatTokenUnits(payment.receivedAmount || "0", dec)} ${sym}`;
-  document.getElementById("co-confs").textContent = String(payment.confirmations || 0);
-  document.getElementById("co-feemode").textContent = payment.feePayerMode || "";
-  document.getElementById("co-address").textContent = payment.depositAddress || "";
+  const dec = payment.tokenDecimals;
+  const sym = typeof payment.tokenSymbol === "string" && payment.tokenSymbol
+    ? payment.tokenSymbol
+    : "Unavailable";
+  const decimalsAvailable = formatTokenUnits("0", dec) !== "Unavailable";
+  document.getElementById("co-order").textContent = payment.orderId || "Unavailable";
+  document.getElementById("co-chain").textContent = meta
+    ? `${meta.name} (${payment.chainId})`
+    : (Number.isSafeInteger(Number(payment.chainId)) ? `Chain ID ${payment.chainId}` : "Unavailable");
+  const remainingAmt = payment.remainingAmount;
+  const formattedRemaining = formatTokenUnits(remainingAmt, dec);
+  document.getElementById("co-amount").textContent =
+    formattedRemaining === "Unavailable" || sym === "Unavailable"
+    ? "Unavailable"
+    : `${formattedRemaining} ${sym}`;
+  document.getElementById("co-raw").textContent =
+    decimalsAvailable &&
+    typeof remainingAmt === "string" && /^\d+$/.test(remainingAmt) &&
+    typeof payment.expectedAmount === "string" && /^\d+$/.test(payment.expectedAmount)
+      ? `${remainingAmt} remaining / ${payment.expectedAmount} total (${dec} decimals)`
+      : "Unavailable";
+  const formattedReceived = formatTokenUnits(payment.receivedAmount, dec);
+  document.getElementById("co-received").textContent =
+    formattedReceived === "Unavailable" || sym === "Unavailable"
+    ? "Unavailable"
+    : `${formattedReceived} ${sym}`;
+  document.getElementById("co-confs").textContent =
+    typeof payment.confirmations === "number" && Number.isSafeInteger(payment.confirmations)
+      ? String(payment.confirmations)
+      : "Unavailable";
+  document.getElementById("co-feemode").textContent = payment.feePayerMode || "Unavailable";
+  document.getElementById("co-address").textContent = payment.depositAddress || "Unavailable";
 
   const copyBtn = document.getElementById("co-copy");
   const walletBtn = document.getElementById("co-wallet-pay");
@@ -292,9 +316,17 @@ async function loadCheckout(id) {
 
   const cdEl = document.getElementById("co-countdown");
   const updateCountdown = () => {
-    if (!payment.expiresAt) { cdEl.textContent = "—"; return; }
+    if (!payment.expiresAt) {
+      cdEl.textContent = "Unavailable";
+      disableClosedCheckout("Invoice expiry is unavailable. Do not send funds.");
+      return;
+    }
     const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
-    if (Number.isNaN(rem)) { cdEl.textContent = "—"; return; }
+    if (Number.isNaN(rem)) {
+      cdEl.textContent = "Unavailable";
+      disableClosedCheckout("Invoice expiry is unavailable. Do not send funds.");
+      return;
+    }
     if (rem <= 0) {
       cdEl.textContent = "Expired";
       if (st !== "complete" && st !== "confirmed" && st !== "swept") {
@@ -354,10 +386,17 @@ function renderPayments(payments) {
     return;
   }
   payments.forEach((p) => {
+    const amount = formatTokenUnits(p.expectedAmount, p.tokenDecimals);
+    const symbol = typeof p.tokenSymbol === "string" && p.tokenSymbol
+      ? p.tokenSymbol
+      : "Unavailable";
+    const chain = Number.isSafeInteger(Number(p.chainId))
+      ? `Chain ${p.chainId}`
+      : "Chain unavailable";
     list.appendChild(el("div", { class: "list-row" }, [
       el("div", {}, [
         el("strong", { text: p.orderId }),
-        el("div", { class: "muted small mono wrap", text: `${p.depositAddress} · Chain ${p.chainId} (${formatTokenUnits(p.expectedAmount, p.tokenDecimals)} ${p.tokenSymbol})` }),
+        el("div", { class: "muted small mono wrap", text: `${p.depositAddress || "Address unavailable"} · ${chain} (${amount} ${symbol})` }),
       ]),
       el("div", { class: "btn-row" }, [
         el("a", { href: `/#checkout/${encodeURIComponent(p.id)}`, class: "btn btn-ghost btn-sm", text: "Checkout" }),
@@ -493,8 +532,12 @@ async function loadDashboard() {
   show("view-dashboard");
   const ov = await api("/api/overview");
   document.getElementById("st-mode").textContent = (ov.tenant?.mode || "—").toUpperCase();
-  document.getElementById("st-projects").textContent = ov.projectCount;
-  document.getElementById("st-payments").textContent = ov.recentPaymentCount;
+  document.getElementById("st-projects").textContent =
+    Number.isSafeInteger(ov.projectCount) && ov.projectCount >= 0 ? String(ov.projectCount) : "Unavailable";
+  document.getElementById("st-payments").textContent =
+    Number.isSafeInteger(ov.recentPaymentCount) && ov.recentPaymentCount >= 0
+      ? String(ov.recentPaymentCount)
+      : "Unavailable";
 
   const [{ projects }, { payments }, { batches }, { chains }] = await Promise.all([
     api("/api/projects"),
@@ -531,14 +574,6 @@ async function boot() {
     show("view-login");
   }
 }
-
-document.getElementById("pay-chain").addEventListener("change", (e) => {
-  const id = Number(e.target.value);
-  const hint = document.getElementById("pay-unit-hint");
-  hint.textContent = (id === 56 || id === 97)
-    ? "smallest units, 18 decimals = 1 USDT is 1000000000000000000"
-    : "smallest units, 6 decimals = 1 USDC is 1000000";
-});
 
 document.getElementById("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
