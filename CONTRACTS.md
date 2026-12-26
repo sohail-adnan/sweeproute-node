@@ -190,7 +190,8 @@ confirmation is a defect, not the design.
   bytecode; transient RPC failures degrade only that chain (`verified: false`,
   never panics); dev mode (`ALLOW_DEV_DEFAULTS=true`) NEVER reports
   `verified: true`; unproven chains refuse invoice creation (503, zero row
-  mutation) unless explicitly overridden in dev mode → `test_p0_6_startup_integrity_seal`
+  mutation) unless explicitly overridden in dev mode → `test_p0_6_startup_integrity_seal`,
+  `unproven_invoice_chain_returns_503_before_database_access`
 
 ### C16. Rust baseline is machine-enforced, not advisory
 - **Ensures:** `C16.E1`: rustfmt, clippy pedantic-selected with warnings denied, cargo-deny (licences/advisories/bans/sources), cargo-audit, locked dependencies and pinned toolchain/MSRV run in CI on every PR → `ci_rust_quality_gate`, `ci_rustfmt`, `ci_clippy_pedantic`, `ci_cargo_audit`, `ci_coverage_gate`
