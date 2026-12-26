@@ -73,6 +73,19 @@ jobs:
           grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
+      - name: ci_core_duplication_gate
+        run: |
+          # C21.E6/E7 ratchet zero: core money/security logic must not be
+          # reimplemented in node. Definitions only; call sites importing
+          # sweeproute_core are the required pattern.
+          if grep -rnE "fn (derive_salt|derive_deposit_address|derive_invoice_order_id|encode_sweep_many_calldata|encode_sweep_calldata|validate_sweep_batch|quote_split|ceil_bps_fee|compute_flat_fee|is_safe_ip|validate_webhook_url|validate_webhook_url_with_policy|validate_resolved_ips|normalize_webhook_host|sign_webhook|verify_webhook|classify_delivery_outcome|next_retry_delay_secs|ct_eq|keccak256|parse_address|parse_bytes32|format_eip55|format_bytes32|normalize_order_id)\b|struct RateLimiter\b|const VERIFIED_INIT_CODE_HASH\b|const MAX_WEBHOOK_ATTEMPTS\b" src/ tests/; then
+            echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
+            exit 1
+          fi
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad" }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad#fc7c0a4524d05f302f45ca3f08acc2d9f83d07ad"' Cargo.lock
+          echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
+
       - name: ci_cargo_test
         run: cargo test --workspace
 
