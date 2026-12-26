@@ -284,6 +284,8 @@ confirmation is a defect, not the design.
   - `C13.E2`: startup migration moves legacy sealed TOTP/webhook values from the database into the provider, verifies read-back by fingerprint, then wipes the database copies; legacy columns are dropped in a follow-up contract migration after one release on references → `legacy_sealed_secret_migrates_to_provider_and_wipes`
   - `C13.E3`: a missing or unreadable secret fails closed, and the error names the reference only, never a secret value → `missing_secret_fails_closed_naming_ref_not_value`
   - `C13.E4`: secret references reject path traversal and any name outside `[A-Za-z0-9._-]` → `secret_ref_rejects_traversal`
+- **Ensures:** `C13.E5`: the repository is public and no secret value exists in code, git history, env examples, prompts or logs; secrets live only in the GitHub native vault (Actions/Dependabot/environment secrets) or the platform secret store (Cloudflare secrets), env examples carry placeholders only, and a pinned checksum-verified gitleaks gate with redacted output scans full HEAD history in CI (classified false positives only via reviewed `.gitleaksignore` fingerprints); any secret that ever touched code or logs is rotated
+  → `ci_secret_scan`
 
 
 ### C14. Refresh-token rotation with replay revocation (issue #30)
