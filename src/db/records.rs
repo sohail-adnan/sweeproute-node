@@ -1,0 +1,247 @@
+//! Row/record types and webhook SQL constants (split from `db.rs`
+//! for SR-QUAL-04; behaviour unchanged, stored names frozen).
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TenantRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub mode: String,
+    pub operator_collector: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct UserRow {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub email: String,
+    pub password_hash: String,
+    pub role: String,
+    pub totp_secret_ref: Option<String>,
+    pub totp_secret_fingerprint: Option<String>,
+    pub totp_pending_secret_ref: Option<String>,
+    pub totp_pending_secret_fingerprint: Option<String>,
+    pub totp_pending_expires_at: Option<OffsetDateTime>,
+    pub totp_enabled: bool,
+    pub last_totp_step: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRecord {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub name: String,
+    pub recipient_address: String,
+    pub fee_payer_mode: String,
+    pub webhook_url: Option<String>,
+    pub operator_fee_bps: i16,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepSettingRecord {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub chain_id: i64,
+    pub token_address: String,
+    pub token_symbol: String,
+    pub token_decimals: i16,
+    pub address_activation_balance: String,
+    pub min_sweep_amount: String,
+    pub max_sweep_wait_secs: i32,
+    pub fee_status: String,
+    pub contract_rate_bps: i16,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_swept_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentRecord {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub chain_id: i64,
+    pub token_address: String,
+    pub token_symbol: String,
+    pub token_decimals: i16,
+    pub deposit_address: String,
+    pub order_id: String,
+    pub base_amount: String,
+    pub expected_amount: String,
+    pub received_amount: String,
+    pub platform_fee: String,
+    pub operator_fee: String,
+    pub net_amount: String,
+    pub fee_payer_mode: String,
+    pub status: String,
+    pub confirmations: i32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct WatchedAddress {
+    pub deposit_address: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SweepCandidate {
+    pub payment_id: Uuid,
+    pub deposit_address_id: Uuid,
+    pub chain_id: i64,
+    pub token_address: String,
+    pub expected_decimals: i16,
+    pub flat_fee_usd_micros: i32,
+    pub platform_fee_bps: i16,
+    pub operator_fee_bps: i16,
+    pub min_gross_amount: String,
+    pub recipient_address: String,
+    pub operator_collector: String,
+    pub order_id_bytes32: String,
+    pub received_amount: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepBatchRecord {
+    pub id: Uuid,
+    pub tenant_id: Option<Uuid>,
+    pub chain_id: i64,
+    pub status: String,
+    pub factory_address: Option<String>,
+    pub calldata: Option<String>,
+    pub total_gross: String,
+    pub trigger_mode: String,
+    pub tx_hash: Option<String>,
+    pub item_count: i32,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub confirmed_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebhookJob {
+    pub id: Uuid,
+    pub event_type: String,
+    pub payload: serde_json::Value,
+    pub attempts: i32,
+    /// Lease token stamped at claim time; only this holder may record a result.
+    pub lease_token: Uuid,
+    pub webhook_url: Option<String>,
+    pub webhook_secret_ref: Option<String>,
+    pub webhook_secret_fingerprint: Option<String>,
+}
+
+/// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
+/// not yet due, delivered, or dead-lettered are never claimed, so one stuck
+/// or permanently failing delivery cannot block the others.
+pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
+    SELECT w.id FROM webhook_deliveries w \
+    WHERE w.status = 'pending' AND w.next_retry_at <= now() \
+      AND (w.lease_expires_at IS NULL OR w.lease_expires_at <= now()) \
+    ORDER BY w.created_at ASC LIMIT $1 FOR UPDATE OF w SKIP LOCKED) \
+    UPDATE webhook_deliveries w \
+    SET lease_token = gen_random_uuid(), \
+        lease_expires_at = now() + interval '180 seconds', updated_at = now() \
+    FROM due, projects p \
+    WHERE w.id = due.id AND p.id = w.project_id \
+    RETURNING w.id, w.event_type, w.payload, w.attempts, w.lease_token, \
+              p.webhook_url, p.webhook_secret_ref, p.webhook_secret_fingerprint";
+
+/// Record one attempt outcome. Guarded by the lease token and `pending`
+/// status, and increments `attempts` atomically, so a stale worker whose
+/// lease expired (and was reclaimed) affects zero rows.
+pub const MARK_WEBHOOK_RESULT_SQL: &str = "UPDATE webhook_deliveries SET \
+    attempts = attempts + 1, status = $3, last_http_status = $4, last_error = $5, \
+    delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END, \
+    dead_lettered_at = CASE WHEN $3 = 'failed' THEN now() ELSE NULL END, \
+    next_retry_at = CASE WHEN $3 = 'pending' \
+        THEN now() + ($6 || ' seconds')::interval ELSE next_retry_at END, \
+    lease_token = NULL, lease_expires_at = NULL, updated_at = now() \
+    WHERE id = $1 AND lease_token = $2 AND status = 'pending'";
+
+/// Manual retry: only a dead-lettered delivery may be requeued, with its
+/// attempts and lease reset. Delivered/pending rows are never resurrected.
+pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
+    SET status = 'pending', attempts = 0, next_retry_at = now(), \
+        lease_token = NULL, lease_expires_at = NULL, dead_lettered_at = NULL, \
+        last_error = NULL, updated_at = now() \
+    FROM projects p \
+    WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2 \
+      AND w.status = 'failed'";
+
+pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
+    SELECT id, webhook_secret_ref AS previous_webhook_secret_ref FROM projects \
+    WHERE id = $1 AND tenant_id = $2 FOR UPDATE), \
+    updated AS ( \
+    UPDATE projects p SET \
+        webhook_url = CASE WHEN $3 THEN $4 ELSE p.webhook_url END, \
+        webhook_secret_ref = COALESCE($5, p.webhook_secret_ref), \
+        webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint), \
+        webhook_secret = NULL \
+    FROM target t WHERE p.id = t.id \
+    RETURNING p.id, p.tenant_id, p.name, p.recipient_address, p.fee_payer_mode, \
+              p.webhook_url, p.operator_fee_bps, p.created_at, \
+              CASE WHEN $5 IS NOT NULL THEN t.previous_webhook_secret_ref END \
+                  AS replaced_webhook_secret_ref) \
+    SELECT * FROM updated";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryWebhookOutcome {
+    Requeued,
+    NotFound,
+    NotRetryable,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookDeliveryRecord {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub event_type: String,
+    pub attempts: i32,
+    pub status: String,
+    pub last_http_status: Option<i32>,
+    pub last_error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub next_retry_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub delivered_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub dead_lettered_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub lease_expires_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct RefreshSession {
+    pub family_id: Uuid,
+    pub tenant_id: Uuid,
+    pub user_id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub totp_enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum RefreshRotate {
+    Rotated(RefreshSession),
+    /// Unknown, expired, or already-revoked token. Nothing was revoked.
+    Invalid,
+    /// Already-rotated token presented again; the family is now revoked.
+    Replay,
+}

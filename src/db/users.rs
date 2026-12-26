@@ -1,0 +1,458 @@
+//! Merchant account, user, TOTP-secret and refresh-session queries
+//! (split from `db.rs` for SR-QUAL-04; behaviour unchanged, stored
+//! tenant/user names frozen).
+
+use super::{
+    Duration, NodeDb, OffsetDateTime, RefreshRotate, RefreshSession, Row, TenantRecord, UserRow,
+    Uuid, PROMOTE_TOTP_PENDING_SQL,
+};
+
+impl NodeDb {
+    pub async fn list_tenant_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
+        let rows = sqlx::query("SELECT id FROM tenants ORDER BY created_at ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().map(|r| r.get("id")).collect())
+    }
+
+    pub async fn has_root_user(&self) -> Result<bool, sqlx::Error> {
+        let row = sqlx::query("SELECT EXISTS(SELECT 1 FROM users WHERE role = 'root') AS present")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.get("present"))
+    }
+
+    pub async fn create_initial_setup(
+        &self,
+        tenant_name: &str,
+        mode: &str,
+        operator_collector: &str,
+        email: &str,
+        password_hash: &str,
+    ) -> Result<(TenantRecord, UserRow), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let tenant_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(tenant_id)
+        .bind(tenant_name)
+        .bind(mode)
+        .bind(operator_collector)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,'root')")
+            .bind(user_id)
+            .bind(tenant_id)
+            .bind(email)
+            .bind(password_hash)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok((
+            TenantRecord {
+                id: tenant_id,
+                name: tenant_name.to_string(),
+                mode: mode.to_string(),
+                operator_collector: operator_collector.to_string(),
+            },
+            UserRow {
+                id: user_id,
+                tenant_id,
+                email: email.to_string(),
+                password_hash: password_hash.to_string(),
+                role: "root".to_string(),
+                totp_secret_ref: None,
+                totp_secret_fingerprint: None,
+                totp_pending_secret_ref: None,
+                totp_pending_secret_fingerprint: None,
+                totp_pending_expires_at: None,
+                totp_enabled: false,
+                last_totp_step: 0,
+            },
+        ))
+    }
+
+    pub async fn create_user(
+        &self,
+        tenant_id: Uuid,
+        email: &str,
+        password_hash: &str,
+        role: &str,
+    ) -> Result<Uuid, sqlx::Error> {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(email)
+        .bind(password_hash)
+        .bind(role)
+        .execute(&self.pool)
+        .await?;
+        Ok(id)
+    }
+
+    pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
+                    totp_pending_secret_ref, totp_pending_secret_fingerprint,
+                    totp_pending_expires_at, totp_enabled, last_totp_step
+             FROM users WHERE lower(email) = lower($1)",
+        )
+        .bind(email)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| UserRow {
+            id: r.get("id"),
+            tenant_id: r.get("tenant_id"),
+            email: r.get("email"),
+            password_hash: r.get("password_hash"),
+            role: r.get("role"),
+            totp_secret_ref: r.get("totp_secret_ref"),
+            totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
+            totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
+            totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
+            totp_pending_expires_at: r.get("totp_pending_expires_at"),
+            totp_enabled: r.get("totp_enabled"),
+            last_totp_step: r.get("last_totp_step"),
+        }))
+    }
+
+    /// Stores only the secret reference + fingerprint; the TOTP value itself
+    /// lives in the secret provider (CONTRACTS.md C13). `None` clears 2FA.
+    pub async fn save_totp_secret_ref(
+        &self,
+        user_id: Uuid,
+        reference: Option<(&str, &str)>,
+        enabled: bool,
+    ) -> Result<(), sqlx::Error> {
+        let (secret_ref, fingerprint) = match reference {
+            Some((r, f)) => (Some(r), Some(f)),
+            None => (None, None),
+        };
+        sqlx::query(
+            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
+                              totp_secret_hex = NULL, totp_enabled = $4,
+                              totp_pending_secret_ref = NULL,
+                              totp_pending_secret_fingerprint = NULL,
+                              totp_pending_expires_at = NULL
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(secret_ref)
+        .bind(fingerprint)
+        .bind(enabled)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Stages a pending TOTP replacement: reference + fingerprint + expiry
+    /// only (C13); the active secret stays enabled and valid until promotion.
+    pub async fn stage_totp_pending_secret_ref(
+        &self,
+        user_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE users SET totp_pending_secret_ref = $2,
+                              totp_pending_secret_fingerprint = $3,
+                              totp_pending_expires_at = now() + interval '10 minutes'
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Atomically promotes the pending secret and claims the TOTP step.
+    /// Bound to the exact pending reference the caller verified, unexpired,
+    /// and a step newer than any already claimed: concurrent or replayed
+    /// promotion affects zero rows and returns false.
+    pub async fn promote_totp_pending_secret_ref(
+        &self,
+        user_id: Uuid,
+        expected_pending_ref: &str,
+        step: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(PROMOTE_TOTP_PENDING_SQL)
+            .bind(user_id)
+            .bind(expected_pending_ref)
+            .bind(step)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    /// Legacy sealed values still in the database, for the one-time startup
+    /// move into the secret provider. Empty after migration.
+    pub async fn list_legacy_totp_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, totp_secret_hex FROM users
+             WHERE totp_secret_hex IS NOT NULL AND totp_secret_hex <> ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("totp_secret_hex")))
+            .collect())
+    }
+
+    pub async fn list_legacy_webhook_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, webhook_secret FROM projects
+             WHERE webhook_secret IS NOT NULL AND webhook_secret <> ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.get("id"), r.get("webhook_secret")))
+            .collect())
+    }
+
+    pub async fn apply_totp_secret_ref_and_wipe(
+        &self,
+        user_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
+                              totp_secret_hex = NULL
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn apply_webhook_secret_ref_and_wipe(
+        &self,
+        project_id: Uuid,
+        reference: &str,
+        fingerprint: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE projects SET webhook_secret_ref = $2, webhook_secret_fingerprint = $3,
+                                 webhook_secret = ''
+             WHERE id = $1",
+        )
+        .bind(project_id)
+        .bind(reference)
+        .bind(fingerprint)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Atomically claims a TOTP step. Returns false when the step was
+    /// already claimed (concurrent replay): exactly one caller wins.
+    /// Callers must reject on false, not ignore it.
+    pub async fn update_last_totp_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(
+            "UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2",
+        )
+        .bind(user_id)
+        .bind(step)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn get_tenant(&self, tenant_id: Uuid) -> Result<Option<TenantRecord>, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT id, name, mode, operator_collector FROM tenants WHERE id = $1")
+                .bind(tenant_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| TenantRecord {
+            id: r.get("id"),
+            name: r.get("name"),
+            mode: r.get("mode"),
+            operator_collector: r.get("operator_collector"),
+        }))
+    }
+
+    // ---- Refresh-token rotation / replay revocation (issue #30) ----
+
+    /// Creates a session family holding one refresh token (hash only).
+    pub async fn create_refresh_family(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        token_hash: &str,
+        ttl_days: i64,
+    ) -> Result<Uuid, sqlx::Error> {
+        let family_id = Uuid::new_v4();
+        let expires_at = OffsetDateTime::now_utc() + Duration::days(ttl_days);
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO refresh_token_families (id, tenant_id, user_id, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(family_id)
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(family_id)
+        .bind(token_hash)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(family_id)
+    }
+
+    /// Atomically rotates a refresh token. The row lock serialises concurrent
+    /// presentations of the same token: exactly one rotates; a later
+    /// presentation of an already-rotated token is replay and revokes the
+    /// whole family (plus an audit row) in the same transaction.
+    pub async fn rotate_refresh_token(
+        &self,
+        presented_hash: &str,
+        new_token_hash: &str,
+    ) -> Result<RefreshRotate, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT rt.id AS token_id, rt.family_id, rt.used_at, rt.expires_at AS token_expires_at,
+                    f.tenant_id, f.user_id, f.expires_at AS family_expires_at, f.revoked_at,
+                    u.email, u.role, u.totp_enabled
+             FROM refresh_tokens rt
+             JOIN refresh_token_families f ON f.id = rt.family_id
+             JOIN users u ON u.id = f.user_id
+             WHERE rt.token_hash = $1
+             FOR UPDATE OF rt, f",
+        )
+        .bind(presented_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        };
+        let family_id: Uuid = row.get("family_id");
+        let tenant_id: Uuid = row.get("tenant_id");
+        let user_id: Uuid = row.get("user_id");
+        if row.get::<Option<OffsetDateTime>, _>("revoked_at").is_some() {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        }
+        if row.get::<Option<OffsetDateTime>, _>("used_at").is_some() {
+            // Replay of a rotated token: revoke the entire family.
+            sqlx::query(
+                "UPDATE refresh_token_families
+                 SET revoked_at = now(), revoke_reason = 'refresh_replay'
+                 WHERE id = $1 AND revoked_at IS NULL",
+            )
+            .bind(family_id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO audit_logs (tenant_id, user_id, action, details)
+                 VALUES ($1,$2,'auth.refresh_replay_revoked',$3)",
+            )
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(serde_json::json!({ "familyId": family_id }))
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(RefreshRotate::Replay);
+        }
+        let now = OffsetDateTime::now_utc();
+        let family_expires_at: OffsetDateTime = row.get("family_expires_at");
+        if row.get::<OffsetDateTime, _>("token_expires_at") <= now || family_expires_at <= now {
+            tx.rollback().await?;
+            return Ok(RefreshRotate::Invalid);
+        }
+        sqlx::query("UPDATE refresh_tokens SET used_at = now() WHERE id = $1")
+            .bind(row.get::<Uuid, _>("token_id"))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(family_id)
+        .bind(new_token_hash)
+        .bind(family_expires_at)
+        .execute(&mut *tx)
+        .await?;
+        let session = RefreshSession {
+            family_id,
+            tenant_id,
+            user_id,
+            email: row.get("email"),
+            role: row.get("role"),
+            totp_enabled: row.get("totp_enabled"),
+        };
+        tx.commit().await?;
+        Ok(RefreshRotate::Rotated(session))
+    }
+
+    /// True only while the family exists, belongs to the user, is unrevoked
+    /// and unexpired. Checked on every authenticated request so family
+    /// revocation also kills already-issued access tokens.
+    pub async fn session_family_active(&self, family_id: Uuid, user_id: Uuid) -> bool {
+        sqlx::query(
+            "SELECT EXISTS(SELECT 1 FROM refresh_token_families
+                           WHERE id = $1 AND user_id = $2
+                             AND revoked_at IS NULL AND expires_at > now()) AS present",
+        )
+        .bind(family_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .is_ok_and(|r| r.get::<bool, _>("present"))
+    }
+
+    pub async fn revoke_refresh_family(&self, family_id: Uuid, reason: &str) {
+        let _ = sqlx::query(
+            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+             WHERE id = $1 AND revoked_at IS NULL",
+        )
+        .bind(family_id)
+        .bind(reason)
+        .execute(&self.pool)
+        .await;
+    }
+
+    pub async fn revoke_refresh_family_by_token(&self, token_hash: &str, reason: &str) {
+        let _ = sqlx::query(
+            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+             WHERE revoked_at IS NULL
+               AND id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
+        )
+        .bind(token_hash)
+        .bind(reason)
+        .execute(&self.pool)
+        .await;
+    }
+}
