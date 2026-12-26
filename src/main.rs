@@ -194,7 +194,6 @@ async fn main() {
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
-        valkey_url: env_non_empty("VALKEY_URL"),
         setup_token: env_non_empty("SETUP_TOKEN"),
         allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
         session_secret,

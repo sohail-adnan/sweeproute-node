@@ -3,11 +3,7 @@
 //! allowlist, non-seizing invoice validation, tenant-isolated sweep lifecycle, webhook SSRF guard,
 //! CSP/security headers, and restricted CORS.
 
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     extract::{Path, State},
@@ -19,9 +15,6 @@ use axum::{
 use rust_embed::Embed;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sweeproute_core::constants::{
-    pinned_token_for_chain, MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS,
-};
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
     parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
@@ -36,22 +29,30 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     auth::{
-        can_create_invoices, can_manage_projects, hash_password, issue_session_token, random_hex,
-        sha256_hex, totp_enrollment, verify_password, verify_session_token, verify_totp_disable,
-        verify_totp_hex_step, SessionClaims,
+        can_create_invoices, can_manage_projects, hash_password, random_hex, sha256_hex,
+        totp_enrollment, verify_password, verify_totp_disable, verify_totp_hex_step,
     },
     cloud::CloudFailoverClient,
-    db::{NodeDb, RefreshRotate},
+    db::NodeDb,
     escrow::fetch_pending_escrow,
     health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::{FileSecretProvider, SecretRef},
     webhooks::is_safe_webhook_url,
 };
 
+mod session;
 mod terms;
-use terms::effective_operator_collector;
+use terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
 
 mod checkout;
+mod sweep;
+use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+
+use session::{
+    auth_response, check_rate_limit, check_totp_rate_limit, err, extract_cookie, issue_auth_pair,
+    logout, refresh_session, require_auth, resolve_chain_token, resolve_secret_ref,
+    resolve_totp_secret,
+};
 
 #[derive(Embed)]
 #[folder = "web/"]
@@ -60,7 +61,6 @@ struct WebAssets;
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<FileSecretProvider>,
-    pub valkey_url: Option<String>,
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,
@@ -152,344 +152,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
     resp
 }
 
-fn err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({ "error": msg.into() })))
-}
-
-fn check_rate_limit(state: &NodeState, key: &str) -> Result<(), (StatusCode, Json<Value>)> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let ok = state
-        .rate_limiter
-        .lock()
-        .is_ok_and(|mut rl| rl.allow(key, now));
-    if !ok {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
-    }
-    Ok(())
-}
-
-fn check_totp_rate_limit(
-    state: &NodeState,
-    headers: &HeaderMap,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    let raw = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .or_else(|| extract_cookie(headers, "sr_session"))
-        .ok_or_else(|| {
-            err(
-                StatusCode::UNAUTHORIZED,
-                "missing session cookie or bearer token",
-            )
-        })?;
-    let claims = verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    check_rate_limit(state, &format!("auth:totp:{}", claims.user_id))
-}
-
-/// Access tokens are short-lived; the rotating refresh token (issue #30)
-/// carries the long session and can revoke the whole family on replay.
-const ACCESS_TOKEN_TTL_SECS: u64 = 900;
-const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
-
-fn cookie_header(name: &str, value: &str, path: &str, max_age: u64) -> HeaderValue {
-    let secure = std::env::var("COOKIE_SECURE").is_ok_and(|v| v == "true");
-    let mut val =
-        format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
-    if secure {
-        val.push_str("; Secure");
-    }
-    HeaderValue::from_str(&val)
-        .unwrap_or_else(|_| HeaderValue::from_static("sr_session=; HttpOnly; Path=/; Max-Age=0"))
-}
-
-fn session_cookie_header(token: &str) -> HeaderValue {
-    cookie_header("sr_session", token, "/", ACCESS_TOKEN_TTL_SECS)
-}
-
-fn refresh_cookie_header(token: &str) -> HeaderValue {
-    cookie_header(
-        "sr_refresh",
-        token,
-        "/api/auth",
-        (REFRESH_TOKEN_TTL_DAYS as u64) * 86_400,
-    )
-}
-
-fn clear_auth_cookies(resp: &mut Response) {
-    resp.headers_mut()
-        .append(header::SET_COOKIE, cookie_header("sr_session", "", "/", 0));
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        cookie_header("sr_refresh", "", "/api/auth", 0),
-    );
-}
-
-fn new_refresh_token() -> String {
-    format!("sr_refresh_{}", random_hex(32))
-}
-
-fn issue_access_token(
-    state: &NodeState,
-    user_id: Uuid,
-    tenant_id: Uuid,
-    email: &str,
-    role: &str,
-    family_id: Uuid,
-) -> Result<String, (StatusCode, Json<Value>)> {
-    let exp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + ACCESS_TOKEN_TTL_SECS;
-    issue_session_token(
-        &state.session_secret,
-        &SessionClaims {
-            user_id,
-            tenant_id,
-            email: email.to_string(),
-            role: role.to_string(),
-            exp,
-            family_id: Some(family_id),
-        },
-    )
-    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
-}
-
-/// Starts a new session family and returns (access token, refresh token).
-async fn issue_auth_pair(
-    state: &NodeState,
-    user_id: Uuid,
-    tenant_id: Uuid,
-    email: &str,
-    role: &str,
-) -> Result<(String, String), (StatusCode, Json<Value>)> {
-    let refresh = new_refresh_token();
-    let family_id = state
-        .db
-        .create_refresh_family(
-            tenant_id,
-            user_id,
-            &sha256_hex(&refresh),
-            REFRESH_TOKEN_TTL_DAYS,
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let access = issue_access_token(state, user_id, tenant_id, email, role, family_id)?;
-    Ok((access, refresh))
-}
-
-fn auth_response(status: StatusCode, mut body: Value, access: &str, refresh: &str) -> Response {
-    if let Some(obj) = body.as_object_mut() {
-        obj.insert("token".to_string(), json!(access));
-        // Refresh token is cookie-only (HttpOnly): putting the long-lived
-        // token in JSON defeats httpOnly against XSS/log capture.
-        obj.insert("expiresIn".to_string(), json!(ACCESS_TOKEN_TTL_SECS));
-    }
-    let mut resp = (status, Json(body)).into_response();
-    resp.headers_mut()
-        .append(header::SET_COOKIE, session_cookie_header(access));
-    resp.headers_mut()
-        .append(header::SET_COOKIE, refresh_cookie_header(refresh));
-    resp
-}
-
-fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
-    for part in raw.split(';') {
-        if let Some((k, v)) = part.trim().split_once('=') {
-            if k.trim() == name && !v.trim().is_empty() {
-                return Some(v.trim());
-            }
-        }
-    }
-    None
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct RefreshReq {
-    #[serde(default)]
-    refresh_token: Option<String>,
-}
-
-fn presented_refresh_token(headers: &HeaderMap, body: Option<&Json<RefreshReq>>) -> Option<String> {
-    body.and_then(|Json(b)| b.refresh_token.as_deref())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
-        .or_else(|| extract_cookie(headers, "sr_refresh").map(str::to_string))
-}
-
-/// Rotates the refresh token (issue #30). Replaying an already-rotated token
-/// revokes the whole session family in the DB layer; the response stays a
-/// generic 401 so an attacker learns nothing beyond "invalid".
-async fn refresh_session(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    body: Option<Json<RefreshReq>>,
-) -> Result<Response, (StatusCode, Json<Value>)> {
-    let presented = presented_refresh_token(&headers, body.as_ref())
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid refresh token"))?;
-    check_rate_limit(
-        &state,
-        &format!("auth:refresh:{}", &sha256_hex(&presented)[..12]),
-    )?;
-    let next_refresh = new_refresh_token();
-    let outcome = state
-        .db
-        .rotate_refresh_token(&sha256_hex(&presented), &sha256_hex(&next_refresh))
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    match outcome {
-        RefreshRotate::Rotated(session) => {
-            let access = issue_access_token(
-                &state,
-                session.user_id,
-                session.tenant_id,
-                &session.email,
-                &session.role,
-                session.family_id,
-            )?;
-            Ok(auth_response(
-                StatusCode::OK,
-                json!({ "user": { "id": session.user_id, "email": session.email, "role": session.role, "totpEnabled": session.totp_enabled } }),
-                &access,
-                &next_refresh,
-            ))
-        }
-        RefreshRotate::Invalid | RefreshRotate::Replay => {
-            Err(err(StatusCode::UNAUTHORIZED, "invalid refresh token"))
-        }
-    }
-}
-
-async fn logout(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    body: Option<Json<RefreshReq>>,
-) -> Response {
-    // Revoke the whole family so neither token works after logout.
-    if let Some(refresh) = presented_refresh_token(&headers, body.as_ref()) {
-        state
-            .db
-            .revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout")
-            .await;
-    } else if let Some(raw) = extract_cookie(&headers, "sr_session") {
-        if let Some(claims) = verify_session_token(&state.session_secret, raw) {
-            if let Some(family_id) = claims.family_id {
-                state.db.revoke_refresh_family(family_id, "logout").await;
-            }
-        }
-    }
-    let mut resp = Json(json!({ "ok": true })).into_response();
-    clear_auth_cookies(&mut resp);
-    resp
-}
-
-async fn require_auth(
-    state: &NodeState,
-    headers: &HeaderMap,
-) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
-    let raw = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .or_else(|| extract_cookie(headers, "sr_session"))
-        .ok_or_else(|| {
-            err(
-                StatusCode::UNAUTHORIZED,
-                "missing session cookie or bearer token",
-            )
-        })?;
-    let claims = verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    // Family must still be live: replay/logout revocation kills access
-    // tokens too, and pre-#30 tokens without a family are not accepted.
-    let family_id = claims
-        .family_id
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
-    if !state
-        .db
-        .session_family_active(family_id, claims.user_id)
-        .await
-    {
-        return Err(err(StatusCode::UNAUTHORIZED, "session revoked"));
-    }
-    Ok(claims)
-}
-
-/// Resolves a user's TOTP secret from the provider via its database
-/// reference. Fail-closed: a missing reference or file is an error naming
-/// the reference only, never a value (CONTRACTS.md C13).
-fn resolve_totp_secret(
-    state: &NodeState,
-    user: &crate::db::UserRow,
-) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
-    let raw = user.totp_secret_ref.as_deref().ok_or_else(|| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "TOTP secret reference missing (fail-closed)",
-        )
-    })?;
-    resolve_secret_ref(state, raw)
-}
-
-fn resolve_secret_ref(
-    state: &NodeState,
-    raw: &str,
-) -> Result<secrecy::SecretString, (StatusCode, Json<Value>)> {
-    let reference = SecretRef::parse(raw).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    state
-        .secrets
-        .get(&reference)
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))
-}
-
-fn resolve_chain_token(
-    state: &NodeState,
-    chain_id: u64,
-) -> Result<(String, &'static str, u8), (StatusCode, Json<Value>)> {
-    if let Some((addr, sym, dec)) = pinned_token_for_chain(chain_id) {
-        return Ok((addr.to_string(), sym, dec));
-    }
-    if chain_id == 97 {
-        if let Some(addr) = state
-            .bsc_testnet_usdt
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            let norm = format_eip55(
-                &parse_address(addr)
-                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-            );
-            return Ok((norm, "USDT", 18));
-        }
-    }
-    Err(err(
-        StatusCode::BAD_REQUEST,
-        format!("chainId {chain_id} has no allowlisted v1 token configured"),
-    ))
-}
-
-async fn check_valkey(url: Option<&str>) -> bool {
-    let Some(u) = url else { return false };
-    let Ok(client) = redis::Client::open(u) else {
-        return false;
-    };
-    let Ok(mut conn) = client.get_connection_manager().await else {
-        return false;
-    };
-    redis::cmd("PING")
-        .query_async::<String>(&mut conn)
-        .await
-        .is_ok_and(|s| s == "PONG")
-}
-
 /// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
 /// the database is down). Component detail requires a valid session;
 /// supplied-but-invalid credentials are rejected, never downgraded.
@@ -517,9 +179,8 @@ async fn health(
     };
     let body = match access {
         HealthAccess::Detailed => {
-            let vk = check_valkey(state.valkey_url.as_deref()).await;
             let chains: Vec<u64> = state.factories.keys().copied().collect();
-            detailed_health_body(db_ok, vk, &chains)
+            detailed_health_body(db_ok, &chains)
         }
         _ => public_health_body(db_ok),
     };
@@ -1369,20 +1030,6 @@ async fn upsert_sweep_setting(
     Ok(Json(json!({ "setting": rec })))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreatePaymentReq {
-    project_id: Uuid,
-    chain_id: u64,
-    order_id: String,
-    base_amount: String,
-    #[serde(default = "default_exp")]
-    expires_minutes: i64,
-}
-fn default_exp() -> i64 {
-    30
-}
-
 async fn create_payment_inner(
     state: &NodeState,
     tenant_id: Uuid,
@@ -1416,6 +1063,7 @@ async fn create_payment_inner(
         .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let token_bytes =
         parse_address(&token_addr).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let order_id = order_id.trim();
     // Core vocabulary is merchant/invoice/operator (C21); the stored
     // tenant/project ids bind the order id with the identical byte layout.
     let order_b32 = derive_invoice_order_id(tenant_id.as_bytes(), proj.id.as_bytes(), order_id)
@@ -1425,20 +1073,20 @@ async fn create_payment_inner(
         .trim()
         .parse()
         .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
-    let customer_pays = proj.fee_payer_mode == "customer_pays";
-    let op_bps = proj.operator_fee_bps.max(0) as u16;
-    // Core CORE-1 (C21.E4): an operator collector committed with 0
-    // operator bps makes the terms unsweepable on-chain, so commit the
-    // zero collector when no operator fee is charged.
-    let op_collector = effective_operator_collector(tenant_collector, op_bps);
+    let fees = resolve_invoice_fees(
+        &proj.fee_payer_mode,
+        proj.operator_fee_bps,
+        tenant_collector,
+    )
+    .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let split = quote_split(&SplitRequest {
         amount: base_amt,
         token_decimals: token_dec,
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
-        operator_fee_bps: op_bps,
-        has_operator: op_collector != ZERO_ADDRESS,
-        customer_pays,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
+        has_operator: fees.operator_collector != ZERO_ADDRESS,
+        customer_pays: fees.customer_pays,
     })
     .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
 
@@ -1451,13 +1099,13 @@ async fn create_payment_inner(
 
     let terms = DepositTerms {
         recipient,
-        operator_collector: op_collector,
+        operator_collector: fees.operator_collector,
         order_id: order_b32,
         token: token_bytes,
         expected_decimals: token_dec,
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
-        operator_fee_bps: op_bps,
+        flat_fee_usd_micros: fees.flat_fee_usd_micros,
+        platform_fee_bps: fees.platform_fee_bps,
+        operator_fee_bps: fees.operator_fee_bps,
         min_gross_amount: split.gross_amount,
     };
     let (salt, deposit) = derive_deposit_address(chain_id, factory, &state.init_code_hash, &terms);
@@ -1467,18 +1115,18 @@ async fn create_payment_inner(
         .create_payment_with_deposit(
             proj.id,
             chain_id as i64,
-            order_id.trim(),
+            order_id,
             &format_bytes32(&order_b32),
             &format_bytes32(&salt),
             &format_eip55(&recipient),
-            &format_eip55(&op_collector),
+            &format_eip55(&fees.operator_collector),
             &format_eip55(&deposit),
             &token_addr,
             token_sym,
             i16::from(token_dec),
-            MAX_PLATFORM_FLAT_USD_MICROS as i32,
-            MAX_PLATFORM_FEE_BPS as i16,
-            op_bps as i16,
+            fees.flat_fee_usd_micros as i32,
+            fees.platform_fee_bps as i16,
+            fees.operator_fee_bps as i16,
             &base_amt.to_string(),
             &split.gross_amount.to_string(),
             &split.platform_fee.to_string(),
@@ -1489,10 +1137,17 @@ async fn create_payment_inner(
         )
         .await
         .map_err(|e| {
-            err(
-                StatusCode::CONFLICT,
-                format!("order creation failed (duplicate orderId?): {e}"),
-            )
+            let is_duplicate = e
+                .as_database_error()
+                .is_some_and(|db_error| db_error.code().as_deref() == Some("23505"));
+            if is_duplicate {
+                err(
+                    StatusCode::CONFLICT,
+                    format!("order creation failed (duplicate orderId?): {e}"),
+                )
+            } else {
+                err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            }
         })?;
 
     Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
@@ -1675,13 +1330,6 @@ async fn mark_sweep_submitted(
     ))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ConfirmSweepReq {
-    #[serde(default)]
-    tx_hash: Option<String>,
-}
-
 async fn mark_sweep_confirmed(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -1692,18 +1340,7 @@ async fn mark_sweep_confirmed(
     if !can_manage_projects(&claims.role) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    let tx_hash_raw = body
-        .tx_hash
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            err(
-                StatusCode::BAD_REQUEST,
-                "txHash is required (confirm-without-tx is forbidden)",
-            )
-        })?;
-    parse_bytes32(tx_hash_raw).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let tx_hash_raw = required_confirm_tx_hash(&body)?;
 
     let batches = state
         .db
@@ -1780,7 +1417,7 @@ async fn mark_sweep_confirmed(
         rpc_cfg.confirmations,
     )
     .await
-    .map_err(|e| err(StatusCode::CONFLICT, e))?;
+    .map_err(|e| err(StatusCode::CONFLICT, e.to_string()))?;
 
     let ok = state
         .db
