@@ -1575,6 +1575,12 @@ async fn public_checkout(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+    if payment.chain_id <= 0 {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
+    }
+    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
+    crate::qr::validate_qr_chain_token(&payment, &allowed_token)
+        .map_err(|msg| err(StatusCode::BAD_REQUEST, msg))?;
     Ok(Json(json!({ "payment": payment })))
 }
 
@@ -1595,17 +1601,26 @@ async fn public_checkout_qr_svg(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+    if payment.chain_id <= 0 {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
+    }
+    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)
+        .map_err(|(status, json)| (status, json))?;
     let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
-    let svg_body =
-        crate::qr::render_checkout_qr_svg(&payment, mode, time::OffsetDateTime::now_utc())
-            .map_err(|(kind, msg)| {
-                let status = match kind {
-                    crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
-                    crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
-                    crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
-                };
-                err(status, msg)
-            })?;
+    let svg_body = crate::qr::render_checkout_qr_svg_for_allowed_token(
+        &payment,
+        mode,
+        time::OffsetDateTime::now_utc(),
+        &allowed_token,
+    )
+    .map_err(|(kind, msg)| {
+        let status = match kind {
+            crate::qr::QrRenderError::NotPayable => StatusCode::CONFLICT,
+            crate::qr::QrRenderError::InvalidInput => StatusCode::BAD_REQUEST,
+            crate::qr::QrRenderError::EncodeFailed => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        err(status, msg)
+    })?;
     let resp = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
