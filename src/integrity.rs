@@ -1,0 +1,313 @@
+//! Startup integrity seal (P0-6, C11.E5).
+//!
+//! Validates pinned `INIT_CODE_HASH`, reproduces the cross-repo golden CREATE2 vector,
+//! and verifies each configured factory's identity via `eth_chainId`, `eth_getCode`, AND
+//! immutable getter calls (`INIT_CODE_HASH()`, `pinnedToken()`, `pinnedDecimals()`).
+//! CREATE2/address types come from the shared Alloy crate (`sweeproute-evm`, C12).
+//! RPC transport still uses `reqwest` JSON-RPC: porting watcher/preflight to
+//! `alloy-provider` is explicitly deferred to issue #60 (not this PR).
+
+use serde::Serialize;
+use serde_json::json;
+
+use sweeproute_evm::{
+    derive_deposit_address, format_eip55, normalize_order_id, parse_address, parse_bytes32,
+    DepositTerms, EvmB256, EvmU256, VERIFIED_INIT_CODE_HASH,
+};
+
+const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()
+const SEL_PINNED_TOKEN: &str = "0x7fe625a8";   // pinnedToken()
+const SEL_PINNED_DECIMALS: &str = "0x04f519fa"; // pinnedDecimals()
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainIntegrityStatus {
+    pub chain_id: u64,
+    pub verified: bool,
+    pub error: Option<String>,
+}
+
+/// Strictly validates `INIT_CODE_HASH` against the proven bytecode hash and golden CREATE2 vector.
+/// Refuses stale/mismatched hashes even when `ALLOW_DEV_DEFAULTS=true` with a plain-English upgrade error.
+pub fn load_init_code_hash_strict(raw: Option<String>) -> Result<EvmB256, String> {
+    let supplied = raw
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| VERIFIED_INIT_CODE_HASH.to_string());
+    let hash = parse_bytes32(&supplied).map_err(|e| {
+        format!(
+            "stale or invalid INIT_CODE_HASH ({supplied}): {e}. Remove INIT_CODE_HASH from .env or update it to {VERIFIED_INIT_CODE_HASH}."
+        )
+    })?;
+    let expected = parse_bytes32(VERIFIED_INIT_CODE_HASH)?;
+    if hash != expected {
+        return Err(format!(
+            "stale or invalid INIT_CODE_HASH: got {supplied}, expected {VERIFIED_INIT_CODE_HASH}. Update your .env before starting to avoid unsweepable deposit addresses."
+        ));
+    }
+    verify_golden_prediction_vector(&hash)?;
+    Ok(hash)
+}
+
+/// Verifies `init_code_hash` reproduces the pinned cross-repo golden CREATE2 salt and address.
+pub fn verify_golden_prediction_vector(init_code_hash: &EvmB256) -> Result<(), String> {
+    let factory = parse_address("0x1d1499e622D69689cdf9004d05Ec547d650Ff211")?;
+    let token = parse_address("0xa0Cb889707d426A7A386870A03bc70d1b0697598")?;
+    let terms = DepositTerms {
+        recipient: parse_address("0x000000000000000000000000000000000000A001")?,
+        operator_collector: parse_address("0x00000000000000000000000000000000000009E2")?,
+        order_id: normalize_order_id("golden-order-1")?,
+        token,
+        expected_decimals: 6,
+        flat_fee_usd_micros: 1_000_000,
+        platform_fee_bps: 100,
+        operator_fee_bps: 200,
+        min_gross_amount: EvmU256::from(50_000_000u64),
+    };
+    let (salt, dep) = derive_deposit_address(8453, &factory, init_code_hash, &terms);
+    let got_salt = salt.to_string();
+    let expected_salt = "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5";
+    let got_dep = format_eip55(&dep);
+    let expected_dep = "0x886720A23dB65B9bB1bc49E7CC6096F024cb97AB";
+    if got_salt != expected_salt || got_dep != expected_dep {
+        return Err(format!(
+            "golden CREATE2 vector mismatch: salt={got_salt} (expected {expected_salt}), addr={got_dep} (expected {expected_dep})"
+        ));
+    }
+    Ok(())
+}
+
+/// Returns true only when `chain_id` passed real on-chain integrity verification (never lies in dev mode).
+pub fn is_chain_proven(
+    chain_integrity: &std::collections::HashMap<u64, ChainIntegrityStatus>,
+    chain_id: u64,
+) -> Result<(), String> {
+    match chain_integrity.get(&chain_id) {
+        Some(st) if st.verified => Ok(()),
+        Some(st) => Err(format!(
+            "chain {chain_id} integrity unproven; refusing invoice creation ({})",
+            st.error.as_deref().unwrap_or("preflight failed")
+        )),
+        None => Err(format!(
+            "chain {chain_id} has no startup integrity record; refusing invoice creation"
+        )),
+    }
+}
+
+async fn json_rpc(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let resp = http
+        .post(rpc_url)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+        .send()
+        .await
+        .map_err(|e| format!("RPC transport error ({method}): {e}"))?;
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("RPC JSON error ({method}): {e}"))?;
+    if let Some(err) = val.get("error") {
+        return Err(format!("RPC error ({method}): {err}"));
+    }
+    Ok(val.get("result").cloned().unwrap_or(serde_json::Value::Null))
+}
+
+fn decode_abi_word_32(hex_val: &str, label: &str) -> Result<[u8; 32], String> {
+    let clean = hex_val
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| hex_val.trim().strip_prefix("0X"))
+        .unwrap_or(hex_val.trim());
+    if clean.len() != 64 {
+        return Err(format!("{label} returned invalid ABI word length: {}", clean.len()));
+    }
+    let bytes = hex::decode(clean).map_err(|e| format!("{label} returned invalid hex: {e}"))?;
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+/// Verifies RPC `chainId`, non-empty factory bytecode, AND immutable SweepFactory identity getters
+/// (`INIT_CODE_HASH()`, `pinnedToken()`, `pinnedDecimals()`) so arbitrary contracts are rejected.
+pub async fn verify_chain_factory_on_rpc(
+    http: &reqwest::Client,
+    rpc_url: &str,
+    expected_chain_id: u64,
+    factory_address: &str,
+    expected_init_code_hash: &EvmB256,
+    expected_token: Option<&str>,
+    expected_decimals: Option<u8>,
+) -> Result<(), String> {
+    let cid_val = json_rpc(http, rpc_url, "eth_chainId", json!([])).await?;
+    let got_cid = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
+    if got_cid != expected_chain_id {
+        return Err(format!(
+            "RPC eth_chainId mismatch: expected {expected_chain_id}, got {got_cid}"
+        ));
+    }
+
+    let code_val = json_rpc(http, rpc_url, "eth_getCode", json!([factory_address, "latest"])).await?;
+    let code = code_val.as_str().unwrap_or("0x").trim().to_lowercase();
+    if code == "0x" || code == "0x0" || code.len() <= 2 {
+        return Err(format!(
+            "SweepFactory {factory_address} has no deployed bytecode on chain {expected_chain_id}"
+        ));
+    }
+
+    // 1. Verify INIT_CODE_HASH() getter matches pinned hash (rejects arbitrary non-factory contracts).
+    let ih_val = json_rpc(
+        http,
+        rpc_url,
+        "eth_call",
+        json!([{ "to": factory_address, "data": SEL_INIT_CODE_HASH }, "latest"]),
+    )
+    .await?;
+    let got_ih = decode_abi_word_32(ih_val.as_str().unwrap_or("0x"), "INIT_CODE_HASH()")?;
+    if got_ih.as_slice() != expected_init_code_hash.as_slice() {
+        return Err(format!(
+            "factory identity mismatch: INIT_CODE_HASH() returned 0x{}, expected 0x{}",
+            hex::encode(got_ih),
+            hex::encode(expected_init_code_hash.as_slice())
+        ));
+    }
+
+    // 2. Verify pinnedToken() matches expected chain token when known.
+    if let Some(exp_tok) = expected_token {
+        let tok_val = json_rpc(
+            http,
+            rpc_url,
+            "eth_call",
+            json!([{ "to": factory_address, "data": SEL_PINNED_TOKEN }, "latest"]),
+        )
+        .await?;
+        let word = decode_abi_word_32(tok_val.as_str().unwrap_or("0x"), "pinnedToken()")?;
+        if word[..12].iter().any(|&b| b != 0) {
+            return Err("factory pinnedToken() returned non-canonical address word".to_string());
+        }
+        let mut got_tok = [0u8; 20];
+        got_tok.copy_from_slice(&word[12..32]);
+        let exp_bytes = parse_address(exp_tok)?;
+        if got_tok.as_slice() != exp_bytes.as_slice() {
+            return Err(format!(
+                "factory pinnedToken() mismatch: got 0x{}, expected {exp_tok}",
+                hex::encode(got_tok)
+            ));
+        }
+    }
+
+    // 3. Verify pinnedDecimals() matches expected token decimals when known.
+    if let Some(exp_dec) = expected_decimals {
+        let dec_val = json_rpc(
+            http,
+            rpc_url,
+            "eth_call",
+            json!([{ "to": factory_address, "data": SEL_PINNED_DECIMALS }, "latest"]),
+        )
+        .await?;
+        let word = decode_abi_word_32(dec_val.as_str().unwrap_or("0x"), "pinnedDecimals()")?;
+        let got_dec = word[31];
+        if word[..31].iter().any(|&b| b != 0) || got_dec != exp_dec {
+            return Err(format!(
+                "factory pinnedDecimals() mismatch: got {got_dec}, expected {exp_dec}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn test_p0_6_startup_integrity_seal() {
+        // 1. Stale hash rejected with plain-English upgrade error.
+        let stale = "0xde35543700000000000000000000000000000000000000000000000000000000";
+        let err = load_init_code_hash_strict(Some(stale.to_string())).unwrap_err();
+        assert!(err.contains("stale or invalid INIT_CODE_HASH"), "unexpected err: {err}");
+        assert!(err.contains(VERIFIED_INIT_CODE_HASH), "upgrade msg must name expected hash: {err}");
+
+        // 2. Malformed hash rejected.
+        assert!(load_init_code_hash_strict(Some("not-a-hash".to_string())).is_err());
+
+        // 3. Valid hash passes and matches golden CREATE2 vector.
+        let ok = load_init_code_hash_strict(Some(VERIFIED_INIT_CODE_HASH.to_string())).unwrap();
+        assert!(verify_golden_prediction_vector(&ok).is_ok());
+        assert!(verify_golden_prediction_vector(&EvmB256::repeat_byte(0x11)).is_err());
+
+        // 4. Unproven / dev-mode chain is never reported verified.
+        let mut map = HashMap::new();
+        map.insert(84532u64, ChainIntegrityStatus { chain_id: 84532, verified: false, error: Some("RPC missing".into()) });
+        assert!(is_chain_proven(&map, 84532).is_err());
+        assert!(is_chain_proven(&map, 8453).is_err());
+        map.insert(84532u64, ChainIntegrityStatus { chain_id: 84532, verified: true, error: None });
+        assert!(is_chain_proven(&map, 84532).is_ok());
+
+        // 5. Mock RPC preflight tests: wrong chainId, empty bytecode, wrong INIT_CODE_HASH() getter,
+        //    wrong pinnedDecimals(), and valid factory identity accepted.
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let ok_hash_word = VERIFIED_INIT_CODE_HASH.to_string();
+            let bad_hash_word = format!("0x{}", "22".repeat(32));
+            let tok_word = format!("0x000000000000000000000000036cbd53842c5426634e7929541ec2318f3dcf7e");
+            let dec_ok = format!("0x{:064x}", 6u64);
+            let dec_bad = format!("0x{:064x}", 18u64);
+            tokio::spawn(async move {
+                let responses = vec![
+                    // Case A: wrong chainId
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x1" }),
+                    // Case B: empty bytecode
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x" }),
+                    // Case C: arbitrary bytecode with WRONG INIT_CODE_HASH()
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": bad_hash_word }),
+                    // Case D: right hash + right token + WRONG pinnedDecimals()
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": ok_hash_word }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": tok_word }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": dec_bad }),
+                    // Case E: valid factory identity
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": "0x6080604052" }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": ok_hash_word }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": tok_word }),
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": dec_ok }),
+                ];
+                for result in responses {
+                    let (mut sock, _) = listener.accept().await.unwrap();
+                    let mut buf = [0u8; 4096];
+                    let _ = sock.read(&mut buf).await.unwrap();
+                    let body = result.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            });
+
+            let http = reqwest::Client::new();
+            let url = format!("http://{addr}");
+            let fac = "0x1000000000000000000000000000000000000001";
+            let tok = Some("0x036CbD53842c5426634e7929541eC2318f3dCF7e");
+
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("eth_chainId mismatch"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("no deployed bytecode"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("factory identity mismatch"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.unwrap_err().contains("pinnedDecimals() mismatch"));
+            assert!(verify_chain_factory_on_rpc(&http, &url, 84532, fac, &ok, tok, Some(6)).await.is_ok());
+        });
+    }
+}

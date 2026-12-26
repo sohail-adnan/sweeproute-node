@@ -32,6 +32,8 @@ pub struct WatcherChainStatus {
     pub confirmations_required: u64,
     pub last_processed_block: i64,
     pub last_error: Option<String>,
+    pub integrity_verified: bool,
+    pub integrity_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

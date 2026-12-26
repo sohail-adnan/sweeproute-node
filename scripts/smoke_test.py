@@ -77,6 +77,16 @@ def probe_fail_closed_without_factory():
     combined = res.stdout + res.stderr
     assert res.returncode != 0, f"expected non-zero exit without factory, got {res.returncode}"
     assert "FATAL: configure at least one real SweepFactory address" in combined, combined[-400:]
+
+    stale_hash = "0xde35543700000000000000000000000000000000000000000000000000000000"
+    res2 = run(
+        f"docker run --rm --name {FAIL_CONTAINER}-hash -e PORT=18082 -e ALLOW_DEV_DEFAULTS=true "
+        f"-e INIT_CODE_HASH={stale_hash} {IMAGE}",
+        check=False,
+    )
+    c2 = res2.stdout + res2.stderr
+    assert res2.returncode != 0, f"expected non-zero exit with stale INIT_CODE_HASH, got {res2.returncode}"
+    assert "stale or invalid INIT_CODE_HASH" in c2, c2[-400:]
     print("[PASS] probe_fail_closed_without_factory")
 
 

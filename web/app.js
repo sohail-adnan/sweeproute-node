@@ -469,15 +469,22 @@ function renderWatcher(chains) {
     return;
   }
   chains.forEach((c) => {
-    const label = c.rpcConfigured
+    const sealText = c.integrityVerified
+      ? "Integrity OK"
+      : `Unproven${c.integrityError ? `: ${c.integrityError}` : ""}`;
+    const label = (c.rpcConfigured
       ? `Block ${c.lastProcessedBlock} · ${c.confirmationsRequired} confs` + (c.lastError ? ` · err: ${c.lastError}` : "")
-      : "RPC not configured";
+      : "RPC not configured") + ` · ${sealText}`;
+    const badgeClass = !c.integrityVerified
+      ? "badge badge-err"
+      : (c.rpcConfigured && !c.lastError ? "badge badge-live" : "badge badge-pending");
+    const badgeText = !c.integrityVerified ? "Unproven" : (c.rpcConfigured ? "Active" : "Idle");
     list.appendChild(el("div", { class: "list-row" }, [
       el("div", {}, [
         el("strong", { text: `Chain ${c.chainId}` }),
         el("div", { class: "muted small wrap", text: label }),
       ]),
-      el("span", { class: c.rpcConfigured && !c.lastError ? "badge badge-live" : "badge badge-pending", text: c.rpcConfigured ? "Active" : "Idle" }),
+      el("span", { class: badgeClass, text: badgeText }),
     ]));
   });
 }
