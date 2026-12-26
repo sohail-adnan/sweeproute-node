@@ -66,8 +66,7 @@ pub(super) async fn public_checkout_qr_svg(
     if payment.chain_id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
     }
-    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)
-        .map_err(|(status, json)| (status, json))?;
+    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
     let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
     let svg_body = crate::qr::render_checkout_qr_svg_for_allowed_token(
         &payment,

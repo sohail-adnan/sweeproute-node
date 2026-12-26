@@ -23,13 +23,6 @@ impl QrMode {
     }
 }
 
-/// Computes `max(0, expected - received)` using exact `u128` base-unit arithmetic.
-pub fn compute_remaining_amount(expected: &str, received: &str) -> u128 {
-    let exp = expected.trim().parse::<u128>().unwrap_or(0);
-    let rec = received.trim().parse::<u128>().unwrap_or(0);
-    exp.saturating_sub(rec)
-}
-
 fn parse_remaining_amount(expected: &str, received: &str) -> Result<u128, String> {
     let exp = expected
         .trim()
@@ -66,6 +59,7 @@ pub fn is_payment_payable(payment: &PaymentRecord, now: OffsetDateTime) -> bool 
 }
 
 /// Builds the canonical EIP-681 ERC-20 transfer URI for the **remaining** amount due.
+#[cfg(test)]
 pub fn build_eip681_uri(payment: &PaymentRecord) -> Result<String, String> {
     let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
         return Err("payment chain or token is not allowlisted".to_string());
@@ -87,7 +81,7 @@ pub fn build_eip681_uri_for_allowed_token(
     parse_address(token).map_err(|_| "invalid payment token address".to_string())?;
     parse_address(dep).map_err(|_| "invalid payment deposit address".to_string())?;
     parse_address(allowed_token).map_err(|_| "invalid allowlisted token address".to_string())?;
-    if token.eq_ignore_ascii_case(allowed_token.trim()) == false {
+    if !token.eq_ignore_ascii_case(allowed_token.trim()) {
         return Err("payment token does not match the allowlisted chain token".to_string());
     }
     let remaining = parse_remaining_amount(&payment.expected_amount, &payment.received_amount)?;
