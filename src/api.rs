@@ -15,7 +15,6 @@ use axum::{
 use rust_embed::Embed;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
     parse_bytes32, Address, Bytes32, DepositTerms, ZERO_ADDRESS,
@@ -43,7 +42,7 @@ use crate::{
 
 mod session;
 mod terms;
-use terms::effective_operator_collector;
+use terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
 
 mod checkout;
 
@@ -1045,48 +1044,6 @@ async fn upsert_sweep_setting(
     Ok(Json(json!({ "setting": rec })))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreatePaymentReq {
-    project_id: Uuid,
-    chain_id: u64,
-    order_id: String,
-    base_amount: String,
-    #[serde(default = "default_exp")]
-    expires_minutes: i64,
-}
-fn default_exp() -> i64 {
-    30
-}
-
-struct ResolvedInvoiceFees {
-    customer_pays: bool,
-    operator_fee_bps: u16,
-    operator_collector: Address,
-    flat_fee_usd_micros: u32,
-    platform_fee_bps: u16,
-}
-
-fn resolve_invoice_fees(
-    fee_payer_mode: &str,
-    operator_fee_bps: i16,
-    tenant_collector: Address,
-) -> Result<ResolvedInvoiceFees, &'static str> {
-    let customer_pays = match fee_payer_mode {
-        "merchant_absorbs" => false,
-        "customer_pays" => true,
-        _ => return Err("project has invalid feePayerMode"),
-    };
-    let operator_fee_bps = operator_fee_bps.max(0) as u16;
-    Ok(ResolvedInvoiceFees {
-        customer_pays,
-        operator_fee_bps,
-        operator_collector: effective_operator_collector(tenant_collector, operator_fee_bps),
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
-    })
-}
-
 async fn create_payment_inner(
     state: &NodeState,
     tenant_id: Uuid,
@@ -1751,6 +1708,3 @@ async fn serve_spa(uri: Uri) -> Response {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod invoice_tests;
