@@ -3,6 +3,7 @@ mod auth;
 mod cloud;
 mod db;
 mod health;
+mod integrity;
 mod qr;
 mod secrets;
 mod sweeper;
@@ -11,11 +12,12 @@ mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
-use api::{build_router, load_init_code_hash, NodeState};
+use api::{build_router, NodeState};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use sweeproute_evm::{parse_address, EvmAddress};
 use db::NodeDb;
+use integrity::{load_init_code_hash_strict, verify_chain_factory_on_rpc, ChainIntegrityStatus};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -87,7 +89,51 @@ async fn main() {
         panic!("FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)");
     }
 
+    let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
+        .unwrap_or_else(|e| panic!("FATAL: {e}"));
+
     let chain_rpcs = watcher::load_chain_rpcs();
+    let preflight_http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .expect("preflight http client");
+    let mut chain_integrity = HashMap::new();
+    for (&chain_id, factory) in &factories {
+        if let Some(rpc_cfg) = chain_rpcs.get(&chain_id) {
+            let fac_hex = create2::format_eip55(factory);
+            match verify_chain_factory_on_rpc(&preflight_http, &rpc_cfg.rpc_url, chain_id, &fac_hex).await {
+                Ok(()) => {
+                    chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: true, error: None });
+                }
+                Err(e) => {
+                    if !allow_dev {
+                        panic!("FATAL: chain {chain_id} startup integrity seal failed: {e}");
+                    }
+                    warn!(chain_id, error = %e, "DEV: chain integrity check failed");
+                    chain_integrity.insert(chain_id, ChainIntegrityStatus { chain_id, verified: false, error: Some(e) });
+                }
+            }
+        } else if allow_dev {
+            chain_integrity.insert(
+                chain_id,
+                ChainIntegrityStatus {
+                    chain_id,
+                    verified: true,
+                    error: Some("ALLOW_DEV_DEFAULTS=true (RPC preflight skipped)".to_string()),
+                },
+            );
+        } else {
+            chain_integrity.insert(
+                chain_id,
+                ChainIntegrityStatus {
+                    chain_id,
+                    verified: false,
+                    error: Some("RPC not configured; chain integrity unproven".to_string()),
+                },
+            );
+        }
+    }
+
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     let worker_handles = vec![
@@ -103,10 +149,11 @@ async fn main() {
         setup_token: env_non_empty("SETUP_TOKEN"),
         allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
         session_secret,
-        init_code_hash: load_init_code_hash(env_non_empty("INIT_CODE_HASH")),
+        init_code_hash,
         factories,
         bsc_testnet_usdt: env_non_empty("BSC_TESTNET_USDT"),
         chain_rpcs,
+        chain_integrity,
         cloud: CloudFailoverClient::from_csv(&env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default()),
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(crate::auth::RateLimiter::new(60, 60))),
     });

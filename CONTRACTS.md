@@ -180,6 +180,12 @@ confirmation is a defect, not the design.
   → `test_min_net_amount_positive`
 - **Ensures:** `C11.E4`: spec/docs claim only what exists (no s6-overlay,
   alloy, Gas Station, extra-token claims) → `ci_docs_match_code_probe`
+- **Ensures:** `C11.E5`: startup integrity seal fails closed on stale/wrong
+  `INIT_CODE_HASH` (with plain-English upgrade error), golden CREATE2
+  prediction vector mismatch, wrong RPC `eth_chainId`, or empty/undeployed
+  factory bytecode (`eth_getCode`); per-chain integrity status is exposed in
+  watcher/setup status and unproven chains cannot create invoices (503, zero
+  row mutation) → `test_p0_6_startup_integrity_seal`
 
 <!-- Clause numbering: C14 refresh, C15 health, C16 quality gates (#114, reserved), C17 checkout QR (this, renumbered from C18 absorbing #121), C18 escrow claim (#123), C19 totp-rs, C20 subtle/secrecy. -->
 

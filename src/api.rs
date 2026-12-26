@@ -59,6 +59,7 @@ pub struct NodeState {
     pub factories: HashMap<u64, EvmAddress>,
     pub bsc_testnet_usdt: Option<String>,
     pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
+    pub chain_integrity: HashMap<u64, crate::integrity::ChainIntegrityStatus>,
     pub cloud: CloudFailoverClient,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
 }
@@ -914,6 +915,8 @@ async fn create_payment_inner(
 ) -> Result<Value, (StatusCode, Json<Value>)> {
     let tenant = state.db.get_tenant(tenant_id).await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| err(StatusCode::NOT_FOUND, "tenant not found"))?;
     let factory = state.factories.get(&chain_id).ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("no SweepFactory configured for chainId {chain_id}")))?;
+    crate::integrity::is_chain_proven(&state.chain_integrity, chain_id)
+        .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     let (token_addr, token_sym, token_dec) = resolve_chain_token(state, chain_id)?;
 
     let recipient = parse_address(&proj.recipient_address).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -1094,12 +1097,15 @@ async fn watcher_status(
     for &chain_id in &[8453u64, 84532u64, 56u64, 97u64] {
         let (last_block, last_error) = state.db.get_chain_sync_row(chain_id as i64).await.unwrap_or((0, None));
         let rpc_cfg = state.chain_rpcs.get(&chain_id);
+        let integrity = state.chain_integrity.get(&chain_id);
         chains.push(crate::watcher::WatcherChainStatus {
             chain_id,
             rpc_configured: rpc_cfg.is_some(),
             confirmations_required: rpc_cfg.map(|c| c.confirmations).unwrap_or(0),
             last_processed_block: last_block,
             last_error,
+            integrity_verified: integrity.map(|i| i.verified).unwrap_or(false),
+            integrity_error: integrity.and_then(|i| i.error.clone()),
         });
     }
     Ok(Json(json!({ "chains": chains })))
@@ -1446,6 +1452,6 @@ async fn serve_spa(uri: Uri) -> Response {
 }
 
 pub fn load_init_code_hash(raw: Option<String>) -> EvmB256 {
-    let s = raw.unwrap_or_else(|| sweeproute_evm::VERIFIED_INIT_CODE_HASH.to_string());
-    parse_bytes32(&s).expect("invalid INIT_CODE_HASH")
+    crate::integrity::load_init_code_hash_strict(raw)
+        .unwrap_or_else(|e| panic!("FATAL: {e}"))
 }
