@@ -288,3 +288,14 @@ fn error_shape_and_defaults() {
     assert_eq!(default_rate(), 100);
     assert!(new_refresh_token().starts_with("sr_refresh_"));
 }
+
+#[test]
+fn c_core_zero_operator_bps_zeroes_collector() {
+    let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+    assert_eq!(effective_operator_collector(collector, 0), ZERO_ADDRESS);
+    assert_eq!(effective_operator_collector(collector, 200), collector);
+    assert_eq!(
+        effective_operator_collector(ZERO_ADDRESS, 200),
+        ZERO_ADDRESS
+    );
+}
