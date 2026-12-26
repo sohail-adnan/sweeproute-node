@@ -11,7 +11,7 @@
 
 use std::str::FromStr;
 
-use alloy_primitives::{keccak256, Address, B256, U256};
+use alloy_primitives::{Address, B256, U256};
 use alloy_sol_types::{SolCall, SolValue};
 use serde::Serialize;
 
