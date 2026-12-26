@@ -24,6 +24,16 @@ def _ratchet_errors(base, cur):
         errs.append(f"baseline raised: duplicate_10line_windows {base.get('duplicate_10line_windows',0)} -> {cur.get('duplicate_10line_windows',0)} (owner approval required)")
     return errs
 
+def _artefact_errors(tracked_paths):
+    """Reject git-tracked build/env artefacts (__pycache__, *.pyc, target/, .env except .env.example)."""
+    errs=[]
+    for raw in tracked_paths:
+        if not raw: continue
+        p=pathlib.PurePosixPath(raw)
+        if "__pycache__" in p.parts or p.name.endswith(".pyc") or "target" in p.parts or (p.name==".env" or (p.name.startswith(".env.") and p.name!=".env.example")):
+            errs.append(f"tracked artefact forbidden: {raw}")
+    return errs
+
 if _args.self_test:
     _base={"production_counts":{"expect":11},"file_line_caps":{},"duplicate_10line_windows":2}
     assert _ratchet_errors(_base,{"production_counts":{"expect":12},"file_line_caps":{},"duplicate_10line_windows":2}), "raised count must fail"
@@ -31,6 +41,8 @@ if _args.self_test:
     assert _ratchet_errors(_base,{"production_counts":{"expect":11},"file_line_caps":{},"duplicate_10line_windows":3}), "raised dup must fail"
     assert not _ratchet_errors(_base,_base), "equal baseline must pass"
     assert not _ratchet_errors(_base,{"production_counts":{"expect":10},"file_line_caps":{},"duplicate_10line_windows":1}), "lowered baseline must pass"
+    assert len(_artefact_errors(["scripts/__pycache__/x.pyc","target/debug/app",".env",".env.local","foo.pyc"]))==5, "tracked artefacts must fail"
+    assert not _artefact_errors([".env.example","src/main.rs","scripts/quality_gate.py"]), "clean tree must pass"
     print("quality gate self-test OK"); sys.exit(0)
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 BASE=json.loads((ROOT/"quality-baseline.json").read_text())
@@ -43,6 +55,9 @@ if (ROOT/"Cargo.toml").is_file():
     cargo=(ROOT/"Cargo.toml").read_text()
     if "rust-version" not in cargo: errors.append("MSRV rust-version missing in Cargo.toml")
     if 'unsafe_code = "forbid"' not in cargo: errors.append("unsafe_code=forbid lint missing")
+_ls=subprocess.run(["git","ls-files","-z"],cwd=ROOT,capture_output=True,text=True)
+if _ls.returncode==0: errors+=_artefact_errors(_ls.stdout.split("\0"))
+else: errors.append("git ls-files failed; cannot verify tracked artefacts")
 files=sorted(
     p for p in ROOT.rglob("*.rs")
     if "target" not in p.parts

@@ -377,3 +377,7 @@ confirmation is a defect, not the design.
 - **Ensures:** `C22.E2`: CI step `ci_secret_scan_gitleaks` runs pinned, checksum-verified gitleaks v8.30.1 over full history and the working tree with `--redact=100` and fails on any finding; the identical `.gitleaks.toml` allowlist holds only the documented false positives in `docs/SECRETS.md`, matched by narrow line shape, never a whole path → `ci_secret_scan_gitleaks`
 - **Forbidden:** `C22.E3`: disabling GitHub secret scanning or push protection, weakening the scan gate, or adding an undocumented allowlist entry; a secret that ever touches the repo or a log is rotated/revoked first and only then removed, reported redacted by location and type only → `ci_secret_scan_gitleaks`
 - **Failure/Rollback:** `C22.F1`: a scan finding blocks merge; rotate the exposed value, remove it, and never weaken the gate or allowlist to make the finding pass → `ci_secret_scan_gitleaks`
+
+### C23. Tracked artefact guard (issue #107)
+- **Path:** `.gitignore`, `scripts/quality_gate.py`, `.github/workflows/ci.yml`
+- **Ensures:** `C23.E1`: `.gitignore` ignores `__pycache__/`, `*.pyc`, `/target`, and `.env` (except `.env.example`), and `scripts/quality_gate.py` (run in `ci_rust_quality_gate` with `--self-test`) fails on any git-tracked `__pycache__`, `*.pyc`, `target/`, or `.env` (except `.env.example`), proven by self-test fixtures on both tracked artefacts and a clean tree → `ci_rust_quality_gate`
