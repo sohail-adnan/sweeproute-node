@@ -149,6 +149,13 @@
       </div>
 
       <div class="card">
+        <h3>Escrowed Funds <span class="muted small">(blacklisted-payee escrow, claimable by old wallet)</span></h3>
+        <p class="muted small">Escrow is tied to the OLD beneficiary wallet. Only that old wallet can sign the claim. Changing the dashboard wallet alone does NOT move escrow. A new wallet receives the funds only if the old wallet claims to it. The node never holds keys; your browser wallet signs and pays gas.</p>
+        <p id="escrow-msg" class="muted small"></p>
+        <div id="escrow-list" class="list muted">Loading escrow…</div>
+      </div>
+
+      <div class="card">
         <h3>Recent Payments</h3>
         <div id="payments-list" class="list muted">No payments yet.</div>
       </div>
@@ -195,6 +202,7 @@
       </div>
     </section>
   </main>
+  <script src="/escrow.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

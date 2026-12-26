@@ -434,6 +434,24 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     print("[PASS] probe_totp_password_check_and_replay_rejection")
 
 
+def probe_escrow_claim_dashboard_and_calldata(root_token):
+    # C18.E1/E2: escrow API is auth-gated, dashboard carries the old-wallet
+    # warning, escrow module served XSS-free with exact claim selector.
+    assert req("GET", "/api/escrow")[0] == 401
+    auth = {"Authorization": f"Bearer {root_token}"}
+    st, _, data = req("GET", "/api/escrow", headers=auth)
+    assert st == 200 and isinstance(data.get("rows"), list), data
+    for row in data["rows"]:
+        assert row["factory"].startswith("0x") and row["beneficiary"].startswith("0x")
+        assert row["pending"] is None or str(row["pending"]).isdigit(), row
+    st, _, html = req("GET", "/")
+    assert st == 200 and "Escrowed Funds" in html and "does NOT move escrow" in html
+    st, _, js = req("GET", "/escrow.js")
+    assert st == 200 and "claimEscrow" in js and "0xf9b0631e" in js
+    assert "innerHTML" not in js and "OLD beneficiary wallet" in js
+    print("[PASS] probe_escrow_claim_dashboard_and_calldata")
+
+
 def probe_spa_xss_free_and_backup_sigterm():
     st, _, html = req("GET", "/")
     assert st == 200 and "setupToken" in html and "sweep-trigger-form" in html
@@ -583,6 +601,7 @@ def main():
         probe_tenant_isolation_on_sweeps(root_token)
         probe_webhook_config_lease_retry_dead_letter(root_token, project_id, api_key)
         probe_totp_password_check_and_replay_rejection(root_token)
+        probe_escrow_claim_dashboard_and_calldata(root_token)
         probe_spa_xss_free_and_backup_sigterm()
         print("ALL SMOKE PROBES PASSED")
     finally:

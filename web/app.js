@@ -506,6 +506,12 @@ async function loadDashboard() {
   renderPayments(payments || []);
   renderSweeps(batches || []);
   renderWatcher(chains || []);
+  if (window.SweepRouteEscrow) {
+    window.SweepRouteEscrow.refresh({
+      api, el, clear, formatTokenUnits,
+      chainMeta: CHAIN_META, ethereum: window.ethereum,
+    }).catch(() => {});
+  }
 }
 
 async function boot() {
