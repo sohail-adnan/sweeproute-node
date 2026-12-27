@@ -24,11 +24,13 @@ pub struct CloudStatus {
 
 impl CloudFailoverClient {
     pub fn from_csv(csv: &str) -> Self {
-        let endpoints: Vec<String> = csv
+        let mut seen = std::collections::HashSet::new();
+        let mut endpoints: Vec<String> = csv
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('/').to_string())
+            .filter(|s| seen.insert(s.clone()))
             .collect();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(4))
@@ -100,6 +102,33 @@ mod tests {
             vec!["https://a.example", "https://b.example"]
         );
         assert!(CloudFailoverClient::from_csv("").endpoints.is_empty());
+    }
+
+    #[test]
+    fn from_csv_deduplicates_duplicates_preserving_order() {
+        // Test that duplicates (including trailing-slash variants) are removed
+        let client = CloudFailoverClient::from_csv(
+            "https://a.example/, https://a.example, https://a.example/",
+        );
+        assert_eq!(client.endpoints, vec!["https://a.example"]);
+
+        // Test with multiple duplicates in different forms
+        let client = CloudFailoverClient::from_csv(
+            "https://a.example/, https://b.example, https://a.example, https://b.example/",
+        );
+        assert_eq!(
+            client.endpoints,
+            vec!["https://a.example", "https://b.example"]
+        );
+
+        // Test preservation of order - first occurrence should be kept
+        let client = CloudFailoverClient::from_csv(
+            "https://b.example, https://a.example/, https://a.example",
+        );
+        assert_eq!(
+            client.endpoints,
+            vec!["https://b.example", "https://a.example"]
+        );
     }
 
     #[tokio::test]
