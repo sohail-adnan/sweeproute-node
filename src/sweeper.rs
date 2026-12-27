@@ -599,7 +599,18 @@ pub async fn run_sweeper_loop(
     let interval_secs: u64 = crate::env_number_or("SWEEPER_INTERVAL_SECS", 60).clamp(10, 3600);
     let stuck_alert_secs: i64 = crate::env_number_or("SWEEP_STUCK_ALERT_SECS", 900).max(60);
     let relayer_url = crate::env_non_empty("RELAYER_URL");
-    let relayer_token = crate::env_non_empty("RELAYER_TOKEN");
+    // Relayer bearer token behind a secret:// reference when
+    // configured that way; an unresolved reference disables relayer
+    // submission rather than sending unauthenticated (fail-closed).
+    let mut relayer_url = relayer_url;
+    let relayer_token = match crate::secrets::env_secret_or_plain("RELAYER_AUTH_TOKEN") {
+        Ok(value) => value,
+        Err(error) => {
+            warn!(error = %error, "ALERT: relayer auth token reference unresolved; relayer submission disabled (fail-closed)");
+            relayer_url = None;
+            None
+        }
+    };
     let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
     let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
         .ok()

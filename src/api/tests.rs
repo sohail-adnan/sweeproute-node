@@ -22,7 +22,13 @@ fn test_state(
     let state = NodeState {
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
-        secrets: Arc::new(FileSecretProvider::new(&secrets_dir).expect("test secret directory")),
+        secrets: Arc::new(
+            FileSecretProvider::with_master_key(
+                &secrets_dir,
+                &secrecy::SecretString::from("api-test-master-key-material-32-chars".to_string()),
+            )
+            .expect("test secret directory"),
+        ),
         setup_token: Some("setup-test-token".to_string()),
         allowed_origin: None,
         session_secret,

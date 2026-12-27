@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     can_manage_projects, delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth,
-    NodeState,
+    NodeState, SecretProvider,
 };
 
 #[derive(Deserialize)]

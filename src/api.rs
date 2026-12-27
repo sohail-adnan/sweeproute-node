@@ -42,7 +42,7 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::NodeDb,
-    secrets::FileSecretProvider,
+    secrets::{FileSecretProvider, SecretProvider},
     webhooks::is_safe_webhook_url,
 };
 

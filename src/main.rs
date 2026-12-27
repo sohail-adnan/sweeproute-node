@@ -47,6 +47,12 @@ pub(crate) fn env_bool_true(key: &str) -> bool {
     env::var(key).is_ok_and(|v| v == "true")
 }
 
+/// Fail-closed startup exit without a new panic path (quality ratchet).
+fn fatal(message: String) -> ! {
+    eprintln!("FATAL: {message}");
+    std::process::exit(1);
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -56,10 +62,32 @@ async fn main() {
         )
         .init();
 
-    // Fail closed if DATABASE_URL is missing or unreachable.
-    let db_url =
-        env_non_empty("DATABASE_URL").expect("FATAL: DATABASE_URL must be set (fail-closed)");
-    let db = NodeDb::connect(&db_url, 12)
+    // Secret manager first: every credential below may be a
+    // secret:// reference resolved through the encrypted provider
+    // (docs/SECRET-MANAGER.md). No master key fails closed.
+    let secret_provider = std::sync::Arc::new(
+        secrets::FileSecretProvider::from_env()
+            .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}"))),
+    );
+    match secret_provider.migrate_plaintext_files() {
+        Ok(0) => {}
+        Ok(count) => info!(count, "legacy plaintext secret files re-encrypted"),
+        Err(e) => fatal(format!("secret file migration failed (fail-closed): {e}")),
+    }
+    secret_provider
+        .canary()
+        .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
+
+    // Fail closed if DATABASE_URL (or DATABASE_URL_REF) is missing,
+    // unresolvable, or unreachable. The value is never logged.
+    let db_url = secrets::env_secret(secret_provider.as_ref(), "DATABASE_URL")
+        .unwrap_or_else(|e| {
+            fatal(format!(
+                "DATABASE_URL reference unresolved (fail-closed): {e}"
+            ))
+        })
+        .expect("FATAL: DATABASE_URL must be set (fail-closed)");
+    let db = NodeDb::connect(secrecy::ExposeSecret::expose_secret(&db_url), 12)
         .await
         .expect("FATAL: failed to connect to PostgreSQL");
     db.migrate()
@@ -67,28 +95,18 @@ async fn main() {
         .expect("FATAL: PostgreSQL migration failed");
     info!("PostgreSQL connected & migrated");
 
-    let session_secret = env_non_empty("SESSION_SECRET")
-        .unwrap_or_else(|| {
+    let session_secret = match secrets::env_secret(secret_provider.as_ref(), "SESSION_SECRET") {
+        Ok(Some(value)) => secrecy::ExposeSecret::expose_secret(&value)
+            .as_bytes()
+            .to_vec(),
+        Ok(None) => {
             warn!("SESSION_SECRET not set; generating ephemeral key");
-            random_hex(32)
-        })
-        .into_bytes();
-
-    // Secret provider: credential values live here, never in the database
-    // (CONTRACTS.md C13). Fail closed if the directory is unusable or a
-    // legacy sealed value cannot be moved and verified.
-    let secret_dir =
-        env_non_empty("SECRET_DIR").unwrap_or_else(|| match env_non_empty("DATA_DIR") {
-            Some(data) => format!("{data}/secrets"),
-            None => "secrets".to_string(),
-        });
-    let secret_provider = std::sync::Arc::new(
-        secrets::FileSecretProvider::new(&secret_dir)
-            .unwrap_or_else(|e| panic!("FATAL: secret provider unavailable (fail-closed): {e}")),
-    );
-    migrate_legacy_secrets(&db, &secret_provider, &session_secret)
-        .await
-        .unwrap_or_else(|e| panic!("FATAL: legacy secret migration failed (fail-closed): {e}"));
+            random_hex(32).into_bytes()
+        }
+        Err(e) => fatal(format!(
+            "SESSION_SECRET reference unresolved (fail-closed): {e}"
+        )),
+    };
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
     let allow_dev = env_bool_true("ALLOW_DEV_DEFAULTS");
@@ -290,7 +308,7 @@ async fn main() {
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
-        setup_token: env_non_empty("SETUP_TOKEN"),
+        setup_token: env_non_empty("SETUP_TOKEN_REF").or_else(|| env_non_empty("SETUP_TOKEN")),
         allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
         session_secret,
         init_code_hash,
@@ -347,56 +365,6 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     tokio::select! { () = ctrl_c => {}, () = terminate => {} }
     let _ = shutdown_tx.send(true);
     info!("graceful shutdown signal broadcast to workers");
-}
-
-/// One-time move of legacy sealed TOTP/webhook values out of the database
-/// into the secret provider (CONTRACTS.md C13.E2). Each value is opened,
-/// stored, read back and fingerprint-verified before its database cell is
-/// wiped. Any failure aborts startup rather than serving with credential
-/// values in the database or silently losing them.
-async fn migrate_legacy_secrets(
-    db: &NodeDb,
-    provider: &secrets::FileSecretProvider,
-    master_key: &[u8],
-) -> Result<(), String> {
-    let totp_rows = db
-        .list_legacy_totp_secrets()
-        .await
-        .map_err(|e| e.to_string())?;
-    for (user_id, sealed) in &totp_rows {
-        let (reference, fingerprint) = secrets::migrate_legacy_sealed_value(
-            provider,
-            &format!("totp-{user_id}"),
-            master_key,
-            sealed,
-        )?;
-        db.apply_totp_secret_ref_and_wipe(*user_id, reference.as_str(), &fingerprint)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let webhook_rows = db
-        .list_legacy_webhook_secrets()
-        .await
-        .map_err(|e| e.to_string())?;
-    for (project_id, sealed) in &webhook_rows {
-        let (reference, fingerprint) = secrets::migrate_legacy_sealed_value(
-            provider,
-            &format!("webhook-{project_id}"),
-            master_key,
-            sealed,
-        )?;
-        db.apply_webhook_secret_ref_and_wipe(*project_id, reference.as_str(), &fingerprint)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    if !totp_rows.is_empty() || !webhook_rows.is_empty() {
-        info!(
-            totp = totp_rows.len(),
-            webhook = webhook_rows.len(),
-            "legacy sealed secrets moved to provider; database copies wiped"
-        );
-    }
-    Ok(())
 }
 
 #[cfg(test)]

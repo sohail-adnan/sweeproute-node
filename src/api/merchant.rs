@@ -23,7 +23,7 @@ use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, res
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{
     can_create_invoices, can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex,
-    NodeState,
+    NodeState, SecretProvider,
 };
 
 /// Parse a JSON body only after authentication has passed, so a

@@ -390,7 +390,11 @@ fn c29_cached_grace_and_expiry_enforced_after_restart() {
 
 fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConfigGate {
     let provider = std::sync::Arc::new(
-        crate::secrets::FileSecretProvider::new(&secret_dir).expect("secret provider"),
+        crate::secrets::FileSecretProvider::with_master_key(
+            &secret_dir,
+            &secrecy::SecretString::from("signed-config-test-master-key-32-chars".to_string()),
+        )
+        .expect("secret provider"),
     );
     provider
         .put(

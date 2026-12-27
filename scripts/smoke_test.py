@@ -116,9 +116,13 @@ def probe_non_root_scram_secret_perms():
     assert any("sweepro" in line and "sweeproute-node" in line for line in ps_out.splitlines()), ps_out
     hba = run(f"docker exec {CONTAINER} grep -E '^host' /data/postgres/pg_hba.conf").stdout
     assert "scram-sha-256" in hba and "trust" not in hba, hba
-    perms = run(f"docker exec {CONTAINER} stat -c '%a %U:%G %n' /data/.pg_password /data/.session_secret").stdout
+    perms = run(f"docker exec {CONTAINER} stat -c '%a %U:%G %n' /data/.pg_password /data/.session_secret /data/.secret_master_key /data/secrets").stdout
     assert "600 root:root /data/.pg_password" in perms, perms
     assert "600 root:root /data/.session_secret" in perms, perms
+    # Encrypted provider: master key outside the secret directory,
+    # readable only by the app user; secret directory itself 700.
+    assert "600 sweeproute:sweeproute /data/.secret_master_key" in perms, perms
+    assert "700 sweeproute:sweeproute /data/secrets" in perms, perms
     print("[PASS] probe_non_root_scram_secret_perms")
 
 
@@ -524,7 +528,9 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     row = psql1(
         "SELECT totp_secret_ref, totp_pending_secret_ref, "
         "totp_pending_secret_fingerprint IS NOT NULL, "
-        "totp_pending_expires_at > now(), totp_secret_hex IS NULL, totp_enabled "
+        "totp_pending_expires_at > now(), (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0, totp_enabled "
         "FROM users WHERE email = 'root@example.com';")
     parts = row.split("|")
     assert parts[0] == active_ref, row  # active unchanged
@@ -553,7 +559,9 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     reset_step()
     assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new2_b32)}, auth)[0] == 200
     row = psql1(
-        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, totp_secret_hex IS NULL "
+        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0 "
         "FROM users WHERE email = 'root@example.com';")
     assert row.split("|") == [pending_ref, "t", "t"], row
     reset_step()

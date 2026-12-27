@@ -28,6 +28,7 @@ sweeproute-modules = { path = "crates/sweeproute-modules", default-features = fa
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
+chacha20poly1305 = "0.10"
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
