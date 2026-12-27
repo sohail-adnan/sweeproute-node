@@ -27,6 +27,16 @@ fn collector_wire() -> crate::signed_config::WireCollectorChange {
     }
 }
 
+fn locked(
+    gate: &SignedConfigGate,
+    now: u64,
+) -> sweeproute_core::signedconfig::collector::LockedCollector {
+    match gate.lock_collector(84532, now) {
+        Some(lock) => lock,
+        None => panic!("collector lock missing"),
+    }
+}
+
 fn collector_gate(tag: &str) -> SignedConfigGate {
     let gate = test_gate(temp_cache_path(tag));
     gate.init_collector_targets(&[(84532, [0x11; 20], [0x22; 20])])
@@ -43,15 +53,9 @@ fn c30_collector_change_new_invoices_only_and_audit() {
     gate.apply_collector_change(&collector_wire(), 1_000)
         .expect("signed change accepted into notice");
     // Notice period: new invoices still lock the old pair.
-    assert_eq!(
-        gate.lock_collector(84532, 605_799)
-            .unwrap()
-            .target
-            .collector,
-        [0x22; 20]
-    );
+    assert_eq!(locked(&gate, 605_799).target.collector, [0x22; 20]);
     // Effective: only new invoices lock the new pair; old lock unmoved.
-    let new_lock = gate.lock_collector(84532, 605_800).unwrap();
+    let new_lock = locked(&gate, 605_800);
     assert_eq!(new_lock.target.factory, [0x33; 20]);
     assert_eq!(new_lock.target.collector, [0x44; 20]);
     assert_eq!(old_lock.target.collector, [0x22; 20]);
@@ -72,10 +76,7 @@ fn c30_collector_tamper_unsigned_replay_veto_fail_closed() {
     let mut unsigned = collector_wire();
     unsigned.signature_hex = String::new();
     assert!(gate.apply_collector_change(&unsigned, 1_000).is_err());
-    assert_eq!(
-        gate.lock_collector(84532, 1_000).unwrap().target.collector,
-        [0x22; 20]
-    );
+    assert_eq!(locked(&gate, 1_000).target.collector, [0x22; 20]);
     gate.apply_collector_change(&collector_wire(), 1_000)
         .expect("valid change");
     // Exact re-delivery is idempotent; a tampered repeat of the
@@ -90,13 +91,7 @@ fn c30_collector_tamper_unsigned_replay_veto_fail_closed() {
     // Operator veto during notice blocks it forever.
     gate.veto_collector_change(84532, 3, "operator-admin", 2_000)
         .expect("veto");
-    assert_eq!(
-        gate.lock_collector(84532, 605_800)
-            .unwrap()
-            .target
-            .collector,
-        [0x22; 20]
-    );
+    assert_eq!(locked(&gate, 605_800).target.collector, [0x22; 20]);
     assert!(gate
         .apply_collector_change(&collector_wire(), 2_001)
         .is_err());
@@ -137,7 +132,7 @@ fn c30_new_factory_deposit_blocked_until_sweeper_claims_it() {
     assert!(crate::signed_config::ensure_sweep_claimable(None, &pinned).is_ok());
     gate.apply_collector_change(&collector_wire(), 1_000)
         .expect("signed change accepted into notice");
-    let new_lock = gate.lock_collector(84532, 605_800).unwrap();
+    let new_lock = locked(&gate, 605_800);
     assert_eq!(new_lock.target.factory, [0x33; 20]);
     let err = crate::signed_config::ensure_sweep_claimable(Some(new_lock), &pinned)
         .expect_err("new factory must be blocked");
@@ -168,13 +163,7 @@ fn c30_apply_wire_verifies_main_config_before_collector() {
     gate.apply_wire(&repeat, 1_001)
         .expect("exact re-delivery is idempotent");
     assert_eq!(gate.epoch(), Some(6));
-    assert_eq!(
-        gate.lock_collector(84532, 605_800)
-            .unwrap()
-            .target
-            .collector,
-        [0x44; 20]
-    );
+    assert_eq!(locked(&gate, 605_800).target.collector, [0x44; 20]);
 }
 
 #[cfg(feature = "config-sync")]
@@ -198,11 +187,5 @@ fn c30_persisted_state_survives_restart() {
     assert!(gate
         .apply_collector_change(&collector_wire(), 2_001)
         .is_err());
-    assert_eq!(
-        gate.lock_collector(84532, 605_800)
-            .unwrap()
-            .target
-            .collector,
-        [0x22; 20]
-    );
+    assert_eq!(locked(&gate, 605_800).target.collector, [0x22; 20]);
 }
