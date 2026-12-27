@@ -27,7 +27,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use sweeproute_core::signedconfig::{
     may_create_invoice as core_may_create_invoice, may_settle_existing as core_may_settle_existing,
@@ -74,21 +74,24 @@ impl OperatorKeyAuth {
         }
     }
 
-    fn bearer_secret(&self) -> Result<String, String> {
+    fn bearer_secret(&self) -> Result<SecretString, String> {
         let value = self.provider.get(&self.secret_ref)?;
-        let secret = value.expose_secret().trim().to_string();
+        let secret = value.expose_secret().trim();
         // Shadow operator keys are hex material of at least 32 bytes;
         // reject anything else here, naming the reference only.
-        if secret.len() < 64
-            || secret.len() % 2 != 0
-            || !secret.bytes().all(|b| b.is_ascii_hexdigit())
-        {
+        let decoded = hex::decode(secret).map_err(|_| {
+            format!(
+                "secret {} is not a valid operator key (fail-closed)",
+                self.secret_ref.as_str()
+            )
+        })?;
+        if decoded.len() < 32 {
             return Err(format!(
                 "secret {} is not a valid operator key (fail-closed)",
                 self.secret_ref.as_str()
             ));
         }
-        Ok(secret)
+        Ok(SecretString::from(secret.to_string()))
     }
 }
 
@@ -213,7 +216,10 @@ impl SignedConfigGate {
         Self { inner: Some(inner) }
     }
 
-    pub fn from_env(secret_provider: &Arc<FileSecretProvider>) -> Result<Self, String> {
+    pub fn from_env(
+        secret_provider: &Arc<FileSecretProvider>,
+        sync_will_run: bool,
+    ) -> Result<Self, String> {
         let pin = parse_pin_inputs(
             env::var("OPERATOR_ID").ok(),
             env::var("CLOUD_CONFIG_KEY_ID").ok(),
@@ -235,16 +241,27 @@ impl SignedConfigGate {
         // Shadow /operator/config requires a config-read operator
         // key; a pin without one can never sync, so fail startup
         // closed instead of silently enforcing a stale cache.
-        let Some((operator_key_id, secret_ref)) = operator_key else {
-            return Err(
-                "signed config pin set without OPERATOR_KEY_ID and OPERATOR_KEY_SECRET_REF (secret://file/<name> in the node secret manager, config-read scope); refusing to start"
-                    .to_string(),
-            );
+        // The key is required only when sync will actually run.
+        // With config-sync off or no cloud URLs, cached policy is
+        // enforced and settlement continues (C28.E4); a missing key
+        // must never stop the whole node.
+        let auth = match operator_key {
+            Some((operator_key_id, secret_ref)) => {
+                let auth =
+                    OperatorKeyAuth::new(operator_key_id, secret_ref, Arc::clone(secret_provider));
+                // Prove the secret exists and is well-formed at
+                // startup; the value itself is never logged.
+                auth.bearer_secret()?;
+                Some(auth)
+            }
+            None if sync_will_run => {
+                return Err(
+                    "signed config pin set without OPERATOR_KEY_ID and OPERATOR_KEY_SECRET_REF (secret://file/<name> in the node secret manager, config-read scope); refusing to start sync"
+                        .to_string(),
+                );
+            }
+            None => None,
         };
-        let auth = OperatorKeyAuth::new(operator_key_id, secret_ref, Arc::clone(secret_provider));
-        // Prove the secret exists and is well-formed at startup;
-        // the value itself is never logged.
-        auth.bearer_secret()?;
         let cache_path = crate::env_non_empty("SIGNED_CONFIG_CACHE_PATH")
             .map(PathBuf::from)
             .or_else(|| {
@@ -257,7 +274,7 @@ impl SignedConfigGate {
             pin.key_id,
             pin.public_key,
             cache_path,
-            Some(auth),
+            auth,
         ))
     }
 
@@ -405,11 +422,15 @@ impl SignedConfigGate {
             if base.is_empty() {
                 continue;
             }
+            if let Err(e) = validate_sync_endpoint(base) {
+                last_err = e;
+                continue;
+            }
             let url = format!("{base}/operator/config");
             match http
                 .get(&url)
                 .header("x-operator-key-id", &operator_key_id)
-                .bearer_auth(&bearer)
+                .bearer_auth(bearer.expose_secret())
                 .send()
                 .await
             {
@@ -476,6 +497,7 @@ pub async fn run_sync_loop(
 ) {
     let http = match reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
         .pool_max_idle_per_host(4)
         .build()
     {
@@ -529,15 +551,48 @@ pub fn unix_now() -> u64 {
 /// accepted. Anything else is rejected without touching the cache.
 fn parse_sync_body(body: &[u8]) -> Result<WireConfig, String> {
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Envelope {
+        epoch: u64,
         config: WireConfig,
+        signature_hex: String,
     }
-    if let Ok(wire) = serde_json::from_slice::<WireConfig>(body) {
-        return Ok(wire);
+    let envelope: Envelope =
+        serde_json::from_slice(body).map_err(|e| format!("invalid signed config envelope: {e}"))?;
+    if envelope.epoch != envelope.config.epoch
+        || envelope.signature_hex != envelope.config.signature_hex
+    {
+        return Err("signed config envelope epoch/signature mismatch".to_string());
     }
-    serde_json::from_slice::<Envelope>(body)
-        .map(|envelope| envelope.config)
-        .map_err(|e| format!("invalid signed config JSON: {e}"))
+    Ok(envelope.config)
+}
+
+/// The config-read credential travels only over HTTPS, except an
+/// explicit loopback endpoint for local testnet proof.
+fn validate_sync_endpoint(base: &str) -> Result<(), String> {
+    if base.starts_with("https://") {
+        return Ok(());
+    }
+    let loopback = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
+        .iter()
+        .any(|prefix| {
+            base == *prefix
+                || base
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with(':') || rest.starts_with('/'))
+        });
+    if loopback {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to send operator key to non-HTTPS cloud endpoint {base}"
+    ))
+}
+
+fn normalized_input(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 /// `OPERATOR_KEY_ID` plus `OPERATOR_KEY_SECRET_REF`. The reference
@@ -547,12 +602,7 @@ fn parse_operator_key_inputs(
     key_id: Option<String>,
     secret_ref: Option<String>,
 ) -> Result<Option<(String, SecretRef)>, String> {
-    let normalized = |value: Option<String>| {
-        value
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
-    match (normalized(key_id), normalized(secret_ref)) {
+    match (normalized_input(key_id), normalized_input(secret_ref)) {
         (None, None) => Ok(None),
         (Some(key_id), Some(secret_ref)) => {
             let reference = SecretRef::parse(&secret_ref).map_err(|_| {
@@ -573,15 +623,10 @@ fn parse_pin_inputs(
     key_id: Option<String>,
     public_key_hex: Option<String>,
 ) -> Result<Option<PinConfig>, String> {
-    let normalized = |value: Option<String>| {
-        value
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
     match (
-        normalized(operator_id),
-        normalized(key_id),
-        normalized(public_key_hex),
+        normalized_input(operator_id),
+        normalized_input(key_id),
+        normalized_input(public_key_hex),
     ) {
         (None, None, None) => Ok(None),
         (Some(operator_id), Some(key_id), Some(public_key_hex)) => {

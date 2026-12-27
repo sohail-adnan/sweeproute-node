@@ -577,3 +577,34 @@ fn c29_operator_key_must_be_secret_manager_reference() {
     assert_eq!(key_id, "op-key-1");
     assert_eq!(reference.as_str(), "secret://file/operator-cloud-key");
 }
+
+#[tokio::test]
+async fn c29_sync_refuses_plain_http_public_endpoint() {
+    let secret_dir = temp_cache_path("sync-http-secret")
+        .parent()
+        .unwrap()
+        .join("secrets");
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-http"), secret_dir);
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(1))
+        .build()
+        .expect("test http client");
+    let err = gate
+        .sync_once(&["http://cloud.example.test".to_string()], &http, 1_000)
+        .await
+        .unwrap_err();
+    assert!(err.contains("non-HTTPS"), "{err}");
+    assert_eq!(gate.epoch(), None);
+}
+
+#[test]
+fn c29_sync_envelope_mismatch_rejected() {
+    let wire = wire_for(&base_config(1), SIG_BASE_EPOCH1);
+    let mut value: serde_json::Value =
+        serde_json::from_str(&envelope(&wire)).expect("envelope json");
+    value["epoch"] = serde_json::json!(99);
+    let err = parse_sync_body(value.to_string().as_bytes()).unwrap_err();
+    assert!(err.contains("mismatch"), "{err}");
+    // Bare wire config without the shadow envelope is refused.
+    assert!(parse_sync_body(serde_json::to_string(&wire).unwrap().as_bytes()).is_err());
+}
