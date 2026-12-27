@@ -237,14 +237,16 @@ impl Module {
             },
             Self::ConfigSync => ModuleManifest {
                 module: self,
-                needs: &[Db, Network, Clock, Env],
+                needs: &[Db, Network, Clock, Env, Fs, Process],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
                     NetworkUnavailable,
                     ClockUnavailable,
+                    FsUnavailable,
+                    ProcessUnavailable,
                 ],
-                adapters: &["src/cloud.rs"],
+                adapters: &["src/cloud.rs", "src/signed_config/mod.rs"],
             },
         }
     }
@@ -311,6 +313,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain]),
         ("src/secrets.rs", &[Fs, Env, Process]),
+        ("src/signed_config/mod.rs", &[Fs, Env, Clock, Network, Process]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
