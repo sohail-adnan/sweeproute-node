@@ -614,8 +614,13 @@ impl NodeDb {
         batch_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), "('queued', 'submitted')")
-            .await
+        self.requeue_failed_batch_inner(
+            tenant_id,
+            batch_id,
+            Some(reason),
+            "('queued', 'submitted')",
+        )
+        .await
     }
 
     /// Safe requeue of a stuck batch (C8.E4): caller proved the recorded

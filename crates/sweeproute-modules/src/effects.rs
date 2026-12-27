@@ -175,7 +175,12 @@ impl Module {
                     NetworkUnavailable,
                     WebhookDeliveryFailed,
                 ],
-                adapters: &["src/sweeper.rs", "src/api/sweep.rs", "src/db/sweeps.rs"],
+                adapters: &[
+                    "src/sweeper.rs",
+                    "src/sweeper/reconcile.rs",
+                    "src/api/sweep.rs",
+                    "src/db/sweeps.rs",
+                ],
             },
             Self::Webhook => ModuleManifest {
                 module: self,
@@ -347,6 +352,10 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // Wire conversion is pure; the empty list enforces it.
         ("src/signed_config/wire.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
+        (
+            "src/sweeper/reconcile.rs",
+            &[Env, Network, Chain, Db, Webhook],
+        ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
     ]

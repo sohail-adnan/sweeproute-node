@@ -592,31 +592,6 @@ async fn check_relayer_gas(
     }
 }
 
-/// One C8.E4 reconciliation attempt for a stuck batch; logs the outcome.
-async fn try_reconcile(
-    db: &NodeDb,
-    http: &reqwest::Client,
-    chain_rpcs: &HashMap<u64, crate::watcher::ChainRpcConfig>,
-    tenant_id: Uuid,
-    batch: &crate::db::SweepBatchRecord,
-) {
-    let Some(rpc_cfg) = chain_rpcs.get(&(batch.chain_id as u64)) else {
-        return;
-    };
-    match reconcile::reconcile_batch(db, http, rpc_cfg, tenant_id, batch).await {
-        Ok(reconcile::ReconcileAction::Requeue) => {
-            warn!(batch_id = %batch.id, "reconciled stuck sweep batch: tx unknown on chain, deposits full; payments unlocked for a fresh batch")
-        }
-        Ok(reconcile::ReconcileAction::ConfirmExternal { tx_hashes }) => {
-            info!(batch_id = %batch.id, ?tx_hashes, "reconciled externally swept batch: zero deposits + factory Swept event; marked confirmed, swept_at set")
-        }
-        Ok(reconcile::ReconcileAction::KeepLocked) => {}
-        Err(e) => {
-            warn!(batch_id = %batch.id, error = %e, "sweep reconciliation proof unavailable; batch stays locked")
-        }
-    }
-}
-
 pub async fn run_sweeper_loop(
     db: NodeDb,
     factories: HashMap<u64, Address>,
@@ -663,7 +638,7 @@ pub async fn run_sweeper_loop(
                         let age_secs = (OffsetDateTime::now_utc() - b.created_at).whole_seconds();
                         if b.status == "submission_unknown" {
                             if reconcile_enabled && age_secs >= reconcile_after_secs {
-                                try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                                reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
                             } else if age_secs >= stuck_alert_secs {
                                 warn!(batch_id = %b.id, tenant = %tid, age_secs, "ALERT: sweep batch stuck in submission_unknown (payments stay locked until on-chain reconciliation proof)");
                             }
@@ -710,7 +685,7 @@ pub async fn run_sweeper_loop(
                                     // Tx missing / never landed / swept by
                                     // someone else: proof-gated reconcile.
                                     if reconcile_enabled && age_secs >= reconcile_after_secs {
-                                        try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                                        reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
                                     } else if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }
