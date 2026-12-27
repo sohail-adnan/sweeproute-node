@@ -58,7 +58,7 @@ mod session;
 mod terms;
 mod webhook_config;
 #[cfg(test)]
-use terms::{resolve_invoice_fees, CreatePaymentReq};
+use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 
 #[cfg(feature = "invoice")]
 mod checkout;

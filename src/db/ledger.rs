@@ -20,11 +20,12 @@ pub(super) const RECORD_DEPOSIT_EVENT_SQL: &str = "INSERT INTO deposit_events
 
 pub(super) const RECONCILE_CONFIRMATIONS_SQL: &str =
     "SELECT p.id, p.project_id, pr.tenant_id, p.received_amount,
-        p.token_address, p.token_decimals,
+        p.token_address, p.token_decimals, d.order_id,
         (SELECT MAX(e.block_number) FROM deposit_events e
          WHERE e.payment_id = p.id AND NOT e.removed) AS max_block
     FROM payments p
     JOIN projects pr ON pr.id = p.project_id
+    JOIN deposit_addresses d ON d.id = p.deposit_address_id
     WHERE p.chain_id = $1 AND p.status = 'confirming'
       AND EXISTS (SELECT 1 FROM deposit_events e
                   WHERE e.payment_id = p.id AND NOT e.removed)
@@ -76,6 +77,7 @@ pub(super) const WRITE_AUDIT_TX_SQL: &str =
 pub(super) fn payment_webhook_payload(
     event: &str,
     payment_id: Uuid,
+    order_id: &str,
     chain_id: i64,
     token_address: &str,
     token_decimals: i16,
@@ -85,6 +87,7 @@ pub(super) fn payment_webhook_payload(
     serde_json::json!({
         "event": event,
         "paymentId": payment_id,
+        "orderId": order_id,
         "chainId": chain_id,
         "tokenAddress": token_address,
         "tokenDecimals": token_decimals,
@@ -102,6 +105,23 @@ pub(super) fn is_reorg_downgrade(previous_status: &str, next_status: &str) -> bo
 }
 
 impl NodeDb {
+    /// Settled volume in the last 7 days, in USD micros, for signed
+    /// fee-tier resolution. Complete payments only; received token
+    /// units are scaled by token decimals (stablecoin = USD).
+    pub async fn weekly_settled_volume_usd_micros(&self) -> Result<u64, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT COALESCE(SUM(received_amount::numeric * \
+             power(10::numeric, 6 - token_decimals)), 0)::bigint AS volume \
+             FROM payments \
+             WHERE status = 'complete' \
+               AND created_at >= now() - interval '7 days'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        let volume: i64 = row.get("volume");
+        Ok(u64::try_from(volume).unwrap_or(0))
+    }
+
     pub async fn write_audit(
         &self,
         tenant_id: Uuid,
@@ -146,11 +166,11 @@ impl NodeDb {
                  FOR UPDATE
              )
              UPDATE payments p SET status = 'expired', updated_at = now()
-             FROM due, projects pr
-             WHERE p.id = due.id AND pr.id = p.project_id
+             FROM due, projects pr, deposit_addresses d
+             WHERE p.id = due.id AND pr.id = p.project_id AND d.id = p.deposit_address_id
              RETURNING p.id, p.project_id, pr.tenant_id, due.status AS previous_status,
                        p.chain_id, p.token_address, p.token_decimals,
-                       p.received_amount, p.confirmations",
+                       p.received_amount, p.confirmations, d.order_id",
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -162,6 +182,7 @@ impl NodeDb {
             let mut payload = payment_webhook_payload(
                 "payment.expired",
                 pid,
+                &r.get::<String, _>("order_id"),
                 r.get("chain_id"),
                 &r.get::<String, _>("token_address"),
                 r.get("token_decimals"),
@@ -209,7 +230,7 @@ impl NodeDb {
         let mut tx = self.pool.begin().await?;
         let prow = sqlx::query(
             "SELECT p.id, p.project_id, pr.tenant_id, p.expected_amount, p.status,
-                    p.token_address, p.token_decimals
+                    p.token_address, p.token_decimals, d.order_id
              FROM payments p
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              JOIN projects pr ON pr.id = p.project_id
@@ -238,6 +259,7 @@ impl NodeDb {
         let prev_status: String = r.get("status");
         let token_address: String = r.get("token_address");
         let token_decimals: i16 = r.get("token_decimals");
+        let order_id: String = r.get("order_id");
 
         let event_write = sqlx::query(RECORD_DEPOSIT_EVENT_SQL)
             .bind(Uuid::new_v4())
@@ -285,6 +307,7 @@ impl NodeDb {
                 },
                 serde_json::json!({
                     "paymentId": payment_id,
+                    "orderId": order_id.clone(),
                     "chainId": chain_id,
                     "txHash": normalized_tx_hash,
                     "logIndex": log_index,
@@ -344,6 +367,7 @@ impl NodeDb {
                 "payment.status_changed",
                 serde_json::json!({
                     "paymentId": payment_id,
+                    "orderId": order_id.clone(),
                     "previousStatus": prev_status,
                     "status": next_status,
                     "chainId": chain_id,
@@ -362,6 +386,7 @@ impl NodeDb {
                     let mut payload = payment_webhook_payload(
                         &ev_type,
                         payment_id,
+                        &order_id,
                         chain_id,
                         &token_address,
                         token_decimals,

@@ -114,9 +114,12 @@ provider.
 
 ## Encrypted backup and restore
 
-Database backups (`docker/backup.sh`) contain references and
-fingerprints only, never secret values, and never the master key.
-Back up the secrets separately with the encrypted archive tool:
+File database backups (`docker/backup.sh`) also archive the secret
+directory's ciphertext files as `<backup>.secrets.tar.gz` (C25);
+that archive and the database dump never contain the master key, and
+the tar must be encrypted before off-host transfer. For a complete
+recovery bundle including the master key, use the encrypted archive
+tool:
 
     SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
       sweeproute-node secret-backup /path/to/secrets.srbk
