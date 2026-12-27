@@ -110,11 +110,24 @@ fn test_doubles_are_deterministic() {
 fn patterns(effect: Effect) -> &'static [&'static str] {
     match effect {
         Effect::Fs => &["std::fs", "fs::", "File::"],
-        Effect::Env => &["std::env", "env::var"],
+        Effect::Env => &[
+            "std::env",
+            "env::var",
+            "env!(",
+            "env![",
+            "env!{",
+            "option_env!(",
+            "option_env![",
+            "option_env!{",
+        ],
         Effect::Clock => &[
             "SystemTime::now",
             "Instant::now",
             "now_utc",
+            "Utc::now",
+            "Local::now",
+            "chrono::",
+            "OffsetDateTime::now",
             "tokio::time::sleep",
             "tokio::time::interval",
         ],
@@ -133,6 +146,82 @@ fn patterns(effect: Effect) -> &'static [&'static str] {
     }
 }
 
+/// Compact form for matching: comments become a space and
+/// whitespace next to `::`, `!` or `(` is removed, so spaced
+/// spellings (`std :: env :: var`, `Utc :: now`, `env ! (` and a
+/// comment between path segments) match the same patterns as
+/// compact code. Other whitespace stays, so words cannot join into
+/// a false pattern (`let h_pos` must not read as `eth_`). The raw
+/// text is checked too, so normalization can only add detections,
+/// never remove one the raw scan would have caught.
+fn compact(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut stripped = String::with_capacity(source.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"//") {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            stripped.push(' ');
+        } else if bytes[i..].starts_with(b"/*") {
+            let mut depth = 1usize;
+            i += 2;
+            while i < bytes.len() && depth > 0 {
+                if bytes[i..].starts_with(b"/*") {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i..].starts_with(b"*/") {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            stripped.push(' ');
+        } else {
+            let ch = source[i..].chars().next().expect("char boundary");
+            stripped.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    let chars: Vec<char> = stripped.chars().collect();
+    let mut out = String::with_capacity(stripped.len());
+    for (idx, ch) in chars.iter().enumerate() {
+        if ch.is_whitespace() {
+            let prev = out.chars().last();
+            let next = chars[idx..].iter().find(|c| !c.is_whitespace());
+            let drop = matches!(prev, Some(':' | '!' | '(' | '[' | '{'))
+                || matches!(next, Some(':' | '!' | '(' | '[' | '{'));
+            if !drop {
+                out.push(' ');
+            }
+        } else {
+            out.push(*ch);
+        }
+    }
+    out
+}
+
+fn effect_detected(effect: Effect, source: &str) -> Option<&'static str> {
+    let compacted = compact(source);
+    patterns(effect).iter().copied().find(|pattern| {
+        // Macro patterns need an identifier boundary, so a macro
+        // named `some_env!` is not read as the env macro.
+        let boundary = |text: &str| {
+            text.match_indices(pattern).any(|(idx, _)| {
+                !(pattern.ends_with("!(") || pattern.ends_with("![") || pattern.ends_with("!{"))
+                    || idx == 0
+                    || !text[..idx]
+                        .chars()
+                        .last()
+                        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+        };
+        boundary(source) || boundary(&compacted)
+    })
+}
+
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -145,6 +234,59 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
             && path.file_name().is_some_and(|n| n != "tests.rs")
         {
             out.push(path);
+        }
+    }
+}
+
+#[test]
+fn scanner_catches_macro_chrono_and_spaced_paths() {
+    // Regression samples: each spelling below is the same direct
+    // effect as its compact form and must be caught by the scan.
+    let samples: &[(Effect, &str)] = &[
+        (Effect::Env, "let v = env!(\"HOME\");"),
+        (Effect::Env, "let v = option_env!(\"HOME\");"),
+        (Effect::Env, "let v = std :: env :: var(\"HOME\");"),
+        (Effect::Env, "let v = env ! (\"HOME\");"),
+        (Effect::Env, "let v = env![\"HOME\"];"),
+        (Effect::Env, "let v = env!{\"HOME\"};"),
+        (Effect::Env, "let v = option_env ! [\"HOME\"];"),
+        (Effect::Env, "let v = std::env /*x*/ :: var_os(\"HOME\");"),
+        (Effect::Clock, "let t = chrono::Utc::now();"),
+        (Effect::Clock, "let t = Utc :: now();"),
+        (Effect::Clock, "let t = std :: time :: SystemTime :: now();"),
+        (Effect::Fs, "let f = std :: fs :: read(\"x\");"),
+        (
+            Effect::Process,
+            "let c = std :: process :: Command :: new(\"x\");",
+        ),
+    ];
+    for (effect, sample) in samples {
+        assert!(
+            effect_detected(*effect, sample).is_some(),
+            "{effect:?} bypass not caught: {sample}"
+        );
+    }
+}
+
+#[test]
+fn every_need_is_covered_by_a_declared_adapter() {
+    // A declared need with no adapter touching it and no indirect
+    // declaration is unchecked coverage: the manifest claims an
+    // effect nothing accounts for. Coverage must be exact.
+    let table: BTreeMap<&str, &[Effect]> = declared_adapters().iter().copied().collect();
+    for module in Module::ALL {
+        let manifest = module.manifest();
+        for need in manifest.needs {
+            assert!(
+                manifest
+                    .adapters
+                    .iter()
+                    .any(|a| table.get(a).is_some_and(|fx| fx.contains(need)))
+                    || manifest.indirect.contains(need),
+                "{} needs {} but no adapter covers it and it is not indirect",
+                module.name(),
+                need.name()
+            );
         }
     }
 }
@@ -184,14 +326,12 @@ fn no_hidden_side_effects_outside_declared_adapters() {
             if allowed.contains(&effect) {
                 continue;
             }
-            for pattern in patterns(effect) {
-                if production.contains(pattern) {
-                    violations.push(format!(
-                        "{rel}: direct {} access via `{pattern}` is not declared; \
-                         add it to the module manifest adapters or move it behind a declared adapter",
-                        effect.name()
-                    ));
-                }
+            if let Some(pattern) = effect_detected(effect, &production) {
+                violations.push(format!(
+                    "{rel}: direct {} access via `{pattern}` is not declared; \
+                     add it to the module manifest adapters or move it behind a declared adapter",
+                    effect.name()
+                ));
             }
         }
     }

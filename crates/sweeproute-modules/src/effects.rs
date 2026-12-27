@@ -107,6 +107,12 @@ impl FailureKind {
 pub struct ModuleManifest {
     pub module: Module,
     pub needs: &'static [Effect],
+    /// Needs reached only through another declared adapter (for
+    /// example the shared database layer), never directly in this
+    /// module's own adapter files. Coverage is exact: every need is
+    /// direct in an adapter or listed here, never both, never
+    /// neither -- an uncovered need fails validation.
+    pub indirect: &'static [Effect],
     pub failures: &'static [FailureKind],
     pub adapters: &'static [&'static str],
 }
@@ -124,12 +130,14 @@ impl Module {
             Self::MerchantApi => ModuleManifest {
                 module: self,
                 needs: &[Db, Clock],
+                indirect: &[Db, Clock],
                 failures: &[InvalidInput, Unauthorized, DbUnavailable, ClockUnavailable],
                 adapters: &["src/api/merchant.rs"],
             },
             Self::Invoice => ModuleManifest {
                 module: self,
                 needs: &[Db, Clock, Chain, Webhook],
+                indirect: &[Db, Chain, Webhook],
                 failures: &[
                     InvalidInput,
                     Conflict,
@@ -143,6 +151,7 @@ impl Module {
             Self::Watcher => ModuleManifest {
                 module: self,
                 needs: &[Db, Chain, Clock, Network, Env],
+                indirect: &[Db],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
@@ -155,6 +164,7 @@ impl Module {
             Self::Sweeper => ModuleManifest {
                 module: self,
                 needs: &[Db, Chain, Clock, Network, Env, Webhook],
+                indirect: &[],
                 failures: &[
                     InvalidInput,
                     Conflict,
@@ -170,6 +180,7 @@ impl Module {
             Self::Webhook => ModuleManifest {
                 module: self,
                 needs: &[Db, Clock, Network, Env, Webhook, Fs],
+                indirect: &[Fs],
                 failures: &[
                     InvalidInput,
                     ConfigInvalid,
@@ -189,6 +200,7 @@ impl Module {
             Self::Dashboard => ModuleManifest {
                 module: self,
                 needs: &[Db, Clock, Network, Chain],
+                indirect: &[Db, Clock],
                 failures: &[
                     Unauthorized,
                     DbUnavailable,
@@ -201,6 +213,7 @@ impl Module {
             Self::Escrow => ModuleManifest {
                 module: self,
                 needs: &[Db, Chain, Network, Clock],
+                indirect: &[Db, Clock],
                 failures: &[
                     InvalidInput,
                     Conflict,
@@ -214,6 +227,7 @@ impl Module {
             Self::Backup => ModuleManifest {
                 module: self,
                 needs: &[Db, Fs, Clock, Env, Process],
+                indirect: &[Db, Clock],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
@@ -226,6 +240,7 @@ impl Module {
             Self::Alerts => ModuleManifest {
                 module: self,
                 needs: &[Db, Network, Webhook, Clock, Env],
+                indirect: &[],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
@@ -242,6 +257,7 @@ impl Module {
                 // caches the last verified config on fs, and its
                 // temp-file name uses the process id.
                 needs: &[Db, Network, Clock, Env, Fs, Process],
+                indirect: &[Db],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
@@ -376,6 +392,29 @@ pub fn validate_manifests() -> Result<(), String> {
                 ));
             }
         }
+        for (i, effect) in manifest.indirect.iter().enumerate() {
+            if manifest.indirect[..i].contains(effect) {
+                return Err(format!(
+                    "module '{}' declares indirect effect '{}' twice",
+                    module.name(),
+                    effect.name()
+                ));
+            }
+            if !table.iter().any(|(_, effects)| effects.contains(effect)) {
+                return Err(format!(
+                    "module '{}' indirect effect '{}' has no declared adapter providing it",
+                    module.name(),
+                    effect.name()
+                ));
+            }
+            if !manifest.needs.contains(effect) {
+                return Err(format!(
+                    "module '{}' indirect effect '{}' is not a declared need",
+                    module.name(),
+                    effect.name()
+                ));
+            }
+        }
         for adapter in manifest.adapters {
             let Some((_, effects)) = table.iter().find(|(p, _)| p == adapter) else {
                 return Err(format!(
@@ -392,7 +431,32 @@ pub fn validate_manifests() -> Result<(), String> {
                             effect.name()
                         ));
                     }
+                    if manifest.indirect.contains(effect) {
+                        return Err(format!(
+                            "module '{}' effect '{}' is both direct in '{adapter}' and indirect",
+                            module.name(),
+                            effect.name()
+                        ));
+                    }
                 }
+            }
+        }
+        // Exact needs coverage: every need is direct in one of the
+        // module's adapters or declared indirect. An uncovered need
+        // is unchecked coverage and fails closed.
+        for need in manifest.needs {
+            let direct = manifest.adapters.iter().any(|adapter| {
+                table
+                    .iter()
+                    .find(|(p, _)| p == adapter)
+                    .is_some_and(|(_, effects)| effects.contains(need))
+            });
+            if !direct && !manifest.indirect.contains(need) {
+                return Err(format!(
+                    "module '{}' needs '{}' but no adapter covers it and it is not declared indirect",
+                    module.name(),
+                    need.name()
+                ));
             }
         }
     }
