@@ -667,8 +667,8 @@ impl NodeDb {
             let project_id: Uuid = r.get("project_id");
             let tenant_id: Uuid = r.get("tenant_id");
             let recv: String = r.get("received_amount");
-            let token_address: String = r.get("token_address");
-            let token_decimals: i16 = r.get("token_decimals");
+            let (token_address, token_decimals): (String, i16) =
+                (r.get("token_address"), r.get("token_decimals"));
             let max_block: i64 = r.get("max_block");
             let confs = (latest_block - max_block + 1).max(0);
             let done = confs >= required_confirmations;
@@ -701,12 +701,7 @@ impl NodeDb {
                     .bind(Uuid::new_v4())
                     .bind(project_id)
                     .bind(payment_webhook_payload(
-                        "payment.complete",
-                        pid,
-                        chain_id,
-                        &token_address,
-                        token_decimals,
-                        &recv,
+                        "payment.complete", pid, chain_id, &token_address, token_decimals, &recv,
                         confs,
                     ))
                     .execute(&mut *tx)
