@@ -248,14 +248,20 @@ async fn main() {
     // C29 (EXT-01): pinned cloud public key (public only). All three
     // pin variables absent = standalone, behaviour unchanged; a
     // partial or invalid pin fails startup closed.
-    let signed_config = Arc::new(match signed_config::SignedConfigGate::from_env() {
-        Ok(gate) => gate,
-        Err(e) => {
-            // Fail closed without a new panic path (quality ratchet).
-            eprintln!("FATAL: signed config pin invalid (fail-closed): {e}");
-            std::process::exit(1);
-        }
-    });
+    let signed_config = Arc::new(
+        match signed_config::SignedConfigGate::from_env(
+            &secret_provider,
+            modules.is_enabled(sweeproute_modules::Module::ConfigSync)
+                && !cloud.endpoints().is_empty(),
+        ) {
+            Ok(gate) => gate,
+            Err(e) => {
+                // Fail closed without a new panic path (quality ratchet).
+                eprintln!("FATAL: signed config pin invalid (fail-closed): {e}");
+                std::process::exit(1);
+            }
+        },
+    );
     if signed_config.is_enabled() {
         info!(
             key_id = signed_config.key_id().unwrap_or_default(),
