@@ -9,13 +9,13 @@ use argon2::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
+#[cfg(test)]
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use totp_rs::{Algorithm, TOTP};
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -146,7 +146,6 @@ pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use secrecy::ExposeSecret;
     use sweeproute_core::ratelimit::RateLimiter;
 
     #[test]
@@ -267,17 +266,8 @@ mod tests {
 
     #[test]
     fn test_totp_disable_requires_current_code() {
-        let key = b"node-master-session-secret-32-bytes!";
         let secret = b"12345678901234567890";
         let secret_hex = hex::encode(secret);
-        let sealed = seal_secret(key, &secret_hex);
-        assert!(sealed.starts_with("enc:v1:"));
-        assert_ne!(sealed, secret_hex);
-        assert_eq!(
-            open_secret(key, &sealed).unwrap().expose_secret(),
-            secret_hex
-        );
-        assert!(open_secret(b"wrong-key", &sealed).is_none());
 
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -288,73 +278,6 @@ mod tests {
         assert!(verify_totp_disable(true, &secret_hex, Some("000000"), 0).is_none());
         assert!(verify_totp_disable(true, &secret_hex, Some(&code), 0).is_some());
     }
-}
-
-/// LEGACY ONLY: encrypts a secret for the pre-C13 sealed-in-database format.
-/// New code must store values in the secret provider (`crate::secrets`) and
-/// keep only a `secret://` reference in the database. Retained so the
-/// startup migration can open (and tests can fabricate) legacy sealed rows.
-#[cfg(test)]
-pub fn seal_secret(master_key: &[u8], plaintext: &str) -> String {
-    let mut nonce = [0u8; 16];
-    OsRng.fill_bytes(&mut nonce);
-    let enc_key = derive_subkey(master_key, b"sweeproute:enc:v1");
-    let mac_key = derive_subkey(master_key, b"sweeproute:mac:v1");
-    let pt = plaintext.as_bytes();
-    let mut ct = Vec::with_capacity(pt.len());
-    for (i, chunk) in pt.chunks(32).enumerate() {
-        let ks = keystream_block(&enc_key, &nonce, i as u64);
-        for (b, k) in chunk.iter().zip(ks.iter()) {
-            ct.push(b ^ k);
-        }
-    }
-    let mut mac_input = Vec::with_capacity(16 + ct.len());
-    mac_input.extend_from_slice(&nonce);
-    mac_input.extend_from_slice(&ct);
-    let tag = sign_hmac_sha256_hex(&*mac_key, &mac_input);
-    format!("enc:v1:{}:{}:{}", hex::encode(nonce), hex::encode(ct), tag)
-}
-
-/// LEGACY ONLY: decrypts a pre-C13 sealed database value during the startup
-/// migration into the secret provider. Rejects tampered ciphertexts or wrong keys.
-/// Returns the plaintext as a `SecretString` (redacted `Debug`, zeroized
-/// on drop); callers must not copy it into a plain `String`.
-pub fn open_secret(master_key: &[u8], stored: &str) -> Option<SecretString> {
-    if !stored.starts_with("enc:v1:") {
-        // Legacy plaintext row compatibility; re-sealed on next write.
-        return Some(SecretString::from(stored.to_owned().into_boxed_str()));
-    }
-    let rest = stored.strip_prefix("enc:v1:")?;
-    let mut parts = rest.split(':');
-    let nonce_hex = parts.next()?;
-    let ct_hex = parts.next()?;
-    let tag_hex = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    let nonce = hex::decode(nonce_hex).ok()?;
-    let ct = hex::decode(ct_hex).ok()?;
-    let mac_key = derive_subkey(master_key, b"sweeproute:mac:v1");
-    let mut mac_input = Vec::with_capacity(nonce.len() + ct.len());
-    mac_input.extend_from_slice(&nonce);
-    mac_input.extend_from_slice(&ct);
-    let expected = sign_hmac_sha256_hex(&*mac_key, &mac_input);
-    if !bool::from(expected.as_bytes().ct_eq(tag_hex.as_bytes())) {
-        return None;
-    }
-    let enc_key = derive_subkey(master_key, b"sweeproute:enc:v1");
-    let mut pt = Zeroizing::new(Vec::with_capacity(ct.len()));
-    for (i, chunk) in ct.chunks(32).enumerate() {
-        let ks = keystream_block(&enc_key, &nonce, i as u64);
-        for (b, k) in chunk.iter().zip(ks.iter()) {
-            pt.push(b ^ k);
-        }
-    }
-    // Move the buffer out of the Zeroizing wrapper: no plaintext copy.
-    let bytes = std::mem::take(&mut *pt);
-    String::from_utf8(bytes)
-        .ok()
-        .map(|s| SecretString::from(s.into_boxed_str()))
 }
 
 #[cfg(test)]
@@ -368,38 +291,16 @@ mod secrecy_tests {
         assert!(!bool::from(b"abcdef".ct_eq(b"abcdeg")));
         assert!(!bool::from(b"abc".ct_eq(b"abcd")));
 
-        let key = Zeroizing::new(b"node-master-session-secret-32-bytes!".to_vec());
+        // Secret values are held as SecretString: Debug never leaks.
         let plain = "super-secret-webhook-value-99";
-        let sealed = seal_secret(&key, plain);
-        let redacted = open_secret(&key, &sealed).expect("decrypts cleanly");
+        let redacted = SecretString::from(plain.to_string());
         let dbg = format!("{redacted:?}");
         assert!(
             !dbg.contains(plain),
             "SecretString Debug MUST NOT leak plaintext: {dbg}"
         );
-        assert!(dbg.contains("Secret"), "unexpected Debug: {dbg}");
         assert_eq!(redacted.expose_secret(), plain);
-        assert!(open_secret(b"wrong-key", &sealed).is_none());
     }
-}
-
-fn derive_subkey(master: &[u8], label: &[u8]) -> Zeroizing<[u8; 32]> {
-    let mut mac = HmacSha256::new_from_slice(master).expect("HMAC key");
-    mac.update(label);
-    let bytes = mac.finalize().into_bytes();
-    let mut out = Zeroizing::new([0u8; 32]);
-    out.copy_from_slice(&bytes);
-    out
-}
-
-fn keystream_block(enc_key: &[u8; 32], nonce: &[u8], counter: u64) -> Zeroizing<[u8; 32]> {
-    let mut mac = HmacSha256::new_from_slice(enc_key).expect("HMAC key");
-    mac.update(nonce);
-    mac.update(&counter.to_be_bytes());
-    let bytes = mac.finalize().into_bytes();
-    let mut out = Zeroizing::new([0u8; 32]);
-    out.copy_from_slice(&bytes);
-    out
 }
 
 /// Requires a fresh valid 6-digit TOTP code before disabling or overwriting an enabled 2FA secret.

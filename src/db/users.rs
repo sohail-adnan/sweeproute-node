@@ -138,7 +138,7 @@ impl NodeDb {
         };
         sqlx::query(
             "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
-                              totp_secret_hex = NULL, totp_enabled = $4,
+                              totp_enabled = $4,
                               totp_pending_secret_ref = NULL,
                               totp_pending_secret_fingerprint = NULL,
                               totp_pending_expires_at = NULL
@@ -192,72 +192,6 @@ impl NodeDb {
             .execute(&self.pool)
             .await?;
         Ok(res.rows_affected() > 0)
-    }
-
-    /// Legacy sealed values still in the database, for the one-time startup
-    /// move into the secret provider. Empty after migration.
-    pub async fn list_legacy_totp_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, totp_secret_hex FROM users
-             WHERE totp_secret_hex IS NOT NULL AND totp_secret_hex <> ''",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| (r.get("id"), r.get("totp_secret_hex")))
-            .collect())
-    }
-
-    pub async fn list_legacy_webhook_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, webhook_secret FROM projects
-             WHERE webhook_secret IS NOT NULL AND webhook_secret <> ''",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| (r.get("id"), r.get("webhook_secret")))
-            .collect())
-    }
-
-    pub async fn apply_totp_secret_ref_and_wipe(
-        &self,
-        user_id: Uuid,
-        reference: &str,
-        fingerprint: &str,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
-                              totp_secret_hex = NULL
-             WHERE id = $1",
-        )
-        .bind(user_id)
-        .bind(reference)
-        .bind(fingerprint)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn apply_webhook_secret_ref_and_wipe(
-        &self,
-        project_id: Uuid,
-        reference: &str,
-        fingerprint: &str,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE projects SET webhook_secret_ref = $2, webhook_secret_fingerprint = $3,
-                                 webhook_secret = ''
-             WHERE id = $1",
-        )
-        .bind(project_id)
-        .bind(reference)
-        .bind(fingerprint)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
     }
 
     /// Atomically claims a TOTP step. Returns false when the step was

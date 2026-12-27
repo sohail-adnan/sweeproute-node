@@ -105,6 +105,23 @@ pub(super) fn is_reorg_downgrade(previous_status: &str, next_status: &str) -> bo
 }
 
 impl NodeDb {
+    /// Settled volume in the last 7 days, in USD micros, for signed
+    /// fee-tier resolution. Complete payments only; received token
+    /// units are scaled by token decimals (stablecoin = USD).
+    pub async fn weekly_settled_volume_usd_micros(&self) -> Result<u64, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT COALESCE(SUM(received_amount::numeric * \
+             power(10::numeric, 6 - token_decimals)), 0)::bigint AS volume \
+             FROM payments \
+             WHERE status = 'complete' \
+               AND created_at >= now() - interval '7 days'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        let volume: i64 = row.get("volume");
+        Ok(u64::try_from(volume).unwrap_or(0))
+    }
+
     pub async fn write_audit(
         &self,
         tenant_id: Uuid,
@@ -324,8 +341,7 @@ impl NodeDb {
         } else {
             0
         };
-        let next_status =
-            crate::watcher::next_payment_status(total, expected, confs, required_confirmations);
+        let next_status = next_payment_status(total, expected, confs, required_confirmations);
 
         sqlx::query(
             "UPDATE payments
@@ -386,5 +402,24 @@ impl NodeDb {
         }
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Payment status from received amount and confirmations. Ledger
+/// logic (shared database layer), not watcher code.
+pub(crate) fn next_payment_status(
+    received: u128,
+    expected: u128,
+    confirmations: u64,
+    required_confirmations: u64,
+) -> &'static str {
+    if received == 0 {
+        "pending"
+    } else if received < expected {
+        "scanning"
+    } else if confirmations < required_confirmations {
+        "confirming"
+    } else {
+        "complete"
     }
 }

@@ -390,7 +390,11 @@ fn c29_cached_grace_and_expiry_enforced_after_restart() {
 
 fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConfigGate {
     let provider = std::sync::Arc::new(
-        crate::secrets::FileSecretProvider::new(&secret_dir).expect("secret provider"),
+        crate::secrets::FileSecretProvider::with_master_key(
+            &secret_dir,
+            &secrecy::SecretString::from("signed-config-test-master-key-32-chars".to_string()),
+        )
+        .expect("secret provider"),
     );
     provider
         .put(
@@ -691,4 +695,22 @@ fn golden_cloud_wire_grace_revocation_accepted() {
     assert_eq!(gate.may_create_invoice(174_801).unwrap_err(), "revoked");
     assert!(gate.may_settle_existing(174_800));
     assert!(gate.may_settle_existing(999_999));
+}
+
+#[test]
+fn c29_signed_fee_terms_locked_from_cached_config() {
+    let gate = test_gate(temp_cache_path("fee-terms"));
+    assert!(gate.locked_fee_terms(Some("m-1"), 0).is_none());
+    gate.apply_wire(&wire_for(&base_config(1), SIG_BASE_EPOCH1), 1_000)
+        .expect("valid config");
+    let locked = gate
+        .locked_fee_terms(Some("m-1"), 0)
+        .expect("signed fee terms");
+    assert_eq!(locked.config_epoch, 1);
+    assert_eq!(locked.terms.flat_micros, 1_000_000);
+    assert_eq!(locked.terms.platform_bps, 100);
+    assert_eq!(locked.terms.operator_markup_bps, 0);
+    assert!(SignedConfigGate::disabled()
+        .locked_fee_terms(None, 0)
+        .is_none());
 }

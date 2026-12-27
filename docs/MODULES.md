@@ -9,13 +9,13 @@ module's routes, worker and owned migrations.
 | --- | --- | --- | --- |
 | merchant-api | `/api/v1/invoices` | none | none yet |
 | invoice | `/api/payments`, checkout and QR | none | QR encoder (`qrcode`) |
-| watcher | `/api/watcher/status` | watcher | none yet |
-| sweeper | sweep and sweep-settings routes | sweeper | none yet |
-| webhook | webhook config and delivery routes | webhook | none yet |
+| watcher | `/api/watcher/status` | watcher | watcher worker and status handler |
+| sweeper | sweep and sweep-settings routes | sweeper | sweeper worker, sweep API and db sweep layer |
+| webhook | webhook config and delivery routes | webhook | webhook worker, config API and db webhook layer |
 | dashboard | `/api/overview` and the web app | none | embedded web assets and mime guessing |
 | escrow | `/api/escrow` | none | escrow read code |
-| backup | none in the binary | none | none; backup is an operator script |
-| alerts | none in the binary | none | none; alerts are log rules |
+| backup | `/api/backup/status` | backup | backup verification worker and status route; creating backups stays `docker/backup.sh` |
+| alerts | `/api/alerts` | alerts | alerts evaluation worker and route |
 | config-sync | `/api/cloud/status` | none | none yet |
 
 Health, authentication and project records are core and always mount.
@@ -50,10 +50,15 @@ The registry records which module owns each migration. The shared
 schema migrations still all run on every build, because skipping one on
 an existing database is not safe and an unused table is harmless.
 
-## What is not done yet
+## Compile-time removal
 
-The watcher, sweeper and webhook code is still linked into the binary
-when its feature is off, because the database and API layers still call
-into it. Turning those features off today removes their routes and
-workers, not yet their code or dependencies. Splitting those layers
-into separate crates is the next step, tracked by the modular issues.
+Turning watcher, sweeper or webhook off at compile time removes its
+worker, routes, handlers and database layer from the binary, not
+only its runtime switch. Shared code that other modules need lives
+outside those modules: chain RPC configuration in `src/rpc.rs`,
+payment status in the ledger, webhook URL policy in `src/ssrf.rs`.
+Project records and webhook secret references are core, so a project
+keeps its webhook configuration while the webhook module is off.
+Shared schema migrations still all run on every build (see above).
+`tests/modular_removal_gate.rs` and the CI feature matrix prove the
+gating and that every single-module build compiles.

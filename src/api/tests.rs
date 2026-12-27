@@ -5,7 +5,7 @@ use super::session::{
     new_refresh_token, presented_refresh_token, refresh_cookie_header, session_cookie_header,
     RefreshReq,
 };
-use super::terms::effective_operator_collector;
+use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
@@ -22,7 +22,13 @@ fn test_state(
     let state = NodeState {
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
-        secrets: Arc::new(FileSecretProvider::new(&secrets_dir).expect("test secret directory")),
+        secrets: Arc::new(
+            FileSecretProvider::with_master_key(
+                &secrets_dir,
+                &secrecy::SecretString::from("api-test-master-key-material-32-chars".to_string()),
+            )
+            .expect("test secret directory"),
+        ),
         setup_token: Some("setup-test-token".to_string()),
         allowed_origin: None,
         session_secret,
@@ -538,4 +544,30 @@ async fn keyless_invoice_creation_returns_401_before_body_validation() {
     }
     server.abort();
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
+#[test]
+fn c29_signed_fee_policy_overrides_invoice_fee_terms() {
+    use sweeproute_core::signedconfig::{FeeSource, LockedFeeTerms, ResolvedFeeTerms};
+    let collector = parse_address("0x00000000000000000000000000000000000009E2").unwrap();
+    let locked = LockedFeeTerms {
+        terms: ResolvedFeeTerms {
+            flat_micros: 500_000,
+            platform_bps: 50,
+            operator_markup_bps: 200,
+            source: FeeSource::MerchantOverride,
+        },
+        config_epoch: 9,
+    };
+    let fees = resolve_invoice_fees_with_signed("merchant_absorbs", 999, collector, Some(locked))
+        .expect("signed fee terms");
+    assert_eq!(fees.flat_fee_usd_micros, 500_000);
+    assert_eq!(fees.platform_fee_bps, 50);
+    assert_eq!(fees.operator_fee_bps, 200);
+    assert_eq!(fees.operator_collector, collector);
+    let standalone = resolve_invoice_fees_with_signed("merchant_absorbs", 200, collector, None)
+        .expect("standalone fee terms");
+    assert_eq!(standalone.flat_fee_usd_micros, MAX_PLATFORM_FLAT_USD_MICROS);
+    assert_eq!(standalone.platform_fee_bps, MAX_PLATFORM_FEE_BPS);
+    assert_eq!(standalone.operator_fee_bps, 200);
 }

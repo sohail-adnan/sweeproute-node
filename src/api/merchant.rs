@@ -20,10 +20,10 @@ use sweeproute_core::fees::{quote_split, SplitRequest};
 use uuid::Uuid;
 
 use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
-use super::terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
+use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{
     can_create_invoices, can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex,
-    NodeState,
+    NodeState, SecretProvider,
 };
 
 /// Parse a JSON body only after authentication has passed, so a
@@ -187,6 +187,7 @@ pub(super) async fn list_projects(
     Ok(Json(json!({ "projects": list })))
 }
 
+#[cfg(feature = "sweeper")]
 pub(super) async fn list_sweep_settings(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -210,6 +211,7 @@ pub(super) async fn list_sweep_settings(
     Ok(Json(json!({ "settings": settings })))
 }
 
+#[cfg(feature = "sweeper")]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UpsertSweepSettingReq {
@@ -238,6 +240,7 @@ pub(super) fn default_rate() -> i16 {
     100
 }
 
+#[cfg(feature = "sweeper")]
 pub(super) async fn upsert_sweep_setting(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -342,10 +345,36 @@ pub(super) async fn create_payment_inner(
         .trim()
         .parse()
         .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
-    let fees = resolve_invoice_fees(
+    // Signed fee policy consumed at creation (C29.E8): core-locked
+    // terms from the cached verified config, with weekly settled
+    // volume for tiers and the project id as the merchant key for
+    // per-merchant overrides. Standalone keeps local defaults.
+    let signed_fees = if state.signed_config.is_enabled() {
+        let weekly_volume = state
+            .db
+            .weekly_settled_volume_usd_micros()
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let merchant_key = proj.id.to_string();
+        Some(
+            state
+                .signed_config
+                .locked_fee_terms(Some(&merchant_key), weekly_volume)
+                .ok_or_else(|| {
+                    err(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "new invoices paused: no verified signed config",
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
+    let fees = resolve_invoice_fees_with_signed(
         &proj.fee_payer_mode,
         proj.operator_fee_bps,
         tenant_collector,
+        signed_fees,
     )
     .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let split = quote_split(&SplitRequest {
@@ -498,7 +527,7 @@ pub(super) async fn create_payment_via_api_key(
     Ok((StatusCode::CREATED, Json(res)))
 }
 
-#[cfg_attr(not(feature = "watcher"), allow(dead_code))]
+#[cfg(feature = "watcher")]
 pub(super) async fn watcher_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -515,15 +544,15 @@ pub(super) async fn watcher_status(
         let integrity = crate::integrity::read_chain_integrity(&state.chain_integrity)
             .get(&chain_id)
             .cloned();
-        chains.push(crate::watcher::WatcherChainStatus {
-            chain_id,
-            rpc_configured: rpc_cfg.is_some(),
-            confirmations_required: rpc_cfg.map_or(0, |c| c.confirmations),
-            last_processed_block: last_block,
-            last_error,
-            integrity_verified: integrity.as_ref().is_some_and(|i| i.verified),
-            integrity_error: integrity.and_then(|i| i.error.clone()),
-        });
+        chains.push(json!({
+            "chainId": chain_id,
+            "rpcConfigured": rpc_cfg.is_some(),
+            "confirmationsRequired": rpc_cfg.map_or(0, |c| c.confirmations),
+            "lastProcessedBlock": last_block,
+            "lastError": last_error,
+            "integrityVerified": integrity.as_ref().is_some_and(|i| i.verified),
+            "integrityError": integrity.and_then(|i| i.error.clone()),
+        }));
     }
     Ok(Json(json!({ "chains": chains })))
 }
