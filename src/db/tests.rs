@@ -90,6 +90,7 @@ fn sr_pay_05_payment_webhook_payload_carries_coin_and_network() {
     let payload = payment_webhook_payload(
         "payment.complete",
         pid,
+        "test2-order-3326",
         84532,
         "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
         6,
@@ -98,6 +99,7 @@ fn sr_pay_05_payment_webhook_payload_carries_coin_and_network() {
     );
     assert_eq!(payload["event"], "payment.complete");
     assert_eq!(payload["paymentId"], pid.to_string());
+    assert_eq!(payload["orderId"], "test2-order-3326");
     assert_eq!(payload["chainId"], 84532);
     assert_eq!(
         payload["tokenAddress"],
@@ -108,4 +110,5 @@ fn sr_pay_05_payment_webhook_payload_carries_coin_and_network() {
     assert_eq!(payload["confirmations"], 3);
     assert!(RECONCILE_CONFIRMATIONS_SQL.contains("p.token_address"));
     assert!(RECONCILE_CONFIRMATIONS_SQL.contains("p.token_decimals"));
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("d.order_id"));
 }
