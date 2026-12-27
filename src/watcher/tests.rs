@@ -34,10 +34,22 @@ fn parses_erc20_transfer_and_reorg_flag() {
 
 #[test]
 fn computes_status_transitions() {
-    assert_eq!(next_payment_status(0, 100, 10, 6), "pending");
-    assert_eq!(next_payment_status(50, 100, 10, 6), "scanning");
-    assert_eq!(next_payment_status(100, 100, 5, 6), "confirming");
-    assert_eq!(next_payment_status(100, 100, 6, 6), "complete");
+    assert_eq!(
+        crate::db::ledger::next_payment_status(0, 100, 10, 6),
+        "pending"
+    );
+    assert_eq!(
+        crate::db::ledger::next_payment_status(50, 100, 10, 6),
+        "scanning"
+    );
+    assert_eq!(
+        crate::db::ledger::next_payment_status(100, 100, 5, 6),
+        "confirming"
+    );
+    assert_eq!(
+        crate::db::ledger::next_payment_status(100, 100, 6, 6),
+        "complete"
+    );
 }
 
 #[test]

@@ -1,5 +1,9 @@
+#[cfg(feature = "alerts")]
+mod alerts;
 mod api;
 mod auth;
+#[cfg(feature = "backup")]
+mod backup;
 mod cloud;
 mod db;
 #[cfg(feature = "escrow")]
@@ -11,8 +15,12 @@ mod qr;
 mod rpc;
 mod secrets;
 mod signed_config;
+mod ssrf;
+#[cfg(feature = "sweeper")]
 mod sweeper;
+#[cfg(feature = "watcher")]
 mod watcher;
+#[cfg(feature = "webhook")]
 mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
@@ -163,7 +171,7 @@ async fn main() {
     let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
 
-    let chain_rpcs = watcher::load_chain_rpcs();
+    let chain_rpcs = rpc::load_chain_rpcs();
     let preflight_http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
@@ -247,6 +255,7 @@ async fn main() {
     // sweeper and webhook workers do not depend on the cloud control
     // plane, so a cloud outage never stops settlement work.
     let mut worker_handles = Vec::new();
+    #[cfg(feature = "watcher")]
     if modules.is_enabled(sweeproute_modules::Module::Watcher) {
         worker_handles.push(tokio::spawn(watcher::run_watcher_loop(
             db.clone(),
@@ -254,6 +263,7 @@ async fn main() {
             shutdown_rx.clone(),
         )));
     }
+    #[cfg(feature = "sweeper")]
     if modules.is_enabled(sweeproute_modules::Module::Sweeper) {
         worker_handles.push(tokio::spawn(sweeper::run_sweeper_loop(
             db.clone(),
@@ -262,10 +272,22 @@ async fn main() {
             shutdown_rx.clone(),
         )));
     }
+    #[cfg(feature = "webhook")]
     if modules.is_enabled(sweeproute_modules::Module::Webhook) {
         worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(
             db.clone(),
             secret_provider.clone(),
+            shutdown_rx.clone(),
+        )));
+    }
+    #[cfg(feature = "backup")]
+    if modules.is_enabled(sweeproute_modules::Module::Backup) {
+        worker_handles.push(tokio::spawn(backup::run_backup_loop(shutdown_rx.clone())));
+    }
+    #[cfg(feature = "alerts")]
+    if modules.is_enabled(sweeproute_modules::Module::Alerts) {
+        worker_handles.push(tokio::spawn(alerts::run_alerts_loop(
+            Arc::clone(&chain_integrity),
             shutdown_rx.clone(),
         )));
     }

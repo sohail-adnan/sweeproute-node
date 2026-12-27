@@ -1,14 +1,12 @@
-//! Hardened HTTP API + embedded SPA (`rust-embed`) for `sweeproute-node`.
-//! Fixes Issue #1: setup token, strict RBAC, API key auth, TOTP replay prevention, pinned token
-//! allowlist, non-seizing invoice validation, tenant-isolated sweep lifecycle, webhook SSRF guard,
-//! CSP/security headers, and restricted CORS.
+//! Hardened HTTP API + embedded SPA for `sweeproute-node` (setup token, RBAC,
+//! TOTP replay prevention, tenant isolation, webhook SSRF guard, CSP/CORS).
 
 use std::{collections::HashMap, sync::Arc};
 
-#[cfg(feature = "dashboard")]
-use axum::{http::Uri, response::IntoResponse};
+#[cfg(test)]
+use axum::http::StatusCode;
+use axum::http::{header, HeaderValue};
 use axum::{
-    http::{header, HeaderValue, StatusCode},
     response::Response,
     routing::{get, post, put},
     Router,
@@ -18,8 +16,6 @@ use merchant::{
     create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
     default_zero, ApiInvoiceReq,
 };
-#[cfg(feature = "dashboard")]
-use rust_embed::Embed;
 use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
@@ -35,6 +31,7 @@ use tower_http::trace::TraceLayer;
 #[cfg(test)]
 use uuid::Uuid;
 
+pub(crate) use crate::ssrf::is_safe_webhook_url;
 use crate::{
     auth::{
         can_create_invoices, can_manage_projects, hash_password, random_hex, sha256_hex,
@@ -43,7 +40,6 @@ use crate::{
     cloud::CloudFailoverClient,
     db::NodeDb,
     secrets::{FileSecretProvider, SecretProvider},
-    webhooks::is_safe_webhook_url,
 };
 
 #[cfg(feature = "escrow")]
@@ -56,14 +52,16 @@ mod dashboard;
 mod merchant;
 mod session;
 mod terms;
+#[cfg(feature = "webhook")]
 mod webhook_config;
 #[cfg(test)]
 use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 
 #[cfg(feature = "invoice")]
 mod checkout;
+#[cfg(feature = "sweeper")]
 mod sweep;
-#[cfg(test)]
+#[cfg(all(test, feature = "sweeper"))]
 use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 #[cfg(test)]
 use sweeproute_core::evm::parse_bytes32;
@@ -75,11 +73,6 @@ use session::resolve_chain_token;
 use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
-#[cfg(feature = "dashboard")]
-#[derive(Embed)]
-#[folder = "web/"]
-struct WebAssets;
-
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<FileSecretProvider>,
@@ -89,7 +82,7 @@ pub struct NodeState {
     pub init_code_hash: Bytes32,
     pub factories: HashMap<u64, Address>,
     pub bsc_testnet_usdt: Option<String>,
-    pub chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
+    pub chain_rpcs: HashMap<u64, crate::rpc::ChainRpcConfig>,
     pub chain_integrity: crate::integrity::ChainIntegrityMap,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
@@ -133,6 +126,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::ConfigSync) {
         router = router.route("/api/cloud/status", get(cloud_status));
     }
+    #[cfg(feature = "watcher")]
     if modules.is_enabled(Module::Watcher) {
         router = router.route("/api/watcher/status", get(merchant::watcher_status));
     }
@@ -143,6 +137,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::Escrow) {
         router = router.route("/api/escrow", get(dashboard::escrow_rows));
     }
+    #[cfg(feature = "webhook")]
     if modules.is_enabled(Module::Webhook) {
         router = router
             .route(
@@ -158,6 +153,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
                 post(webhook_config::retry_webhook_delivery),
             );
     }
+    #[cfg(feature = "sweeper")]
     if modules.is_enabled(Module::Sweeper) {
         router = router
             .route(
@@ -189,6 +185,14 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
                 get(checkout::public_checkout_qr_svg),
             );
     }
+    #[cfg(feature = "backup")]
+    if modules.is_enabled(Module::Backup) {
+        router = router.route("/api/backup/status", get(health_routes::backup_status));
+    }
+    #[cfg(feature = "alerts")]
+    if modules.is_enabled(Module::Alerts) {
+        router = router.route("/api/alerts", get(health_routes::alerts));
+    }
     if modules.is_enabled(Module::MerchantApi) {
         router = router.route(
             "/api/v1/invoices",
@@ -197,7 +201,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     }
     #[cfg(feature = "dashboard")]
     if modules.is_enabled(Module::Dashboard) {
-        router = router.fallback(serve_spa);
+        router = router.fallback(dashboard::serve_spa);
     }
     router
         .layer(cors)
@@ -222,29 +226,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
         HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
     );
     resp
-}
-
-#[cfg(feature = "dashboard")]
-async fn serve_spa(uri: Uri) -> Response {
-    let path = uri.path().trim_start_matches('/');
-    let asset = if path.is_empty() {
-        WebAssets::get("index.html")
-    } else {
-        WebAssets::get(path).or_else(|| WebAssets::get("index.html"))
-    };
-    match asset {
-        Some(content) => {
-            let mime = if path.is_empty() || !path.contains('.') {
-                "text/html; charset=utf-8".to_string()
-            } else {
-                mime_guess::from_path(path)
-                    .first_or_octet_stream()
-                    .to_string()
-            };
-            ([(header::CONTENT_TYPE, mime)], content.data).into_response()
-        }
-        None => (StatusCode::NOT_FOUND, "UI asset not found").into_response(),
-    }
 }
 
 #[cfg(test)]

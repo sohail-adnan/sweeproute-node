@@ -341,8 +341,7 @@ impl NodeDb {
         } else {
             0
         };
-        let next_status =
-            crate::watcher::next_payment_status(total, expected, confs, required_confirmations);
+        let next_status = next_payment_status(total, expected, confs, required_confirmations);
 
         sqlx::query(
             "UPDATE payments
@@ -403,5 +402,24 @@ impl NodeDb {
         }
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Payment status from received amount and confirmations. Ledger
+/// logic (shared database layer), not watcher code.
+pub(crate) fn next_payment_status(
+    received: u128,
+    expected: u128,
+    confirmations: u64,
+    required_confirmations: u64,
+) -> &'static str {
+    if received == 0 {
+        "pending"
+    } else if received < expected {
+        "scanning"
+    } else if confirmations < required_confirmations {
+        "confirming"
+    } else {
+        "complete"
     }
 }
