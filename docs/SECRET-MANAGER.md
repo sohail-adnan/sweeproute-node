@@ -44,6 +44,7 @@ without being classified here and put behind a reference.
 | `SECRET_BACKUP_PASSPHRASE_FILE` | owner-only passphrase file for the encrypted backup tool |
 | `SECRET_ROTATION_MAX_AGE_DAYS` | rotation-due warning age (default 90), names only in logs |
 | `SECRET_DIR` | directory path only, holds no value itself |
+| `OPERATOR_API_KEY`, `OPERATOR_BEARER` | tool-only testnet proof credentials (`scripts/cloud_outage_proof.py`); supplied in the operator shell, never read by the node |
 
 A plain (non-reference) value is still accepted as a one-time import
 path so existing deployments keep booting; move each value into the

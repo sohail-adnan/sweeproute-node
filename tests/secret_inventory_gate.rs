@@ -52,6 +52,8 @@ const INVENTORY: &[(&str, &str)] = &[
     ("SECRET_PROVIDER", "config"),      // provider selection, compiled-in only
     ("SECRET_BACKUP_PASSPHRASE_FILE", "bootstrap"), // owner-only passphrase file
     ("SECRET_ROTATION_MAX_AGE_DAYS", "config"), // rotation-due warning age
+    ("OPERATOR_API_KEY", "tool"),       // cloud-outage proof tool only, never node config
+    ("OPERATOR_BEARER", "tool"),        // cloud-outage proof tool only, never node config
     ("CLOUD_CONFIG_PUBLIC_KEY_HEX", "public"),
 ];
 
@@ -62,6 +64,7 @@ const NOT_ENV: &[&str] = &[
     "SECRET_PATH_MARKER",  // path marker constant, not configuration
     "MASTER_KEY_FILE",     // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
     "SECRETS_SRC",         // restore-script-local archive path variable
+    "HAVE_SECRETS",        // restore-script-local boolean flag
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
