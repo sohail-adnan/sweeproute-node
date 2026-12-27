@@ -39,6 +39,7 @@ pub(super) struct ResolvedInvoiceFees {
     pub(super) platform_fee_bps: u16,
 }
 
+#[cfg(test)]
 pub(super) fn resolve_invoice_fees(
     fee_payer_mode: &str,
     operator_fee_bps: i16,
