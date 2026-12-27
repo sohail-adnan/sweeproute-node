@@ -288,3 +288,28 @@ impl CollectorGate {
 fn collector_error_name(error: CollectorError) -> String {
     format!("platform collector change rejected: {error:?}")
 }
+
+/// C30 fail-closed guard: the sweeper worker and the manual sweep
+/// trigger queue batches only for the operator's pinned factory,
+/// and the claim SQL filters deposits on that factory. A deposit
+/// locked to a different (new) factory would never be claimed by
+/// either path, stranding paid funds. Until sweeper, manual trigger
+/// and relayer allowlist all support the new factory, invoice
+/// creation must refuse such a lock instead of creating the deposit.
+/// `None` (no collector policy) and a lock on the pinned factory
+/// pass unchanged; existing deposits are never consulted here.
+pub fn ensure_sweep_claimable(
+    locked: Option<LockedCollector>,
+    pinned_factory: &[u8; 20],
+) -> Result<Option<LockedCollector>, String> {
+    match locked {
+        Some(lock) if lock.target.factory != *pinned_factory => Err(format!(
+            "new invoices paused: signed collector factory {} is not sweep-claimable \
+             (sweeper and manual sweep claim only the pinned factory {}); \
+             refusing to create a deposit that could never be swept",
+            format_eip55(&lock.target.factory),
+            format_eip55(pinned_factory),
+        )),
+        other => Ok(other),
+    }
+}

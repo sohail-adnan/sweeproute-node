@@ -319,9 +319,13 @@ pub(super) async fn create_payment_inner(
     // the deposit row, so a later signed collector change can never
     // reprice or redirect this deposit. No collector policy on this
     // chain means the pinned factory, exactly as before.
-    let locked_collector = state
-        .signed_config
-        .lock_collector(chain_id, crate::signed_config::unix_now());
+    let locked_collector = crate::signed_config::ensure_sweep_claimable(
+        state
+            .signed_config
+            .lock_collector(chain_id, crate::signed_config::unix_now()),
+        pinned_factory,
+    )
+    .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
     let factory = locked_collector.map_or(*pinned_factory, |locked| locked.target.factory);
     let factory = &factory;
     if !state.allow_dev_defaults {

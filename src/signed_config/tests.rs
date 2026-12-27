@@ -713,6 +713,8 @@ fn c29_signed_fee_terms_locked_from_cached_config() {
     assert!(SignedConfigGate::disabled()
         .locked_fee_terms(None, 0)
         .is_none());
+}
+
 // C30 platform collector change. Pre-signed fixture produced outside
 // the node for exactly the golden change document in core CORE-18
 // (epoch 3, chain 84532, old 0x1111../0x2222.., new 0x3333../0x4444..,
@@ -829,4 +831,25 @@ fn c30_collector_wire_matches_core_golden_vector() {
     let (change, _sig) = collector_wire().decode().expect("wire decode");
     let bytes = sweeproute_core::signedconfig::collector::collector_canonical_bytes(&change);
     assert_eq!(hex::encode(bytes), "7377656570726f7574653a706c6174666f726d2d636f6c6c6563746f722d6368616e67653a76310000000d706c6174666f726d2d74657374000000046f702d410000000761646d696e2d310000000761646d696e2d320000002a7365637265743a2f2f706c6174666f726d2f636f6c6c6563746f722d6368616e67652d7369676e696e670000000000014a34000000000000000300000000000003e80000000000093e681111111111111111111111111111111111111111222222222222222222222222222222222222222233333333333333333333333333333333333333334444444444444444444444444444444444444444000f42400064");
+}
+
+#[cfg(feature = "config-sync")]
+#[test]
+fn c30_new_factory_deposit_blocked_until_sweeper_claims_it() {
+    // Sweeper and manual trigger queue batches only for the pinned
+    // factory, and the claim SQL filters on it. A deposit locked to
+    // a new factory would never be claimed, so invoice creation must
+    // refuse it fail-closed instead of stranding paid funds.
+    let gate = collector_gate("c30-claimable");
+    let pinned = [0x11; 20];
+    let old_lock = gate.lock_collector(84532, 1_000).expect("old lock");
+    assert!(crate::signed_config::ensure_sweep_claimable(Some(old_lock), &pinned).is_ok());
+    assert!(crate::signed_config::ensure_sweep_claimable(None, &pinned).is_ok());
+    gate.apply_collector_change(&collector_wire(), 1_000)
+        .expect("signed change accepted into notice");
+    let new_lock = gate.lock_collector(84532, 605_800).unwrap();
+    assert_eq!(new_lock.target.factory, [0x33; 20]);
+    let err = crate::signed_config::ensure_sweep_claimable(Some(new_lock), &pinned)
+        .expect_err("new factory must be blocked");
+    assert!(err.contains("not sweep-claimable"), "{err}");
 }

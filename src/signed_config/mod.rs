@@ -13,6 +13,7 @@ mod collector;
 #[cfg(test)]
 mod tests;
 
+pub use collector::ensure_sweep_claimable;
 pub use sweeproute_core::signedconfig::wire::{WireCollectorChange, WireConfig};
 
 use std::{
@@ -109,6 +110,7 @@ struct GateState {
 }
 
 struct GateInner {
+    operator_id: String,
     key_id: String,
     public_key: [u8; 32],
     cache_path: PathBuf,
@@ -206,6 +208,7 @@ impl SignedConfigGate {
         operator_key: Option<OperatorKeyAuth>,
     ) -> Self {
         let inner = GateInner {
+            operator_id: operator_id.clone(),
             key_id,
             public_key,
             state: Mutex::new(GateState {
@@ -376,6 +379,8 @@ impl SignedConfigGate {
             .cache
             .config()
             .map(|cfg| lock_fee_terms(cfg, weekly_volume_usd_micros, merchant_id))
+    }
+
     /// C30: registers the operator's pinned factory/collector pair
     /// per chain. Without this, collector changes are refused and
     /// invoice creation keeps the pinned factory exactly as before.
