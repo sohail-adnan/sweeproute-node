@@ -60,7 +60,15 @@ impl NodeDb {
     }
 
     pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
-        sqlx::migrate!("./migrations").run(&self.pool).await
+        let migrator = sqlx::migrate!("./migrations");
+        eprintln!(
+            "DEBUG migrations: {:?}",
+            migrator
+                .iter()
+                .map(|m| (m.version, m.description.to_string()))
+                .collect::<Vec<_>>()
+        );
+        migrator.run(&self.pool).await
     }
 
     pub async fn health(&self) -> bool {
