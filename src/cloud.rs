@@ -25,11 +25,12 @@ pub struct CloudStatus {
 impl CloudFailoverClient {
     pub fn from_csv(csv: &str) -> Self {
         let mut seen = std::collections::HashSet::new();
-        let mut endpoints: Vec<String> = csv
+        let endpoints: Vec<String> = csv
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
             .filter(|s| seen.insert(s.clone()))
             .collect();
         let http = reqwest::Client::builder()
@@ -129,6 +130,10 @@ mod tests {
             client.endpoints,
             vec!["https://b.example", "https://a.example"]
         );
+
+        // A bare slash is not an endpoint and must not survive as "".
+        let client = CloudFailoverClient::from_csv("/, https://a.example/, //");
+        assert_eq!(client.endpoints, vec!["https://a.example"]);
     }
 
     #[tokio::test]
