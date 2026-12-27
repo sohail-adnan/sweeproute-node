@@ -485,6 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn c8_db_backed_reconcile_transitions_are_once_only() {
+        let _db_guard = crate::db::DB_TEST_LOCK.lock().await;
         use crate::db::NodeDb;
         use sqlx::Row as _;
         let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(

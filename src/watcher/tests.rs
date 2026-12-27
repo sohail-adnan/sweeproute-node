@@ -341,6 +341,7 @@ async fn payment_state(db: &NodeDb, payment: Uuid) -> (String, String) {
 
 #[tokio::test]
 async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_cursor_on_error() {
+    let _db_guard = crate::db::DB_TEST_LOCK.lock().await;
     let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
         "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
          C9 reorg proof must not silently skip",
