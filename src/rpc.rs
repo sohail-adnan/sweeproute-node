@@ -493,7 +493,7 @@ mod tests {
         .unwrap_err();
         let msg = match error {
             RpcError::Transport { message, .. } => message,
-            other => panic!("expected Transport error, got {:?}", other),
+            other => panic!("expected Transport error, got {other:?}"),
         };
         assert!(
             !msg.contains("SECRET_PATH_MARKER"),
