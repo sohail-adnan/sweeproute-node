@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sweeproute_core::signedconfig::may_settle_existing as core_may_settle_existing;
 use sweeproute_core::signedconfig::{
-    may_create_invoice as core_may_create_invoice, CachedConfig, ConfigError, LicenceState,
+    lock_fee_terms, may_create_invoice as core_may_create_invoice, CachedConfig, ConfigError,
+    LicenceState, LockedFeeTerms,
 };
 use tracing::{info, warn};
 
@@ -347,6 +348,25 @@ impl SignedConfigGate {
             ),
         }
         Ok(())
+    }
+
+    /// Signed fee terms locked for a new invoice, resolved by core
+    /// from the cached verified config (merchant override, operator
+    /// override, weekly tier, default). `None` when standalone or no
+    /// verified config is cached; invoice creation already pauses in
+    /// the second case, so fees never fall back silently under a pin.
+    #[must_use]
+    pub fn locked_fee_terms(
+        &self,
+        merchant_id: Option<&str>,
+        weekly_volume_usd_micros: u64,
+    ) -> Option<LockedFeeTerms> {
+        let inner = self.inner.as_ref()?;
+        let state = inner.state.lock().ok()?;
+        state
+            .cache
+            .config()
+            .map(|cfg| lock_fee_terms(cfg, weekly_volume_usd_micros, merchant_id))
     }
 
     pub fn may_create_invoice(&self, now: u64) -> Result<(), String> {

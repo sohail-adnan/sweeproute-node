@@ -44,17 +44,43 @@ pub(super) fn resolve_invoice_fees(
     operator_fee_bps: i16,
     tenant_collector: Address,
 ) -> Result<ResolvedInvoiceFees, &'static str> {
+    resolve_invoice_fees_with_signed(fee_payer_mode, operator_fee_bps, tenant_collector, None)
+}
+
+/// Invoice fee terms: a verified signed config (core-locked terms)
+/// wins over local defaults for platform flat/bps and the operator
+/// markup, so tiers and overrides actually reach invoice creation.
+/// Standalone (no signed terms) keeps the platform default flat/bps
+/// and the project operator fee. Locked values are copied into the
+/// deposit terms, so a newer config never reprices an old deposit.
+pub(super) fn resolve_invoice_fees_with_signed(
+    fee_payer_mode: &str,
+    operator_fee_bps: i16,
+    tenant_collector: Address,
+    signed: Option<sweeproute_core::signedconfig::LockedFeeTerms>,
+) -> Result<ResolvedInvoiceFees, &'static str> {
     let customer_pays = match fee_payer_mode {
         "merchant_absorbs" => false,
         "customer_pays" => true,
         _ => return Err("project has invalid feePayerMode"),
     };
-    let operator_fee_bps = operator_fee_bps.max(0) as u16;
+    let (flat_fee_usd_micros, platform_fee_bps, operator_fee_bps) = match signed {
+        Some(locked) => (
+            locked.terms.flat_micros,
+            locked.terms.platform_bps,
+            locked.terms.operator_markup_bps,
+        ),
+        None => (
+            MAX_PLATFORM_FLAT_USD_MICROS,
+            MAX_PLATFORM_FEE_BPS,
+            operator_fee_bps.max(0) as u16,
+        ),
+    };
     Ok(ResolvedInvoiceFees {
         customer_pays,
         operator_fee_bps,
         operator_collector: effective_operator_collector(tenant_collector, operator_fee_bps),
-        flat_fee_usd_micros: MAX_PLATFORM_FLAT_USD_MICROS,
-        platform_fee_bps: MAX_PLATFORM_FEE_BPS,
+        flat_fee_usd_micros,
+        platform_fee_bps,
     })
 }
