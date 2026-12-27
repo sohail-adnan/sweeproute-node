@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sweeproute_core::evm::{format_eip55, parse_address};
 use sweeproute_core::signedconfig::collector::{
-    CollectorAuditEntry, CollectorAuditKind, CollectorError, CollectorPolicy, CollectorTarget,
-    LockedCollector, OperatorCollectorLimits,
+    verify_collector_change, CollectorAuditEntry, CollectorAuditKind, CollectorError,
+    CollectorPolicy, CollectorTarget, LockedCollector, OperatorCollectorLimits,
 };
 use sweeproute_core::signedconfig::wire::WireCollectorChange;
 
@@ -32,6 +32,7 @@ struct PersistedChain {
 /// Operator limits from the node environment. These are the
 /// operator's own caps, notice and veto; a signed change can never
 /// widen them. Invalid values fail closed.
+#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
 pub fn limits_from_env() -> Result<OperatorCollectorLimits, String> {
     let mut limits = OperatorCollectorLimits::default();
     if let Some(raw) = crate::env_non_empty("OPERATOR_MAX_PLATFORM_FLAT_MICROS") {
@@ -131,6 +132,9 @@ impl CollectorGate {
         })
     }
 
+    /// Atomic state write: temp file in the same directory, 0600,
+    /// sync, rename, sync directory. A crash never leaves a
+    /// truncated state file behind.
     fn persist(&self) -> Result<(), String> {
         let saved: Vec<PersistedChain> = self
             .policies
@@ -146,23 +150,60 @@ impl CollectorGate {
             .collect();
         let bytes = serde_json::to_vec(&saved)
             .map_err(|e| format!("cannot serialize collector state: {e}"))?;
-        if let Some(dir) = self.state_path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("cannot create collector state directory: {e}"))?;
+        let dir = self
+            .state_path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create collector state directory: {e}"))?;
+        let tmp = dir.join(format!(
+            ".platform-collector-state.json.tmp-{}",
+            std::process::id()
+        ));
+        let write_tmp = || -> Result<(), String> {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options
+                .open(&tmp)
+                .map_err(|e| format!("cannot write collector state: {e}"))?;
+            file.write_all(&bytes)
+                .and_then(|()| file.sync_all())
+                .map_err(|e| format!("cannot write collector state: {e}"))
+        };
+        if let Err(e) = write_tmp() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+        std::fs::rename(&tmp, &self.state_path)
+            .map_err(|e| format!("cannot replace collector state: {e}"))?;
+        if let Ok(dir_file) = std::fs::File::open(&dir) {
+            let _ = dir_file.sync_all();
         }
-        let mut file = options
-            .open(&self.state_path)
-            .map_err(|e| format!("cannot write collector state: {e}"))?;
-        file.write_all(&bytes)
-            .and_then(|()| file.sync_all())
-            .map_err(|e| format!("cannot write collector state: {e}"))
+        Ok(())
+    }
+
+    /// Persist state, then append audit. Any disk failure restores
+    /// the pre-change policy in memory and on disk, so memory,
+    /// audit and disk never silently disagree.
+    fn commit(
+        &mut self,
+        chain_id: u64,
+        snapshot: CollectorPolicy,
+        entries: &[CollectorAuditEntry],
+    ) -> Result<(), String> {
+        let result = self.persist().and_then(|()| self.append_audit(entries));
+        if let Err(e) = result {
+            self.policies.insert(chain_id, snapshot);
+            let _ = self.persist();
+            return Err(e);
+        }
+        Ok(())
     }
 
     fn append_audit(&self, entries: &[CollectorAuditEntry]) -> Result<(), String> {
@@ -212,7 +253,10 @@ impl CollectorGate {
     }
 
     /// Verifies a signed change into its notice period. Rejection
-    /// changes nothing and writes no audit entry.
+    /// changes nothing and writes no audit entry. Exact re-delivery
+    /// of the pending or already activated change is idempotent
+    /// (cloud may repeat it on later configs); a tampered repeat
+    /// still fails signature verification.
     pub fn propose(
         &mut self,
         wire: &WireCollectorChange,
@@ -220,19 +264,30 @@ impl CollectorGate {
         now: u64,
     ) -> Result<(), String> {
         let (change, sig) = wire.decode()?;
-        let policy = self.policies.get_mut(&change.chain_id).ok_or_else(|| {
-            format!(
-                "no collector target configured for chain {}",
-                change.chain_id
-            )
-        })?;
+        let chain_id = change.chain_id;
+        let policy = self
+            .policies
+            .get(&chain_id)
+            .ok_or_else(|| format!("no collector target configured for chain {chain_id}"))?;
+        verify_collector_change(&change, &sig, pinned).map_err(collector_error_name)?;
+        let already_pending = policy.pending() == Some(&change);
+        let already_active = policy.current_epoch() == change.epoch
+            && policy.current().factory == change.new_factory
+            && policy.current().collector == change.new_collector;
+        if already_pending || already_active {
+            return Ok(());
+        }
+        let snapshot = policy.clone();
+        let policy = self
+            .policies
+            .get_mut(&chain_id)
+            .expect("policy checked above");
         let before = policy.audit_log().len();
         policy
             .propose(change, &sig, pinned, now)
             .map_err(collector_error_name)?;
         let entries: Vec<_> = policy.audit_log()[before..].to_vec();
-        self.append_audit(&entries)?;
-        self.persist()
+        self.commit(chain_id, snapshot, &entries)
     }
 
     /// Operator veto during the notice period.
@@ -243,17 +298,21 @@ impl CollectorGate {
         vetoed_by: &str,
         now: u64,
     ) -> Result<(), String> {
+        let snapshot = self
+            .policies
+            .get(&chain_id)
+            .ok_or_else(|| format!("no collector target configured for chain {chain_id}"))?
+            .clone();
         let policy = self
             .policies
             .get_mut(&chain_id)
-            .ok_or_else(|| format!("no collector target configured for chain {chain_id}"))?;
+            .expect("policy checked above");
         let before = policy.audit_log().len();
         policy
             .veto(epoch, vetoed_by, now)
             .map_err(collector_error_name)?;
         let entries: Vec<_> = policy.audit_log()[before..].to_vec();
-        self.append_audit(&entries)?;
-        self.persist()
+        self.commit(chain_id, snapshot, &entries)
     }
 
     /// Locks the factory/collector pair for one new invoice,
@@ -261,18 +320,27 @@ impl CollectorGate {
     /// `None` means this chain has no collector policy and the
     /// caller keeps its pinned factory exactly as before.
     pub fn lock_for_new_invoice(&mut self, chain_id: u64, now: u64) -> Option<LockedCollector> {
+        let snapshot = self.policies.get(&chain_id)?.clone();
         let policy = self.policies.get_mut(&chain_id)?;
         let before = policy.audit_log().len();
         let locked = policy.lock_for_new_invoice(now);
         let entries: Vec<_> = policy.audit_log()[before..].to_vec();
-        if !entries.is_empty() {
-            // Activation already happened in memory; a disk failure
-            // must not silently un-activate it. Warn loudly instead.
-            if let Err(e) = self.append_audit(&entries).and_then(|()| self.persist()) {
-                tracing::warn!(error = %e, "collector activation audit/state persist failed");
+        if entries.is_empty() {
+            return Some(locked);
+        }
+        // Activation must reach disk and audit before new invoices
+        // lock the new pair; on failure roll back and keep locking
+        // the old pair (safe: old deposits and terms unchanged).
+        match self.commit(chain_id, snapshot.clone(), &entries) {
+            Ok(()) => Some(locked),
+            Err(e) => {
+                tracing::warn!(error = %e, "collector activation persist failed; keeping old pair");
+                Some(LockedCollector {
+                    target: snapshot.current(),
+                    epoch: snapshot.current_epoch(),
+                })
             }
         }
-        Some(locked)
     }
 
     /// Audit log text for operator inspection and tests.

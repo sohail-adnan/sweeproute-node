@@ -14,8 +14,12 @@ mod collector;
 mod tests;
 
 pub use collector::ensure_sweep_claimable;
-pub use sweeproute_core::signedconfig::wire::{WireCollectorChange, WireConfig};
+#[cfg(test)]
+pub use sweeproute_core::signedconfig::wire::WireCollectorChange;
+pub use sweeproute_core::signedconfig::wire::WireConfig;
 
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::OpenOptions,
@@ -27,13 +31,11 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sweeproute_core::signedconfig::may_settle_existing as core_may_settle_existing;
 use sweeproute_core::signedconfig::{
-    lock_fee_terms, may_create_invoice as core_may_create_invoice, CachedConfig, ConfigError,
-    LicenceState, LockedFeeTerms,
+    lock_fee_terms, may_create_invoice as core_may_create_invoice, verify_config, CachedConfig,
+    ConfigError, LicenceState, LockedFeeTerms,
 };
 use tracing::{info, warn};
 
@@ -327,14 +329,27 @@ impl SignedConfigGate {
             .inner
             .as_ref()
             .ok_or_else(|| "signed config gate is disabled".to_string())?;
-        // C30: a signed collector change riding this wire is
-        // verified first; rejection refuses the whole wire
-        // fail-closed and the config epoch does not advance.
+        // Verify the main config first, without mutating anything:
+        // a tampered config must not consume a valid collector
+        // change riding the same wire, or the corrected wire would
+        // then fail as collector replay.
+        let (cfg, sig) = wire.decode()?;
+        let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
+        {
+            let state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config cache lock poisoned".to_string())?;
+            let cached_epoch = state.cache.config().map_or(0, |c| c.epoch);
+            verify_config(&cfg, &sig, &pin, &inner.operator_id, cached_epoch)
+                .map_err(config_error_name)?;
+        }
+        // C30: then the signed collector change; rejection refuses
+        // the whole wire fail-closed and the config epoch does not
+        // advance. Exact re-delivery is idempotent in the gate.
         if let Some(change) = &wire.collector_change {
             self.apply_collector_change(change, now)?;
         }
-        let (cfg, sig) = wire.decode()?;
-        let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
         let mut state = inner
             .state
             .lock()

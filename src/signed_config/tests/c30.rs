@@ -78,9 +78,14 @@ fn c30_collector_tamper_unsigned_replay_veto_fail_closed() {
     );
     gate.apply_collector_change(&collector_wire(), 1_000)
         .expect("valid change");
-    // Replay of the same epoch is rejected.
+    // Exact re-delivery is idempotent; a tampered repeat of the
+    // same epoch is rejected.
+    gate.apply_collector_change(&collector_wire(), 1_001)
+        .expect("exact re-delivery idempotent");
+    let mut tampered_repeat = collector_wire();
+    tampered_repeat.new_collector = "0x9999999999999999999999999999999999999999".to_string();
     assert!(gate
-        .apply_collector_change(&collector_wire(), 1_001)
+        .apply_collector_change(&tampered_repeat, 1_002)
         .is_err());
     // Operator veto during notice blocks it forever.
     gate.veto_collector_change(84532, 3, "operator-admin", 2_000)
@@ -137,4 +142,67 @@ fn c30_new_factory_deposit_blocked_until_sweeper_claims_it() {
     let err = crate::signed_config::ensure_sweep_claimable(Some(new_lock), &pinned)
         .expect_err("new factory must be blocked");
     assert!(err.contains("not sweep-claimable"), "{err}");
+}
+
+#[cfg(feature = "config-sync")]
+#[test]
+fn c30_apply_wire_verifies_main_config_before_collector() {
+    let gate = collector_gate("c30-wire-atomic");
+    // Valid collector change riding a tampered main config: the
+    // whole wire is refused and the collector change is not
+    // consumed, so the corrected wire can still deliver it.
+    let mut tampered = wire_for(&base_config(5), SIG_BASE_EPOCH5);
+    tampered.collector_change = Some(collector_wire());
+    tampered.expires_at += 1;
+    assert!(gate.apply_wire(&tampered, 1_000).is_err());
+    assert_eq!(gate.epoch(), None);
+    let mut good = wire_for(&base_config(5), SIG_BASE_EPOCH5);
+    good.collector_change = Some(collector_wire());
+    gate.apply_wire(&good, 1_000)
+        .expect("corrected wire delivers collector change");
+    assert_eq!(gate.epoch(), Some(5));
+    // Cloud repeating the same signed change on a newer config is
+    // exact re-delivery, not replay: it must not block updates.
+    let mut repeat = wire_for(&base_config(6), SIG_BASE_EPOCH6);
+    repeat.collector_change = Some(collector_wire());
+    gate.apply_wire(&repeat, 1_001)
+        .expect("exact re-delivery is idempotent");
+    assert_eq!(gate.epoch(), Some(6));
+    assert_eq!(
+        gate.lock_collector(84532, 605_800)
+            .unwrap()
+            .target
+            .collector,
+        [0x44; 20]
+    );
+}
+
+#[cfg(feature = "config-sync")]
+#[test]
+fn c30_persisted_state_survives_restart() {
+    let path = temp_cache_path("c30-restart");
+    {
+        let gate = test_gate(path.clone());
+        gate.init_collector_targets(&[(84532, [0x11; 20], [0x22; 20])])
+            .expect("collector targets");
+        gate.apply_collector_change(&collector_wire(), 1_000)
+            .expect("signed change accepted into notice");
+        gate.veto_collector_change(84532, 3, "operator-admin", 2_000)
+            .expect("veto");
+    }
+    // Restart: veto and highest epoch reload from disk; replay of
+    // the vetoed epoch stays rejected and the pair never moves.
+    let gate = test_gate(path);
+    gate.init_collector_targets(&[(84532, [0x11; 20], [0x22; 20])])
+        .expect("collector targets after restart");
+    assert!(gate
+        .apply_collector_change(&collector_wire(), 2_001)
+        .is_err());
+    assert_eq!(
+        gate.lock_collector(84532, 605_800)
+            .unwrap()
+            .target
+            .collector,
+        [0x22; 20]
+    );
 }

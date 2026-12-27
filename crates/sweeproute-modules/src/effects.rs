@@ -352,7 +352,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
             &[Fs, Env, Clock, Network, Process],
         ),
         // Wire conversion lives in sweeproute-core (pure, no node file).
-        ("src/signed_config/collector.rs", &[Env, Fs]),
+        ("src/signed_config/collector.rs", &[Env, Fs, Process]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
