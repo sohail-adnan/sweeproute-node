@@ -227,7 +227,7 @@ impl Module {
             Self::Backup => ModuleManifest {
                 module: self,
                 needs: &[Db, Fs, Clock, Env, Process],
-                indirect: &[Db, Clock],
+                indirect: &[Db],
                 failures: &[
                     ConfigInvalid,
                     DbUnavailable,
@@ -235,7 +235,11 @@ impl Module {
                     ClockUnavailable,
                     ProcessUnavailable,
                 ],
-                adapters: &["src/secrets.rs"],
+                adapters: &[
+                    "src/secrets.rs",
+                    "src/secrets/backup.rs",
+                    "src/secrets/bulk.rs",
+                ],
             },
             Self::Alerts => ModuleManifest {
                 module: self,
@@ -298,6 +302,8 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/db/users.rs",
     "src/integrity.rs",
     "src/secrets.rs",
+    "src/secrets/backup.rs",
+    "src/secrets/bulk.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -332,10 +338,12 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db.rs", &[Clock, Db, Webhook]),
         ("src/escrow.rs", &[Network, Chain]),
         ("src/integrity.rs", &[Clock, Network, Chain]),
-        ("src/main.rs", &[Env, Network, Process]),
+        ("src/main.rs", &[Env, Network, Process, Fs]),
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain]),
-        ("src/secrets.rs", &[Fs, Env, Process]),
+        ("src/secrets.rs", &[Fs, Env, Process, Clock]),
+        ("src/secrets/backup.rs", &[Env, Fs]),
+        ("src/secrets/bulk.rs", &[Fs]),
         (
             "src/signed_config/mod.rs",
             &[Fs, Env, Clock, Network, Process],
