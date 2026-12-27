@@ -513,3 +513,29 @@ async fn c28_disabled_modules_answer_404_and_core_stays_mounted() {
     server.abort();
     let _ = std::fs::remove_dir_all(secrets_dir);
 }
+
+#[tokio::test]
+async fn keyless_invoice_creation_returns_401_before_body_validation() {
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(60, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        vec![7; 32],
+    );
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    for path in ["/api/v1/invoices", "/api/payments"] {
+        let response = client
+            .post(format!("{base}{path}"))
+            .json(&json!({}))
+            .send()
+            .await
+            .expect("HTTP request");
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "keyless {path} must return 401 before body validation"
+        );
+    }
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}

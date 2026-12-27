@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use axum::{
+    body::Bytes,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     Json,
@@ -24,6 +25,31 @@ use super::{
     can_create_invoices, can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex,
     NodeState,
 };
+
+/// Parse a JSON body only after authentication has passed, so a
+/// keyless request returns 401 and never leaks body-validation
+/// detail (422) to an unauthenticated caller.
+fn parse_body<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    bytes: &Bytes,
+) -> Result<T, (StatusCode, Json<Value>)> {
+    let is_json = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    if !is_json {
+        return Err(err(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "content-type must be application/json",
+        ));
+    }
+    serde_json::from_slice(bytes).map_err(|e| {
+        err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("invalid request body: {e}"),
+        )
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -400,7 +426,7 @@ pub(super) async fn create_payment_inner(
 pub(super) async fn create_payment(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
-    Json(body): Json<CreatePaymentReq>,
+    bytes: Bytes,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     if !can_create_invoices(&claims.role) {
@@ -409,6 +435,7 @@ pub(super) async fn create_payment(
             "viewer role cannot create invoices",
         ));
     }
+    let body: CreatePaymentReq = parse_body(&headers, &bytes)?;
     let proj = state
         .db
         .get_project(claims.tenant_id, body.project_id)
@@ -442,7 +469,7 @@ pub(super) struct ApiInvoiceReq {
 pub(super) async fn create_payment_via_api_key(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
-    Json(body): Json<ApiInvoiceReq>,
+    bytes: Bytes,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let key = headers
         .get("x-api-key")
@@ -457,6 +484,7 @@ pub(super) async fn create_payment_via_api_key(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid API key"))?;
+    let body: ApiInvoiceReq = parse_body(&headers, &bytes)?;
     let res = create_payment_inner(
         &state,
         proj.tenant_id,
