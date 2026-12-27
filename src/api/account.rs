@@ -16,7 +16,8 @@ use subtle::ConstantTimeEq;
 
 use super::session::{
     auth_response, check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
-    delete_secret_ref, err, issue_auth_pair, require_auth, resolve_secret_ref, resolve_totp_secret,
+    delete_secret_ref, err, extract_cookie, issue_auth_pair, require_auth, resolve_secret_ref,
+    resolve_totp_secret,
 };
 use super::{
     hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
@@ -51,6 +52,7 @@ fn burn_setup_token(state: &NodeState) {
 
 pub(super) async fn setup_status(
     State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let initialized = state
         .db
@@ -67,9 +69,32 @@ pub(super) async fn setup_status(
                 .as_deref()
                 .is_some_and(|s| !s.trim().is_empty()),
         };
-    Ok(Json(
-        json!({ "initialized": initialized, "requiresSetupToken": requires_setup_token }),
-    ))
+    // Boot probe for the dashboard shell: the browser stores no user or
+    // signed-in flag, so the current user is derived here from the
+    // HttpOnly session cookie when it is still valid. `canRefresh` only
+    // says a refresh cookie was presented (its path covers this route);
+    // validity is decided by the refresh call itself. Signed-out calls
+    // stay 200 with user null, so first paint has no 401 console noise.
+    let user = match require_auth(&state, &headers).await {
+        Ok(claims) => {
+            let totp_enabled = state
+                .db
+                .find_user_by_email(&claims.email)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|u| u.totp_enabled);
+            json!({ "id": claims.user_id, "email": claims.email, "role": claims.role, "totpEnabled": totp_enabled })
+        }
+        Err(_) => Value::Null,
+    };
+    let can_refresh = extract_cookie(&headers, "sr_refresh").is_some();
+    Ok(Json(json!({
+        "initialized": initialized,
+        "requiresSetupToken": requires_setup_token,
+        "user": user,
+        "canRefresh": can_refresh,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -582,4 +607,125 @@ pub(super) async fn invite_user(
         StatusCode::CREATED,
         Json(json!({ "userId": uid, "email": body.email, "role": body.role })),
     ))
+}
+
+/// New-password rules, kept pure so they are unit tested without a DB.
+pub(super) fn validate_new_password(current: &str, new: &str) -> Result<(), &'static str> {
+    if new.len() < 12 {
+        return Err("new password must be at least 12 characters");
+    }
+    if new == current {
+        return Err("new password must be different from the current password");
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ChangePasswordReq {
+    current_password: String,
+    new_password: String,
+}
+
+/// Change your own password. Current password is required, the new one
+/// must pass the same length rule as setup, and every session ends so a
+/// stolen session cannot survive the change. Sign in again after.
+pub(super) async fn change_password(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePasswordReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    check_sensitive_auth_rate_limit(&state, &format!("auth:change-password:{}", claims.user_id))?;
+    validate_new_password(&body.current_password, &body.new_password)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let user = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "user not found"))?;
+    if user.id != claims.user_id || !verify_password(&body.current_password, &user.password_hash) {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "current password is wrong. Check it and try again.",
+        ));
+    }
+    let hash =
+        hash_password(&body.new_password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !state
+        .db
+        .update_user_password(claims.user_id, &hash)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(StatusCode::NOT_FOUND, "user not found"));
+    }
+    state
+        .db
+        .revoke_all_refresh_families(claims.user_id, "password_changed")
+        .await;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "password.changed",
+            json!({}),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "changed": true,
+        "message": "Password changed. Every session ended. Sign in again with the new password."
+    })))
+}
+
+/// Operator user list. Root and operator admin only, same gate as invite.
+pub(super) async fn list_users(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "only root or operator admin can see the user list",
+        ));
+    }
+    let users = state
+        .db
+        .list_users(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "users": users })))
+}
+
+/// Core account routes (setup, login, TOTP, change-password and the
+/// user list/invite), mounted by `build_router` in `api.rs`.
+pub(super) fn mount_account_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    use axum::routing::{get, post};
+    router
+        .route("/api/auth/setup-status", get(setup_status))
+        .route("/api/auth/setup", post(setup_root))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/totp/setup", post(totp_setup))
+        .route("/api/auth/totp/verify", post(totp_verify))
+        .route("/api/auth/totp/disable", post(totp_disable))
+        .route("/api/auth/change-password", post(change_password))
+        .route("/api/users", get(list_users).post(invite_user))
+}
+
+#[cfg(test)]
+mod password_tests {
+    use super::validate_new_password;
+
+    #[test]
+    fn new_password_rules() {
+        assert!(validate_new_password("old-password-1", "short").is_err());
+        assert!(validate_new_password("same-password-1", "same-password-1").is_err());
+        assert!(validate_new_password("old-password-1", "new-password-22").is_ok());
+    }
 }

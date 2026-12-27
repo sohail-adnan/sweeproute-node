@@ -295,6 +295,14 @@ pub(super) async fn create_payment_inner(
     base_amount_str: &str,
     expires_minutes: i64,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
+    // Removed merchant: no new invoices by session or API key. Old
+    // paid deposits are untouched and still sweep.
+    if proj.disabled_at.is_some() {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "this merchant was removed, so new invoices are stopped. Enable the merchant to create invoices again.",
+        ));
+    }
     // C29 (EXT-01): signed-config licence gate. Only NEW invoice
     // creation pauses (revoked/expired/no verified config when a pin
     // is configured); watcher, sweeper and webhooks never consult
@@ -573,4 +581,134 @@ pub(super) async fn watcher_status(
         }));
     }
     Ok(Json(json!({ "chains": chains })))
+}
+
+/// Plain-English removal notice, pure so the safe rule is unit tested:
+/// removal disables, never deletes; in-flight deposits keep sweeping.
+pub(super) fn removal_notice(open_deposits: i64, paid_deposits: i64) -> String {
+    format!(
+        "Merchant removed. New invoices are stopped and the API key no longer creates invoices. \
+         Nothing was deleted: {open_deposits} open invoice(s) keep their record and \
+         {paid_deposits} paid deposit(s) still sweep to the merchant wallet."
+    )
+}
+
+async fn set_project_disabled(
+    state: Arc<NodeState>,
+    headers: HeaderMap,
+    project_id: Uuid,
+    disabled: bool,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let (project, open_deposits, paid_deposits) = state
+        .db
+        .set_project_disabled(claims.tenant_id, project_id, disabled)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "merchant not found"))?;
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            if disabled { "project.disabled" } else { "project.enabled" },
+            json!({ "projectId": project_id, "openDeposits": open_deposits, "paidDeposits": paid_deposits }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "project": project,
+        "openDeposits": open_deposits,
+        "paidDeposits": paid_deposits,
+        "message": if disabled {
+            removal_notice(open_deposits, paid_deposits)
+        } else {
+            "Merchant is active again. New invoices are allowed.".to_string()
+        },
+    })))
+}
+
+/// Remove merchant = disable. Never a delete, whatever the deposits.
+pub(super) async fn disable_project(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    set_project_disabled(state, headers, project_id, true).await
+}
+
+pub(super) async fn enable_project(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    set_project_disabled(state, headers, project_id, false).await
+}
+
+/// Rotate the merchant API key. The new key is shown once; only its
+/// hash is stored and the old key stops working immediately.
+pub(super) async fn rotate_project_api_key(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !can_manage_projects(&claims.role) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let api_key = format!("sr_live_{}", random_hex(24));
+    if !state
+        .db
+        .rotate_project_api_key(claims.tenant_id, project_id, &sha256_hex(&api_key))
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(StatusCode::NOT_FOUND, "merchant not found"));
+    }
+    state
+        .db
+        .write_audit(
+            claims.tenant_id,
+            Some(claims.user_id),
+            "project.api_key_rotated",
+            json!({ "projectId": project_id }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "apiKey": api_key,
+        "message": "New API key created. Save it now; it is shown once. The old key no longer works."
+    })))
+}
+
+/// Core project routes (list/create plus disable, enable and API-key
+/// rotation), mounted by `build_router` in `api.rs`.
+pub(super) fn mount_project_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    use axum::routing::{get, post};
+    router
+        .route("/api/projects/{id}/disable", post(disable_project))
+        .route("/api/projects/{id}/enable", post(enable_project))
+        .route(
+            "/api/projects/{id}/api-key/rotate",
+            post(rotate_project_api_key),
+        )
+        .route("/api/projects", get(list_projects).post(create_project))
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::removal_notice;
+
+    #[test]
+    fn removal_never_deletes_and_paid_deposits_still_sweep() {
+        let notice = removal_notice(2, 3);
+        assert!(notice.contains("Nothing was deleted"));
+        assert!(notice.contains("3 paid deposit(s) still sweep"));
+        assert!(notice.contains("New invoices are stopped"));
+    }
 }

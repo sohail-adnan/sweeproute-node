@@ -4,6 +4,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub(crate) mod ledger;
+mod projects;
 mod records;
 mod users;
 pub use records::*;
@@ -65,127 +66,6 @@ impl NodeDb {
 
     pub async fn health(&self) -> bool {
         sqlx::query("SELECT 1").execute(&self.pool).await.is_ok()
-    }
-
-    pub async fn create_project(
-        &self,
-        tenant_id: Uuid,
-        name: &str,
-        recipient_address: &str,
-        fee_payer_mode: &str,
-        webhook_url: Option<&str>,
-        webhook_secret_ref: &str,
-        webhook_secret_fingerprint: &str,
-        api_key_hash: &str,
-        operator_fee_bps: i16,
-    ) -> Result<ProjectRecord, sqlx::Error> {
-        let id = Uuid::new_v4();
-        let row = sqlx::query(
-            "INSERT INTO projects (
-                id, tenant_id, name, recipient_address, fee_payer_mode,
-                webhook_url, webhook_secret_ref, webhook_secret_fingerprint,
-                api_key_hash, operator_fee_bps
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
-                       webhook_url, operator_fee_bps, created_at",
-        )
-        .bind(id)
-        .bind(tenant_id)
-        .bind(name)
-        .bind(recipient_address)
-        .bind(fee_payer_mode)
-        .bind(webhook_url)
-        .bind(webhook_secret_ref)
-        .bind(webhook_secret_fingerprint)
-        .bind(api_key_hash)
-        .bind(operator_fee_bps)
-        .fetch_one(&self.pool)
-        .await?;
-
-        Ok(ProjectRecord {
-            id: row.get("id"),
-            tenant_id: row.get("tenant_id"),
-            name: row.get("name"),
-            recipient_address: row.get("recipient_address"),
-            fee_payer_mode: row.get("fee_payer_mode"),
-            webhook_url: row.get("webhook_url"),
-            operator_fee_bps: row.get("operator_fee_bps"),
-            created_at: row.get("created_at"),
-        })
-    }
-
-    pub async fn find_project_by_api_key_hash(
-        &self,
-        key_hash: &str,
-    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
-             FROM projects WHERE api_key_hash = $1",
-        )
-        .bind(key_hash)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| ProjectRecord {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            name: r.get("name"),
-            recipient_address: r.get("recipient_address"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            webhook_url: r.get("webhook_url"),
-            operator_fee_bps: r.get("operator_fee_bps"),
-            created_at: r.get("created_at"),
-        }))
-    }
-
-    pub async fn list_projects(&self, tenant_id: Uuid) -> Result<Vec<ProjectRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
-             FROM projects WHERE tenant_id = $1 ORDER BY created_at DESC",
-        )
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ProjectRecord {
-                id: r.get("id"),
-                tenant_id: r.get("tenant_id"),
-                name: r.get("name"),
-                recipient_address: r.get("recipient_address"),
-                fee_payer_mode: r.get("fee_payer_mode"),
-                webhook_url: r.get("webhook_url"),
-                operator_fee_bps: r.get("operator_fee_bps"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
-    }
-
-    pub async fn get_project(
-        &self,
-        tenant_id: Uuid,
-        project_id: Uuid,
-    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
-             FROM projects WHERE id = $1 AND tenant_id = $2",
-        )
-        .bind(project_id)
-        .bind(tenant_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| ProjectRecord {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            name: r.get("name"),
-            recipient_address: r.get("recipient_address"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            webhook_url: r.get("webhook_url"),
-            operator_fee_bps: r.get("operator_fee_bps"),
-            created_at: r.get("created_at"),
-        }))
     }
 
     #[allow(clippy::too_many_arguments)]

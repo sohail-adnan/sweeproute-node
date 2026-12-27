@@ -95,6 +95,7 @@ async fn unproven_invoice_chain_returns_503_before_database_access() {
         webhook_url: None,
         operator_fee_bps: 0,
         created_at: time::OffsetDateTime::now_utc(),
+        disabled_at: None,
     };
     let result = create_payment_inner(
         state,

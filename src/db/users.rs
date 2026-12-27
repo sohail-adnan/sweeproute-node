@@ -4,7 +4,7 @@
 
 use super::{
     Duration, NodeDb, OffsetDateTime, RefreshRotate, RefreshSession, Row, TenantRecord, UserRow,
-    Uuid, PROMOTE_TOTP_PENDING_SQL,
+    UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
 };
 
 impl NodeDb {
@@ -96,6 +96,52 @@ impl NodeDb {
         .execute(&self.pool)
         .await?;
         Ok(id)
+    }
+
+    /// Tenant user list for the operator screen. No hashes, no secrets.
+    pub async fn list_users(&self, tenant_id: Uuid) -> Result<Vec<UserSummary>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, email, role, totp_enabled FROM users
+             WHERE tenant_id = $1 ORDER BY created_at ASC",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| UserSummary {
+                id: r.get("id"),
+                email: r.get("email"),
+                role: r.get("role"),
+                totp_enabled: r.get("totp_enabled"),
+            })
+            .collect())
+    }
+
+    pub async fn update_user_password(
+        &self,
+        user_id: Uuid,
+        password_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(password_hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Password change ends every session: all refresh families for the
+    /// user are revoked, which also kills issued access tokens.
+    pub async fn revoke_all_refresh_families(&self, user_id: Uuid, reason: &str) {
+        let _ = sqlx::query(
+            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(reason)
+        .execute(&self.pool)
+        .await;
     }
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {

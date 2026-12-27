@@ -1,206 +1,138 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SweepRoute Node — Non-Custodial Stablecoin Gateway</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SweepRoute operator node</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="dot"></span>
-      <strong>SweepRoute</strong>
-      <span class="tag">Non-Custodial Node</span>
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span class="brand-text"><strong>SweepRoute</strong><span>Operator node</span></span>
     </div>
     <div class="topbar-right">
-      <span id="health-pill" class="pill pill-muted">Checking node...</span>
-      <span id="cloud-pill" class="pill pill-muted">Cloud: —</span>
-      <button id="logout-btn" class="btn btn-ghost hidden">Sign out</button>
+      <span class="pill pill-testnet">Testnet · no real money</span>
+      <span id="health-pill" class="pill">Checking database</span>
+      <span id="cloud-pill" class="pill">Checking cloud</span>
+      <button id="theme-btn" class="btn btn-ghost btn-sm" type="button">Dark</button>
+      <button id="logout-btn" class="btn btn-danger btn-sm hidden" type="button">Log out</button>
     </div>
   </header>
 
-  <main class="container">
-    <section id="view-setup" class="card narrow hidden">
-      <h1>Initialize Node</h1>
-      <p class="muted">Create your root account in Merchant, Operator, or unified Hybrid mode. Zero custody keys are stored on this node.</p>
+  <section id="view-setup" class="auth-wrap hidden">
+    <div class="panel auth-panel">
+      <h1>Set up this node</h1>
+      <p class="muted">Create the first account. This node never holds customer money or private keys.</p>
       <form id="setup-form">
-        <label>Setup Token (from server SETUP_TOKEN env) <input name="setupToken" type="password" required autocomplete="off" placeholder="Enter one-time setup token" /></label>
-        <label>Organization / Brand Name <input name="tenantName" required placeholder="Acme Payments" /></label>
-        <label>Mode
+        <label>Setup token from the server <input name="setupToken" type="password" required autocomplete="off" /></label>
+        <label>Business name <input name="tenantName" required placeholder="Acme Payments" /></label>
+        <label>How will you use this node?
           <select name="mode">
-            <option value="hybrid">Hybrid (Merchant + Operator)</option>
-            <option value="merchant">Merchant (Direct to Cold Wallet)</option>
-            <option value="operator">Operator (Onboard Sub-Merchants)</option>
+            <option value="hybrid">Operator and merchant together</option>
+            <option value="operator">Operator with sub-merchants</option>
+            <option value="merchant">Merchant only</option>
           </select>
         </label>
-        <label>Operator Fee Collector (0x, optional) <input name="operatorCollector" placeholder="0x0000000000000000000000000000000000000000" /></label>
-        <label>Root Email <input name="email" type="email" required placeholder="root@example.com" /></label>
-        <label>Password (min 12 chars) <input name="password" type="password" required minlength="12" /></label>
-        <button class="btn btn-primary" type="submit">Create Root Account</button>
-        <p id="setup-err" class="err"></p>
+        <label>Operator fee wallet, optional <input name="operatorCollector" placeholder="0x wallet address" /></label>
+        <label>Email <input name="email" type="email" required autocomplete="username" /></label>
+        <label>Password, at least 12 characters <input name="password" type="password" required minlength="12" autocomplete="new-password" /></label>
+        <button class="btn btn-primary" type="submit">Create account</button>
+        <p id="setup-err" class="err" role="alert"></p>
       </form>
-    </section>
+    </div>
+  </section>
 
-    <section id="view-login" class="card narrow hidden">
+  <section id="view-login" class="auth-wrap hidden">
+    <div class="panel auth-panel">
       <h1>Sign in</h1>
+      <p class="muted">Merchants talk only to this operator node. The cloud is operator control only and holds no money.</p>
       <form id="login-form">
-        <label>Email <input name="email" type="email" required /></label>
-        <label>Password <input name="password" type="password" required /></label>
-        <label>2FA Code (if enabled) <input name="totpCode" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="123456" /></label>
-        <button class="btn btn-primary" type="submit">Sign in</button>
-        <p id="login-err" class="err"></p>
+        <label>Email <input name="email" type="email" required autocomplete="username" /></label>
+        <label>Password <input name="password" type="password" required autocomplete="current-password" /></label>
+        <label>Two-factor code, if enabled <input name="totpCode" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="123456" autocomplete="one-time-code" /></label>
+        <button class="btn btn-primary" type="submit">Sign in securely</button>
+        <p id="login-err" class="err" role="alert"></p>
+        <p class="muted small">Forgot your password? There is no email reset yet. Ask the node owner to help, then change the password under Security after signing in.</p>
       </form>
-    </section>
+    </div>
+  </section>
 
-    <section id="view-checkout" class="card narrow hidden">
-      <div class="checkout-head">
-        <div>
-          <h2 class="tight">Stablecoin Checkout</h2>
-          <div class="muted small">Non-custodial CREATE2 deposit · Zero hot keys</div>
-        </div>
-        <span id="co-status" class="badge badge-pending">PENDING</span>
-      </div>
-      <div class="stepper">
-        <span id="step-1" class="step active">1. Awaiting</span>
-        <span id="step-2" class="step">2. Confirming</span>
-        <span id="step-3" class="step">3. Complete</span>
-      </div>
+  <section id="view-checkout" class="auth-wrap hidden">
+    <div class="panel auth-panel">
+      <div class="row-between"><h1>Pay this invoice</h1><span id="co-status" class="badge badge-pending">Checking</span></div>
+      <p class="muted small">Testnet only. No real money. Check the amount, network and address before you pay.</p>
+      <div class="stepper"><span id="step-1" class="step active">Waiting for payment</span><span id="step-2" class="step">Confirming</span><span id="step-3" class="step">Complete</span></div>
       <div class="qr-panel">
-        <img id="co-qr" width="220" height="220" alt="Deposit QR Code" />
-        <div class="qr-toggle">
-          <button id="co-qr-mode-uri" class="btn btn-sm btn-primary" type="button">EIP-681 Pay URI</button>
-          <button id="co-qr-mode-addr" class="btn btn-sm btn-ghost" type="button">Address Only</button>
+        <img id="co-qr" class="hidden" width="220" height="220" alt="Payment QR code" />
+        <div class="btn-row">
+          <button id="co-qr-mode-uri" class="btn btn-sm btn-primary" type="button" disabled>Payment code with amount</button>
+          <button id="co-qr-mode-addr" class="btn btn-sm btn-ghost" type="button" disabled>Address only</button>
         </div>
         <p id="co-qr-warning" class="muted small"></p>
       </div>
-      <div class="kv"><span>Amount Due</span><strong id="co-amount" class="amount-lg"></strong></div>
-      <div class="kv"><span>Raw Units</span><code id="co-raw" class="mono small"></code></div>
-      <div class="kv"><span>Received</span><span id="co-received"></span></div>
-      <div class="kv"><span>Confirmations</span><span id="co-confs"></span></div>
-      <div class="kv"><span>Network</span><strong id="co-chain"></strong></div>
-      <div class="kv"><span>Order ID</span><code id="co-order"></code></div>
-      <div class="kv"><span>Fee Mode</span><span id="co-feemode"></span></div>
-      <div class="kv"><span>Expires In</span><strong id="co-countdown">—</strong></div>
-      <div class="addr-box">
-        <div class="muted small">Unique CREATE2 Deposit Address (Non-Custodial)</div>
-        <code id="co-address" class="mono wrap"></code>
+      <div id="co-split"></div>
+      <div class="ledger">
+        <div class="ledger-row"><span>Amount still to pay</span><strong id="co-amount" class="num"></strong></div>
+        <div class="ledger-row"><span>Smallest units</span><span id="co-raw" class="small wrap"></span></div>
+        <div class="ledger-row"><span>Received so far</span><span id="co-received" class="num"></span></div>
+        <div class="ledger-row"><span>Confirmations</span><span id="co-confs" class="num"></span></div>
+        <div class="ledger-row"><span>Network</span><strong id="co-chain"></strong></div>
+        <div class="ledger-row"><span>Order</span><span id="co-order" class="wrap"></span></div>
+        <div class="ledger-row"><span>Who pays the fee</span><span id="co-feemode"></span></div>
+        <div class="ledger-row"><span>Time left</span><strong id="co-countdown" class="num">Checking</strong></div>
       </div>
+      <p class="muted small">Deposit address for this invoice only</p>
+      <p id="co-address" class="addr-box wrap"></p>
       <div class="btn-row">
-        <button id="co-wallet-pay" class="btn btn-primary" type="button">Pay with Browser Wallet</button>
-        <button id="co-copy" class="btn btn-ghost" type="button">Copy Address</button>
-        <a href="/" class="btn btn-ghost">Dashboard</a>
+        <button id="co-wallet-pay" class="btn btn-primary" type="button" disabled>Pay with browser wallet</button>
+        <button id="co-copy" class="btn btn-ghost" type="button" disabled>Copy address</button>
+        <a href="/" class="btn btn-ghost">Go to dashboard</a>
       </div>
-      <p id="co-msg" class="muted small wrap"></p>
-    </section>
+      <p id="co-msg" class="muted small wrap" role="status"></p>
+    </div>
+  </section>
 
-    <section id="view-dashboard" class="hidden">
-      <div class="grid stats">
-        <div class="card stat"><span class="muted">Mode</span><strong id="st-mode">—</strong></div>
-        <div class="card stat"><span class="muted">Projects</span><strong id="st-projects">—</strong></div>
-        <div class="card stat"><span class="muted">Recent Payments</span><strong id="st-payments">—</strong></div>
-      </div>
+  <div id="view-dashboard" class="shell hidden">
+    <nav class="left-rail" aria-label="Operator menu">
+      <p class="rail-user" id="rail-user">Signed in</p>
+      <div id="rail-nav"></div>
+      <button class="btn btn-danger rail-logout" type="button" data-logout>Log out</button>
+    </nav>
+    <main class="main" id="main"></main>
+  </div>
 
-      <div class="grid two-col">
-        <div class="card">
-          <h3>Create Project</h3>
-          <form id="project-form">
-            <label>Project Name <input name="name" required placeholder="Online Store" /></label>
-            <label>Cold Wallet Recipient (0x) <input name="recipientAddress" required placeholder="0x..." /></label>
-            <label>Webhook URL (https, optional) <input name="webhookUrl" type="url" placeholder="https://example.com/webhooks/sweeproute" /></label>
-            <label>Fee Payer
-              <select name="feePayerMode">
-                <option value="merchant_absorbs">Merchant absorbs fee</option>
-                <option value="customer_pays">Customer pays fee (gross-up)</option>
-              </select>
-            </label>
-            <label>Operator Markup (bps, 0–1500) <input name="operatorFeeBps" type="number" min="0" max="1500" value="0" /></label>
-            <button class="btn btn-primary" type="submit">Create Project</button>
-            <p id="proj-msg" class="muted small wrap"></p>
-          </form>
-        </div>
+  <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Main menu">
+    <button type="button" data-page="overview">Overview</button>
+    <button type="button" data-page="merchants">Merchants</button>
+    <button type="button" data-page="invoices">Invoices</button>
+    <button type="button" data-page="api-keys">Connect</button>
+    <button type="button" id="menu-open">Menu</button>
+  </nav>
+  <div id="menu-sheet" class="menu-sheet hidden" role="dialog" aria-label="All menu items">
+    <div class="row-between"><h2>Menu</h2><button id="menu-close" class="btn btn-ghost btn-sm" type="button">Close</button></div>
+    <div id="sheet-nav"></div>
+    <button class="btn btn-danger" type="button" data-logout>Log out</button>
+  </div>
 
-        <div class="card">
-          <h3>Create Invoice / Deposit Address</h3>
-          <form id="payment-form">
-            <label>Project <select id="pay-project" name="projectId" required></select></label>
-            <label>Chain (Token pinned by server allowlist)
-              <select id="pay-chain" name="chainId">
-                <option value="8453">Base Mainnet (USDC · 6 dec)</option>
-                <option value="84532">Base Sepolia (USDC · 6 dec)</option>
-                <option value="56">BSC Mainnet (BEP-20 USDT · 18 dec)</option>
-                <option value="97">BSC Testnet (USDT · 18 dec)</option>
-              </select>
-            </label>
-            <label>Order ID <input name="orderId" required placeholder="inv-1001" /></label>
-            <label>Base Amount (token smallest units)
-              <input name="baseAmount" required inputmode="numeric" />
-            </label>
-            <button class="btn btn-primary" type="submit">Generate Deposit Address</button>
-            <p id="pay-msg" class="muted small wrap"></p>
-          </form>
-        </div>
-      </div>
+  <!-- Create-invoice form. The dashboard clones this exact form, fills the
+       merchant and network lists from the API, and submits the visible
+       baseAmount value. The dollar box and the smallest-units box are kept
+       in step, so the operator always sees the exact amount being sent. -->
+  <template id="create-invoice-template">
+    <form id="create-invoice-form">
+      <label>Merchant project <select id="inv-project" name="projectId" required></select></label>
+      <label>Network <select name="chainId" required></select></label>
+      <label>Order number <input name="orderId" required placeholder="inv-1001" /></label>
+      <label>Amount in US dollars <input name="amountDollars" required inputmode="decimal" placeholder="10.00" /></label>
+      <label>Exact amount in smallest units <input name="baseAmount" required inputmode="numeric" pattern="[0-9]+" placeholder="Digits only, no decimal point" /></label>
+      <p class="muted small">The two amount boxes stay in step. Check the exact smallest-units amount before you create the invoice. The platform fee is USD 1.00 plus 1%. Very small invoices are refused, never taken. Testnet networks use test coins with no real value.</p>
+      <button class="btn btn-primary" type="submit">Create invoice and QR code</button>
+      <div id="create-invoice-msg" role="status"></div>
+    </form>
+  </template>
 
-      <div class="card">
-        <h3>Projects &amp; Fee Status <span class="muted small">(Planned → Pending → Live)</span></h3>
-        <div id="projects-list" class="list muted">No projects yet.</div>
-      </div>
-
-      <div class="card">
-        <h3>Escrowed Funds <span class="muted small">(blacklisted-payee escrow, claimable by old wallet)</span></h3>
-        <p class="muted small">Escrow is tied to the OLD beneficiary wallet. Only that old wallet can sign the claim. Changing the dashboard wallet alone does NOT move escrow. A new wallet receives the funds only if the old wallet claims to it. The node never holds keys; your browser wallet signs and pays gas.</p>
-        <p id="escrow-msg" class="muted small"></p>
-        <div id="escrow-list" class="list muted">Loading escrow…</div>
-      </div>
-
-      <div class="card">
-        <h3>Recent Payments</h3>
-        <div id="payments-list" class="list muted">No payments yet.</div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>Sweep Batches <span class="muted small">(Unsigned sweepMany() calldata — non-custodial)</span></h3>
-          <form id="sweep-trigger-form" class="inline-form">
-            <select name="chainId" aria-label="Sweep Chain">
-              <option value="8453">Base (8453)</option>
-              <option value="84532">Base Sepolia (84532)</option>
-              <option value="56">BSC (56)</option>
-              <option value="97">BSC Testnet (97)</option>
-            </select>
-            <button class="btn btn-ghost btn-sm" type="submit">Queue Batch</button>
-          </form>
-        </div>
-        <p id="sweep-msg" class="muted small wrap"></p>
-        <div id="sweeps-list" class="list muted">No sweep batches yet.</div>
-      </div>
-
-      <div class="grid two-col">
-        <div class="card">
-          <h3>Chain Watcher Status</h3>
-          <div id="watcher-list" class="list muted">Loading watcher status...</div>
-        </div>
-
-        <div class="card">
-          <h3>Security — TOTP 2FA</h3>
-          <form id="totp-setup-form">
-            <label>Confirm Current Password <input name="password" type="password" required autocomplete="current-password" /></label>
-            <button class="btn btn-ghost btn-sm" type="submit">Generate 2FA Secret</button>
-          </form>
-          <div id="totp-secret-box" class="addr-box hidden">
-            <div class="muted small">Save this secret in your authenticator app:</div>
-            <code id="totp-secret-val" class="mono wrap"></code>
-          </div>
-          <form id="totp-verify-form" class="hidden">
-            <label>Enter 6-digit code to enable <input name="code" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" required placeholder="123456" /></label>
-            <button class="btn btn-primary btn-sm" type="submit">Verify &amp; Enable 2FA</button>
-          </form>
-          <p id="totp-msg" class="muted small wrap"></p>
-        </div>
-      </div>
-    </section>
-  </main>
   <script src="/escrow.js"></script>
   <script src="/app.js"></script>
 </body>

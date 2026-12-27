@@ -24,7 +24,8 @@ pub(super) async fn list_payments(
         .list_payments(claims.tenant_id, 100)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "payments": list })))
+    let payments: Vec<Value> = list.iter().map(payment_with_split).collect();
+    Ok(Json(json!({ "payments": payments })))
 }
 
 pub(super) async fn public_checkout(
@@ -102,4 +103,63 @@ pub(super) async fn public_checkout_qr_svg(
         .body(axum::body::Body::from(svg_body))
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(resp)
+}
+
+/// One payment plus its exact split. The split fields already exist on
+/// the row (net, operator fee, platform fee); this names them for the
+/// dashboard split rail so merchant + operator + platform = gross.
+pub(super) fn payment_with_split(payment: &crate::db::PaymentRecord) -> Value {
+    let mut value = serde_json::to_value(payment).unwrap_or_else(|_| json!({}));
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert(
+            "split".to_string(),
+            json!({
+                "gross": payment.expected_amount,
+                "merchant": payment.net_amount,
+                "operator": payment.operator_fee,
+                "platform": payment.platform_fee,
+            }),
+        );
+    }
+    value
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::payment_with_split;
+
+    #[test]
+    fn split_names_merchant_operator_platform_and_sums_to_gross() {
+        let payment = crate::db::PaymentRecord {
+            id: uuid::Uuid::new_v4(),
+            project_id: uuid::Uuid::new_v4(),
+            chain_id: 84532,
+            token_address: "0x0000000000000000000000000000000000000001".to_string(),
+            token_symbol: "USDC".to_string(),
+            token_decimals: 6,
+            deposit_address: "0x0000000000000000000000000000000000000002".to_string(),
+            order_id: "inv-1".to_string(),
+            base_amount: "10000000".to_string(),
+            expected_amount: "10000000".to_string(),
+            received_amount: "10000000".to_string(),
+            platform_fee: "1100000".to_string(),
+            operator_fee: "200000".to_string(),
+            net_amount: "8700000".to_string(),
+            fee_payer_mode: "merchant_absorbs".to_string(),
+            status: "complete".to_string(),
+            confirmations: 12,
+            expires_at: time::OffsetDateTime::now_utc(),
+            created_at: time::OffsetDateTime::now_utc(),
+        };
+        let value = payment_with_split(&payment);
+        let split = &value["split"];
+        assert_eq!(split["merchant"], "8700000");
+        assert_eq!(split["operator"], "200000");
+        assert_eq!(split["platform"], "1100000");
+        let sum: u128 = ["merchant", "operator", "platform"]
+            .iter()
+            .map(|k| split[k].as_str().unwrap().parse::<u128>().unwrap())
+            .sum();
+        assert_eq!(sum.to_string(), split["gross"].as_str().unwrap());
+    }
 }

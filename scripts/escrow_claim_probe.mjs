@@ -29,9 +29,15 @@ assert.throws(() => E.decodeUint256("0xzz"), /invalid uint256/);
 // Warning must say old wallet only + dashboard change alone moves nothing.
 assert.match(E.WARNING, /OLD beneficiary wallet/);
 assert.match(E.WARNING, /does NOT move escrow/);
+// The escrow panel renders from app.js; index.html only loads the scripts.
 const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
-assert.match(html, /Claim escrowed funds|Escrowed Funds/);
-assert.match(html, /does NOT move escrow/);
+assert.match(html, /<script src="\/escrow\.js"><\/script>/);
+assert.match(html, /<script src="\/app\.js"><\/script>/);
+const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+assert.match(app, /panel\("Escrowed Funds"/);
+assert.match(app, /OLD beneficiary wallet/);
+assert.match(app, /does NOT move escrow/);
+assert.ok(!/innerHTML|outerHTML|document\.write/.test(app), "unsafe DOM sink in app.js");
 const js = readFileSync(new URL("../web/escrow.js", import.meta.url), "utf8");
 assert.ok(!/innerHTML|outerHTML|document\.write/.test(js), "unsafe DOM sink in escrow.js");
 

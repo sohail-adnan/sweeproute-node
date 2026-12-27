@@ -1,0 +1,292 @@
+[
+  {
+    "name": "desktop-light system theme",
+    "ok": true,
+    "detail": "light"
+  },
+  {
+    "name": "desktop-light setup visible",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light overview after sign in",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light user restored after reload",
+    "ok": true,
+    "detail": "qa@example.com · Root owner"
+  },
+  {
+    "name": "desktop-light web storage empty",
+    "ok": true,
+    "detail": "0/0"
+  },
+  {
+    "name": "desktop-light menu to transactions",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light theme toggle",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light theme kept after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light theme back",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light no overflow",
+    "ok": true,
+    "detail": "0"
+  },
+  {
+    "name": "desktop-light refresh cookie restores dashboard",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light logout to login",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light still login after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-light zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark system theme",
+    "ok": true,
+    "detail": "dark"
+  },
+  {
+    "name": "desktop-dark login visible",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark overview after sign in",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark user restored after reload",
+    "ok": true,
+    "detail": "qa@example.com · Root owner"
+  },
+  {
+    "name": "desktop-dark web storage empty",
+    "ok": true,
+    "detail": "0/0"
+  },
+  {
+    "name": "desktop-dark menu to transactions",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark theme toggle",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark theme kept after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark theme back",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark no overflow",
+    "ok": true,
+    "detail": "0"
+  },
+  {
+    "name": "desktop-dark refresh cookie restores dashboard",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark logout to login",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark still login after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "desktop-dark zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light system theme",
+    "ok": true,
+    "detail": "light"
+  },
+  {
+    "name": "mobile-light login visible",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light overview after sign in",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light user restored after reload",
+    "ok": true,
+    "detail": "qa@example.com · Root owner"
+  },
+  {
+    "name": "mobile-light web storage empty",
+    "ok": true,
+    "detail": "0/0"
+  },
+  {
+    "name": "mobile-light menu sheet open",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light menu to transactions",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light theme toggle",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light theme kept after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light theme back",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light no overflow",
+    "ok": true,
+    "detail": "0"
+  },
+  {
+    "name": "mobile-light refresh cookie restores dashboard",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light logout to login",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light still login after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-light zero console errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark system theme",
+    "ok": true,
+    "detail": "dark"
+  },
+  {
+    "name": "mobile-dark login visible",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark overview after sign in",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark user restored after reload",
+    "ok": true,
+    "detail": "qa@example.com · Root owner"
+  },
+  {
+    "name": "mobile-dark web storage empty",
+    "ok": true,
+    "detail": "0/0"
+  },
+  {
+    "name": "mobile-dark menu sheet open",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark menu to transactions",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark theme toggle",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark theme kept after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark theme back",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark no overflow",
+    "ok": true,
+    "detail": "0"
+  },
+  {
+    "name": "mobile-dark refresh cookie restores dashboard",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark logout to login",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark still login after reload",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "mobile-dark zero console errors",
+    "ok": true,
+    "detail": ""
+  }
+]

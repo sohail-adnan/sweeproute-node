@@ -1,6 +1,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::projects::project_record;
 use super::{NodeDb, ProjectRecord, UPDATE_PROJECT_WEBHOOK_SQL};
 
 impl NodeDb {
@@ -30,20 +31,6 @@ impl NodeDb {
             .bind(fingerprint)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.map(|r| {
-            (
-                ProjectRecord {
-                    id: r.get("id"),
-                    tenant_id: r.get("tenant_id"),
-                    name: r.get("name"),
-                    recipient_address: r.get("recipient_address"),
-                    fee_payer_mode: r.get("fee_payer_mode"),
-                    webhook_url: r.get("webhook_url"),
-                    operator_fee_bps: r.get("operator_fee_bps"),
-                    created_at: r.get("created_at"),
-                },
-                r.get("replaced_webhook_secret_ref"),
-            )
-        }))
+        Ok(row.map(|r| (project_record(&r), r.get("replaced_webhook_secret_ref"))))
     }
 }
