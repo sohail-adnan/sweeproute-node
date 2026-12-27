@@ -36,23 +36,27 @@ fn no_unconditional_allow_dead_code_in_production_sources() {
     }
     assert!(
         offenders.is_empty(),
-        "unconditional allow(dead_code) found; gate the item with \
-         #[cfg(test)] or a feature cfg_attr instead: {offenders:?}"
+        "unconditional allow(dead_code) (or unused/warnings group) found; \
+         gate the item with #[cfg(test)] or a feature cfg_attr instead: {offenders:?}"
     );
 }
 
 /// Count dead-code allowances that are not feature-gated.
 ///
 /// `unused` and `warnings` are lint groups that include `dead_code`,
-/// so unconditional allowances of those count too. Comments (line and
-/// block) are stripped and string contents are blanked first, and all
+/// so unconditional allowances of those count too; specific lints such
+/// as `unused_variables` or `clippy::unused_self` do not include it and
+/// stay legal, so a lint name only counts as a whole list entry.
+/// Comments (line, block, and nested block) are stripped and string,
+/// raw-string, and char-literal contents are blanked first, and all
 /// whitespace is removed, so multi-line attributes, combined lints,
 /// trailing comments, crate-level inner attributes, always-on
 /// `cfg_attr(all(), ...)`, same-line items, a legal-looking comment
-/// after an unconditional allowance, and a `"//"` string before the
-/// attribute cannot slip through. Each lint occurrence is legal only
-/// when its own attribute segment, from the last `#[` before it, is
-/// exactly the feature-gated form `cfg_attr(not(feature="..."),allow(`.
+/// after an unconditional allowance, and a `"//"` string, raw string,
+/// or `'"'` char before the attribute cannot slip through. Each lint
+/// occurrence is legal only when its own attribute segment, from the
+/// last `#[` before it, is exactly the feature-gated form
+/// `cfg_attr(not(feature="..."),allow(`.
 fn unconditional_dead_code_allows(text: &str) -> usize {
     let compact: String = strip_comments_and_strings(text)
         .chars()
@@ -65,6 +69,16 @@ fn unconditional_dead_code_allows(text: &str) -> usize {
         while let Some(found) = compact[search_from..].find(lint) {
             let at = search_from + found;
             search_from = at + lint.len();
+            // Only whole lint-list entries count: `unused_variables`
+            // and `clippy::unused_self` are not the `unused` group.
+            let before_ok = at > 0 && matches!(compact.as_bytes()[at - 1], b'(' | b',');
+            let after_ok = compact
+                .as_bytes()
+                .get(at + lint.len())
+                .is_some_and(|b| matches!(b, b',' | b')'));
+            if !before_ok || !after_ok {
+                continue;
+            }
             // Only lint allowances count, not identifiers or strings
             // that merely mention the lint outside an allow(...).
             let Some(allow_at) = compact[..at].rfind("allow(") else {
@@ -86,9 +100,10 @@ fn unconditional_dead_code_allows(text: &str) -> usize {
     count
 }
 
-/// Remove line and block comments; blank string contents to `x` so a
-/// `"//"` or `"/*"` inside a string cannot hide following code, while
-/// `feature = "..."` keeps its quoted shape for the segment check.
+/// Remove line and (nested) block comments; blank string, raw-string,
+/// and char-literal contents so a `"//"`, `"/*"`, raw string, or `'"'`
+/// char cannot hide following code, while `feature = "..."` keeps its
+/// quoted shape for the segment check.
 fn strip_comments_and_strings(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -101,11 +116,19 @@ fn strip_comments_and_strings(text: &str) -> String {
                 }
             }
             ('/', Some('*')) => {
+                let mut depth = 1_usize;
                 i += 2;
-                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
-                    i += 1;
+                while i < chars.len() && depth > 0 {
+                    if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+                        depth += 1;
+                        i += 2;
+                    } else if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
                 }
-                i = (i + 2).min(chars.len());
             }
             ('"', _) => {
                 out.push('"');
@@ -122,6 +145,23 @@ fn strip_comments_and_strings(text: &str) -> String {
                     i += 1;
                 }
             }
+            ('\'', _) => {
+                if let Some(end) = char_literal_end(&chars, i) {
+                    out.push_str("'x'");
+                    i = end;
+                } else {
+                    out.push('\'');
+                    i += 1;
+                }
+            }
+            ('r', _) if raw_string_hashes(&chars, i, 1).is_some() => {
+                out.push_str("\"x\"");
+                i = raw_string_end(&chars, i, 1);
+            }
+            ('b', Some('r')) if raw_string_hashes(&chars, i, 2).is_some() => {
+                out.push_str("\"x\"");
+                i = raw_string_end(&chars, i, 2);
+            }
             (c, _) => {
                 out.push(c);
                 i += 1;
@@ -129,6 +169,59 @@ fn strip_comments_and_strings(text: &str) -> String {
         }
     }
     out
+}
+
+/// End index (exclusive) of the char literal starting at `i`, or
+/// `None` when the quote starts a lifetime instead.
+fn char_literal_end(chars: &[char], i: usize) -> Option<usize> {
+    if chars.get(i + 1) == Some(&'\\') {
+        let mut j = i + 1;
+        while j < chars.len() {
+            match chars[j] {
+                '\\' => j += 2,
+                '\'' => return Some(j + 1),
+                '\n' => return None,
+                _ => j += 1,
+            }
+        }
+        None
+    } else if chars.get(i + 2) == Some(&'\'') && chars.get(i + 1).is_some_and(|c| *c != '\n') {
+        Some(i + 3)
+    } else {
+        None
+    }
+}
+
+/// Hash count when a raw string starts at `i` after a `prefix`-char
+/// `r` or `br` marker, else `None`.
+fn raw_string_hashes(chars: &[char], i: usize, prefix: usize) -> Option<usize> {
+    if i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_') {
+        return None;
+    }
+    let mut hashes = 0;
+    while chars.get(i + prefix + hashes) == Some(&'#') {
+        hashes += 1;
+    }
+    if chars.get(i + prefix + hashes) == Some(&'"') {
+        Some(hashes)
+    } else {
+        None
+    }
+}
+
+/// End index (exclusive) of the raw string starting at `i`.
+fn raw_string_end(chars: &[char], i: usize, prefix: usize) -> usize {
+    let Some(hashes) = raw_string_hashes(chars, i, prefix) else {
+        return i + prefix;
+    };
+    let mut k = i + prefix + hashes + 1;
+    while k < chars.len() {
+        if chars[k] == '"' && (0..hashes).all(|h| chars.get(k + 1 + h) == Some(&'#')) {
+            return k + 1 + hashes;
+        }
+        k += 1;
+    }
+    chars.len()
 }
 
 #[test]
@@ -149,6 +242,8 @@ fn gate_catches_unconditional_forms() {
         "#[allow(warnings)]",
         "#[allow/**/(dead_code)]",
         "let s = \"//\"; #[allow(dead_code)]",
+        "let c = '\"'; #[allow(dead_code)]",
+        "let s = r#\"//\"#; #[allow(dead_code)]",
     ] {
         assert!(unconditional_dead_code_allows(bad) >= 1, "{bad}");
     }
@@ -156,6 +251,14 @@ fn gate_catches_unconditional_forms() {
         "#[cfg_attr(not(feature = \"watcher\"), allow(dead_code))]",
         "#[cfg_attr(\n not(feature = \"watcher\"),\n allow(dead_code)\n)]",
         "// #[allow(dead_code)] mentioned in a comment",
+        "#[allow(unused_variables)]",
+        "#[allow(unused_imports)]",
+        "#[allow(clippy::unused_self)]",
+        "/* /* */ #[allow(dead_code)] */",
+        "let s = r#\"#[allow(dead_code)]\"#;",
+        "let c = '\"'; pub fn foo() {}",
+        "let c = '\\''; pub fn foo() {}",
+        "fn foo<'a>(x: &'a str) {}",
         "pub fn foo() {}",
     ] {
         assert_eq!(unconditional_dead_code_allows(good), 0, "{good}");
