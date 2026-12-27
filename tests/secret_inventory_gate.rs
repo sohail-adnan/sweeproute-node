@@ -241,8 +241,11 @@ fn secret_inventory_syncs_env_docs_scripts_and_provider_flag() {
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap_or_default();
+            // The schema-absence check may name the dropped column;
+            // any other mention is a live query against it.
+            let stripped = text.replace("column_name = 'totp_secret_hex'", "");
             assert!(
-                !text.contains("totp_secret_hex"),
+                !stripped.contains("totp_secret_hex"),
                 "{} names dropped legacy column totp_secret_hex",
                 path.display()
             );
