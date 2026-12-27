@@ -528,12 +528,14 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     row = psql1(
         "SELECT totp_secret_ref, totp_pending_secret_ref, "
         "totp_pending_secret_fingerprint IS NOT NULL, "
-        "totp_pending_expires_at > now(), totp_enabled "
+        "totp_pending_expires_at > now(), (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0, totp_enabled "
         "FROM users WHERE email = 'root@example.com';")
     parts = row.split("|")
     assert parts[0] == active_ref, row  # active unchanged
     assert parts[1].startswith("secret://file/") and parts[1] != active_ref, row
-    assert parts[2:] == ["t", "t", "t"], row
+    assert parts[2:] == ["t", "t", "t", "t"], row
     # Wrong pending code does not replace; old code still logs in.
     valid_new = {totp(new_b32, int(time.time()) // 30 + d) for d in (-1, 0, 1)}
     wrong = next(c for c in ("000000", "111111", "222222", "333333") if c not in valid_new)
@@ -557,9 +559,11 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     reset_step()
     assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new2_b32)}, auth)[0] == 200
     row = psql1(
-        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL "
+        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0 "
         "FROM users WHERE email = 'root@example.com';")
-    assert row.split("|") == [pending_ref, "t"], row
+    assert row.split("|") == [pending_ref, "t", "t"], row
     reset_step()
     assert req("POST", "/api/auth/login", {
         "email": "root@example.com", "password": ROOT_PW, "totpCode": cur_code(old_b32)

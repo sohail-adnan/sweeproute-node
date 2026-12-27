@@ -130,7 +130,24 @@ fn secret_inventory_every_secret_env_is_classified() {
 fn secret_inventory_no_legacy_value_columns_in_code() {
     let mut files = Vec::new();
     read_tree("src", "rs", &mut files);
+    // Smoke probes query the live schema too: a dropped column
+    // reference there breaks CI exactly like live code.
+    read_tree("scripts", "py", &mut files);
     for (path, text) in &files {
+        if path.starts_with("scripts") {
+            // The absence check names the columns to prove they are
+            // gone; any other mention is a live query against them.
+            let stripped = text
+                .replace("column_name = 'totp_secret_hex'", "")
+                .replace("column_name = 'webhook_secret'", "")
+                .replace("column_name='totp_secret_hex'", "")
+                .replace("column_name='webhook_secret'", "");
+            assert!(
+                !stripped.contains("totp_secret_hex") && !stripped.contains("webhook_secret IS"),
+                "{path} still queries a legacy secret-value column"
+            );
+            continue;
+        }
         // The drop migration is the only place the names may remain,
         // plus historical migrations. Live code must not touch them.
         assert!(
@@ -224,8 +241,11 @@ fn secret_inventory_syncs_env_docs_scripts_and_provider_flag() {
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap_or_default();
+            // The schema-absence check may name the dropped column;
+            // any other mention is a live query against it.
+            let stripped = text.replace("column_name = 'totp_secret_hex'", "");
             assert!(
-                !text.contains("totp_secret_hex"),
+                !stripped.contains("totp_secret_hex"),
                 "{} names dropped legacy column totp_secret_hex",
                 path.display()
             );
