@@ -229,7 +229,7 @@ async fn find_swept_tx(
 pub async fn reconcile_batch(
     db: &NodeDb,
     http: &reqwest::Client,
-    rpc_cfg: &crate::watcher::ChainRpcConfig,
+    rpc_cfg: &crate::rpc::ChainRpcConfig,
     tenant_id: Uuid,
     batch: &SweepBatchRecord,
 ) -> Result<ReconcileAction, String> {
@@ -328,7 +328,7 @@ pub async fn reconcile_batch(
 pub async fn try_reconcile(
     db: &NodeDb,
     http: &reqwest::Client,
-    chain_rpcs: &std::collections::HashMap<u64, crate::watcher::ChainRpcConfig>,
+    chain_rpcs: &std::collections::HashMap<u64, crate::rpc::ChainRpcConfig>,
     tenant_id: Uuid,
     batch: &crate::db::SweepBatchRecord,
 ) {
