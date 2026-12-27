@@ -1,5 +1,5 @@
 {
-  "note": "C16/SR-QUAL-04 ratchet: api.rs 1242 -> 296 (account.rs 540, merchant.rs 488 split out); db.rs 1409 -> 722 (records.rs 247, users.rs 455 split out); caps lowered to new sizes, never raised.",
+  "note": "C16/SR-QUAL-04 ratchet: api.rs 1242 -> 296 (account.rs 540, merchant.rs 488 split out) -> 251 (health_routes.rs split out for C29); db.rs 1409 -> 722 (records.rs 247, users.rs 455 split out); caps lowered to new sizes, never raised.",
   "production_counts": {
     "unwrap": 2,
     "expect": 12,
@@ -8,7 +8,7 @@
     "unsafe": 0
   },
   "file_line_caps": {
-    "src/api.rs": 296,
+    "src/api.rs": 251,
     "src/db.rs": 722
   },
   "duplicate_10line_windows": 0

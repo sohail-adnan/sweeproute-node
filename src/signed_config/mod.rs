@@ -1,0 +1,568 @@
+//! EXT-01 / C29 signed-config adapter: wire JSON, file cache, pin
+//! loading and cloud sync around the pure policy in
+//! `sweeproute_core::signedconfig`. Verification, licence states,
+//! revocation modes and fee policy stay in core; this module only
+//! owns IO, environment parsing and the background loop.
+//!
+//! The node holds no signing key, in production or in tests: the
+//! zero-signing-keys gate scans all of `src/`, so the tests use
+//! pre-signed fixture configs against a fixed test public key.
+
+mod wire;
+
+#[cfg(test)]
+mod tests;
+
+pub use wire::WireConfig;
+
+use std::{
+    env,
+    fs::OpenOptions,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use sweeproute_core::signedconfig::{
+    may_create_invoice as core_may_create_invoice, may_settle_existing as core_may_settle_existing,
+    CachedConfig, ConfigError, LicenceState,
+};
+use tracing::{info, warn};
+
+/// Largest signed-config sync body the node will buffer.
+const MAX_SYNC_BODY_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedFile {
+    config: WireConfig,
+    last_trusted_time: u64,
+}
+
+struct PinConfig {
+    operator_id: String,
+    key_id: String,
+    public_key: [u8; 32],
+}
+
+/// All mutable gate state behind one lock. Three separate locks
+/// were taken in different orders by apply and by the invoice gate,
+/// which can deadlock; one lock removes that class entirely.
+struct GateState {
+    cache: CachedConfig,
+    last_wire: Option<WireConfig>,
+    last_persisted_trusted: u64,
+}
+
+struct GateInner {
+    key_id: String,
+    public_key: [u8; 32],
+    operator_id: String,
+    cache_path: PathBuf,
+    state: Mutex<GateState>,
+}
+
+impl GateInner {
+    fn load_cached(&self) {
+        let bytes = match std::fs::read(&self.cache_path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                warn!(
+                    path = %self.cache_path.display(),
+                    error = %e,
+                    "signed config cache unreadable; starting with no licence (fail closed)"
+                );
+                return;
+            }
+        };
+        let file: PersistedFile = match serde_json::from_slice(&bytes) {
+            Ok(file) => file,
+            Err(e) => {
+                warn!(
+                    path = %self.cache_path.display(),
+                    error = %e,
+                    "signed config cache corrupt; ignored (fail closed)"
+                );
+                return;
+            }
+        };
+        let (cfg, sig) = match file.config.decode() {
+            Ok(parts) => parts,
+            Err(e) => {
+                warn!(
+                    path = %self.cache_path.display(),
+                    error = %e,
+                    "signed config cache invalid; ignored (fail closed)"
+                );
+                return;
+            }
+        };
+        let pin = |id: &str| (id == self.key_id).then_some(self.public_key);
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(e) => {
+                warn!(
+                    path = %self.cache_path.display(),
+                    error = %e,
+                    "signed config cache lock poisoned; ignored (fail closed)"
+                );
+                return;
+            }
+        };
+        if let Err(e) = state.cache.apply(cfg, &sig, &pin, 0) {
+            warn!(
+                path = %self.cache_path.display(),
+                error = config_error_name(e),
+                "signed config cache rejected; ignored (fail closed)"
+            );
+            return;
+        }
+        state.cache.observe_time(file.last_trusted_time);
+        state.last_wire = Some(file.config);
+        state.last_persisted_trusted = file.last_trusted_time;
+    }
+}
+
+pub struct SignedConfigGate {
+    inner: Option<GateInner>,
+}
+
+impl SignedConfigGate {
+    #[must_use]
+    pub fn disabled() -> Self {
+        Self { inner: None }
+    }
+
+    fn enabled(
+        operator_id: String,
+        key_id: String,
+        public_key: [u8; 32],
+        cache_path: PathBuf,
+    ) -> Self {
+        let inner = GateInner {
+            key_id,
+            public_key,
+            state: Mutex::new(GateState {
+                cache: CachedConfig::new(&operator_id),
+                last_wire: None,
+                last_persisted_trusted: 0,
+            }),
+            operator_id,
+            cache_path,
+        };
+        inner.load_cached();
+        Self { inner: Some(inner) }
+    }
+
+    pub fn from_env() -> Result<Self, String> {
+        let pin = parse_pin_inputs(
+            env::var("OPERATOR_ID").ok(),
+            env::var("CLOUD_CONFIG_KEY_ID").ok(),
+            env::var("CLOUD_CONFIG_PUBLIC_KEY_HEX").ok(),
+        )?;
+        let Some(pin) = pin else {
+            return Ok(Self::disabled());
+        };
+        let cache_path = env_non_empty("SIGNED_CONFIG_CACHE_PATH")
+            .map(PathBuf::from)
+            .or_else(|| {
+                env_non_empty("DATA_DIR").map(|dir| PathBuf::from(dir).join("signed-config.json"))
+            })
+            .unwrap_or_else(|| PathBuf::from("signed-config.json"));
+        Ok(Self::enabled(
+            pin.operator_id,
+            pin.key_id,
+            pin.public_key,
+            cache_path,
+        ))
+    }
+
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        self.inner.is_some()
+    }
+
+    #[must_use]
+    pub fn key_id(&self) -> Option<&str> {
+        self.inner.as_ref().map(|inner| inner.key_id.as_str())
+    }
+
+    #[must_use]
+    pub fn epoch(&self) -> Option<u64> {
+        self.inner.as_ref().and_then(|inner| {
+            inner
+                .state
+                .lock()
+                .ok()
+                .and_then(|state| state.cache.config().map(|cfg| cfg.epoch))
+        })
+    }
+
+    #[must_use]
+    pub fn state_name(&self, wall: u64) -> &'static str {
+        match &self.inner {
+            None => "disabled",
+            Some(inner) => inner.state.lock().map_or("unavailable", |state| {
+                licence_state_name(state.cache.state(wall))
+            }),
+        }
+    }
+
+    pub fn apply_wire(&self, wire: &WireConfig, now: u64) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        let (cfg, sig) = wire.decode()?;
+        let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
+        let mut state = inner
+            .state
+            .lock()
+            .map_err(|_| "signed config cache lock poisoned".to_string())?;
+        state
+            .cache
+            .apply(cfg, &sig, &pin, now)
+            .map_err(config_error_name)?;
+        state.last_wire = Some(wire.clone());
+        let trusted = state.last_persisted_trusted.max(now);
+        let file = PersistedFile {
+            config: wire.clone(),
+            last_trusted_time: trusted,
+        };
+        // The verified config is already enforced in memory; a disk
+        // failure must not report rejection (a retry would then hit
+        // epoch rollback). Warn and keep enforcing.
+        match write_atomic(&inner.cache_path, &file) {
+            Ok(()) => state.last_persisted_trusted = trusted,
+            Err(e) => warn!(
+                error = %e,
+                "failed to persist signed config cache; enforcing in memory"
+            ),
+        }
+        Ok(())
+    }
+
+    pub fn may_create_invoice(&self, now: u64) -> Result<(), String> {
+        let Some(inner) = &self.inner else {
+            return Ok(());
+        };
+        let mut state = inner
+            .state
+            .lock()
+            .map_err(|_| "signed config lock poisoned".to_string())?;
+        state.cache.observe_time(now);
+        // Persist the trusted-time ratchet at most every 300s; a
+        // restart with a rolled-back clock can extend grace by at
+        // most that bound.
+        if state.cache.config().is_some() && now >= state.last_persisted_trusted.saturating_add(300)
+        {
+            if let Some(wire) = state.last_wire.clone() {
+                let file = PersistedFile {
+                    config: wire,
+                    last_trusted_time: now,
+                };
+                match write_atomic(&inner.cache_path, &file) {
+                    Ok(()) => state.last_persisted_trusted = now,
+                    Err(e) => warn!(
+                        error = %e,
+                        "failed to persist signed config trusted time; continuing with in-memory ratchet"
+                    ),
+                }
+            }
+        }
+        let licence = state.cache.state(now);
+        if core_may_create_invoice(licence) {
+            Ok(())
+        } else {
+            Err(licence_state_name(licence).to_string())
+        }
+    }
+
+    #[allow(dead_code)]
+    /// Existing paid deposits always settle. Sweeper, watcher and
+    /// webhook paths never consult this gate (C29); only new invoice
+    /// creation checks `may_create_invoice`. Mirrors the core rule.
+    #[must_use]
+    pub fn may_settle_existing(&self, now: u64) -> bool {
+        let state = match &self.inner {
+            None => LicenceState::NoLicence,
+            Some(inner) => inner
+                .state
+                .lock()
+                .map_or(LicenceState::NoLicence, |state| state.cache.state(now)),
+        };
+        core_may_settle_existing(state)
+    }
+
+    pub async fn sync_once(
+        &self,
+        endpoints: &[String],
+        http: &reqwest::Client,
+        now: u64,
+    ) -> Result<(), String> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        if endpoints.is_empty() {
+            return Err("no cloud endpoints configured".to_string());
+        }
+        let operator_id = inner.operator_id.clone();
+        let mut last_err = "no cloud endpoints configured".to_string();
+        for endpoint in endpoints {
+            let base = endpoint.trim().trim_end_matches('/');
+            if base.is_empty() {
+                continue;
+            }
+            let url = format!("{base}/api/operator/signed-config");
+            match http
+                .get(&url)
+                .header("x-operator-id", &operator_id)
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if !status.is_success() {
+                        last_err = format!("{base} returned HTTP {status}");
+                        continue;
+                    }
+                    // Cap the body: a hostile or broken cloud must
+                    // not make the node buffer an unbounded reply.
+                    // A real signed config is a few kilobytes.
+                    let mut resp = resp;
+                    let mut body: Vec<u8> = Vec::new();
+                    let mut body_err: Option<String> = None;
+                    loop {
+                        match resp.chunk().await {
+                            Ok(Some(chunk)) => {
+                                if body.len() + chunk.len() > MAX_SYNC_BODY_BYTES {
+                                    body_err = Some("signed config body too large".to_string());
+                                    break;
+                                }
+                                body.extend_from_slice(&chunk);
+                            }
+                            Ok(None) => break,
+                            Err(e) => {
+                                body_err = Some(format!("reading body failed: {e}"));
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(e) = body_err {
+                        last_err = format!("invalid signed config from {base}: {e}");
+                        continue;
+                    }
+                    let wire: WireConfig = match serde_json::from_slice(&body) {
+                        Ok(wire) => wire,
+                        Err(e) => {
+                            last_err = format!("invalid signed config JSON from {base}: {e}");
+                            continue;
+                        }
+                    };
+                    match self.apply_wire(&wire, now) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => {
+                            last_err = format!("signed config from {base} rejected: {e}");
+                        }
+                    }
+                }
+                Err(e) => {
+                    last_err = format!("{base} unreachable: {e}");
+                }
+            }
+        }
+        Err(last_err)
+    }
+}
+
+pub async fn run_sync_loop(
+    gate: Arc<SignedConfigGate>,
+    endpoints: Vec<String>,
+    interval_secs: u64,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
+    let http = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .pool_max_idle_per_host(4)
+        .build()
+    {
+        Ok(client) => client,
+        Err(e) => {
+            warn!(
+                error = %e,
+                "signed config sync worker failed to build HTTP client; not starting"
+            );
+            return;
+        }
+    };
+    let interval_secs = interval_secs.max(1);
+    info!(
+        endpoints = endpoints.len(),
+        interval_secs, "signed config sync worker started (C29)"
+    );
+    let mut ticker = tokio::time::interval(Duration::from_secs(interval_secs));
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                let now = unix_now();
+                if let Err(e) = gate.sync_once(&endpoints, &http, now).await {
+                    warn!(
+                        error = %e,
+                        state = gate.state_name(now),
+                        epoch = ?gate.epoch(),
+                        "signed config sync failed; cached policy unchanged"
+                    );
+                }
+            }
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    info!("signed config sync worker stopped");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[must_use]
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+fn env_non_empty(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_pin_inputs(
+    operator_id: Option<String>,
+    key_id: Option<String>,
+    public_key_hex: Option<String>,
+) -> Result<Option<PinConfig>, String> {
+    let normalized = |value: Option<String>| {
+        value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    match (
+        normalized(operator_id),
+        normalized(key_id),
+        normalized(public_key_hex),
+    ) {
+        (None, None, None) => Ok(None),
+        (Some(operator_id), Some(key_id), Some(public_key_hex)) => {
+            let bytes = hex::decode(&public_key_hex).map_err(|e| {
+                format!("CLOUD_CONFIG_PUBLIC_KEY_HEX is not valid hex (public key only): {e}")
+            })?;
+            let public_key: [u8; 32] = bytes.try_into().map_err(|bytes: Vec<u8>| {
+                format!(
+                    "CLOUD_CONFIG_PUBLIC_KEY_HEX must be exactly 64 hex characters (32-byte public key), got {}",
+                    bytes.len() * 2
+                )
+            })?;
+            Ok(Some(PinConfig {
+                operator_id,
+                key_id,
+                public_key,
+            }))
+        }
+        _ => Err(
+            "signed config pin is partially configured: set all of OPERATOR_ID, CLOUD_CONFIG_KEY_ID and CLOUD_CONFIG_PUBLIC_KEY_HEX, or leave all three empty for standalone"
+                .to_string(),
+        ),
+    }
+}
+
+fn write_atomic(path: &Path, file: &PersistedFile) -> Result<(), String> {
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let bytes = serde_json::to_vec(file)
+        .map_err(|e| format!("failed to serialize signed config cache: {e}"))?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(dir) = parent {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("failed to create cache directory {}: {e}", dir.display()))?;
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("invalid signed config cache path {}", path.display()))?;
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_name = format!(".{name}.tmp-{}-{seq}", std::process::id());
+    let temp_path = match parent {
+        Some(dir) => dir.join(&temp_name),
+        None => PathBuf::from(&temp_name),
+    };
+    let mut options = OpenOptions::new();
+    // create_new, never truncate: a pre-planted temp path or
+    // symlink must fail closed instead of being followed.
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut temp_file = options.open(&temp_path).map_err(|e| {
+        format!(
+            "failed to open temp cache file {}: {e}",
+            temp_path.display()
+        )
+    })?;
+    let write_result = temp_file
+        .write_all(&bytes)
+        .and_then(|()| temp_file.sync_all());
+    drop(temp_file);
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("failed to write temp cache file: {e}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(&temp_path, std::fs::Permissions::from_mode(0o600))
+        {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(format!("failed to set cache file permissions: {e}"));
+        }
+    }
+    if let Err(e) = std::fs::rename(&temp_path, path) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!(
+            "failed to persist signed config cache to {}: {e}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn config_error_name(err: ConfigError) -> &'static str {
+    match err {
+        ConfigError::Unsigned => "unsigned",
+        ConfigError::BadSignature => "bad_signature",
+        ConfigError::UnknownKey => "unknown_key",
+        ConfigError::EpochRollback => "epoch_rollback",
+        ConfigError::WrongOperator => "wrong_operator",
+        ConfigError::InvalidPolicy(_) => "invalid_policy",
+    }
+}
+
+fn licence_state_name(state: LicenceState) -> &'static str {
+    match state {
+        LicenceState::Active => "active",
+        LicenceState::Grace => "grace",
+        LicenceState::Expired => "expired",
+        LicenceState::Revoked => "revoked",
+        LicenceState::RevocationGrace => "revocation_grace",
+        LicenceState::NoLicence => "no_licence",
+    }
+}

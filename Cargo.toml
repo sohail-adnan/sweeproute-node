@@ -71,5 +71,4 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
-ed25519-dalek = "3"
 rqrr = "0.9"
