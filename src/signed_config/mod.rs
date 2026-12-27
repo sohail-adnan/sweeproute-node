@@ -169,10 +169,11 @@ impl SignedConfigGate {
         let Some(pin) = pin else {
             return Ok(Self::disabled());
         };
-        let cache_path = env_non_empty("SIGNED_CONFIG_CACHE_PATH")
+        let cache_path = crate::env_non_empty("SIGNED_CONFIG_CACHE_PATH")
             .map(PathBuf::from)
             .or_else(|| {
-                env_non_empty("DATA_DIR").map(|dir| PathBuf::from(dir).join("signed-config.json"))
+                crate::env_non_empty("DATA_DIR")
+                    .map(|dir| PathBuf::from(dir).join("signed-config.json"))
             })
             .unwrap_or_else(|| PathBuf::from("signed-config.json"));
         Ok(Self::enabled(
@@ -436,13 +437,6 @@ pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs())
-}
-
-fn env_non_empty(key: &str) -> Option<String> {
-    env::var(key)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
 }
 
 fn parse_pin_inputs(

@@ -267,11 +267,7 @@ async fn main() {
         // the status probe uses, never a second hand-rolled split.
         let endpoints: Vec<String> = cloud.endpoints().to_vec();
         if modules.is_enabled(sweeproute_modules::Module::ConfigSync) && !endpoints.is_empty() {
-            let sync_secs: u64 = env::var("SIGNED_CONFIG_SYNC_SECS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(300)
-                .clamp(30, 3600);
+            let sync_secs: u64 = env_number_or("SIGNED_CONFIG_SYNC_SECS", 300).clamp(30, 3600);
             worker_handles.push(tokio::spawn(signed_config::run_sync_loop(
                 Arc::clone(&signed_config),
                 endpoints,
