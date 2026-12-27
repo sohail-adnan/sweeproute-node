@@ -62,7 +62,10 @@ fn uiux_design_tokens_and_shell() {
         ".auth-wrap { padding-bottom:calc(112px + env(safe-area-inset-bottom,0px)); }",
         ".menu-sheet { padding-bottom:calc(16px + env(safe-area-inset-bottom,0px)); }",
     ] {
-        assert!(css.contains(needle), "mobile bottom clearance missing {needle}");
+        assert!(
+            css.contains(needle),
+            "mobile bottom clearance missing {needle}"
+        );
     }
     assert!(
         html.contains("viewport-fit=cover"),
@@ -183,4 +186,52 @@ fn uiux_no_web_storage() {
         dashboard.contains("\"user\": { \"id\": claims.user_id"),
         "overview must return the session user for the dashboard shell"
     );
+}
+
+#[test]
+fn uiux_checkout_safety_contract() {
+    // Mirrors scripts/smoke_test.py probe_checkout_ui_contract (PR196):
+    // the identical UI must keep the old checkout safety behaviour, not
+    // just look the same. String checks here are the fast gate; the
+    // Playwright proof exercises the rendered states.
+    let html = read("web/index.html");
+    let js = read("web/app.js");
+    let all = web();
+    assert!(
+        html.contains(r#"name="baseAmount" required inputmode="numeric""#),
+        "invoice form must carry a required numeric baseAmount field"
+    );
+    assert!(
+        js.contains("create-invoice-template") && js.contains("baseAmount: fd.baseAmount"),
+        "dashboard must clone the static invoice form and submit its visible baseAmount"
+    );
+    assert!(!html.contains(r#"value="50000000""#) && !html.contains("Default Fee"));
+    assert!(
+        !js.contains("computeRemainingAmount"),
+        "remaining must come from the API"
+    );
+    for needle in [
+        "payment.remainingAmount",
+        r#"if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;"#,
+        r#"if (["pending", "scanning", "confirming", "detected"].includes(st)) {"#,
+        "walletBtn.disabled = true",
+        "copyBtn.disabled = true",
+        "addrBtn.disabled = true",
+        "uriBtn.disabled = true",
+        "Invoice expiry is unavailable",
+        r#"disableClosedCheckout("Invoice expired. Do not send funds.")"#,
+        "latestPayment.remainingAmount !== payment.remainingAmount",
+        "encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount)",
+        r#""Unavailable""#,
+        "OLD beneficiary wallet",
+        "does NOT move escrow",
+    ] {
+        assert!(all.contains(needle), "checkout safety missing {needle}");
+    }
+    for banned in [r#"payment.tokenSymbol || "USDC""#, "tokenDecimals ||"] {
+        assert!(!js.contains(banned), "checkout must not guess {banned}");
+    }
+    let api = read("src/api/checkout.rs");
+    assert!(api.contains("remainingAmount") && api.contains("crate::qr::remaining_amount"));
+    assert!(read("src/qr.rs").contains(r#""cancelled""#));
 }

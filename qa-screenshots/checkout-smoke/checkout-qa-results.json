@@ -1,0 +1,366 @@
+{
+  "total": 72,
+  "failures": 0,
+  "results": [
+    {
+      "name": "desktop-light dashboard visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light dashboard overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-light baseAmount required numeric",
+      "ok": true,
+      "detail": "{\"required\":true,\"inputmode\":\"numeric\",\"name\":\"baseAmount\"}"
+    },
+    {
+      "name": "desktop-light dollars->baseAmount 10500000",
+      "ok": true,
+      "detail": "10500000"
+    },
+    {
+      "name": "desktop-light baseAmount->dollars 7.50",
+      "ok": true,
+      "detail": "7.50"
+    },
+    {
+      "name": "desktop-light create-invoice overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-light submit baseAmount exact",
+      "ok": true,
+      "detail": "{\"projectId\":\"proj-1\",\"chainId\":84532,\"orderId\":\"qa-inv-1\",\"baseAmount\":\"7500000\"}"
+    },
+    {
+      "name": "desktop-light checkout payable buttons enabled",
+      "ok": true,
+      "detail": "[false,false,false,false]"
+    },
+    {
+      "name": "desktop-light checkout remaining from API",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light checkout overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-light cancelled all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-light cancelled warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light expired all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-light expired text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light expiry unavailable text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light amount Unavailable no fallback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-light expiry-unavailable buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-light zero console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark dashboard visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark dashboard overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-dark baseAmount required numeric",
+      "ok": true,
+      "detail": "{\"required\":true,\"inputmode\":\"numeric\",\"name\":\"baseAmount\"}"
+    },
+    {
+      "name": "desktop-dark dollars->baseAmount 10500000",
+      "ok": true,
+      "detail": "10500000"
+    },
+    {
+      "name": "desktop-dark baseAmount->dollars 7.50",
+      "ok": true,
+      "detail": "7.50"
+    },
+    {
+      "name": "desktop-dark create-invoice overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-dark submit baseAmount exact",
+      "ok": true,
+      "detail": "{\"projectId\":\"proj-1\",\"chainId\":84532,\"orderId\":\"qa-inv-1\",\"baseAmount\":\"7500000\"}"
+    },
+    {
+      "name": "desktop-dark checkout payable buttons enabled",
+      "ok": true,
+      "detail": "[false,false,false,false]"
+    },
+    {
+      "name": "desktop-dark checkout remaining from API",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark checkout overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "desktop-dark cancelled all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-dark cancelled warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark expired all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-dark expired text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark expiry unavailable text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark amount Unavailable no fallback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-dark expiry-unavailable buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "desktop-dark zero console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light dashboard visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light dashboard overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-light baseAmount required numeric",
+      "ok": true,
+      "detail": "{\"required\":true,\"inputmode\":\"numeric\",\"name\":\"baseAmount\"}"
+    },
+    {
+      "name": "mobile-light dollars->baseAmount 10500000",
+      "ok": true,
+      "detail": "10500000"
+    },
+    {
+      "name": "mobile-light baseAmount->dollars 7.50",
+      "ok": true,
+      "detail": "7.50"
+    },
+    {
+      "name": "mobile-light create-invoice overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-light submit baseAmount exact",
+      "ok": true,
+      "detail": "{\"projectId\":\"proj-1\",\"chainId\":84532,\"orderId\":\"qa-inv-1\",\"baseAmount\":\"7500000\"}"
+    },
+    {
+      "name": "mobile-light checkout payable buttons enabled",
+      "ok": true,
+      "detail": "[false,false,false,false]"
+    },
+    {
+      "name": "mobile-light checkout remaining from API",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light checkout overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-light cancelled all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-light cancelled warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light expired all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-light expired text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light expiry unavailable text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light amount Unavailable no fallback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-light expiry-unavailable buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-light zero console errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark dashboard visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark dashboard overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-dark baseAmount required numeric",
+      "ok": true,
+      "detail": "{\"required\":true,\"inputmode\":\"numeric\",\"name\":\"baseAmount\"}"
+    },
+    {
+      "name": "mobile-dark dollars->baseAmount 10500000",
+      "ok": true,
+      "detail": "10500000"
+    },
+    {
+      "name": "mobile-dark baseAmount->dollars 7.50",
+      "ok": true,
+      "detail": "7.50"
+    },
+    {
+      "name": "mobile-dark create-invoice overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-dark submit baseAmount exact",
+      "ok": true,
+      "detail": "{\"projectId\":\"proj-1\",\"chainId\":84532,\"orderId\":\"qa-inv-1\",\"baseAmount\":\"7500000\"}"
+    },
+    {
+      "name": "mobile-dark checkout payable buttons enabled",
+      "ok": true,
+      "detail": "[false,false,false,false]"
+    },
+    {
+      "name": "mobile-dark checkout remaining from API",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark checkout overflow 0",
+      "ok": true,
+      "detail": "overflow=0"
+    },
+    {
+      "name": "mobile-dark cancelled all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-dark cancelled warning",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark expired all buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-dark expired text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark expiry unavailable text",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark amount Unavailable no fallback",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-dark expiry-unavailable buttons disabled",
+      "ok": true,
+      "detail": "[true,true,true,true]"
+    },
+    {
+      "name": "mobile-dark zero console errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

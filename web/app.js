@@ -8,6 +8,10 @@ const CHAIN_META = {
   56: { name: "BNB Smart Chain mainnet", testnet: false, decimals: 18, symbol: "USDT", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
   97: { name: "BNB Smart Chain testnet", testnet: true, decimals: 18, symbol: "USDT", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
 };
+// Explicit order, testnets first: numeric object keys sort 56 first, which
+// would silently default invoice and sweep forms to BSC mainnet (18
+// decimals) instead of a testnet. Never rely on key order for money forms.
+const CHAIN_ORDER = [84532, 97, 8453, 56];
 const ALLOWLISTED_CHAIN_TOKENS = {
   8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
   84532: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
@@ -168,7 +172,7 @@ function splitRail(payment) {
     operator: payment.operatorFee, platform: payment.platformFee,
   };
   const dec = payment.tokenDecimals;
-  const sym = payment.tokenSymbol || "";
+  const sym = typeof payment.tokenSymbol === "string" && payment.tokenSymbol ? payment.tokenSymbol : "Unavailable";
   const gross = /^\d+$/.test(String(split.gross || "")) ? BigInt(split.gross) : 0n;
   const pct = (v) => {
     if (gross <= 0n || !/^\d+$/.test(String(v || ""))) return 0;
@@ -231,7 +235,8 @@ function projectSelect(id, includeDisabled) {
 }
 function chainSelect(name, testnetOnly) {
   const sel = el("select", { name });
-  Object.entries(CHAIN_META).forEach(([id, meta]) => {
+  CHAIN_ORDER.forEach((id) => {
+    const meta = CHAIN_META[id];
     if (testnetOnly && !meta.testnet) return;
     sel.appendChild(el("option", { value: id, text: meta.name + " (" + meta.symbol + ")" }));
   });
@@ -256,15 +261,20 @@ async function pageOverview(main) {
   const active = state.projects.filter((p) => !p.disabledAt).length;
   const paid = state.payments.filter((p) => p.status === "complete");
   const sum = (key) => paid.reduce((a, p) => a + (/^\d+$/.test(String(p[key] || "")) ? BigInt(p[key]) : 0n), 0n);
-  const dec = paid.length ? paid[0].tokenDecimals : 6;
-  const sym = paid.length ? paid[0].tokenSymbol : "USDC";
+  const dec = paid.length ? paid[0].tokenDecimals : null;
+  const sym = paid.length && typeof paid[0].tokenSymbol === "string" && paid[0].tokenSymbol
+    ? paid[0].tokenSymbol : "Unavailable";
+  const commissionText = (key) => {
+    const formatted = formatTokenUnits(sum(key).toString(), dec);
+    return formatted === "Unavailable" || sym === "Unavailable" ? "Unavailable" : formatted + " " + sym;
+  };
   const stats = el("div", { class: "stats" }, [
     ["Active merchants", String(active)],
     ["Projects", String(state.projects.length)],
     ["Recent payments", String(state.payments.length)],
     ["Paid payments", String(paid.length)],
-    ["Operator commission", formatTokenUnits(sum("operatorFee").toString(), dec) + " " + sym],
-    ["Platform commission", formatTokenUnits(sum("platformFee").toString(), dec) + " " + sym],
+    ["Operator commission", commissionText("operatorFee")],
+    ["Platform commission", commissionText("platformFee")],
   ].map(([label, value]) => el("div", { class: "stat" }, [
     el("div", { class: "stat-num num", text: value }),
     el("div", { class: "stat-label", text: label }),
@@ -413,7 +423,7 @@ function merchantRow(p) {
   }
   const paidHere = state.payments.filter((pay) => pay.projectId === p.id && pay.status === "complete");
   const commission = paidHere.reduce((a, pay) => a + (/^\d+$/.test(String(pay.operatorFee || "")) ? BigInt(pay.operatorFee) : 0n), 0n);
-  const dec = paidHere.length ? paidHere[0].tokenDecimals : 6;
+  const dec = paidHere.length ? paidHere[0].tokenDecimals : null;
   return el("div", { class: "ledger-row" }, [
     el("div", { class: "ledger-main" }, [
       el("div", { class: "ledger-title", text: p.name }),
@@ -604,30 +614,56 @@ async function pageInvoices(main) {
 
 async function pageCreateInvoice(main) {
   await reloadCore();
-  const msg = el("div", { role: "status" });
-  const chainSel = chainSelect("chainId", false);
-  const form = el("form", {}, [
-    field("Merchant project", projectSelect("inv-project", false)),
-    field("Network", chainSel),
-    field("Order number", textInput("orderId", { required: "required", placeholder: "inv-1001" })),
-    field("Amount in US dollars", textInput("amountDollars", { required: "required", inputmode: "decimal", placeholder: "10.00" })),
-    el("p", { class: "muted small", text: "The platform fee is USD 1.00 plus 1%. Very small invoices are refused, never taken. Testnet networks use test coins with no real value." }),
-    el("button", { class: "btn btn-primary", type: "submit", text: "Create invoice and QR code" }),
-    msg,
-  ]);
+  // Clone the static form from index.html so the invoice form the operator
+  // sees is the same form the checkout contract checks: baseAmount is a
+  // required numeric field, and its visible value is what gets submitted.
+  const template = $("create-invoice-template");
+  const form = template.content.firstElementChild.cloneNode(true);
+  const msg = form.querySelector("#create-invoice-msg");
+  const projectSel = form.querySelector('[name="projectId"]');
+  const chainSel = form.querySelector('[name="chainId"]');
+  const dollarsInput = form.querySelector('[name="amountDollars"]');
+  const baseAmountInput = form.querySelector('[name="baseAmount"]');
+  const activeProjects = state.projects.filter((p) => !p.disabledAt);
+  if (!activeProjects.length) {
+    projectSel.appendChild(el("option", { value: "", text: "No active merchant yet. Add one first." }));
+  }
+  activeProjects.forEach((p) => projectSel.appendChild(el("option", { value: p.id, text: p.name })));
+  CHAIN_ORDER.forEach((id) => {
+    const meta = CHAIN_META[id];
+    chainSel.appendChild(el("option", { value: id, text: meta.name + " (" + meta.symbol + ")" }));
+  });
+  const syncFromDollars = () => {
+    const meta = CHAIN_META[Number(chainSel.value)];
+    const units = meta ? dollarsToUnits(dollarsInput.value, meta.decimals) : null;
+    baseAmountInput.value = units === null ? "" : units;
+  };
+  const syncFromBaseAmount = () => {
+    const meta = CHAIN_META[Number(chainSel.value)];
+    if (!meta || !/^\d+$/.test(baseAmountInput.value)) { dollarsInput.value = ""; return; }
+    const dollars = formatTokenUnits(baseAmountInput.value, meta.decimals);
+    dollarsInput.value = dollars === "Unavailable" ? "" : dollars;
+  };
+  dollarsInput.addEventListener("input", syncFromDollars);
+  baseAmountInput.addEventListener("input", syncFromBaseAmount);
+  chainSel.addEventListener("change", syncFromDollars);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(form).entries());
     if (!fd.projectId) { clear(msg); msg.appendChild(el("p", { class: "err", text: "Add a merchant first, then create an invoice." })); return; }
     const meta = CHAIN_META[Number(fd.chainId)];
+    if (!meta) { clear(msg); msg.appendChild(el("p", { class: "err", text: "Choose a network first." })); return; }
+    // Submit the visible baseAmount exactly, and refuse if the dollar box
+    // no longer matches it. Never silently send a different amount.
     const units = dollarsToUnits(fd.amountDollars, meta.decimals);
-    if (units === null || BigInt(units) <= 0n) {
-      clear(msg); msg.appendChild(el("p", { class: "err", text: "Check the amount. Use a number like 10 or 10.50." })); return;
+    if (!/^\d+$/.test(String(fd.baseAmount || "")) || BigInt(fd.baseAmount) <= 0n ||
+        units === null || BigInt(units) !== BigInt(fd.baseAmount)) {
+      clear(msg); msg.appendChild(el("p", { class: "err", text: "Check the amount. Use a number like 10 or 10.50, and check the exact smallest-units amount matches." })); return;
     }
     try {
       const res = await post("/api/payments", {
         projectId: fd.projectId, chainId: Number(fd.chainId),
-        orderId: fd.orderId, baseAmount: units,
+        orderId: fd.orderId, baseAmount: fd.baseAmount,
       });
       clear(msg);
       msg.appendChild(el("p", { text: "Invoice created. Deposit address: " + res.payment.depositAddress }));
@@ -649,7 +685,8 @@ async function pageTransactions(main) {
   const paid = state.payments.filter((p) => p.status === "complete");
   let totals = null;
   if (paid.length) {
-    const dec = paid[0].tokenDecimals; const sym = paid[0].tokenSymbol;
+    const dec = paid[0].tokenDecimals;
+    const sym = typeof paid[0].tokenSymbol === "string" && paid[0].tokenSymbol ? paid[0].tokenSymbol : "Unavailable";
     const sum = (k) => paid.reduce((a, p) => a + (/^\d+$/.test(String(p[k] || "")) ? BigInt(p[k]) : 0n), 0n);
     totals = el("p", { class: "muted", text:
       "Paid totals: merchant " + formatTokenUnits(sum("netAmount").toString(), dec) +
@@ -731,8 +768,8 @@ async function pageSweeps(main) {
 
 async function pageEscrow(main) {
   main.appendChild(el("div", { class: "notice" }, [
-    el("strong", { text: "Escrow belongs to the old wallet. " }),
-    document.createTextNode("Only the old beneficiary wallet can sign the claim. Changing the dashboard wallet alone does not move escrow. A new wallet receives the funds only if the old wallet claims to it. This node never holds keys; your browser wallet signs and pays the network fee."),
+    el("strong", { text: "Escrow is tied to the OLD beneficiary wallet. " }),
+    document.createTextNode("Only that old wallet can sign the claim. Changing the dashboard wallet alone does NOT move escrow. A new wallet receives the funds only if the old wallet claims to it. This node never holds keys; your browser wallet signs and pays the network fee."),
   ]));
   const msg = el("p", { class: "muted small", id: "escrow-msg", role: "status" });
   const list = el("div", { class: "ledger", id: "escrow-list" }, [emptyNote("Loading escrow.")]);
@@ -1240,21 +1277,21 @@ async function payWithBrowserWallet(payment) {
         }] });
       } else throw swErr;
     }
-    const latest = (await api("/api/checkout/" + encodeURIComponent(payment.id))).payment;
-    if (!isPaymentPayable(latest)) { msg.textContent = "This invoice changed and is no longer payable. Do not send funds."; return; }
-    if (Number(latest.chainId) !== chainIdNum ||
-        latest.status !== payment.status ||
-        latest.remainingAmount !== payment.remainingAmount ||
-        latest.receivedAmount !== payment.receivedAmount ||
-        latest.expiresAt !== payment.expiresAt) {
+    const latestPayment = (await api("/api/checkout/" + encodeURIComponent(payment.id))).payment;
+    if (!isPaymentPayable(latestPayment)) { msg.textContent = "This invoice changed and is no longer payable. Do not send funds."; return; }
+    if (Number(latestPayment.chainId) !== chainIdNum ||
+        latestPayment.status !== payment.status ||
+        latestPayment.remainingAmount !== payment.remainingAmount ||
+        latestPayment.receivedAmount !== payment.receivedAmount ||
+        latestPayment.expiresAt !== payment.expiresAt) {
       msg.textContent = "This invoice just changed. Check the refreshed amount before paying.";
       await loadCheckout(payment.id);
       return;
     }
-    const data = encodeErc20Transfer(latest.depositAddress, latest.remainingAmount);
+    const data = encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount);
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
-      params: [{ from, to: latest.tokenAddress, data, value: "0x0" }],
+      params: [{ from, to: latestPayment.tokenAddress, data, value: "0x0" }],
     });
     clear(msg);
     msg.appendChild(document.createTextNode("Sent. Transaction: "));
@@ -1268,60 +1305,92 @@ async function payWithBrowserWallet(payment) {
 async function loadCheckout(id) {
   stopCheckoutTimers();
   showOnly("view-checkout");
+  const walletBtn = $("co-wallet-pay");
+  const copyBtn = $("co-copy");
+  const addrBtn = $("co-qr-mode-addr");
+  const uriBtn = $("co-qr-mode-uri");
+  // One place closes checkout: wallet, copy, address-only and payment-code
+  // buttons all switch off and lose their click handlers, and the QR hides.
+  // Cancelled, expired, paid, unloadable and expiry-unknown invoices all
+  // end here, so nothing payable stays on screen by accident.
+  const disableClosedCheckout = (reason) => {
+    walletBtn.disabled = true;
+    walletBtn.textContent = "Payment closed";
+    walletBtn.onclick = null;
+    copyBtn.disabled = true;
+    copyBtn.onclick = null;
+    addrBtn.disabled = true;
+    addrBtn.onclick = null;
+    uriBtn.disabled = true;
+    uriBtn.onclick = null;
+    const img = $("co-qr");
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+    $("co-qr-warning").textContent = reason;
+  };
   let payment;
   try {
     payment = (await api("/api/checkout/" + encodeURIComponent(id))).payment;
   } catch (err) {
+    disableClosedCheckout("This invoice could not be loaded. Do not send funds.");
     $("co-msg").textContent = "Could not load this invoice: " + err.message;
     return;
   }
   const st = String(payment.status || "").toLowerCase();
   const coStatus = $("co-status");
-  coStatus.textContent = { pending: "Waiting for payment", scanning: "Watching", confirming: "Confirming", complete: "Paid", expired: "Expired" }[st] || "Checking";
-  coStatus.className = st === "complete" ? "badge badge-ok" : st === "expired" ? "badge badge-err" : "badge badge-pending";
+  coStatus.textContent = {
+    pending: "Waiting for payment", scanning: "Watching", detected: "Payment seen",
+    confirming: "Confirming", complete: "Paid", confirmed: "Paid", swept: "Paid",
+    expired: "Expired", cancelled: "Cancelled",
+  }[st] || "Checking";
+  coStatus.className = ["complete", "confirmed", "swept"].includes(st) ? "badge badge-ok"
+    : ["expired", "cancelled", "failed"].includes(st) ? "badge badge-err" : "badge badge-pending";
   $("step-1").classList.toggle("active", st === "pending" || st === "scanning");
   $("step-2").classList.toggle("active", st === "detected" || st === "confirming");
   $("step-3").classList.toggle("active", st === "confirmed" || st === "complete" || st === "swept");
+  // No guessed coin or decimals: if the API does not name them, the amount
+  // is Unavailable, never a made-up USDC figure.
   const dec = payment.tokenDecimals;
-  const sym = payment.tokenSymbol || "Unavailable";
+  const sym = typeof payment.tokenSymbol === "string" && payment.tokenSymbol
+    ? payment.tokenSymbol : "Unavailable";
+  const decimalsAvailable = formatTokenUnits("0", dec) !== "Unavailable";
   $("co-order").textContent = payment.orderId || "Unavailable";
   $("co-chain").textContent = chainName(payment.chainId);
   const remaining = formatTokenUnits(payment.remainingAmount, dec);
-  $("co-amount").textContent = remaining === "Unavailable" ? "Unavailable" : remaining + " " + sym;
-  $("co-raw").textContent = /^\d+$/.test(String(payment.remainingAmount || ""))
-    ? payment.remainingAmount + " of " + payment.expectedAmount + " smallest units" : "Unavailable";
+  $("co-amount").textContent = remaining === "Unavailable" || sym === "Unavailable"
+    ? "Unavailable" : remaining + " " + sym;
+  $("co-raw").textContent = decimalsAvailable &&
+      typeof payment.remainingAmount === "string" && /^\d+$/.test(payment.remainingAmount) &&
+      typeof payment.expectedAmount === "string" && /^\d+$/.test(payment.expectedAmount)
+    ? payment.remainingAmount + " of " + payment.expectedAmount + " smallest units"
+    : "Unavailable";
   const received = formatTokenUnits(payment.receivedAmount, dec);
-  $("co-received").textContent = received === "Unavailable" ? "Unavailable" : received + " " + sym;
+  $("co-received").textContent = received === "Unavailable" || sym === "Unavailable"
+    ? "Unavailable" : received + " " + sym;
   $("co-confs").textContent = Number.isSafeInteger(payment.confirmations) ? String(payment.confirmations) : "Unavailable";
-  $("co-feemode").textContent = payment.feePayerMode === "customer_pays" ? "Customer pays the fee" : "Merchant absorbs the fee";
+  $("co-feemode").textContent = payment.feePayerMode === "customer_pays" ? "Customer pays the fee"
+    : payment.feePayerMode === "merchant_absorbs" ? "Merchant absorbs the fee" : "Unavailable";
   $("co-address").textContent = payment.depositAddress || "Unavailable";
   const splitBox = $("co-split");
   clear(splitBox);
   splitBox.appendChild(el("h3", { text: "How this payment splits" }));
   splitBox.appendChild(splitRail(payment));
-  const walletBtn = $("co-wallet-pay");
-  const copyBtn = $("co-copy");
-  const closeCheckout = (reason) => {
-    walletBtn.disabled = true; walletBtn.textContent = "Payment closed"; walletBtn.onclick = null;
-    copyBtn.disabled = true; copyBtn.onclick = null;
-    $("co-qr-mode-addr").disabled = true;
-    $("co-qr-mode-uri").disabled = true;
-    const img = $("co-qr");
-    img.removeAttribute("src"); img.classList.add("hidden");
-    $("co-qr-warning").textContent = reason;
-  };
   renderCheckoutQr(payment);
   if (!isPaymentPayable(payment)) {
-    closeCheckout("This invoice is closed, expired, or already paid. Do not send more money.");
+    disableClosedCheckout(st === "cancelled"
+      ? "This invoice was cancelled. Do not send funds."
+      : st === "expired"
+        ? "Invoice expired. Do not send funds."
+        : "This invoice is closed, expired, or already paid. Do not send more money.");
   } else {
     walletBtn.disabled = false;
     walletBtn.textContent = "Pay with browser wallet";
     copyBtn.disabled = false;
-    $("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
-    $("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
+    addrBtn.onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
+    uriBtn.onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
     walletBtn.onclick = () => payWithBrowserWallet(payment);
     copyBtn.onclick = async () => {
-      if (!isPaymentPayable(payment)) { closeCheckout("This invoice expired. Do not send funds."); return; }
+      if (!isPaymentPayable(payment)) { disableClosedCheckout("Invoice expired. Do not send funds."); return; }
       await navigator.clipboard.writeText(payment.depositAddress || "");
       $("co-msg").textContent = "Deposit address copied.";
     };
@@ -1330,7 +1399,7 @@ async function loadCheckout(id) {
   const tick = () => {
     if (!payment.expiresAt || Number.isNaN(Date.parse(payment.expiresAt))) {
       cd.textContent = "Unavailable";
-      closeCheckout("Invoice expiry is unavailable. Do not send funds.");
+      disableClosedCheckout("Invoice expiry is unavailable. Do not send funds.");
       return;
     }
     const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
@@ -1339,8 +1408,8 @@ async function loadCheckout(id) {
       if (!["complete", "confirmed", "swept"].includes(st)) {
         coStatus.textContent = "Expired";
         coStatus.className = "badge badge-err";
-        closeCheckout("This invoice expired. Do not send funds.");
       }
+      disableClosedCheckout("Invoice expired. Do not send funds.");
       stopCheckoutTimers();
       return;
     }
@@ -1348,7 +1417,9 @@ async function loadCheckout(id) {
   };
   tick();
   if (isPaymentPayable(payment)) checkoutCountdownTimer = setInterval(tick, 1000);
-  if (!["complete", "confirmed", "swept", "expired"].includes(st)) {
+  // Poll only while the invoice can still change by being paid. Cancelled,
+  // expired and paid invoices stop here instead of refreshing forever.
+  if (["pending", "scanning", "confirming", "detected"].includes(st)) {
     checkoutPollTimer = setInterval(() => {
       if (location.hash === "#checkout/" + id) loadCheckout(id).catch(() => {});
       else stopCheckoutTimers();
