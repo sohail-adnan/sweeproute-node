@@ -699,9 +699,9 @@ async function pageTransactions(main) {
 }
 
 async function pageSweeps(main) {
-  const msg = el("p", { class: "muted small", role: "status" });
+  const msg = el("p", { class: "muted small", id: "sweep-msg", role: "status" });
   const chainSel = chainSelect("chainId", false);
-  const trigger = el("form", { class: "btn-row" }, [
+  const trigger = el("form", { class: "btn-row", id: "sweep-trigger-form" }, [
     chainSel,
     el("button", { class: "btn btn-primary", type: "submit", text: "Queue sweep batch" }),
   ]);
@@ -709,10 +709,14 @@ async function pageSweeps(main) {
     e.preventDefault();
     try {
       const res = await post("/api/sweeps/trigger", { chainId: Number(chainSel.value) });
-      msg.textContent = res.queued
+      const text = res.queued
         ? "Sweep batch queued. Sign and send it from your wallet, then mark it submitted."
         : "No confirmed payments are ready to sweep on this network yet.";
-      go("sweeps");
+      // Re-render first, then write to the fresh status line: writing to
+      // the old one would be wiped by go() and the operator sees nothing.
+      await go("sweeps");
+      const fresh = $("sweep-msg");
+      if (fresh) fresh.textContent = text;
     } catch (err) { msg.textContent = err.message; }
   });
   main.appendChild(panel("Sweeps",
@@ -773,7 +777,7 @@ async function pageEscrow(main) {
   ]));
   const msg = el("p", { class: "muted small", id: "escrow-msg", role: "status" });
   const list = el("div", { class: "ledger", id: "escrow-list" }, [emptyNote("Loading escrow.")]);
-  main.appendChild(panel("Escrowed funds", "Money held back because a payout wallet was blocked. It stays claimable by the old wallet.", [msg, list]));
+  main.appendChild(panel("Escrowed Funds", "Money held back because a payout wallet was blocked. It stays claimable by the old wallet.", [msg, list]));
   if (window.SweepRouteEscrow) {
     window.SweepRouteEscrow.refresh({
       api, el, clear, formatTokenUnits,

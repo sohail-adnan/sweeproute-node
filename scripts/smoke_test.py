@@ -171,6 +171,15 @@ def probe_checkout_ui_contract():
     assert 'payment.tokenSymbol || "USDC"' not in app
     assert "tokenDecimals ||" not in app and '"Unavailable"' in app
     assert "OLD beneficiary wallet" in web_text and "does NOT move escrow" in web_text
+    # Dashboard panels render from app.js, not static HTML: pin the exact
+    # rendered escrow title/warning and sweep form there, and the static
+    # setup field in index.html, so a rename fails before the live probes.
+    assert 'panel("Escrowed Funds"' in app
+    assert 'id: "sweep-trigger-form"' in app and "Queue sweep batch" in app
+    assert '"/api/sweeps/trigger"' in app
+    assert 'id="setup-form"' in html and 'name="setupToken"' in html
+    assert '<script src="/escrow.js"></script>' in html
+    assert '<script src="/app.js"></script>' in html
     print("[PASS] probe_checkout_ui_contract")
 
 
@@ -613,11 +622,20 @@ def probe_escrow_claim_dashboard_and_calldata(root_token):
     for row in data["rows"]:
         assert row["factory"].startswith("0x") and row["beneficiary"].startswith("0x")
         assert row["pending"] is None or str(row["pending"]).isdigit(), row
+    # The escrow panel is rendered by app.js; index.html only loads the
+    # scripts. Check the shell wires both, then the exact rendered title
+    # and old-wallet warning in the served app.js (not a hidden marker).
     st, _, html = req("GET", "/")
-    assert st == 200 and "Escrowed Funds" in html and "does NOT move escrow" in html
+    assert st == 200 and '<script src="/escrow.js"></script>' in html, html[:400]
+    assert '<script src="/app.js"></script>' in html, html[:400]
+    st, _, app = req("GET", "/app.js")
+    assert st == 200 and 'panel("Escrowed Funds"' in app
+    assert "OLD beneficiary wallet" in app and "does NOT move escrow" in app
+    assert not re.search(r"innerHTML|outerHTML|document\.write", app)
     st, _, js = req("GET", "/escrow.js")
     assert st == 200 and "claimEscrow" in js and "0xf9b0631e" in js
-    assert "innerHTML" not in js and "OLD beneficiary wallet" in js
+    assert not re.search(r"innerHTML|outerHTML|document\.write", js)
+    assert "OLD beneficiary wallet" in js and "does NOT move escrow" in js
     print("[PASS] probe_escrow_claim_dashboard_and_calldata")
 
 
@@ -643,10 +661,16 @@ def probe_backup_restore_drill():
 
 
 def probe_spa_xss_free_and_backup_sigterm():
+    # Setup is static HTML; the sweep trigger form is rendered by app.js.
+    # Check each string in the asset that actually serves it.
     st, _, html = req("GET", "/")
-    assert st == 200 and "setupToken" in html and "sweep-trigger-form" in html
+    assert st == 200 and 'id="setup-form"' in html and 'name="setupToken"' in html, html[:400]
+    assert '<script src="/app.js"></script>' in html, html[:400]
     st, _, js = req("GET", "/app.js")
-    assert st == 200 and "innerHTML" not in js
+    assert st == 200 and 'id: "sweep-trigger-form"' in js and "Queue sweep batch" in js
+    assert '"/api/sweeps/trigger"' in js
+    assert not re.search(r"innerHTML|outerHTML|document\.write", js)
+    assert "localStorage" not in js and "sessionStorage" not in js
     backup = subprocess.run(
         ["docker", "exec", CONTAINER, "/usr/local/bin/sweeproute-backup.sh", "-"],
         capture_output=True,
