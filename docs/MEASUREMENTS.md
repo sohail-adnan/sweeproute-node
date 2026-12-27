@@ -1,7 +1,7 @@
 # Node measurements (SR-OPT-01, SR-MISS-05)
 
 Measured 2026-12-27 on the Muse build machine at node main `7652a37`
-plus the paired core pin `42336f7`, release profile as in `Cargo.toml`
+plus the paired core pin `ed8ff9c`, release profile as in `Cargo.toml`
 (`opt-level = "s"`, fat LTO, one codegen unit, `panic = "abort"`,
 stripped), host target (not the musl container target).
 
