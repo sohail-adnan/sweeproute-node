@@ -691,6 +691,8 @@ fn golden_cloud_wire_grace_revocation_accepted() {
     assert_eq!(gate.may_create_invoice(174_801).unwrap_err(), "revoked");
     assert!(gate.may_settle_existing(174_800));
     assert!(gate.may_settle_existing(999_999));
+}
+
 #[test]
 fn c29_signed_fee_terms_locked_from_cached_config() {
     let gate = test_gate(temp_cache_path("fee-terms"));

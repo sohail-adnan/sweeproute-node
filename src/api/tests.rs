@@ -538,6 +538,8 @@ async fn keyless_invoice_creation_returns_401_before_body_validation() {
     }
     server.abort();
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
 #[test]
 fn c29_signed_fee_policy_overrides_invoice_fee_terms() {
     use sweeproute_core::signedconfig::{FeeSource, LockedFeeTerms, ResolvedFeeTerms};
