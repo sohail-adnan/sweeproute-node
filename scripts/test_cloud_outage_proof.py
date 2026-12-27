@@ -38,6 +38,29 @@ def test_cloud_merchant_tombstones_all_410():
     assert not p.all_tombstoned(results)
 
 
+
+
+def test_exact_split_total_must_equal_expected_not_base():
+    # net+fees == base but payer owes expected (gross): missing money.
+    pay = {"baseAmount": "50000000", "expectedAmount": "51000000",
+           "netAmount": "49000000", "platformFee": "600000", "operatorFee": "400000"}
+    assert not p.exact_split(pay)
+
+
+def test_exact_received_rejects_overpay():
+    assert p.exact_received("51000000", "51000000")
+    assert not p.exact_received("51000001", "51000000")
+    assert not p.exact_received("50999999", "51000000")
+
+
+def test_operator_url_never_sends_bearer_over_plain_http():
+    assert p.credential_url_allowed("https://operator.example")
+    assert p.credential_url_allowed("http://127.0.0.1:8080")
+    assert p.credential_url_allowed("http://localhost:8080")
+    assert not p.credential_url_allowed("http://operator.example")
+    assert not p.credential_url_allowed("ftp://operator.example")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

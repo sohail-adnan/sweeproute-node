@@ -10,6 +10,10 @@ with evidence, after the operator test2 proof
 - No mainnet. No real money. No private key in the script, shell history,
   logs or chat. Payment is made by the operator's own test wallet.
 - Secrets come from environment variables only and are never printed.
+  `OPERATOR_BASE_URL` must be `https` (`http` only for localhost), or the
+  script refuses to send the bearer/API key. Exact means exact: an
+  overpayment, a split that does not add up to the expected gross, or a
+  repeat sweep trigger that queues a new batch all fail the proof.
 
 ## Sequence
 

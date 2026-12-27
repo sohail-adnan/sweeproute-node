@@ -22,6 +22,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 TESTNET_CHAINS = {84532, 97}  # Base Sepolia, BSC testnet
@@ -45,9 +46,26 @@ def cloud_blocked(status):
 def exact_split(pay):
     try:
         total = int(pay["netAmount"]) + int(pay["platformFee"]) + int(pay["operatorFee"])
-        return total in {int(pay["baseAmount"]), int(pay["expectedAmount"])}
+        # expectedAmount is the gross the payer owes (net + fees). A total
+        # equal only to baseAmount while expected is higher is missing money.
+        return total == int(pay["expectedAmount"])
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def exact_received(received, expected):
+    try:
+        return int(received) == int(expected)
+    except (TypeError, ValueError):
+        return False
+
+
+def credential_url_allowed(url):
+    """Bearer/API key must never travel over plain HTTP off-host."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "https":
+        return bool(parsed.hostname)
+    return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
 
 
 def webhook_once(deliveries, payment_id):
@@ -108,6 +126,11 @@ def main():
         assert not cloud_blocked({"mode": "cloud", "healthy": True})
         assert exact_split({"baseAmount": "10", "expectedAmount": "11",
                             "netAmount": "10", "platformFee": "1", "operatorFee": "0"})
+        assert not exact_split({"baseAmount": "10", "expectedAmount": "11",
+                                "netAmount": "9", "platformFee": "1", "operatorFee": "0"})
+        assert exact_received("11", "11") and not exact_received("12", "11")
+        assert credential_url_allowed("https://operator.example")
+        assert not credential_url_allowed("http://operator.example")
         assert webhook_once([{"paymentId": "a", "status": "delivered"}], "a")
         assert no_duplicates({"sweeps": 1}, {"sweeps": 1})
         assert all_tombstoned({r: 410 for r in CLOUD_MERCHANT_ROUTES})
@@ -126,12 +149,14 @@ def main():
     tomb = check_cloud_tombstones(cloud)
     if not all_tombstoned(tomb):
         print("BLOCKER: cloud merchant route not 410 (see above); proof cannot pass")
-        if execute:
-            return 1
+        return 1
     if not operator:
         print("BLOCKER: OPERATOR_BASE_URL not set; test2 operator proof is the dependency")
         return 1 if execute else 0
 
+    if not credential_url_allowed(operator):
+        print("BLOCKER: OPERATOR_BASE_URL must be https (http only for localhost); refusing to send credentials")
+        return 2
     auth = {"Authorization": f"Bearer {os.environ.get('OPERATOR_BEARER', '')}"}
     code, health = req(operator, "GET", "/health")
     print(f"Step 2: operator health -> {code}")
@@ -173,12 +198,12 @@ def main():
         _, rows = req(operator, "GET", "/api/payments", headers=auth)
         rows = rows if isinstance(rows, list) else rows.get("payments", [])
         mine = [r for r in rows if str(r.get("id")) == str(pay["id"])]
-        if mine and int(mine[0].get("receivedAmount", 0)) >= int(pay["expectedAmount"]):
+        if mine and exact_received(mine[0].get("receivedAmount", 0), pay["expectedAmount"]):
             pay = mine[0]
             break
         time.sleep(15)
     else:
-        print("BLOCKER: watcher did not see exact payment in time")
+        print("BLOCKER: watcher did not see the exact payment amount in time (overpay also fails)")
         return 1
     print(f"- watcher received {pay.get('receivedAmount')} status {pay.get('status')}")
 
@@ -188,6 +213,9 @@ def main():
     before, hooks = counts(operator, auth, pay["id"])
     code, again = req(operator, "POST", "/api/sweeps/trigger", {"chainId": chain_id}, auth)
     print(f"- counts {before}; repeat trigger queued={again.get('queued')}")
+    if again.get("queued"):
+        print("BLOCKER: repeat sweep trigger queued a new batch (duplicate sweep risk)")
+        return 1
     if not webhook_once(hooks, pay["id"]):
         print("BLOCKER: webhook not exactly once yet; check deliveries and rerun verify")
         return 1
