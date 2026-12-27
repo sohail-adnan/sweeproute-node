@@ -43,6 +43,10 @@ pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
+pub(crate) fn env_bool_true(key: &str) -> bool {
+    env::var(key).is_ok_and(|v| v == "true")
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -87,7 +91,7 @@ async fn main() {
         .unwrap_or_else(|e| panic!("FATAL: legacy secret migration failed (fail-closed): {e}"));
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
-    let allow_dev = env::var("ALLOW_DEV_DEFAULTS").is_ok_and(|v| v == "true");
+    let allow_dev = env_bool_true("ALLOW_DEV_DEFAULTS");
     let mut factories = HashMap::new();
     for (chain_id, var) in [
         (8453u64, "BASE_FACTORY"),
@@ -432,6 +436,29 @@ mod env_number_or_tests {
         assert_eq!(env_number_or::<u64>(key, 60), 42);
         std::env::set_var(key, "-5");
         assert_eq!(env_number_or::<i64>(key, 900), -5);
+        std::env::remove_var(key);
+    }
+}
+
+#[cfg(test)]
+mod env_bool_true_tests {
+    use super::env_bool_true;
+
+    #[test]
+    fn env_bool_true_only_exact_true() {
+        let key = "SWEEPROUTE_TEST_ENV_BOOL_TRUE_LANEF";
+        std::env::remove_var(key);
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "true");
+        assert!(env_bool_true(key));
+        std::env::set_var(key, "True");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, " true");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "1");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "false");
+        assert!(!env_bool_true(key));
         std::env::remove_var(key);
     }
 }

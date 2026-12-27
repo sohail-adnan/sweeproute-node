@@ -62,7 +62,7 @@ pub fn build_delivery_body(
 }
 
 fn allow_insecure_http_webhooks() -> bool {
-    std::env::var("ALLOW_INSECURE_HTTP_WEBHOOKS").is_ok_and(|v| v == "true")
+    crate::env_bool_true("ALLOW_INSECURE_HTTP_WEBHOOKS")
 }
 
 /// Validates a webhook URL against SSRF, credentials-in-URL, and cleartext HTTP (unless explicitly opted in).
