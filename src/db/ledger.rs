@@ -148,7 +148,9 @@ impl NodeDb {
              UPDATE payments p SET status = 'expired', updated_at = now()
              FROM due, projects pr
              WHERE p.id = due.id AND pr.id = p.project_id
-             RETURNING p.id, p.project_id, pr.tenant_id, due.status AS previous_status",
+             RETURNING p.id, p.project_id, pr.tenant_id, due.status AS previous_status,
+                       p.chain_id, p.token_address, p.token_decimals,
+                       p.received_amount, p.confirmations",
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -157,10 +159,20 @@ impl NodeDb {
             let proj: Uuid = r.get("project_id");
             let tenant_id: Uuid = r.get("tenant_id");
             let previous_status: String = r.get("previous_status");
+            let mut payload = payment_webhook_payload(
+                "payment.expired",
+                pid,
+                r.get("chain_id"),
+                &r.get::<String, _>("token_address"),
+                r.get("token_decimals"),
+                &r.get::<String, _>("received_amount"),
+                i64::from(r.get::<i32, _>("confirmations")),
+            );
+            payload["previousStatus"] = serde_json::json!(previous_status);
             sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,'payment.expired',$3)")
                 .bind(Uuid::new_v4())
                 .bind(proj)
-                .bind(serde_json::json!({ "event": "payment.expired", "paymentId": pid }))
+                .bind(payload)
                 .execute(&mut *tx)
                 .await?;
             Self::write_audit_tx(
