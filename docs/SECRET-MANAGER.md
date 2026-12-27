@@ -20,9 +20,9 @@ The provider needs one master key, supplied exactly one of:
 
 No master key means startup fails closed. A copy of the secret
 directory without the master key decrypts nothing. Back the master
-key up separately from the secret directory and from database backups;
-losing it loses every stored secret (TOTP seeds, webhook secrets,
-referenced configuration).
+key up only inside the encrypted archive below, separately from
+database backups; losing it and every archive loses every stored
+secret (TOTP seeds, webhook secrets, referenced configuration).
 
 ## Inventory
 
@@ -40,6 +40,11 @@ without being classified here and put behind a reference.
 | `SECRET_MASTER_KEY`, `SECRET_MASTER_KEY_FILE`, `SECRET_MASTER_KEY_OLD`, `SECRET_MASTER_KEY_OLD_FILE` | bootstrap / rotation window, see above |
 | `OPERATOR_KEY_SECRET_REF` | reference only; plaintext key refused (C29) |
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
+| `SECRET_PROVIDER` | provider selection; only compiled-in `encrypted-file` may be named |
+| `SECRET_BACKUP_PASSPHRASE_FILE` | owner-only passphrase file for the encrypted backup tool |
+| `SECRET_ROTATION_MAX_AGE_DAYS` | rotation-due warning age (default 90), names only in logs |
+| `SECRET_DIR` | directory path only, holds no value itself |
+| `OPERATOR_API_KEY`, `OPERATOR_BEARER` | tool-only testnet proof credentials (`scripts/cloud_outage_proof.py`); supplied in the operator shell, never read by the node |
 
 A plain (non-reference) value is still accepted as a one-time import
 path so existing deployments keep booting; move each value into the
@@ -73,3 +78,57 @@ Providers before this change stored plaintext `0600` files. The
 encrypted provider reads a plaintext file once, re-encrypts it in
 place, and fails closed if it cannot. `migrate_plaintext_files()`
 does the same for the whole directory up front.
+
+## Expiry and rotation-due
+
+Each stored secret carries authenticated metadata inside its
+ciphertext (created time, optional expiry). Reading an expired secret
+fails closed. At startup the node warns, by name only, about secrets
+older than `SECRET_ROTATION_MAX_AGE_DAYS` (default 90), expired
+secrets, and unreadable entries. Legacy entries with no metadata
+count as rotation-due until rewritten.
+
+## Bad-entry isolation
+
+One corrupt, tampered or symlinked entry never blocks the others:
+migration, master-key rotation, rotation-due reporting and backup
+process every readable secret and report bad entries by name only.
+Startup still fails closed when migration reports bad entries.
+
+## Permissions and symlinks
+
+The secret directory must be a real `0700` directory, never a symlink.
+Secret files and master-key/passphrase files must be regular,
+owner-only (`0600`) files and are opened without following symlinks;
+a world-readable or symlinked file is refused, not read. Writes are
+atomic (unpredictable temp file, `0600`, rename, directory sync).
+
+## Provider flag
+
+The encrypted-file provider is the Cargo feature
+`encrypted-file-secrets` (on by default; its XChaCha20-Poly1305
+dependency leaves the build when off). `SECRET_PROVIDER` may only name
+`encrypted-file`; naming plaintext, vault, kms, any unknown provider,
+or the encrypted provider in a build without the feature fails
+startup closed. Runtime configuration can never enable an absent
+provider.
+
+## Encrypted backup and restore
+
+Database backups (`docker/backup.sh`) contain references and
+fingerprints only, never secret values, and never the master key.
+Back up the secrets separately with the encrypted archive tool:
+
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+      sweeproute-node secret-backup /path/to/secrets.srbk
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+      sweeproute-node secret-restore /path/to/secrets.srbk
+
+The archive seals the master key and every readable entry's
+ciphertext under the passphrase (Argon2id + XChaCha20-Poly1305,
+archive written `0600`, never overwritten). It contains no plain
+value and no plain master key. Restore decrypts entries with the
+archived master and re-encrypts them under the current master,
+preserving expiry metadata and isolating bad entries by name. Run
+the canary (normal startup) after any restore. Losing both the master
+key and every backup archive loses every stored secret.

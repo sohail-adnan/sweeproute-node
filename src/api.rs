@@ -47,7 +47,7 @@ use crate::escrow::fetch_pending_escrow;
 
 mod account;
 mod health_routes;
-use health_routes::{cloud_status, health};
+use health_routes::health;
 mod dashboard;
 mod merchant;
 mod session;
@@ -124,7 +124,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             get(merchant::list_projects).post(merchant::create_project),
         );
     if modules.is_enabled(Module::ConfigSync) {
-        router = router.route("/api/cloud/status", get(cloud_status));
+        router = health_routes::mount_config_sync_routes(router);
     }
     #[cfg(feature = "watcher")]
     if modules.is_enabled(Module::Watcher) {

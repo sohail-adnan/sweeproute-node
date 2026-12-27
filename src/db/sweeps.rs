@@ -41,6 +41,7 @@ impl NodeDb {
             .bind(chain_id)
             .bind(tenant_id)
             .bind(manual)
+            .bind(factory_address)
             .fetch_all(&mut *tx)
             .await?;
 

@@ -42,6 +42,8 @@ BANNED_FNS = [
     "compute_create2_address",
     "mul_div_bps",
     "is_safe_ipv4",
+    "collector_canonical_bytes",
+    "verify_collector_change",
 ]
 
 # Every const banned by the gate (kept so none can be dropped silently).
@@ -102,11 +104,18 @@ class CoreDuplicationGateContractTest(unittest.TestCase):
 
     def test_bans_struct_impl_and_enum_rate_limiter(self):
         for kw in ("struct", "impl", "enum"):
-            with self.subTest(keyword=kw):
-                self.assertIsNotNone(
-                    self.regex.search(f"{kw} RateLimiter {{"),
-                    f"gate grep does not ban `{kw} RateLimiter`",
-                )
+            for name in (
+                "RateLimiter",
+                "WireConfig",
+                "WireCollectorChange",
+                "CollectorPolicy",
+                "PlatformCollectorChange",
+            ):
+                with self.subTest(keyword=kw, name=name):
+                    self.assertIsNotNone(
+                        self.regex.search(f"{kw} {name} {{"),
+                        f"gate grep does not ban `{kw} {name}`",
+                    )
 
     def test_bans_existing_const_list(self):
         for name in BANNED_CONSTS:

@@ -232,10 +232,21 @@ impl Module {
             },
             Self::Backup => ModuleManifest {
                 module: self,
-                needs: &[Fs, Clock, Env],
-                indirect: &[],
-                failures: &[ConfigInvalid, FsUnavailable, ClockUnavailable],
-                adapters: &["src/backup.rs"],
+                needs: &[Db, Fs, Clock, Env, Process],
+                indirect: &[Db],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    FsUnavailable,
+                    ClockUnavailable,
+                    ProcessUnavailable,
+                ],
+                adapters: &[
+                    "src/backup.rs",
+                    "src/secrets.rs",
+                    "src/secrets/backup.rs",
+                    "src/secrets/bulk.rs",
+                ],
             },
             Self::Alerts => ModuleManifest {
                 module: self,
@@ -260,7 +271,12 @@ impl Module {
                     FsUnavailable,
                     ProcessUnavailable,
                 ],
-                adapters: &["src/cloud.rs", "src/signed_config/mod.rs"],
+                adapters: &[
+                    "src/cloud.rs",
+                    "src/signed_config/mod.rs",
+                    "src/signed_config/collector.rs",
+                    "src/signed_config/sync.rs",
+                ],
             },
         }
     }
@@ -292,6 +308,8 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/db/users.rs",
     "src/integrity.rs",
     "src/secrets.rs",
+    "src/secrets/backup.rs",
+    "src/secrets/bulk.rs",
     "src/ssrf.rs",
 ];
 
@@ -330,16 +348,20 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db.rs", &[Clock, Db, Webhook]),
         ("src/escrow.rs", &[Network, Chain]),
         ("src/integrity.rs", &[Clock, Network, Chain]),
-        ("src/main.rs", &[Env, Network, Process]),
+        ("src/main.rs", &[Env, Network, Process, Fs]),
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain, Env]),
-        ("src/secrets.rs", &[Fs, Env, Process]),
+        ("src/secrets.rs", &[Fs, Env, Process, Clock]),
+        ("src/secrets/backup.rs", &[Env, Fs]),
+        ("src/secrets/bulk.rs", &[Fs]),
         ("src/ssrf.rs", &[Env]),
         (
             "src/signed_config/mod.rs",
             &[Fs, Env, Clock, Network, Process],
         ),
         // Wire conversion lives in sweeproute-core (pure, no node file).
+        ("src/signed_config/collector.rs", &[Env, Fs, Process]),
+        ("src/signed_config/sync.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         (
             "src/sweeper/reconcile.rs",

@@ -207,6 +207,8 @@ impl NodeDb {
         recipient_address: &str,
         operator_collector: &str,
         deposit_address: &str,
+        factory_address: &str,
+        platform_collector: Option<&str>,
         token_address: &str,
         token_symbol: &str,
         token_decimals: i16,
@@ -232,9 +234,9 @@ impl NodeDb {
             "INSERT INTO deposit_addresses (
                 id, project_id, chain_id, order_id, order_id_bytes32, salt,
                 recipient_address, operator_collector, deposit_address,
-                token_address, expected_decimals, flat_fee_usd_micros,
+                factory_address, platform_collector, token_address, expected_decimals, flat_fee_usd_micros,
                 platform_fee_bps, operator_fee_bps, min_gross_amount
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
         )
         .bind(dep_id)
         .bind(project_id)
@@ -242,14 +244,12 @@ impl NodeDb {
         .bind(order_id)
         .bind(order_id_bytes32)
         .bind(salt)
-        .bind(recipient_address)
-        .bind(operator_collector)
-        .bind(deposit_address)
-        .bind(token_address)
+        .bind(recipient_address).bind(operator_collector)
+        .bind(deposit_address).bind(factory_address)
+        .bind(platform_collector).bind(token_address)
         .bind(token_decimals)
         .bind(flat_fee_usd_micros)
-        .bind(platform_fee_bps)
-        .bind(operator_fee_bps)
+        .bind(platform_fee_bps).bind(operator_fee_bps)
         .bind(expected_amount)
         .execute(&mut *tx)
         .await?;
