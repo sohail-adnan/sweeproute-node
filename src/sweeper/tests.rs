@@ -638,3 +638,40 @@ fn c8_relayer_gas_alert_threshold() {
     // A zero threshold disables the alert rather than alerting forever.
     assert!(!relayer_gas_alert(0, 0));
 }
+
+#[tokio::test]
+async fn relayer_422_reason_is_captured_sanitized() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = sock.read(&mut buf).await;
+        let body = "{\"error\":\"factory not allowlisted\"}";
+        let response = format!(
+            "HTTP/1.1 422 Unprocessable Entity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = sock.write_all(response.as_bytes()).await;
+    });
+    let http = reqwest::Client::new();
+    let error = submit_batch_via_relayer_idempotent(
+        &http,
+        &format!("http://{addr}/submit"),
+        None,
+        "batch-422",
+        84532,
+        "0x1000000000000000000000000000000000000001",
+        "0xde7b4662",
+    )
+    .await
+    .unwrap_err();
+    match error {
+        RelayerSubmitError::DefiniteReject(msg) => {
+            assert!(msg.contains("422"), "{msg}");
+            assert!(msg.contains("factory not allowlisted"), "{msg}");
+        }
+        other => panic!("expected definite reject, got {other:?}"),
+    }
+}
