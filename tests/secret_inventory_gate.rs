@@ -61,6 +61,7 @@ const NOT_ENV: &[&str] = &[
     "OPERATOR_KEY_ID",     // key identifier, not the key value
     "SECRET_PATH_MARKER",  // path marker constant, not configuration
     "MASTER_KEY_FILE",     // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
+    "SECRETS_SRC",         // restore-script-local archive path variable
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
@@ -159,7 +160,14 @@ fn secret_inventory_no_legacy_value_columns_in_code() {
 
 #[test]
 fn secret_inventory_provider_is_encrypted_with_rotation() {
-    let secrets = fs::read_to_string(repo_root().join("src/secrets.rs")).expect("secrets.rs");
+    let secrets = [
+        "src/secrets.rs",
+        "src/secrets/bulk.rs",
+        "src/secrets/backup.rs",
+    ]
+    .iter()
+    .map(|f| fs::read_to_string(repo_root().join(f)).expect("secrets module file"))
+    .collect::<String>();
     for needle in [
         "trait SecretProvider",
         "EncryptedFileSecretProvider",
