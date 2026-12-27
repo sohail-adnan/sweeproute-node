@@ -130,7 +130,7 @@ pub fn parse_swept_log(
     if topic_address(&format!("0x{}", &data[64..128]))?.as_str() != token.to_lowercase() {
         return None;
     }
-    let swept_gross = crate::watcher::parse_hex_u128(&format!("0x{}", &data[128..192])).ok()?;
+    let swept_gross = crate::rpc::parse_hex_u128(&format!("0x{}", &data[128..192])).ok()?;
     if swept_gross < gross {
         return None;
     }
@@ -203,7 +203,7 @@ async fn find_swept_tx(
             "eth_getLogs",
             json!([{
                 "address": factory,
-                "topics": [swept_topic(), crate::watcher::address_to_topic(deposit)],
+                "topics": [swept_topic(), crate::rpc::address_to_topic(deposit)],
                 "fromBlock": format!("0x{chunk_from:x}"),
                 "toBlock": format!("0x{chunk_to:x}"),
             }]),
@@ -259,7 +259,7 @@ pub async fn reconcile_batch(
     )
     .await
     .map_err(|e| e.to_string())?;
-    let latest_block = crate::watcher::parse_hex_u64(latest.as_str().unwrap_or("0x0"))?;
+    let latest_block = crate::rpc::parse_hex_u64(latest.as_str().unwrap_or("0x0"))?;
     let lookback: u64 =
         crate::env_number_or("SWEEP_RECONCILE_LOOKBACK_BLOCKS", 50_000).clamp(1_000, 500_000);
 
@@ -281,7 +281,7 @@ pub async fn reconcile_batch(
         )
         .await
         .map_err(|e| e.to_string())?;
-        let balance = crate::watcher::parse_hex_u128(result.as_str().unwrap_or("0x0"))?;
+        let balance = crate::rpc::parse_hex_u128(result.as_str().unwrap_or("0x0"))?;
         let swept_tx_hash = if balance == 0 {
             find_swept_tx(
                 http,

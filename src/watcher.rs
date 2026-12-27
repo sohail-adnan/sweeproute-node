@@ -13,7 +13,7 @@ use sweeproute_core::evm::parse_bytes32;
 use crate::db::NodeDb;
 use crate::rpc::{self, ChainRpcConfig, RpcError};
 
-pub use crate::rpc::{parse_hex_u128, parse_hex_u64};
+pub use crate::rpc::{address_to_topic, parse_hex_u128, parse_hex_u64};
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -27,16 +27,6 @@ pub struct ParsedTransferLog {
     pub log_index: i32,
     pub block_number: u64,
     pub removed: bool,
-}
-
-pub fn address_to_topic(addr_hex: &str) -> String {
-    let clean = addr_hex
-        .trim()
-        .strip_prefix("0x")
-        .or_else(|| addr_hex.trim().strip_prefix("0X"))
-        .unwrap_or(addr_hex.trim())
-        .to_lowercase();
-    format!("0x{clean:0>64}")
 }
 
 pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
