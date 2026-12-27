@@ -41,6 +41,7 @@ impl NodeDb {
                     webhook_url: r.get("webhook_url"),
                     operator_fee_bps: r.get("operator_fee_bps"),
                     created_at: r.get("created_at"),
+                    disabled_at: r.get("disabled_at"),
                 },
                 r.get("replaced_webhook_secret_ref"),
             )

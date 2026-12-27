@@ -87,7 +87,7 @@ impl NodeDb {
                 api_key_hash, operator_fee_bps
              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
-                       webhook_url, operator_fee_bps, created_at",
+                       webhook_url, operator_fee_bps, created_at, disabled_at",
         )
         .bind(id)
         .bind(tenant_id)
@@ -111,6 +111,7 @@ impl NodeDb {
             webhook_url: row.get("webhook_url"),
             operator_fee_bps: row.get("operator_fee_bps"),
             created_at: row.get("created_at"),
+            disabled_at: row.get("disabled_at"),
         })
     }
 
@@ -120,7 +121,7 @@ impl NodeDb {
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
+                    webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE api_key_hash = $1",
         )
         .bind(key_hash)
@@ -135,13 +136,14 @@ impl NodeDb {
             webhook_url: r.get("webhook_url"),
             operator_fee_bps: r.get("operator_fee_bps"),
             created_at: r.get("created_at"),
+            disabled_at: r.get("disabled_at"),
         }))
     }
 
     pub async fn list_projects(&self, tenant_id: Uuid) -> Result<Vec<ProjectRecord>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
+                    webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE tenant_id = $1 ORDER BY created_at DESC",
         )
         .bind(tenant_id)
@@ -158,6 +160,7 @@ impl NodeDb {
                 webhook_url: r.get("webhook_url"),
                 operator_fee_bps: r.get("operator_fee_bps"),
                 created_at: r.get("created_at"),
+                disabled_at: r.get("disabled_at"),
             })
             .collect())
     }
@@ -169,7 +172,7 @@ impl NodeDb {
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
         let row = sqlx::query(
             "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
-                    webhook_url, operator_fee_bps, created_at
+                    webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE id = $1 AND tenant_id = $2",
         )
         .bind(project_id)
@@ -185,7 +188,73 @@ impl NodeDb {
             webhook_url: r.get("webhook_url"),
             operator_fee_bps: r.get("operator_fee_bps"),
             created_at: r.get("created_at"),
+            disabled_at: r.get("disabled_at"),
         }))
+    }
+
+    /// Safe merchant removal: disable or re-enable a project. Rows are
+    /// never deleted, so unpaid invoices keep their record and old paid
+    /// deposits still sweep. Returns the project plus open and paid
+    /// deposit counts so the operator sees what is still in flight.
+    pub async fn set_project_disabled(
+        &self,
+        tenant_id: Uuid,
+        project_id: Uuid,
+        disabled: bool,
+    ) -> Result<Option<(ProjectRecord, i64, i64)>, sqlx::Error> {
+        let row = sqlx::query(
+            "UPDATE projects SET disabled_at = CASE WHEN $3 THEN COALESCE(disabled_at, now()) ELSE NULL END
+             WHERE id = $1 AND tenant_id = $2
+             RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
+                       webhook_url, operator_fee_bps, created_at, disabled_at",
+        )
+        .bind(project_id)
+        .bind(tenant_id)
+        .bind(disabled)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let counts = sqlx::query(
+            "SELECT count(*) FILTER (WHERE status IN ('pending','scanning','confirming')) AS open_count,
+                    count(*) FILTER (WHERE received_amount <> '0') AS paid_count
+             FROM payments WHERE project_id = $1",
+        )
+        .bind(project_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Some((
+            ProjectRecord {
+                id: row.get("id"),
+                tenant_id: row.get("tenant_id"),
+                name: row.get("name"),
+                recipient_address: row.get("recipient_address"),
+                fee_payer_mode: row.get("fee_payer_mode"),
+                webhook_url: row.get("webhook_url"),
+                operator_fee_bps: row.get("operator_fee_bps"),
+                created_at: row.get("created_at"),
+                disabled_at: row.get("disabled_at"),
+            },
+            counts.get("open_count"),
+            counts.get("paid_count"),
+        )))
+    }
+
+    /// Rotate a project's merchant API key. Only the hash is stored;
+    /// the old key stops working as soon as this update lands.
+    pub async fn rotate_project_api_key(
+        &self,
+        tenant_id: Uuid,
+        project_id: Uuid,
+        api_key_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let result =
+            sqlx::query("UPDATE projects SET api_key_hash = $3 WHERE id = $1 AND tenant_id = $2")
+                .bind(project_id)
+                .bind(tenant_id)
+                .bind(api_key_hash)
+                .execute(&self.pool)
+                .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -1,0 +1,139 @@
+//! Operator dashboard UI gate (2026-12-27): the built page must carry the
+//! shared SweepRoute design system and wire every built API route.
+//! Design input is not proof; Playwright checks the rendered page.
+
+use std::{fs, path::PathBuf};
+
+fn read(rel: &str) -> String {
+    fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel))
+        .unwrap_or_else(|_| panic!("{rel} must exist"))
+}
+
+fn web() -> String {
+    format!(
+        "{}\n{}\n{}\n{}",
+        read("web/index.html"),
+        read("web/style.css"),
+        read("web/app.js"),
+        read("web/escrow.js")
+    )
+}
+
+#[test]
+fn uiux_design_tokens_and_shell() {
+    let css = read("web/style.css");
+    for token in [
+        "#EEF2F0", "#14201D", "#0E7C6B", "#C4622D", "#B8860B", "#D5DEDA", // light
+        "#101816", "#182420", "#EDF3F0", "#2FBFA5", "#E08A52", "#D9A441", "#2A3A34", // dark
+    ] {
+        assert!(
+            css.to_uppercase().contains(&token.to_uppercase()),
+            "style.css missing design token {token}"
+        );
+    }
+    let html = read("web/index.html");
+    for needle in [
+        "Testnet",
+        "Log out",
+        "bottom-nav",
+        "menu-sheet",
+        "left-rail",
+        "split-rail",
+        "Database healthy",
+        "Cloud connected",
+    ] {
+        assert!(web().contains(needle), "dashboard missing {needle}");
+    }
+    assert!(html.contains("data-theme"), "theme toggle wiring missing");
+    assert!(
+        css.contains("overflow-x:hidden") || css.contains("overflow-x: hidden"),
+        "390px no-overflow guard missing"
+    );
+    assert!(
+        css.contains("prefers-reduced-motion"),
+        "reduced motion missing"
+    );
+    assert!(css.contains(":focus-visible"), "visible focus missing");
+}
+
+#[test]
+fn uiux_plain_english_health_never_raw_codes() {
+    let all = web();
+    for banned in ["Cloud: —", "PG:", ">—<", "Sign out"] {
+        assert!(!all.contains(banned), "dashboard still shows {banned:?}");
+    }
+}
+
+#[test]
+fn uiux_every_built_route_is_wired() {
+    let js = format!("{}\n{}", read("web/app.js"), read("web/escrow.js"));
+    for route in [
+        "/health",
+        "/api/auth/setup-status",
+        "/api/auth/setup",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/refresh",
+        "/api/auth/totp/setup",
+        "/api/auth/totp/verify",
+        "/api/auth/totp/disable",
+        "/api/auth/change-password",
+        "/api/users",
+        "/api/projects",
+        "/disable",
+        "/enable",
+        "/api-key/rotate",
+        "/api/cloud/status",
+        "/api/platform-collector/veto",
+        "/api/platform-collector/audit",
+        "/api/watcher/status",
+        "/api/overview",
+        "/api/escrow",
+        "/webhook",
+        "/api/webhooks/deliveries",
+        "/retry",
+        "/sweep-settings",
+        "/api/sweeps",
+        "/api/sweeps/trigger",
+        "/submitted",
+        "/confirmed",
+        "/requeue",
+        "/api/payments",
+        "/api/checkout/",
+        "/qr.svg",
+        "/api/backup/status",
+        "/api/alerts",
+    ] {
+        assert!(js.contains(route), "app.js does not wire {route}");
+    }
+    // Merchant invoice API is documented for merchants, not called by the
+    // operator session; it must be named honestly on the Connect screen.
+    assert!(
+        js.contains("/api/v1/invoices"),
+        "merchant API not documented"
+    );
+}
+
+#[test]
+fn uiux_backend_routes_exist() {
+    let api = read("src/api.rs");
+    for route in [
+        "/api/auth/change-password",
+        "/api/projects/{id}/disable",
+        "/api/projects/{id}/enable",
+        "/api/projects/{id}/api-key/rotate",
+    ] {
+        assert!(api.contains(route), "api.rs missing route {route}");
+    }
+    let migration = read("migrations/0013_project_disabled.sql");
+    assert!(migration.contains("disabled_at"), "disable column missing");
+}
+
+#[test]
+fn uiux_merchant_isolation_gap_is_honest() {
+    let all = web();
+    assert!(
+        all.contains("planned") && all.to_lowercase().contains("isolation"),
+        "merchant view must state the isolation gap, never fake it"
+    );
+}

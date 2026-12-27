@@ -42,6 +42,20 @@ pub struct ProjectRecord {
     pub operator_fee_bps: i16,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Set when the merchant was removed (disabled). Removal never
+    /// deletes rows: old paid deposits still sweep.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub disabled_at: Option<OffsetDateTime>,
+}
+
+/// Safe user list row: never carries a password hash or secret reference.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSummary {
+    pub id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub totp_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,7 +214,7 @@ pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
         webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint) \
     FROM target t WHERE p.id = t.id \
     RETURNING p.id, p.tenant_id, p.name, p.recipient_address, p.fee_payer_mode, \
-              p.webhook_url, p.operator_fee_bps, p.created_at, \
+              p.webhook_url, p.operator_fee_bps, p.created_at, p.disabled_at, \
               CASE WHEN $5 IS NOT NULL THEN t.previous_webhook_secret_ref END \
                   AS replaced_webhook_secret_ref) \
     SELECT * FROM updated";

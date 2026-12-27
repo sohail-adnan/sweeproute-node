@@ -118,7 +118,20 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/totp/setup", post(account::totp_setup))
         .route("/api/auth/totp/verify", post(account::totp_verify))
         .route("/api/auth/totp/disable", post(account::totp_disable))
-        .route("/api/users", post(account::invite_user))
+        .route("/api/auth/change-password", post(account::change_password))
+        .route(
+            "/api/users",
+            get(account::list_users).post(account::invite_user),
+        )
+        .route(
+            "/api/projects/{id}/disable",
+            post(merchant::disable_project),
+        )
+        .route("/api/projects/{id}/enable", post(merchant::enable_project))
+        .route(
+            "/api/projects/{id}/api-key/rotate",
+            post(merchant::rotate_project_api_key),
+        )
         .route(
             "/api/projects",
             get(merchant::list_projects).post(merchant::create_project),

@@ -527,10 +527,11 @@ impl super::SignedConfigGate {
 
     /// C30: append-only collector audit log text.
     pub fn collector_audit_text(&self) -> Result<String, String> {
-        let inner = self
-            .inner
-            .as_ref()
-            .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        // Standalone node with no cloud link: no collector change was
+        // ever announced, so the audit list is empty, not an error.
+        let Some(inner) = self.inner.as_ref() else {
+            return Ok(String::new());
+        };
         let state = inner
             .state
             .lock()

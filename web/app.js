@@ -1,112 +1,1172 @@
-const API = "";
+"use strict";
+/* SweepRoute operator dashboard. Every screen talks to the real node
+   API. A screen with no API behind it says planned, never faked. */
 
-function el(tag, attrs = {}, children = []) {
+const CHAIN_META = {
+  8453: { name: "Base mainnet", testnet: false, decimals: 6, symbol: "USDC", rpc: "https://mainnet.base.org", explorer: "https://basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
+  84532: { name: "Base Sepolia testnet", testnet: true, decimals: 6, symbol: "USDC", rpc: "https://sepolia.base.org", explorer: "https://sepolia.basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
+  56: { name: "BNB Smart Chain mainnet", testnet: false, decimals: 18, symbol: "USDT", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
+  97: { name: "BNB Smart Chain testnet", testnet: true, decimals: 18, symbol: "USDT", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
+};
+const ALLOWLISTED_CHAIN_TOKENS = {
+  8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  84532: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+  56: "0x55d398326f99059ff775485246999027b3197955",
+};
+const ROLE_LABEL = {
+  root: "Root owner", operator_admin: "Operator admin",
+  merchant_admin: "Merchant admin", project_lead: "Project lead", viewer: "Viewer",
+};
+
+const state = { user: null, overview: null, projects: [], payments: [], page: "overview" };
+
+function el(tag, attrs, children) {
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
+  for (const [k, v] of Object.entries(attrs || {})) {
     if (v === undefined || v === null) continue;
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = String(v);
     else if (k === "href") {
-      // Allow only same-origin relative paths or http/https URLs.
       const s = String(v);
       if (s.startsWith("/") || s.startsWith("#") || s.startsWith("https://") || s.startsWith("http://")) {
         node.setAttribute("href", s);
       }
     } else if (k.startsWith("on") && typeof v === "function") {
       node.addEventListener(k.slice(2), v);
-    } else {
-      node.setAttribute(k, String(v));
-    }
+    } else node.setAttribute(k, String(v));
   }
-  for (const child of children) {
+  for (const child of children || []) {
     if (child === null || child === undefined) continue;
     node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
   }
   return node;
 }
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+function $(id) { return document.getElementById(id); }
 
-function clear(node) {
-  while (node.firstChild) node.removeChild(node.firstChild);
-}
-
-function show(id) {
-  if (id !== "view-checkout" && typeof stopCheckoutTimers === "function") {
-    stopCheckoutTimers();
-  }
-  ["view-setup", "view-login", "view-checkout", "view-dashboard"].forEach((v) => {
-    document.getElementById(v).classList.toggle("hidden", v !== id);
-  });
-  document.getElementById("logout-btn").classList.toggle("hidden", id !== "view-dashboard");
-}
-
-async function api(path, opts = {}, retried = false) {
-  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
-  const resp = await fetch(API + path, { credentials: "same-origin", ...opts, headers });
+async function api(path, opts, retried) {
+  const options = opts || {};
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const resp = await fetch(path, { credentials: "same-origin", ...options, headers });
   const data = await resp.json().catch(() => ({}));
   if (resp.status === 401 && !retried && !path.startsWith("/api/auth/")) {
-    // Access token expired: rotate the HttpOnly refresh cookie once, retry.
-    const refreshed = await fetch(API + "/api/auth/refresh", {
+    const refreshed = await fetch("/api/auth/refresh", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: "{}",
     }).catch(() => null);
     if (refreshed && refreshed.ok) return api(path, opts, true);
   }
-  if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+  if (!resp.ok) {
+    const err = new Error(data.error || ("Request failed with code " + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
   return data;
 }
+function post(path, body) {
+  return api(path, { method: "POST", body: JSON.stringify(body || {}) });
+}
 
-async function refreshBadges() {
+/* Theme: light and dark, remembered on this device. */
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  try { localStorage.setItem("sr-theme", theme); } catch (e) { /* private mode */ }
+  $("theme-btn").textContent = theme === "dark" ? "Light" : "Dark";
+}
+function initTheme() {
+  let theme = null;
+  try { theme = localStorage.getItem("sr-theme"); } catch (e) { theme = null; }
+  if (theme !== "dark" && theme !== "light") {
+    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  applyTheme(theme);
+  $("theme-btn").addEventListener("click", () => {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+}
+
+/* Plain-English health. Never a raw code, never a dash. */
+async function refreshHealth() {
+  const hp = $("health-pill");
   try {
     const h = await api("/health");
-    const hp = document.getElementById("health-pill");
-    hp.textContent = `PG: ${h.postgres ? "ok" : "off"}`;
-    hp.className = "pill " + (h.postgres ? "pill-ok" : "pill-warn");
-  } catch {
-    const hp = document.getElementById("health-pill");
-    hp.textContent = "Node unavailable";
+    const ok = h.postgres === true || h.status === "ok";
+    hp.textContent = ok ? "Database healthy" : "Database problem";
+    hp.className = "pill " + (ok ? "pill-ok" : "pill-warn");
+  } catch (e) {
+    hp.textContent = e.status === 401 ? "Database check needs sign in" : "Node not answering";
     hp.className = "pill pill-warn";
+  }
+  const cp = $("cloud-pill");
+  let signedIn = false;
+  try { signedIn = localStorage.getItem("sr-signed-in") === "1"; } catch (e) { signedIn = false; }
+  if (!signedIn && $("view-dashboard").classList.contains("hidden")) {
+    cp.textContent = "Cloud check after sign in";
+    cp.className = "pill";
+    return;
   }
   try {
     const c = await api("/api/cloud/status");
-    const cp = document.getElementById("cloud-pill");
-    cp.textContent = `Cloud: ${c.healthy ? "connected" : c.mode}`;
-    cp.className = "pill " + (c.healthy ? "pill-ok" : "pill-warn");
-  } catch {}
+    if (c.healthy) { cp.textContent = "Cloud connected"; cp.className = "pill pill-ok"; }
+    else if (c.mode === "standalone") { cp.textContent = "No cloud set up, node works alone"; cp.className = "pill"; }
+    else { cp.textContent = "Cloud not connected, node keeps working"; cp.className = "pill pill-warn"; }
+  } catch (e) {
+    cp.textContent = e.status === 404 ? "Cloud link is switched off" : "Cloud check needs sign in";
+    cp.className = "pill";
+  }
 }
-
-function badgeClassForStatus(status) {
-  const s = String(status || "").toLowerCase();
-  if (s === "confirmed" || s === "swept" || s === "live" || s === "completed") return "badge badge-ok";
-  if (s === "failed" || s === "failed_requeued" || s === "expired" || s === "cancelled") return "badge badge-err";
-  return "badge badge-pending";
-}
-
-const CHAIN_META = {
-  8453: { name: "Base Mainnet", rpc: "https://mainnet.base.org", explorer: "https://basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
-  84532: { name: "Base Sepolia", rpc: "https://sepolia.base.org", explorer: "https://sepolia.basescan.org/tx/", currency: { name: "ETH", symbol: "ETH", decimals: 18 } },
-  56: { name: "BNB Smart Chain", rpc: "https://bsc-dataseed.binance.org", explorer: "https://bscscan.com/tx/", currency: { name: "BNB", symbol: "BNB", decimals: 18 } },
-  97: { name: "BSC Testnet", rpc: "https://data-seed-prebsc-1-s1.binance.org:8545", explorer: "https://testnet.bscscan.com/tx/", currency: { name: "tBNB", symbol: "tBNB", decimals: 18 } },
-};
-const ALLOWLISTED_CHAIN_TOKENS = {
-  8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-  84532: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-  56: "0x55d398326f99059ff775485246999027b3197955",
-};
 
 function formatTokenUnits(rawStr, decimals) {
   if (typeof rawStr !== "string" || !/^\d+$/.test(rawStr)) return "Unavailable";
   if (decimals === null || decimals === undefined || !/^\d+$/.test(String(decimals))) return "Unavailable";
   const dec = Number(decimals);
-  if (!Number.isSafeInteger(dec) || dec < 0) return "Unavailable";
-  const val = BigInt(rawStr);
-  if (dec === 0) return val.toString();
-  const s = val.toString().padStart(dec + 1, "0");
+  if (!Number.isSafeInteger(dec) || dec < 0 || dec > 36) return "Unavailable";
+  const s = BigInt(rawStr).toString().padStart(dec + 1, "0");
+  if (dec === 0) return s;
   const intPart = s.slice(0, s.length - dec);
-  let fracPart = s.slice(s.length - dec).replace(/0+$/, "");
-  if (fracPart.length < 2) fracPart = fracPart.padEnd(2, "0");
-  return `${intPart}.${fracPart}`;
+  let frac = s.slice(s.length - dec).replace(/0+$/, "");
+  if (frac.length < 2) frac = frac.padEnd(2, "0");
+  return intPart + "." + frac;
+}
+function dollarsToUnits(dollars, decimals) {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(String(dollars).trim());
+  if (!m) return null;
+  const frac = (m[2] || "");
+  if (frac.length > decimals) return null;
+  return (BigInt(m[1]) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, "0") || "0")).toString();
+}
+function chainName(chainId) {
+  const meta = CHAIN_META[Number(chainId)];
+  return meta ? meta.name : "Chain " + chainId;
+}
+function statusBadge(status) {
+  const s = String(status || "").toLowerCase();
+  const label = {
+    pending: "Waiting", scanning: "Watching", confirming: "Confirming",
+    complete: "Paid", confirmed: "Confirmed", swept: "Swept", queued: "Queued",
+    submitted: "Submitted", failed: "Failed", expired: "Expired",
+    cancelled: "Cancelled", delivered: "Delivered", live: "Live",
+    planned: "Planned", submission_unknown: "Check needed",
+  }[s] || (s ? s.replace(/_/g, " ") : "Unknown");
+  const cls = ["complete", "confirmed", "swept", "delivered", "live"].includes(s)
+    ? "badge badge-ok"
+    : ["failed", "expired", "cancelled"].includes(s) ? "badge badge-err" : "badge badge-pending";
+  return el("span", { class: cls, text: label });
 }
 
+/* The split rail: one bar, merchant teal, operator copper, platform gold. */
+function splitRail(payment) {
+  const split = payment.split || {
+    gross: payment.expectedAmount, merchant: payment.netAmount,
+    operator: payment.operatorFee, platform: payment.platformFee,
+  };
+  const dec = payment.tokenDecimals;
+  const sym = payment.tokenSymbol || "";
+  const gross = /^\d+$/.test(String(split.gross || "")) ? BigInt(split.gross) : 0n;
+  const pct = (v) => {
+    if (gross <= 0n || !/^\d+$/.test(String(v || ""))) return 0;
+    return Math.max(0, Math.min(100, Number((BigInt(v) * 100n) / gross)));
+  };
+  const mPct = pct(split.merchant);
+  const oPct = pct(split.operator);
+  const pPct = Math.max(0, 100 - mPct - oPct);
+  const fmt = (v) => formatTokenUnits(String(v || ""), dec);
+  const bar = el("div", { class: "split-bar", role: "img",
+    "aria-label": "Merchant " + fmt(split.merchant) + ", operator " + fmt(split.operator) +
+      ", platform " + fmt(split.platform) + " " + sym }, [
+    el("div", { class: "split-merchant w" + mPct, text: mPct >= 22 ? "Merchant " + fmt(split.merchant) : "" }),
+    el("div", { class: "split-operator w" + Math.max(oPct, 1) }),
+    el("div", { class: "split-platform w" + pPct, text: pPct >= 10 ? fmt(split.platform) : "" }),
+  ]);
+  return el("div", { class: "split-rail" }, [
+    bar,
+    el("div", { class: "split-legend" }, [
+      el("span", { text: "Paid " + fmt(split.gross) + " " + sym }),
+      el("span", { text: "Merchant " + fmt(split.merchant) }),
+      el("span", { text: "Operator " + fmt(split.operator) }),
+      el("span", { text: "Platform " + fmt(split.platform) + " (USD 1.00 + 1%)" }),
+    ]),
+  ]);
+}
+
+function panel(title, sub, children) {
+  const p = el("section", { class: "panel" }, [el("h2", { text: title })]);
+  if (sub) p.appendChild(el("p", { class: "muted small", text: sub }));
+  for (const c of children || []) if (c) p.appendChild(c);
+  return p;
+}
+function ledgerRow(title, sub, side) {
+  return el("div", { class: "ledger-row" }, [
+    el("div", { class: "ledger-main" }, [
+      el("div", { class: "ledger-title", text: title }),
+      sub ? el("div", { class: "ledger-sub", text: sub }) : null,
+    ]),
+    side ? el("div", { class: "ledger-side" }, Array.isArray(side) ? side : [side]) : null,
+  ]);
+}
+function emptyNote(text) { return el("p", { class: "muted", text }); }
+function errorNote(err) {
+  const msg = err && err.status === 404
+    ? "This part is switched off on this node, so there is nothing to show here."
+    : "Could not load this: " + (err && err.message ? err.message : err);
+  return el("p", { class: "err", role: "alert", text: msg });
+}
+function field(label, input) { return el("label", {}, [label, input]); }
+function textInput(name, opts) {
+  return el("input", { name, type: "text", ...(opts || {}) });
+}
+function projectSelect(id, includeDisabled) {
+  const sel = el("select", { id, name: "projectId", required: "required" });
+  const list = state.projects.filter((p) => includeDisabled || !p.disabledAt);
+  if (!list.length) sel.appendChild(el("option", { value: "", text: "No active merchant yet. Add one first." }));
+  list.forEach((p) => sel.appendChild(el("option", { value: p.id, text: p.name + (p.disabledAt ? " (removed)" : "") })));
+  return sel;
+}
+function chainSelect(name, testnetOnly) {
+  const sel = el("select", { name });
+  Object.entries(CHAIN_META).forEach(([id, meta]) => {
+    if (testnetOnly && !meta.testnet) return;
+    sel.appendChild(el("option", { value: id, text: meta.name + " (" + meta.symbol + ")" }));
+  });
+  return sel;
+}
+async function reloadCore() {
+  const [ov, proj, pay] = await Promise.all([
+    api("/api/overview").catch(() => null),
+    api("/api/projects").catch(() => ({ projects: [] })),
+    api("/api/payments").catch(() => ({ payments: [] })),
+  ]);
+  state.overview = ov;
+  state.projects = proj.projects || [];
+  state.payments = pay.payments || [];
+}
+
+/* ---------- Overview, health, alerts, backup, cloud ---------- */
+async function pageOverview(main) {
+  await reloadCore();
+  const ov = state.overview || {};
+  const active = state.projects.filter((p) => !p.disabledAt).length;
+  const paid = state.payments.filter((p) => p.status === "complete");
+  const sum = (key) => paid.reduce((a, p) => a + (/^\d+$/.test(String(p[key] || "")) ? BigInt(p[key]) : 0n), 0n);
+  const dec = paid.length ? paid[0].tokenDecimals : 6;
+  const sym = paid.length ? paid[0].tokenSymbol : "USDC";
+  const stats = el("div", { class: "stats" }, [
+    ["Active merchants", String(active)],
+    ["Projects", String(state.projects.length)],
+    ["Recent payments", String(state.payments.length)],
+    ["Paid payments", String(paid.length)],
+    ["Operator commission", formatTokenUnits(sum("operatorFee").toString(), dec) + " " + sym],
+    ["Platform commission", formatTokenUnits(sum("platformFee").toString(), dec) + " " + sym],
+  ].map(([label, value]) => el("div", { class: "stat" }, [
+    el("div", { class: "stat-num num", text: value }),
+    el("div", { class: "stat-label", text: label }),
+  ])));
+  main.appendChild(stats);
+  const latest = state.payments[0];
+  main.appendChild(panel("Latest payment split",
+    "Every payment splits three ways. The merchant share, your operator share and the platform share add up to the amount paid.",
+    latest ? [splitRail(latest),
+      el("p", { class: "muted small", text: "Order " + latest.orderId + " on " + chainName(latest.chainId) + "." }),
+      el("div", { class: "btn-row" }, [
+        el("button", { class: "btn btn-primary", type: "button", text: "Create invoice", onclick: () => go("create-invoice") }),
+        el("button", { class: "btn btn-ghost", type: "button", text: "See all transactions", onclick: () => go("transactions") }),
+      ])]
+      : [emptyNote("No payments yet. Create your first invoice to see the split here."),
+         el("button", { class: "btn btn-primary", type: "button", text: "Create invoice", onclick: () => go("create-invoice") })]));
+  const tenant = ov.tenant || {};
+  main.appendChild(panel("This node", null, [el("div", { class: "ledger" }, [
+    ledgerRow("Business", tenant.name || "Name unavailable", null),
+    ledgerRow("Mode", { hybrid: "Operator and merchant together", operator: "Operator with sub-merchants", merchant: "Merchant only" }[tenant.mode] || "Mode unavailable", null),
+    ledgerRow("Platform fee", "USD 1.00 plus 1% on each payment", null),
+    ledgerRow("Operator fee wallet", tenant.operatorCollector || "Not set yet", null),
+    ledgerRow("Money safety", "This node never holds customer money or private keys. Merchants talk only to this node. The cloud holds no money and no merchant data.", null),
+  ])]));
+}
+
+async function pageHealth(main) {
+  const box = panel("Health", "Plain words, checked live from this node.", [emptyNote("Checking now.")]);
+  main.appendChild(box);
+  try {
+    const h = await api("/health");
+    const rows = el("div", { class: "ledger" }, [
+      ledgerRow("Database", h.postgres ? "Database healthy. Records can be read and saved." : "Database problem. Check the database, then reload this page.", statusBadge(h.postgres ? "live" : "failed")),
+      ledgerRow("Custody", "No customer money or private keys are held on this node.", null),
+      ledgerRow("Networks set up", (h.chains && h.chains.length) ? h.chains.map(chainName).join(", ") : "No network is set up yet.", null),
+    ]);
+    box.replaceChildren(el("h2", { text: "Health" }), rows);
+  } catch (err) { box.appendChild(errorNote(err)); }
+  refreshHealth();
+}
+
+async function pageAlerts(main) {
+  const box = panel("Alerts", "Problems that need your attention.", [emptyNote("Checking now.")]);
+  main.appendChild(box);
+  try {
+    const { alerts } = await api("/api/alerts");
+    clear(box); box.appendChild(el("h2", { text: "Alerts" }));
+    if (!alerts || !alerts.length) { box.appendChild(emptyNote("No alerts. Everything looks calm.")); return; }
+    const rows = el("div", { class: "ledger" });
+    alerts.forEach((a) => rows.appendChild(ledgerRow(
+      String(a.kind || "alert").replace(/_/g, " "), a.message || "",
+      statusBadge(a.severity === "high" ? "failed" : "pending"))));
+    box.appendChild(rows);
+  } catch (err) { box.appendChild(errorNote(err)); }
+}
+
+async function pageBackup(main) {
+  const box = panel("Backup", "A fresh, checked backup means this node can be restored.", [emptyNote("Checking now.")]);
+  main.appendChild(box);
+  try {
+    const b = await api("/api/backup/status");
+    const age = b.newestAgeSecs === null || b.newestAgeSecs === undefined
+      ? "No backup file found yet."
+      : "Newest backup is " + Math.round(b.newestAgeSecs / 3600) + " hour(s) old.";
+    clear(box); box.appendChild(el("h2", { text: "Backup" }));
+    box.appendChild(el("div", { class: "ledger" }, [
+      ledgerRow("Freshness", age, statusBadge(b.fresh ? "live" : "failed")),
+      ledgerRow("Checked", b.verified ? "The backup file passed its integrity check." : "The backup file has not passed its integrity check.", statusBadge(b.verified ? "live" : "pending")),
+      ledgerRow("Detail", b.detail || "No detail reported.", null),
+      ledgerRow("Folder", b.directory || "Folder unavailable", null),
+    ]));
+  } catch (err) { box.appendChild(errorNote(err)); }
+}
+
+async function pageCloud(main) {
+  const box = panel("Cloud link", "The cloud is operator control only. It holds no money, no merchant data and no secret values. If the cloud is down, this node keeps working on its last signed settings, and old paid deposits still sweep.", [emptyNote("Checking now.")]);
+  main.appendChild(box);
+  try {
+    const c = await api("/api/cloud/status");
+    clear(box);
+    box.appendChild(el("h2", { text: "Cloud link" }));
+    box.appendChild(el("div", { class: "ledger" }, [
+      ledgerRow("Connection", c.healthy ? "Cloud connected." : (c.mode === "standalone" ? "No cloud is set up. This node works alone." : "Cloud not connected. This node keeps working."),
+        statusBadge(c.healthy ? "live" : "pending")),
+      ledgerRow("Mode", c.mode || "Mode unavailable", null),
+      ledgerRow("Active address", c.activeEndpoint || "None right now", null),
+    ]));
+  } catch (err) { box.appendChild(errorNote(err)); }
+  /* Platform collector safety: audit list plus veto. */
+  const auditBox = panel("Platform fee wallet changes",
+    "If a change to the platform fee wallet is announced, it is recorded here. You can veto a change you did not expect.",
+    [emptyNote("Loading the record.")]);
+  main.appendChild(auditBox);
+  try {
+    const { entries } = await api("/api/platform-collector/audit");
+    clear(auditBox);
+    auditBox.appendChild(el("h2", { text: "Platform fee wallet changes" }));
+    if (!entries || !entries.length) auditBox.appendChild(emptyNote("No fee wallet changes have been announced."));
+    else {
+      const rows = el("div", { class: "ledger" });
+      entries.slice(-20).reverse().forEach((e) => rows.appendChild(
+        ledgerRow(String(e.event || e.kind || "change").replace(/_/g, " "),
+          JSON.stringify(e), null)));
+      auditBox.appendChild(rows);
+    }
+  } catch (err) {
+    clear(auditBox);
+    auditBox.appendChild(el("h2", { text: "Platform fee wallet changes" }));
+    auditBox.appendChild(emptyNote("No cloud link is set up on this node, so there are no announced fee wallet changes to show."));
+  }
+  const msg = el("p", { class: "muted small", role: "status" });
+  const form = el("form", {}, [
+    field("Network number", textInput("chainId", { inputmode: "numeric", required: "required", placeholder: "84532" })),
+    field("Change number (epoch)", textInput("epoch", { inputmode: "numeric", required: "required" })),
+    el("button", { class: "btn btn-danger", type: "submit", text: "Veto this change" }),
+    msg,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    try {
+      await post("/api/platform-collector/veto", { chainId: Number(fd.chainId), epoch: Number(fd.epoch) });
+      msg.textContent = "Change vetoed. The old fee wallet stays in place.";
+    } catch (err) { msg.textContent = err.message; }
+  });
+  main.appendChild(panel("Veto a fee wallet change", "Only the root owner or operator admin can veto.", [form]));
+}
+
+/* ---------- Merchants and projects ---------- */
+function merchantRow(p) {
+  const msg = el("p", { class: "muted small", role: "status" });
+  const actions = el("div", { class: "btn-row" });
+  if (p.disabledAt) {
+    actions.appendChild(el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Make active again",
+      onclick: async () => {
+        try { const r = await post("/api/projects/" + encodeURIComponent(p.id) + "/enable"); msg.textContent = r.message; await reloadCore(); go("merchants"); }
+        catch (err) { msg.textContent = err.message; }
+      } }));
+  } else {
+    actions.appendChild(el("button", { class: "btn btn-danger btn-sm", type: "button", text: "Remove merchant",
+      onclick: async () => {
+        if (!window.confirm("Remove " + p.name + "? New invoices stop. Nothing is deleted. Old paid deposits still sweep to the merchant wallet.")) return;
+        try { const r = await post("/api/projects/" + encodeURIComponent(p.id) + "/disable"); msg.textContent = r.message; await reloadCore(); go("merchants"); }
+        catch (err) { msg.textContent = err.message; }
+      } }));
+  }
+  const paidHere = state.payments.filter((pay) => pay.projectId === p.id && pay.status === "complete");
+  const commission = paidHere.reduce((a, pay) => a + (/^\d+$/.test(String(pay.operatorFee || "")) ? BigInt(pay.operatorFee) : 0n), 0n);
+  const dec = paidHere.length ? paidHere[0].tokenDecimals : 6;
+  return el("div", { class: "ledger-row" }, [
+    el("div", { class: "ledger-main" }, [
+      el("div", { class: "ledger-title", text: p.name }),
+      el("div", { class: "ledger-sub", text: "Wallet " + p.recipientAddress }),
+      el("div", { class: "ledger-sub", text:
+        (p.feePayerMode === "customer_pays" ? "Customer pays the fee. " : "Merchant absorbs the fee. ") +
+        "Your markup is " + (Number(p.operatorFeeBps || 0) / 100) + "%. " +
+        "Operator commission so far: " + formatTokenUnits(commission.toString(), dec) + "." }),
+      actions, msg,
+    ]),
+    el("div", { class: "ledger-side" }, [statusBadge(p.disabledAt ? "cancelled" : "live")]),
+  ]);
+}
+
+async function pageMerchants(main) {
+  await reloadCore();
+  const rows = el("div", { class: "ledger" });
+  if (!state.projects.length) rows.appendChild(emptyNote("No merchants yet. Add your first merchant to start taking payments."));
+  state.projects.forEach((p) => rows.appendChild(merchantRow(p)));
+  main.appendChild(panel("All merchants",
+    "Each merchant is a project with its own wallet, API key and webhook. Removing a merchant stops new invoices and never deletes records, so old paid deposits still sweep.",
+    [rows, el("div", { class: "btn-row" }, [
+      el("button", { class: "btn btn-primary", type: "button", text: "Add merchant", onclick: () => go("add-merchant") }),
+    ])]));
+}
+
+function merchantForm(title, sub, after) {
+  const msg = el("div", { role: "status" });
+  const form = el("form", {}, [
+    field("Merchant or project name", textInput("name", { required: "required", placeholder: "Online store" })),
+    field("Merchant wallet address", textInput("recipientAddress", { required: "required", placeholder: "0x wallet address" })),
+    field("Webhook address, optional", textInput("webhookUrl", { type: "url", placeholder: "https://example.com/webhooks/sweeproute" })),
+    field("Who pays the fee", (() => {
+      const s = el("select", { name: "feePayerMode" }, [
+        el("option", { value: "merchant_absorbs", text: "Merchant absorbs the fee" }),
+        el("option", { value: "customer_pays", text: "Customer pays the fee on top" }),
+      ]);
+      return s;
+    })()),
+    field("Your operator markup in percent, 0 to 15", textInput("operatorMarkupPct", { type: "number", min: "0", max: "15", step: "0.01", value: "0" })),
+    el("button", { class: "btn btn-primary", type: "submit", text: title }),
+    msg,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    const body = {
+      name: fd.name, recipientAddress: fd.recipientAddress,
+      feePayerMode: fd.feePayerMode,
+      operatorFeeBps: Math.round(Number(fd.operatorMarkupPct || 0) * 100),
+    };
+    if (fd.webhookUrl) body.webhookUrl = fd.webhookUrl;
+    try {
+      const res = await post("/api/projects", body);
+      clear(msg);
+      msg.appendChild(el("div", { class: "secret-once" }, [
+        el("strong", { text: "Save these now. They are shown once only." }),
+        el("p", { class: "wrap", text: "API key: " + res.apiKey }),
+        el("p", { class: "wrap", text: "Webhook secret: " + res.webhookSecret }),
+      ]));
+      form.reset();
+      await reloadCore();
+      if (after) after();
+    } catch (err) { clear(msg); msg.appendChild(el("p", { class: "err", text: err.message })); }
+  });
+  return panel(title, sub, [form]);
+}
+
+async function pageAddMerchant(main) {
+  main.appendChild(merchantForm("Add merchant",
+    "The merchant keeps their own wallet. You never hold their money. After saving, give the merchant their API key once, in a safe way."));
+}
+async function pageProjects(main) {
+  await reloadCore();
+  const rows = el("div", { class: "ledger" });
+  if (!state.projects.length) rows.appendChild(emptyNote("No projects yet. Create your first project."));
+  state.projects.forEach((p) => rows.appendChild(ledgerRow(p.name,
+    "Wallet " + p.recipientAddress + ". Webhook: " + (p.webhookUrl || "not set") + ".",
+    statusBadge(p.disabledAt ? "cancelled" : "live"))));
+  main.appendChild(panel("All projects", "A project is one merchant store with its own wallet, key and webhook.", [
+    rows,
+    el("div", { class: "btn-row" }, [
+      el("button", { class: "btn btn-primary", type: "button", text: "Create project", onclick: () => go("create-project") }),
+      el("button", { class: "btn btn-ghost", type: "button", text: "Sweep settings", onclick: () => go("sweep-settings") }),
+    ]),
+  ]));
+}
+async function pageCreateProject(main) {
+  main.appendChild(merchantForm("Create project",
+    "Fee status is shown on the merchant list before you rely on it. The API key and webhook secret are shown once."));
+}
+
+async function pageSweepSettings(main) {
+  await reloadCore();
+  const listBox = el("div", {}, [emptyNote("Pick a project to see its sweep settings.")]);
+  const sel = projectSelect("ss-project", true);
+  const load = async () => {
+    if (!sel.value) return;
+    clear(listBox); listBox.appendChild(emptyNote("Loading settings."));
+    try {
+      const { settings } = await api("/api/projects/" + encodeURIComponent(sel.value) + "/sweep-settings");
+      clear(listBox);
+      if (!settings || !settings.length) { listBox.appendChild(emptyNote("No sweep settings saved for this project yet. Save one below.")); return; }
+      const rows = el("div", { class: "ledger" });
+      settings.forEach((s) => rows.appendChild(ledgerRow(chainName(s.chainId),
+        "Smallest sweep " + formatTokenUnits(s.minSweepAmount, s.tokenDecimals) + " " + s.tokenSymbol +
+        ". Longest wait " + Math.round(s.maxSweepWaitSecs / 3600) + " hour(s). Fee status " + s.feeStatus + ".",
+        statusBadge(s.feeStatus))));
+      listBox.appendChild(rows);
+    } catch (err) { clear(listBox); listBox.appendChild(errorNote(err)); }
+  };
+  sel.addEventListener("change", load);
+  main.appendChild(panel("Sweep settings", "When paid deposits are sent on to the merchant, operator and platform wallets.", [
+    field("Project", sel), listBox,
+  ]));
+  const msg = el("p", { class: "muted small", role: "status" });
+  const chainSel = chainSelect("chainId", false);
+  const form = el("form", {}, [
+    field("Network", chainSel),
+    field("Smallest sweep amount in US dollars", textInput("minDollars", { inputmode: "decimal", value: "0" })),
+    field("Longest wait in hours", textInput("waitHours", { type: "number", min: "1", value: "6" })),
+    field("Fee status", (() => el("select", { name: "feeStatus" }, [
+      el("option", { value: "planned", text: "Planned" }),
+      el("option", { value: "pending", text: "Pending" }),
+      el("option", { value: "live", text: "Live" }),
+    ]))()),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Save sweep settings" }),
+    msg,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!sel.value) { msg.textContent = "Add a merchant first, then save sweep settings."; return; }
+    const fd = Object.fromEntries(new FormData(form).entries());
+    const meta = CHAIN_META[Number(fd.chainId)];
+    const minUnits = dollarsToUnits(fd.minDollars || "0", meta.decimals);
+    if (minUnits === null) { msg.textContent = "Check the smallest sweep amount. Use a number like 5 or 5.50."; return; }
+    try {
+      await api("/api/projects/" + encodeURIComponent(sel.value) + "/sweep-settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          chainId: Number(fd.chainId), minSweepAmount: minUnits,
+          addressActivationBalance: "0",
+          maxSweepWaitSecs: Math.max(60, Math.round(Number(fd.waitHours || 6) * 3600)),
+          feeStatus: fd.feeStatus, contractRateBps: 100,
+        }),
+      });
+      msg.textContent = "Sweep settings saved.";
+      await load();
+    } catch (err) { msg.textContent = err.message; }
+  });
+  main.appendChild(panel("Save sweep settings", null, [form]));
+  if (sel.value) load();
+}
+
+/* ---------- Money: invoices, transactions, sweeps, escrow, watcher ---------- */
+function paymentRow(p, withSplit) {
+  const project = state.projects.find((x) => x.id === p.projectId);
+  const children = [
+    el("div", { class: "ledger-title", text: "Order " + p.orderId }),
+    el("div", { class: "ledger-sub", text:
+      (project ? project.name + " · " : "") + chainName(p.chainId) + " · " +
+      formatTokenUnits(p.expectedAmount, p.tokenDecimals) + " " + p.tokenSymbol +
+      " · received " + formatTokenUnits(p.receivedAmount, p.tokenDecimals) }),
+    el("div", { class: "ledger-sub wrap", text: "Deposit address " + (p.depositAddress || "unavailable") }),
+  ];
+  if (withSplit) children.push(splitRail(p));
+  children.push(el("div", { class: "btn-row" }, [
+    el("a", { class: "btn btn-ghost btn-sm", href: "/#checkout/" + encodeURIComponent(p.id), text: "Open checkout and QR" }),
+  ]));
+  return el("div", { class: "ledger-row" }, [
+    el("div", { class: "ledger-main" }, children),
+    el("div", { class: "ledger-side" }, [statusBadge(p.status)]),
+  ]);
+}
+
+async function pageInvoices(main) {
+  await reloadCore();
+  const rows = el("div", { class: "ledger" });
+  if (!state.payments.length) rows.appendChild(emptyNote("No invoices yet. Create your first invoice."));
+  state.payments.forEach((p) => rows.appendChild(paymentRow(p, false)));
+  main.appendChild(panel("Invoices", "Each invoice has its own deposit address and checkout page with a QR code.", [
+    rows,
+    el("div", { class: "btn-row" }, [
+      el("button", { class: "btn btn-primary", type: "button", text: "Create invoice", onclick: () => go("create-invoice") }),
+    ]),
+  ]));
+}
+
+async function pageCreateInvoice(main) {
+  await reloadCore();
+  const msg = el("div", { role: "status" });
+  const chainSel = chainSelect("chainId", false);
+  const form = el("form", {}, [
+    field("Merchant project", projectSelect("inv-project", false)),
+    field("Network", chainSel),
+    field("Order number", textInput("orderId", { required: "required", placeholder: "inv-1001" })),
+    field("Amount in US dollars", textInput("amountDollars", { required: "required", inputmode: "decimal", placeholder: "10.00" })),
+    el("p", { class: "muted small", text: "The platform fee is USD 1.00 plus 1%. Very small invoices are refused, never taken. Testnet networks use test coins with no real value." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Create invoice and QR code" }),
+    msg,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    if (!fd.projectId) { clear(msg); msg.appendChild(el("p", { class: "err", text: "Add a merchant first, then create an invoice." })); return; }
+    const meta = CHAIN_META[Number(fd.chainId)];
+    const units = dollarsToUnits(fd.amountDollars, meta.decimals);
+    if (units === null || BigInt(units) <= 0n) {
+      clear(msg); msg.appendChild(el("p", { class: "err", text: "Check the amount. Use a number like 10 or 10.50." })); return;
+    }
+    try {
+      const res = await post("/api/payments", {
+        projectId: fd.projectId, chainId: Number(fd.chainId),
+        orderId: fd.orderId, baseAmount: units,
+      });
+      clear(msg);
+      msg.appendChild(el("p", { text: "Invoice created. Deposit address: " + res.payment.depositAddress }));
+      msg.appendChild(splitRail(res.payment));
+      msg.appendChild(el("div", { class: "btn-row" }, [
+        el("a", { class: "btn btn-primary", href: res.checkoutUrl, text: "Open checkout and QR" }),
+      ]));
+      await reloadCore();
+    } catch (err) { clear(msg); msg.appendChild(el("p", { class: "err", text: err.message })); }
+  });
+  main.appendChild(panel("Create invoice", "The customer pays the exact amount to a fresh deposit address. You, the merchant and the platform are paid by the sweep.", [form]));
+}
+
+async function pageTransactions(main) {
+  await reloadCore();
+  const rows = el("div", { class: "ledger" });
+  if (!state.payments.length) rows.appendChild(emptyNote("No transactions yet. Paid invoices will show their split here."));
+  state.payments.forEach((p) => rows.appendChild(paymentRow(p, true)));
+  const paid = state.payments.filter((p) => p.status === "complete");
+  let totals = null;
+  if (paid.length) {
+    const dec = paid[0].tokenDecimals; const sym = paid[0].tokenSymbol;
+    const sum = (k) => paid.reduce((a, p) => a + (/^\d+$/.test(String(p[k] || "")) ? BigInt(p[k]) : 0n), 0n);
+    totals = el("p", { class: "muted", text:
+      "Paid totals: merchant " + formatTokenUnits(sum("netAmount").toString(), dec) +
+      ", operator " + formatTokenUnits(sum("operatorFee").toString(), dec) +
+      ", platform " + formatTokenUnits(sum("platformFee").toString(), dec) + " " + sym + "." });
+  }
+  main.appendChild(panel("Transactions and commission",
+    "Merchant, operator and platform shares come from the saved payment record. They always add up to the amount paid.",
+    [totals, rows]));
+}
+
+async function pageSweeps(main) {
+  const msg = el("p", { class: "muted small", role: "status" });
+  const chainSel = chainSelect("chainId", false);
+  const trigger = el("form", { class: "btn-row" }, [
+    chainSel,
+    el("button", { class: "btn btn-primary", type: "submit", text: "Queue sweep batch" }),
+  ]);
+  trigger.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await post("/api/sweeps/trigger", { chainId: Number(chainSel.value) });
+      msg.textContent = res.queued
+        ? "Sweep batch queued. Sign and send it from your wallet, then mark it submitted."
+        : "No confirmed payments are ready to sweep on this network yet.";
+      go("sweeps");
+    } catch (err) { msg.textContent = err.message; }
+  });
+  main.appendChild(panel("Sweeps",
+    "A sweep sends paid deposits on to the merchant, operator and platform wallets. This node prepares the batch; your wallet signs it. Old paid deposits always sweep, even if a merchant was removed.",
+    [trigger, msg]));
+  const box = panel("Sweep batches", null, [emptyNote("Loading batches.")]);
+  main.appendChild(box);
+  try {
+    const { batches } = await api("/api/sweeps");
+    clear(box); box.appendChild(el("h2", { text: "Sweep batches" }));
+    if (!batches || !batches.length) { box.appendChild(emptyNote("No sweep batches yet. Queue one above when payments are confirmed.")); return; }
+    const rows = el("div", { class: "ledger" });
+    batches.forEach((b) => {
+      const actions = el("div", { class: "btn-row" });
+      if (b.calldata) actions.appendChild(el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Copy sweep data",
+        onclick: async () => { await navigator.clipboard.writeText(b.calldata); msg.textContent = "Sweep data copied for batch " + String(b.id).slice(0, 8) + "."; } }));
+      if (b.status === "queued" || b.status === "pending_submission") {
+        actions.appendChild(el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Mark submitted",
+          onclick: async () => {
+            const txHash = window.prompt("Paste the transaction hash you sent from your wallet:");
+            if (!txHash) return;
+            try { await post("/api/sweeps/" + encodeURIComponent(b.id) + "/submitted", { txHash: txHash.trim() }); go("sweeps"); }
+            catch (err) { msg.textContent = err.message; }
+          } }));
+      }
+      if (b.status === "submitted" && b.txHash) {
+        actions.appendChild(el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Mark confirmed",
+          onclick: async () => {
+            try { await post("/api/sweeps/" + encodeURIComponent(b.id) + "/confirmed", { txHash: b.txHash }); go("sweeps"); }
+            catch (err) { msg.textContent = err.message; }
+          } }));
+      }
+      if (["queued", "pending_submission", "submitted", "failed"].includes(b.status)) {
+        actions.appendChild(el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Requeue if it failed",
+          onclick: async () => {
+            const reason = window.prompt("Why did it fail? This note is saved with the batch.", "reverted or dropped") || "";
+            try { await post("/api/sweeps/" + encodeURIComponent(b.id) + "/requeue", { reason }); go("sweeps"); }
+            catch (err) { msg.textContent = err.message; }
+          } }));
+      }
+      rows.appendChild(el("div", { class: "ledger-row" }, [
+        el("div", { class: "ledger-main" }, [
+          el("div", { class: "ledger-title", text: "Batch " + String(b.id).slice(0, 8) + " on " + chainName(b.chainId) }),
+          el("div", { class: "ledger-sub wrap", text: b.itemCount + " deposit(s), total " + b.totalGross + " smallest units." + (b.txHash ? " Transaction " + b.txHash : "") }),
+          actions,
+        ]),
+        el("div", { class: "ledger-side" }, [statusBadge(b.status)]),
+      ]));
+    });
+    box.appendChild(rows);
+  } catch (err) { box.appendChild(errorNote(err)); }
+}
+
+async function pageEscrow(main) {
+  main.appendChild(el("div", { class: "notice" }, [
+    el("strong", { text: "Escrow belongs to the old wallet. " }),
+    document.createTextNode("Only the old beneficiary wallet can sign the claim. Changing the dashboard wallet alone does not move escrow. A new wallet receives the funds only if the old wallet claims to it. This node never holds keys; your browser wallet signs and pays the network fee."),
+  ]));
+  const msg = el("p", { class: "muted small", id: "escrow-msg", role: "status" });
+  const list = el("div", { class: "ledger", id: "escrow-list" }, [emptyNote("Loading escrow.")]);
+  main.appendChild(panel("Escrowed funds", "Money held back because a payout wallet was blocked. It stays claimable by the old wallet.", [msg, list]));
+  if (window.SweepRouteEscrow) {
+    window.SweepRouteEscrow.refresh({
+      api, el, clear, formatTokenUnits,
+      chainMeta: CHAIN_META, ethereum: window.ethereum,
+    }).catch(() => {});
+  }
+}
+
+async function pageWatcher(main) {
+  const box = panel("Chain watcher", "The watcher sees payments, waits for confirmations, then marks invoices paid.", [emptyNote("Checking now.")]);
+  main.appendChild(box);
+  try {
+    const { chains } = await api("/api/watcher/status");
+    clear(box); box.appendChild(el("h2", { text: "Chain watcher" }));
+    if (!chains || !chains.length) { box.appendChild(emptyNote("No networks are set up yet.")); return; }
+    const rows = el("div", { class: "ledger" });
+    chains.forEach((c) => {
+      const healthy = c.rpcConfigured && !c.lastError && c.integrityVerified;
+      rows.appendChild(ledgerRow(chainName(c.chainId),
+        !c.rpcConfigured ? "No network connection is set up for this chain yet."
+          : "Last block seen " + c.lastProcessedBlock + ". Needs " + c.confirmationsRequired + " confirmation(s)." +
+            (c.lastError ? " Last problem: " + c.lastError : "") +
+            (c.integrityVerified ? " Chain identity checked." : " Chain identity not proven yet" + (c.integrityError ? ": " + c.integrityError : ".")),
+        statusBadge(healthy ? "live" : "pending")));
+    });
+    box.appendChild(rows);
+  } catch (err) { box.appendChild(errorNote(err)); }
+}
+
+/* ---------- Connect: API keys, webhooks, deliveries ---------- */
+async function pageApiKeys(main) {
+  await reloadCore();
+  const rows = el("div", { class: "ledger" });
+  if (!state.projects.length) rows.appendChild(emptyNote("No merchants yet. Add a merchant to get an API key."));
+  state.projects.forEach((p) => {
+    const msg = el("div", { role: "status" });
+    rows.appendChild(el("div", { class: "ledger-row" }, [
+      el("div", { class: "ledger-main" }, [
+        el("div", { class: "ledger-title", text: p.name }),
+        el("div", { class: "ledger-sub", text: p.disabledAt
+          ? "Merchant removed. This key can no longer create invoices."
+          : "Key is active. The key itself is never shown again; rotate it to get a new one." }),
+        el("div", { class: "btn-row" }, [
+          el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Rotate API key",
+            onclick: async () => {
+              if (!window.confirm("Rotate the API key for " + p.name + "? The old key stops working at once.")) return;
+              try {
+                const r = await post("/api/projects/" + encodeURIComponent(p.id) + "/api-key/rotate");
+                clear(msg);
+                msg.appendChild(el("div", { class: "secret-once" }, [
+                  el("strong", { text: "Save this new key now. It is shown once only." }),
+                  el("p", { class: "wrap", text: r.apiKey }),
+                ]));
+              } catch (err) { clear(msg); msg.appendChild(el("p", { class: "err", text: err.message })); }
+            } }),
+        ]),
+        msg,
+      ]),
+      el("div", { class: "ledger-side" }, [statusBadge(p.disabledAt ? "cancelled" : "live")]),
+    ]));
+  });
+  main.appendChild(panel("API keys", "One key per merchant project. Only a fingerprint of the key is stored on this node.", [rows]));
+  main.appendChild(panel("Merchant invoice API",
+    "A merchant creates invoices from their own system by sending their API key to this node. They never talk to the cloud.",
+    [el("div", { class: "ledger" }, [
+      ledgerRow("Create invoice", "POST /api/v1/invoices with header X-API-Key and a body with chainId, orderId and baseAmount in smallest units.", null),
+      ledgerRow("Checkout page", "The reply gives a checkout link with QR code for the customer.", null),
+      ledgerRow("Removed merchant", "A removed merchant key is refused, so no new invoices can be created.", null),
+    ])]));
+}
+
+async function pageWebhooks(main) {
+  await reloadCore();
+  const sel = projectSelect("wh-project", true);
+  const msg = el("div", { role: "status" });
+  const form = el("form", {}, [
+    field("Merchant project", sel),
+    field("Webhook address", textInput("webhookUrl", { type: "url", placeholder: "https://example.com/webhooks/sweeproute" })),
+    el("p", { class: "muted small", text: "Leave the address empty and save to clear it. Saving with a new secret shows the secret once. The merchant checks the signature before trusting a message, and a duplicate message completes the order only once." }),
+    el("div", { class: "btn-row" }, [
+      el("button", { class: "btn btn-primary", type: "submit", text: "Save webhook address" }),
+      el("button", { class: "btn btn-ghost", type: "button", text: "Save and rotate secret", id: "wh-rotate" }),
+    ]),
+    msg,
+  ]);
+  const save = async (rotate) => {
+    if (!sel.value) { clear(msg); msg.appendChild(el("p", { class: "err", text: "Add a merchant first." })); return; }
+    const url = form.querySelector("[name=webhookUrl]").value.trim();
+    try {
+      const res = await api("/api/projects/" + encodeURIComponent(sel.value) + "/webhook", {
+        method: "PUT",
+        body: JSON.stringify({ webhookUrl: url || null, rotateSecret: rotate }),
+      });
+      clear(msg);
+      msg.appendChild(el("p", { text: "Webhook saved for " + res.project.name + "." }));
+      if (res.webhookSecret) {
+        msg.appendChild(el("div", { class: "secret-once" }, [
+          el("strong", { text: "Save this webhook secret now. It is shown once only." }),
+          el("p", { class: "wrap", text: res.webhookSecret }),
+        ]));
+      }
+      await reloadCore();
+    } catch (err) { clear(msg); msg.appendChild(el("p", { class: "err", text: err.message })); }
+  };
+  form.addEventListener("submit", (e) => { e.preventDefault(); save(false); });
+  form.querySelector("#wh-rotate").addEventListener("click", () => save(true));
+  const rows = el("div", { class: "ledger" });
+  state.projects.forEach((p) => rows.appendChild(ledgerRow(p.name,
+    p.webhookUrl ? "Sending to " + p.webhookUrl : "No webhook address set yet.",
+    statusBadge(p.webhookUrl ? "live" : "pending"))));
+  main.appendChild(panel("Webhooks", "This node tells the merchant system when an invoice is paid.", [rows]));
+  main.appendChild(panel("Change webhook", null, [form]));
+}
+
+async function pageDeliveries(main) {
+  await reloadCore();
+  const box = panel("Webhook deliveries", "Every message sent to a merchant, and whether it arrived.", [emptyNote("Loading deliveries.")]);
+  main.appendChild(box);
+  try {
+    const { deliveries } = await api("/api/webhooks/deliveries");
+    clear(box); box.appendChild(el("h2", { text: "Webhook deliveries" }));
+    if (!deliveries || !deliveries.length) { box.appendChild(emptyNote("No webhook messages yet. They appear when an invoice is paid.")); return; }
+    const msg = el("p", { class: "muted small", role: "status" });
+    const rows = el("div", { class: "ledger" });
+    deliveries.forEach((d) => {
+      const project = state.projects.find((x) => x.id === d.projectId);
+      const actions = el("div", { class: "btn-row" });
+      if (d.status === "failed") {
+        actions.appendChild(el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Retry delivery",
+          onclick: async () => {
+            try { await post("/api/webhooks/deliveries/" + encodeURIComponent(d.id) + "/retry"); go("deliveries"); }
+            catch (err) { msg.textContent = err.message; }
+          } }));
+      }
+      rows.appendChild(el("div", { class: "ledger-row" }, [
+        el("div", { class: "ledger-main" }, [
+          el("div", { class: "ledger-title", text: String(d.eventType || "event").replace(/_/g, " ") + (project ? " for " + project.name : "") }),
+          el("div", { class: "ledger-sub", text: "Tries: " + d.attempts +
+            (d.lastHttpStatus ? ". Last reply code " + d.lastHttpStatus + "." : ".") +
+            (d.lastError ? " Last problem: " + d.lastError : "") }),
+          actions,
+        ]),
+        el("div", { class: "ledger-side" }, [statusBadge(d.status)]),
+      ]));
+    });
+    box.appendChild(rows); box.appendChild(msg);
+  } catch (err) { box.appendChild(errorNote(err)); }
+}
+
+/* ---------- Admin: users, security, settings, merchant view ---------- */
+async function pageUsers(main) {
+  const box = panel("Users", "People who can sign in to this node.", [emptyNote("Loading users.")]);
+  main.appendChild(box);
+  try {
+    const { users } = await api("/api/users");
+    clear(box); box.appendChild(el("h2", { text: "Users" }));
+    const rows = el("div", { class: "ledger" });
+    (users || []).forEach((u) => rows.appendChild(ledgerRow(u.email,
+      (ROLE_LABEL[u.role] || u.role) + ". Two-factor " + (u.totpEnabled ? "is on." : "is off."),
+      statusBadge(u.totpEnabled ? "live" : "pending"))));
+    box.appendChild(rows);
+  } catch (err) {
+    clear(box); box.appendChild(el("h2", { text: "Users" }));
+    box.appendChild(el("p", { class: "muted", text: err.status === 403
+      ? "Only the root owner or an operator admin can see the user list. Your role cannot."
+      : "Could not load users: " + err.message }));
+  }
+  const msg = el("p", { class: "muted small", role: "status" });
+  const form = el("form", {}, [
+    field("Email", textInput("email", { type: "email", required: "required" })),
+    field("First password, at least 12 characters", textInput("password", { type: "password", required: "required", minlength: "12", autocomplete: "new-password" })),
+    field("Role", (() => el("select", { name: "role" }, [
+      el("option", { value: "operator_admin", text: "Operator admin" }),
+      el("option", { value: "merchant_admin", text: "Merchant admin" }),
+      el("option", { value: "project_lead", text: "Project lead" }),
+      el("option", { value: "viewer", text: "Viewer, read only" }),
+    ]))()),
+    el("p", { class: "muted small", text: "Give the first password to the person in a safe way. They should change it under Security after signing in." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Invite user" }),
+    msg,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    try {
+      await post("/api/users", fd);
+      msg.textContent = "User invited. They can sign in now with the first password.";
+      form.reset(); go("users");
+    } catch (err) { msg.textContent = err.message; }
+  });
+  main.appendChild(panel("Invite user", "Only the root owner or an operator admin can invite.", [form]));
+}
+
+async function pageSecurity(main) {
+  const user = state.user || {};
+  main.appendChild(panel("Your sign in", null, [el("div", { class: "ledger" }, [
+    ledgerRow("Email", user.email || "Signed in on this device", null),
+    ledgerRow("Role", ROLE_LABEL[user.role] || "Role shown after a fresh sign in", null),
+    ledgerRow("Two-factor", user.totpEnabled ? "Two-factor is on." : "Two-factor is off. Turn it on below.", statusBadge(user.totpEnabled ? "live" : "pending")),
+  ])]));
+  /* Change password */
+  const pwMsg = el("p", { class: "muted small", role: "status" });
+  const pwForm = el("form", {}, [
+    field("Current password", textInput("currentPassword", { type: "password", required: "required", autocomplete: "current-password" })),
+    field("New password, at least 12 characters", textInput("newPassword", { type: "password", required: "required", minlength: "12", autocomplete: "new-password" })),
+    el("p", { class: "muted small", text: "Changing the password ends every session, including this one. Sign in again with the new password." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Change password" }),
+    pwMsg,
+  ]);
+  pwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(pwForm).entries());
+    try {
+      const r = await post("/api/auth/change-password", fd);
+      pwMsg.textContent = r.message;
+      setTimeout(() => doLogout(false), 1200);
+    } catch (err) { pwMsg.textContent = err.message; }
+  });
+  main.appendChild(panel("Change password", null, [pwForm]));
+  /* Two-factor setup, verify, disable */
+  const totpMsg = el("p", { class: "muted small", role: "status" });
+  const secretBox = el("div", { class: "secret-once hidden" });
+  const verifyForm = el("form", { class: "hidden" }, [
+    field("Six-digit code from your authenticator app", textInput("code", { maxlength: "6", pattern: "[0-9]{6}", inputmode: "numeric", required: "required" })),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Verify and turn on two-factor" }),
+  ]);
+  const setupForm = el("form", {}, [
+    field("Current password", textInput("password", { type: "password", required: "required", autocomplete: "current-password" })),
+    field("Current six-digit code, only if two-factor is already on", textInput("currentCode", { maxlength: "6", pattern: "[0-9]{6}", inputmode: "numeric" })),
+    el("button", { class: "btn btn-ghost", type: "submit", text: "Set up two-factor" }),
+  ]);
+  setupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(setupForm).entries());
+    const body = { password: fd.password };
+    if (fd.currentCode) body.currentCode = fd.currentCode;
+    try {
+      const res = await post("/api/auth/totp/setup", body);
+      clear(secretBox);
+      secretBox.appendChild(el("strong", { text: "Save this secret in your authenticator app now." }));
+      secretBox.appendChild(el("p", { class: "wrap", text: res.base32Secret }));
+      secretBox.classList.remove("hidden");
+      verifyForm.classList.remove("hidden");
+      totpMsg.textContent = "Then enter the six-digit code below to finish.";
+    } catch (err) { totpMsg.textContent = err.message; }
+  });
+  verifyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(verifyForm).entries());
+    try {
+      await post("/api/auth/totp/verify", { code: fd.code });
+      totpMsg.textContent = "Two-factor is on. A fresh six-digit code is needed at every sign in.";
+      if (state.user) state.user.totpEnabled = true;
+      secretBox.classList.add("hidden"); verifyForm.classList.add("hidden");
+    } catch (err) { totpMsg.textContent = err.message; }
+  });
+  const disableForm = el("form", {}, [
+    field("Current password", textInput("password", { type: "password", required: "required", autocomplete: "current-password" })),
+    field("Six-digit code", textInput("code", { maxlength: "6", pattern: "[0-9]{6}", inputmode: "numeric", required: "required" })),
+    el("button", { class: "btn btn-danger", type: "submit", text: "Turn off two-factor" }),
+  ]);
+  disableForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(disableForm).entries());
+    try {
+      await post("/api/auth/totp/disable", fd);
+      totpMsg.textContent = "Two-factor is off.";
+      if (state.user) state.user.totpEnabled = false;
+    } catch (err) { totpMsg.textContent = err.message; }
+  });
+  main.appendChild(panel("Two-factor sign in", "A six-digit code from an authenticator app, on top of your password.",
+    [setupForm, secretBox, verifyForm, totpMsg]));
+  main.appendChild(panel("Turn off two-factor", "You need your password and a fresh code. Think twice before turning it off.", [disableForm]));
+}
+
+async function pageSettings(main) {
+  await reloadCore();
+  const tenant = (state.overview && state.overview.tenant) || {};
+  const themeBtn = el("button", { class: "btn btn-ghost", type: "button", text: "Switch light or dark theme",
+    onclick: () => $("theme-btn").click() });
+  main.appendChild(panel("Settings", null, [
+    el("div", { class: "ledger" }, [
+      ledgerRow("Business name", tenant.name || "Name unavailable", null),
+      ledgerRow("Mode", tenant.mode || "Mode unavailable", null),
+      ledgerRow("Operator fee wallet", tenant.operatorCollector || "Not set. Set it during first setup, or ask for help to change it.", null),
+      ledgerRow("Platform fee", "USD 1.00 plus 1% on each payment", null),
+      ledgerRow("Environment", "Testnet. No real money moves on this dashboard.", statusBadge("pending")),
+      ledgerRow("Theme", "Light and dark are both supported. Your choice is remembered on this device.", themeBtn),
+    ]),
+    el("div", { class: "btn-row" }, [
+      el("button", { class: "btn btn-ghost", type: "button", text: "Cloud link", onclick: () => go("cloud") }),
+      el("button", { class: "btn btn-ghost", type: "button", text: "Backup", onclick: () => go("backup") }),
+      el("button", { class: "btn btn-ghost", type: "button", text: "Security", onclick: () => go("security") }),
+    ]),
+  ]));
+}
+
+async function pageMerchantView(main) {
+  main.appendChild(el("div", { class: "notice" }, [
+    el("strong", { text: "Merchant view is planned, not built yet. " }),
+    document.createTextNode("Today a merchant admin signs in to this same operator dashboard. Roles exist, but per-merchant isolation is not proven: a merchant admin can still see other projects of this business. Do not give a merchant a sign in until server isolation tests pass. Merchants can safely use their API key and webhook today."),
+  ]));
+  main.appendChild(panel("What the merchant view will show", "Planned screens, shown honestly until the server isolation proof exists.", [
+    el("div", { class: "ledger" }, [
+      ledgerRow("My invoices and checkout links", "Planned", statusBadge("planned")),
+      ledgerRow("My projects and sweep settings", "Planned", statusBadge("planned")),
+      ledgerRow("My API keys, webhooks and deliveries", "Planned", statusBadge("planned")),
+      ledgerRow("My payout wallet and test payment", "Planned", statusBadge("planned")),
+      ledgerRow("Security and settings", "Planned", statusBadge("planned")),
+    ]),
+  ]));
+}
+
+/* ---------- Menu and routing ---------- */
+const NAV = [
+  ["Overview", [["overview", "Overview"], ["health", "Health"], ["alerts", "Alerts"], ["backup", "Backup"], ["cloud", "Cloud link"]]],
+  ["Merchants", [["merchants", "All merchants"], ["add-merchant", "Add merchant"], ["merchant-view", "Merchant view (planned)"]]],
+  ["Projects", [["projects", "All projects"], ["create-project", "Create project"], ["sweep-settings", "Sweep settings"]]],
+  ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"]]],
+  ["Connect", [["api-keys", "API keys"], ["webhooks", "Webhooks"], ["deliveries", "Deliveries"]]],
+  ["Admin", [["users", "Users"], ["security", "Security"], ["settings", "Settings"]]],
+];
+const PAGES = {
+  "overview": ["Overview", "Merchants, projects, invoices, sweeps and commission. This node does not hold customer money.", pageOverview],
+  "health": ["Health", "Is this node well?", pageHealth],
+  "alerts": ["Alerts", "Problems that need you.", pageAlerts],
+  "backup": ["Backup", "Can this node be restored?", pageBackup],
+  "cloud": ["Cloud link", "Operator control only. No money, no merchant data.", pageCloud],
+  "merchants": ["Merchants", "Add, check and safely remove merchants.", pageMerchants],
+  "add-merchant": ["Add merchant", "Their wallet, their money. You take your markup on each payment.", pageAddMerchant],
+  "merchant-view": ["Merchant view", "Planned. Isolation is not proven yet.", pageMerchantView],
+  "projects": ["Projects", "One project per merchant store.", pageProjects],
+  "create-project": ["Create project", "Wallet, webhook, fee payer and your markup.", pageCreateProject],
+  "sweep-settings": ["Sweep settings", "When paid deposits move on.", pageSweepSettings],
+  "invoices": ["Invoices", "Deposit address and QR code for each order.", pageInvoices],
+  "create-invoice": ["Create invoice", "Exact amount, fresh address, clear split.", pageCreateInvoice],
+  "transactions": ["Transactions", "Every payment and its three-way split.", pageTransactions],
+  "sweeps": ["Sweeps", "Paid deposits sent to merchant, operator and platform.", pageSweeps],
+  "escrow": ["Escrow", "Blocked payouts stay claimable by the old wallet.", pageEscrow],
+  "watcher": ["Watcher", "Payments seen and confirmed on each network.", pageWatcher],
+  "api-keys": ["API keys", "Shown once, stored as a fingerprint only.", pageApiKeys],
+  "webhooks": ["Webhooks", "Paid messages to the merchant system.", pageWebhooks],
+  "deliveries": ["Deliveries", "Did the merchant system get the message?", pageDeliveries],
+  "users": ["Users", "Who can sign in, and with what role.", pageUsers],
+  "security": ["Security", "Password and two-factor sign in.", pageSecurity],
+  "settings": ["Settings", "This node, its fee and its theme.", pageSettings],
+};
+
+function buildNav(container) {
+  clear(container);
+  NAV.forEach(([group, items]) => {
+    container.appendChild(el("p", { class: "rail-group", text: group }));
+    items.forEach(([page, label]) => {
+      container.appendChild(el("button", {
+        class: "rail-link" + (state.page === page ? " active" : ""),
+        type: "button", text: label, "data-nav": page,
+        onclick: () => { $("menu-sheet").classList.add("hidden"); go(page); },
+      }));
+    });
+  });
+}
+function markNav() {
+  document.querySelectorAll("[data-nav]").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-nav") === state.page);
+  });
+  document.querySelectorAll("#bottom-nav [data-page]").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-page") === state.page);
+  });
+}
+
+async function go(page) {
+  if (!PAGES[page]) page = "overview";
+  state.page = page;
+  if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+  const [title, sub, render] = PAGES[page];
+  const main = $("main");
+  clear(main);
+  main.appendChild(el("div", { class: "page-head" }, [
+    el("h1", { text: title }),
+    el("p", { class: "muted", text: sub }),
+  ]));
+  markNav();
+  try { await render(main); }
+  catch (err) {
+    if (err.status === 401) { showAuth(); return; }
+    main.appendChild(errorNote(err));
+  }
+  refreshHealth();
+}
+
+function showOnly(id) {
+  ["view-setup", "view-login", "view-checkout", "view-dashboard"].forEach((v) => {
+    $(v).classList.toggle("hidden", v !== id);
+  });
+  const signedIn = id === "view-dashboard";
+  $("logout-btn").classList.toggle("hidden", !signedIn);
+  $("bottom-nav").classList.toggle("hidden", !signedIn);
+  if (!signedIn) $("menu-sheet").classList.add("hidden");
+}
+async function showAuth() {
+  stopCheckoutTimers();
+  try {
+    const s = await api("/api/auth/setup-status");
+    showOnly(s.initialized ? "view-login" : "view-setup");
+  } catch (e) { showOnly("view-login"); }
+  refreshHealth();
+}
+async function doLogout(callApi) {
+  if (callApi !== false) { try { await post("/api/auth/logout"); } catch (e) { /* already out */ } }
+  state.user = null;
+  try { sessionStorage.removeItem("sr-user"); localStorage.removeItem("sr-signed-in"); } catch (e) { /* ignore */ }
+  showOnly("view-login");
+  refreshHealth();
+}
+async function enterDashboard(user) {
+  if (user) {
+    state.user = user;
+    try { sessionStorage.setItem("sr-user", JSON.stringify(user)); localStorage.setItem("sr-signed-in", "1"); } catch (e) { /* ignore */ }
+  }
+  const u = state.user;
+  $("rail-user").textContent = u && u.email
+    ? u.email + " · " + (ROLE_LABEL[u.role] || u.role || "signed in")
+    : "Signed in";
+  showOnly("view-dashboard");
+  buildNav($("rail-nav"));
+  buildNav($("sheet-nav"));
+  const page = location.hash.replace("#", "");
+  await go(PAGES[page] ? page : "overview");
+}
+
+/* ---------- Checkout page ---------- */
+let checkoutPollTimer = null;
+let checkoutCountdownTimer = null;
+let checkoutQrMode = "uri";
+function stopCheckoutTimers() {
+  if (checkoutPollTimer) { clearInterval(checkoutPollTimer); checkoutPollTimer = null; }
+  if (checkoutCountdownTimer) { clearInterval(checkoutCountdownTimer); checkoutCountdownTimer = null; }
+}
 function isPaymentPayable(payment) {
   const st = String(payment.status || "").toLowerCase();
   if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;
@@ -115,37 +1175,25 @@ function isPaymentPayable(payment) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(String(payment.tokenAddress || "")) ||
       !/^0x[0-9a-fA-F]{40}$/.test(String(payment.depositAddress || ""))) return false;
   if (!Number.isSafeInteger(Number(payment.chainId)) || Number(payment.chainId) <= 0) return false;
-  const allowedToken = ALLOWLISTED_CHAIN_TOKENS[Number(payment.chainId)];
-  if (allowedToken && String(payment.tokenAddress).toLowerCase() !== allowedToken) return false;
+  const allowed = ALLOWLISTED_CHAIN_TOKENS[Number(payment.chainId)];
+  if (allowed && String(payment.tokenAddress).toLowerCase() !== allowed) return false;
   if (!payment.expiresAt) return false;
   const expMs = Date.parse(payment.expiresAt);
   return !Number.isNaN(expMs) && expMs > Date.now();
 }
-
 function encodeErc20Transfer(toAddr, amountStr) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(String(toAddr || "")) ||
       typeof amountStr !== "string" || !/^\d+$/.test(amountStr)) {
     throw new Error("payment amount or token address is unavailable");
   }
-  const cleanTo = String(toAddr || "").replace(/^0x/i, "").toLowerCase().padStart(64, "0");
-  const amtHex = BigInt(amountStr).toString(16).padStart(64, "0");
-  return `0xa9059cbb${cleanTo}${amtHex}`;
+  const cleanTo = String(toAddr).replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+  return "0xa9059cbb" + cleanTo + BigInt(amountStr).toString(16).padStart(64, "0");
 }
-
-let checkoutPollTimer = null;
-let checkoutCountdownTimer = null;
-let checkoutQrMode = "uri";
-
-function stopCheckoutTimers() {
-  if (checkoutPollTimer) { clearInterval(checkoutPollTimer); checkoutPollTimer = null; }
-  if (checkoutCountdownTimer) { clearInterval(checkoutCountdownTimer); checkoutCountdownTimer = null; }
-}
-
 function renderCheckoutQr(payment) {
-  const img = document.getElementById("co-qr");
-  const addrBtn = document.getElementById("co-qr-mode-addr");
-  const uriBtn = document.getElementById("co-qr-mode-uri");
-  const warnEl = document.getElementById("co-qr-warning");
+  const img = $("co-qr");
+  const addrBtn = $("co-qr-mode-addr");
+  const uriBtn = $("co-qr-mode-uri");
+  const warn = $("co-qr-warning");
   const payable = isPaymentPayable(payment);
   addrBtn.className = "btn btn-sm " + (checkoutQrMode === "address" ? "btn-primary" : "btn-ghost");
   uriBtn.className = "btn btn-sm " + (checkoutQrMode === "uri" ? "btn-primary" : "btn-ghost");
@@ -154,30 +1202,24 @@ function renderCheckoutQr(payment) {
   if (!payable) {
     img.removeAttribute("src");
     img.classList.add("hidden");
-    if (warnEl) warnEl.textContent = "Invoice is closed, expired, or already paid. Do not send additional funds.";
+    warn.textContent = "This invoice is closed, expired, or already paid. Do not send more money.";
     return;
   }
   img.classList.remove("hidden");
-  img.src = `/api/checkout/${encodeURIComponent(payment.id)}/qr.svg?mode=${encodeURIComponent(checkoutQrMode)}`;
-  if (warnEl) {
-    warnEl.textContent = checkoutQrMode === "address"
-      ? "Warning: Address-only QR omits token, chain ID, and remaining amount. Double-check all three in your wallet."
-      : "Server-rendered QR encoding exact token, chain ID, and remaining amount (EIP-681).";
-  }
+  img.src = "/api/checkout/" + encodeURIComponent(payment.id) + "/qr.svg?mode=" + encodeURIComponent(checkoutQrMode);
+  warn.textContent = checkoutQrMode === "address"
+    ? "Warning: the address-only code does not carry the coin, network or amount. Check all three in your wallet."
+    : "This code carries the exact coin, network and amount still to pay.";
 }
-
 async function payWithBrowserWallet(payment) {
-  const msg = document.getElementById("co-msg");
-  if (!isPaymentPayable(payment)) {
-    msg.textContent = "Payment is already complete, expired, or has zero remaining balance.";
-    return;
-  }
+  const msg = $("co-msg");
+  if (!isPaymentPayable(payment)) { msg.textContent = "This invoice is closed or has nothing left to pay."; return; }
   if (!window.ethereum || typeof window.ethereum.request !== "function") {
-    msg.textContent = "No browser wallet detected. Scan the QR code or copy the address to pay from your wallet app.";
+    msg.textContent = "No browser wallet found. Scan the QR code or copy the address to pay from your wallet app.";
     return;
   }
   const chainIdNum = Number(payment.chainId);
-  const chainHex = `0x${chainIdNum.toString(16)}`;
+  const chainHex = "0x" + chainIdNum.toString(16);
   const meta = CHAIN_META[chainIdNum];
   try {
     const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
@@ -187,510 +1229,188 @@ async function payWithBrowserWallet(payment) {
       await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });
     } catch (swErr) {
       if (swErr && swErr.code === 4902 && meta) {
-        await window.ethereum.request({
-          method: "wallet_addEthereumChain",
-          params: [{
-            chainId: chainHex,
-            chainName: meta.name,
-            rpcUrls: [meta.rpc],
-            nativeCurrency: meta.currency,
-            blockExplorerUrls: [meta.explorer.replace(/tx\/$/, "")],
-          }],
-        });
-      } else {
-        throw swErr;
-      }
+        await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{
+          chainId: chainHex, chainName: meta.name, rpcUrls: [meta.rpc],
+          nativeCurrency: meta.currency,
+          blockExplorerUrls: [meta.explorer.replace(/tx\/$/, "")],
+        }] });
+      } else throw swErr;
     }
-    const { payment: latestPayment } = await api(`/api/checkout/${encodeURIComponent(payment.id)}`);
-    if (!isPaymentPayable(latestPayment)) {
-      msg.textContent = "Invoice is closed, expired, or has no remaining balance. Do not send funds.";
-      return;
-    }
-    if (Number(latestPayment.chainId) !== chainIdNum) {
-      throw new Error("Invoice chain changed; reload checkout before paying.");
-    }
-    if (latestPayment.status !== payment.status ||
-        latestPayment.remainingAmount !== payment.remainingAmount ||
-        latestPayment.receivedAmount !== payment.receivedAmount ||
-        latestPayment.expiresAt !== payment.expiresAt) {
-      msg.textContent = "Invoice updated. Review the refreshed amount before paying.";
+    const latest = (await api("/api/checkout/" + encodeURIComponent(payment.id))).payment;
+    if (!isPaymentPayable(latest)) { msg.textContent = "This invoice changed and is no longer payable. Do not send funds."; return; }
+    if (Number(latest.chainId) !== chainIdNum ||
+        latest.status !== payment.status ||
+        latest.remainingAmount !== payment.remainingAmount ||
+        latest.receivedAmount !== payment.receivedAmount ||
+        latest.expiresAt !== payment.expiresAt) {
+      msg.textContent = "This invoice just changed. Check the refreshed amount before paying.";
       await loadCheckout(payment.id);
       return;
     }
-    const data = encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount);
+    const data = encodeErc20Transfer(latest.depositAddress, latest.remainingAmount);
     const txHash = await window.ethereum.request({
       method: "eth_sendTransaction",
-      params: [{ from, to: latestPayment.tokenAddress, data, value: "0x0" }],
+      params: [{ from, to: latest.tokenAddress, data, value: "0x0" }],
     });
     clear(msg);
-    msg.appendChild(document.createTextNode("Sent! Tx: "));
+    msg.appendChild(document.createTextNode("Sent. Transaction: "));
     if (meta && /^0x[0-9a-fA-F]{64}$/.test(String(txHash))) {
-      msg.appendChild(el("a", { href: `${meta.explorer}${txHash}`, target: "_blank", rel: "noopener noreferrer", text: txHash }));
-    } else {
-      msg.appendChild(el("code", { class: "mono", text: String(txHash) }));
-    }
+      msg.appendChild(el("a", { href: meta.explorer + txHash, target: "_blank", rel: "noopener noreferrer", text: txHash }));
+    } else msg.appendChild(el("span", { class: "wrap", text: String(txHash) }));
   } catch (err) {
-    msg.textContent = `Wallet payment canceled or failed: ${err && err.message ? err.message : err}`;
+    msg.textContent = "Wallet payment was cancelled or failed: " + (err && err.message ? err.message : err);
   }
 }
-
 async function loadCheckout(id) {
   stopCheckoutTimers();
-  show("view-checkout");
-  const { payment } = await api(`/api/checkout/${encodeURIComponent(id)}`);
+  showOnly("view-checkout");
+  let payment;
+  try {
+    payment = (await api("/api/checkout/" + encodeURIComponent(id))).payment;
+  } catch (err) {
+    $("co-msg").textContent = "Could not load this invoice: " + err.message;
+    return;
+  }
   const st = String(payment.status || "").toLowerCase();
-  const coStatus = document.getElementById("co-status");
-  coStatus.textContent = st ? st.toUpperCase() : "UNAVAILABLE";
-  coStatus.className = badgeClassForStatus(st);
-
-  document.getElementById("step-1").classList.toggle("active", st === "pending" || st === "scanning");
-  document.getElementById("step-2").classList.toggle("active", st === "detected" || st === "confirming");
-  document.getElementById("step-3").classList.toggle("active", st === "confirmed" || st === "complete" || st === "swept");
-
-  const meta = CHAIN_META[Number(payment.chainId)];
+  const coStatus = $("co-status");
+  coStatus.textContent = { pending: "Waiting for payment", scanning: "Watching", confirming: "Confirming", complete: "Paid", expired: "Expired" }[st] || "Checking";
+  coStatus.className = st === "complete" ? "badge badge-ok" : st === "expired" ? "badge badge-err" : "badge badge-pending";
+  $("step-1").classList.toggle("active", st === "pending" || st === "scanning");
+  $("step-2").classList.toggle("active", st === "detected" || st === "confirming");
+  $("step-3").classList.toggle("active", st === "confirmed" || st === "complete" || st === "swept");
   const dec = payment.tokenDecimals;
-  const sym = typeof payment.tokenSymbol === "string" && payment.tokenSymbol
-    ? payment.tokenSymbol
-    : "Unavailable";
-  const decimalsAvailable = formatTokenUnits("0", dec) !== "Unavailable";
-  document.getElementById("co-order").textContent = payment.orderId || "Unavailable";
-  document.getElementById("co-chain").textContent = meta
-    ? `${meta.name} (${payment.chainId})`
-    : (Number.isSafeInteger(Number(payment.chainId)) ? `Chain ID ${payment.chainId}` : "Unavailable");
-  const remainingAmt = payment.remainingAmount;
-  const formattedRemaining = formatTokenUnits(remainingAmt, dec);
-  document.getElementById("co-amount").textContent =
-    formattedRemaining === "Unavailable" || sym === "Unavailable"
-    ? "Unavailable"
-    : `${formattedRemaining} ${sym}`;
-  document.getElementById("co-raw").textContent =
-    decimalsAvailable &&
-    typeof remainingAmt === "string" && /^\d+$/.test(remainingAmt) &&
-    typeof payment.expectedAmount === "string" && /^\d+$/.test(payment.expectedAmount)
-      ? `${remainingAmt} remaining / ${payment.expectedAmount} total (${dec} decimals)`
-      : "Unavailable";
-  const formattedReceived = formatTokenUnits(payment.receivedAmount, dec);
-  document.getElementById("co-received").textContent =
-    formattedReceived === "Unavailable" || sym === "Unavailable"
-    ? "Unavailable"
-    : `${formattedReceived} ${sym}`;
-  document.getElementById("co-confs").textContent =
-    typeof payment.confirmations === "number" && Number.isSafeInteger(payment.confirmations)
-      ? String(payment.confirmations)
-      : "Unavailable";
-  document.getElementById("co-feemode").textContent = payment.feePayerMode || "Unavailable";
-  document.getElementById("co-address").textContent = payment.depositAddress || "Unavailable";
-
-  const copyBtn = document.getElementById("co-copy");
-  const walletBtn = document.getElementById("co-wallet-pay");
-  const addrBtn = document.getElementById("co-qr-mode-addr");
-  const uriBtn = document.getElementById("co-qr-mode-uri");
-  const disableClosedCheckout = (reason) => {
-    walletBtn.disabled = true;
-    walletBtn.textContent = "Payment Closed";
-    walletBtn.onclick = null;
-    copyBtn.disabled = true;
-    copyBtn.onclick = null;
-    addrBtn.disabled = true;
-    addrBtn.onclick = null;
-    uriBtn.disabled = true;
-    uriBtn.onclick = null;
-    const img = document.getElementById("co-qr");
-    img.removeAttribute("src");
-    img.classList.add("hidden");
-    const warnEl = document.getElementById("co-qr-warning");
-    if (warnEl) warnEl.textContent = reason || "Invoice is closed or expired. Do not send additional funds.";
+  const sym = payment.tokenSymbol || "Unavailable";
+  $("co-order").textContent = payment.orderId || "Unavailable";
+  $("co-chain").textContent = chainName(payment.chainId);
+  const remaining = formatTokenUnits(payment.remainingAmount, dec);
+  $("co-amount").textContent = remaining === "Unavailable" ? "Unavailable" : remaining + " " + sym;
+  $("co-raw").textContent = /^\d+$/.test(String(payment.remainingAmount || ""))
+    ? payment.remainingAmount + " of " + payment.expectedAmount + " smallest units" : "Unavailable";
+  const received = formatTokenUnits(payment.receivedAmount, dec);
+  $("co-received").textContent = received === "Unavailable" ? "Unavailable" : received + " " + sym;
+  $("co-confs").textContent = Number.isSafeInteger(payment.confirmations) ? String(payment.confirmations) : "Unavailable";
+  $("co-feemode").textContent = payment.feePayerMode === "customer_pays" ? "Customer pays the fee" : "Merchant absorbs the fee";
+  $("co-address").textContent = payment.depositAddress || "Unavailable";
+  const splitBox = $("co-split");
+  clear(splitBox);
+  splitBox.appendChild(el("h3", { text: "How this payment splits" }));
+  splitBox.appendChild(splitRail(payment));
+  const walletBtn = $("co-wallet-pay");
+  const copyBtn = $("co-copy");
+  const closeCheckout = (reason) => {
+    walletBtn.disabled = true; walletBtn.textContent = "Payment closed"; walletBtn.onclick = null;
+    copyBtn.disabled = true; copyBtn.onclick = null;
+    $("co-qr-mode-addr").disabled = true;
+    $("co-qr-mode-uri").disabled = true;
+    const img = $("co-qr");
+    img.removeAttribute("src"); img.classList.add("hidden");
+    $("co-qr-warning").textContent = reason;
   };
   renderCheckoutQr(payment);
   if (!isPaymentPayable(payment)) {
-    disableClosedCheckout("Invoice is closed, expired, or already paid. Do not send additional funds.");
+    closeCheckout("This invoice is closed, expired, or already paid. Do not send more money.");
   } else {
     walletBtn.disabled = false;
-    walletBtn.textContent = "Pay Remaining with Browser Wallet";
+    walletBtn.textContent = "Pay with browser wallet";
     copyBtn.disabled = false;
-    addrBtn.onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
-    uriBtn.onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
+    $("co-qr-mode-addr").onclick = () => { checkoutQrMode = "address"; renderCheckoutQr(payment); };
+    $("co-qr-mode-uri").onclick = () => { checkoutQrMode = "uri"; renderCheckoutQr(payment); };
     walletBtn.onclick = () => payWithBrowserWallet(payment);
     copyBtn.onclick = async () => {
-      if (!isPaymentPayable(payment)) {
-        disableClosedCheckout("Invoice expired. Do not send funds.");
-        return;
-      }
+      if (!isPaymentPayable(payment)) { closeCheckout("This invoice expired. Do not send funds."); return; }
       await navigator.clipboard.writeText(payment.depositAddress || "");
-      document.getElementById("co-msg").textContent = "Deposit address copied.";
+      $("co-msg").textContent = "Deposit address copied.";
     };
   }
-
-  const cdEl = document.getElementById("co-countdown");
-  const updateCountdown = () => {
-    if (!payment.expiresAt) {
-      cdEl.textContent = "Unavailable";
-      disableClosedCheckout("Invoice expiry is unavailable. Do not send funds.");
+  const cd = $("co-countdown");
+  const tick = () => {
+    if (!payment.expiresAt || Number.isNaN(Date.parse(payment.expiresAt))) {
+      cd.textContent = "Unavailable";
+      closeCheckout("Invoice expiry is unavailable. Do not send funds.");
       return;
     }
     const rem = Math.floor((Date.parse(payment.expiresAt) - Date.now()) / 1000);
-    if (Number.isNaN(rem)) {
-      cdEl.textContent = "Unavailable";
-      disableClosedCheckout("Invoice expiry is unavailable. Do not send funds.");
-      return;
-    }
     if (rem <= 0) {
-      cdEl.textContent = "Expired";
-      if (st !== "complete" && st !== "confirmed" && st !== "swept") {
-        coStatus.textContent = "EXPIRED";
-        coStatus.className = badgeClassForStatus("expired");
+      cd.textContent = "Expired";
+      if (!["complete", "confirmed", "swept"].includes(st)) {
+        coStatus.textContent = "Expired";
+        coStatus.className = "badge badge-err";
+        closeCheckout("This invoice expired. Do not send funds.");
       }
-      disableClosedCheckout("Invoice expired. Do not send funds.");
       stopCheckoutTimers();
       return;
     }
-    const mins = Math.floor(rem / 60);
-    const secs = rem % 60;
-    cdEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    cd.textContent = String(Math.floor(rem / 60)).padStart(2, "0") + ":" + String(rem % 60).padStart(2, "0");
   };
-  updateCountdown();
-  if (isPaymentPayable(payment)) {
-    checkoutCountdownTimer = setInterval(updateCountdown, 1000);
-  }
-
-  if (st !== "complete" && st !== "confirmed" && st !== "swept" && st !== "expired") {
+  tick();
+  if (isPaymentPayable(payment)) checkoutCountdownTimer = setInterval(tick, 1000);
+  if (!["complete", "confirmed", "swept", "expired"].includes(st)) {
     checkoutPollTimer = setInterval(() => {
-      if (location.hash === `#checkout/${id}`) loadCheckout(id).catch(() => {});
+      if (location.hash === "#checkout/" + id) loadCheckout(id).catch(() => {});
       else stopCheckoutTimers();
     }, 5000);
   }
 }
 
-function renderProjects(projects) {
-  const sel = document.getElementById("pay-project");
-  clear(sel);
-  projects.forEach((p) => {
-    sel.appendChild(el("option", { value: p.id, text: p.name }));
-  });
-
-  const list = document.getElementById("projects-list");
-  clear(list);
-  if (!projects.length) {
-    list.textContent = "No projects yet.";
-    return;
-  }
-  projects.forEach((p) => {
-    list.appendChild(el("div", { class: "list-row" }, [
-      el("div", {}, [
-        el("strong", { text: p.name }),
-        el("div", { class: "muted small wrap", text: `${p.recipientAddress} · ${p.feePayerMode}` }),
-      ]),
-      el("span", { class: "badge badge-live", text: `${p.operatorFeeBps} bps op` }),
-    ]));
-  });
-}
-
-function renderPayments(payments) {
-  const list = document.getElementById("payments-list");
-  clear(list);
-  if (!payments.length) {
-    list.textContent = "No payments yet.";
-    return;
-  }
-  payments.forEach((p) => {
-    const amount = formatTokenUnits(p.expectedAmount, p.tokenDecimals);
-    const symbol = typeof p.tokenSymbol === "string" && p.tokenSymbol
-      ? p.tokenSymbol
-      : "Unavailable";
-    const chain = Number.isSafeInteger(Number(p.chainId))
-      ? `Chain ${p.chainId}`
-      : "Chain unavailable";
-    list.appendChild(el("div", { class: "list-row" }, [
-      el("div", {}, [
-        el("strong", { text: p.orderId }),
-        el("div", { class: "muted small mono wrap", text: `${p.depositAddress || "Address unavailable"} · ${chain} (${amount} ${symbol})` }),
-      ]),
-      el("div", { class: "btn-row" }, [
-        el("a", { href: `/#checkout/${encodeURIComponent(p.id)}`, class: "btn btn-ghost btn-sm", text: "Checkout" }),
-        el("span", { class: badgeClassForStatus(p.status), text: p.status }),
-      ]),
-    ]));
-  });
-}
-
-function renderSweeps(batches) {
-  const list = document.getElementById("sweeps-list");
-  clear(list);
-  const msg = document.getElementById("sweep-msg");
-  if (!batches.length) {
-    list.textContent = "No sweep batches yet.";
-    return;
-  }
-  batches.forEach((b) => {
-    const actions = el("div", { class: "btn-row" });
-    if (b.calldata) {
-      actions.appendChild(el("button", {
-        type: "button",
-        class: "btn btn-ghost btn-sm",
-        text: "Copy calldata",
-        onclick: async () => {
-          await navigator.clipboard.writeText(b.calldata);
-          msg.textContent = `Copied sweepMany() calldata for batch ${b.id}`;
-        },
-      }));
-    }
-    if (b.status === "queued" || b.status === "pending_submission") {
-      actions.appendChild(el("button", {
-        type: "button",
-        class: "btn btn-primary btn-sm",
-        text: "Mark Submitted",
-        onclick: async () => {
-          const txHash = window.prompt("Enter submitted transaction hash (0x... 32 bytes):");
-          if (!txHash) return;
-          try {
-            await api(`/api/sweeps/${encodeURIComponent(b.id)}/submitted`, {
-              method: "POST",
-              body: JSON.stringify({ txHash: txHash.trim() }),
-            });
-            msg.textContent = `Marked batch ${b.id} submitted.`;
-            await loadDashboard();
-          } catch (err) {
-            msg.textContent = err.message;
-          }
-        },
-      }));
-    }
-    if (b.status === "submitted" && b.txHash) {
-      actions.appendChild(el("button", {
-        type: "button",
-        class: "btn btn-primary btn-sm",
-        text: "Mark Confirmed",
-        onclick: async () => {
-          try {
-            await api(`/api/sweeps/${encodeURIComponent(b.id)}/confirmed`, {
-              method: "POST",
-              body: JSON.stringify({ txHash: b.txHash }),
-            });
-            msg.textContent = `Marked batch ${b.id} confirmed.`;
-            await loadDashboard();
-          } catch (err) {
-            msg.textContent = err.message;
-          }
-        },
-      }));
-    }
-    if (b.status === "queued" || b.status === "pending_submission" || b.status === "submitted") {
-      actions.appendChild(el("button", {
-        type: "button",
-        class: "btn btn-ghost btn-sm",
-        text: "Requeue Failed",
-        onclick: async () => {
-          const reason = window.prompt("Failure reason (optional):", "reverted or dropped") || "";
-          try {
-            await api(`/api/sweeps/${encodeURIComponent(b.id)}/requeue`, {
-              method: "POST",
-              body: JSON.stringify({ reason }),
-            });
-            msg.textContent = `Requeued payments from batch ${b.id}.`;
-            await loadDashboard();
-          } catch (err) {
-            msg.textContent = err.message;
-          }
-        },
-      }));
-    }
-    actions.appendChild(el("span", { class: badgeClassForStatus(b.status), text: b.status }));
-
-    const detail = `Chain ${b.chainId} · ${b.itemCount} items · gross ${b.totalGross}` + (b.txHash ? ` · tx ${b.txHash}` : "");
-    list.appendChild(el("div", { class: "list-row" }, [
-      el("div", {}, [
-        el("strong", { text: `Batch ${String(b.id).slice(0, 8)}...` }),
-        el("div", { class: "muted small mono wrap", text: detail }),
-      ]),
-      actions,
-    ]));
-  });
-}
-
-function renderWatcher(chains) {
-  const list = document.getElementById("watcher-list");
-  clear(list);
-  if (!chains.length) {
-    list.textContent = "No chains configured.";
-    return;
-  }
-  chains.forEach((c) => {
-    const sealText = c.integrityVerified
-      ? "Integrity OK"
-      : `Unproven${c.integrityError ? `: ${c.integrityError}` : ""}`;
-    const label = (c.rpcConfigured
-      ? `Block ${c.lastProcessedBlock} · ${c.confirmationsRequired} confs` + (c.lastError ? ` · err: ${c.lastError}` : "")
-      : "RPC not configured") + ` · ${sealText}`;
-    const badgeClass = !c.integrityVerified
-      ? "badge badge-err"
-      : (c.rpcConfigured && !c.lastError ? "badge badge-live" : "badge badge-pending");
-    const badgeText = !c.integrityVerified ? "Unproven" : (c.rpcConfigured ? "Active" : "Idle");
-    list.appendChild(el("div", { class: "list-row" }, [
-      el("div", {}, [
-        el("strong", { text: `Chain ${c.chainId}` }),
-        el("div", { class: "muted small wrap", text: label }),
-      ]),
-      el("span", { class: badgeClass, text: badgeText }),
-    ]));
-  });
-}
-
-async function loadDashboard() {
-  show("view-dashboard");
-  const ov = await api("/api/overview");
-  document.getElementById("st-mode").textContent = (ov.tenant?.mode || "—").toUpperCase();
-  document.getElementById("st-projects").textContent =
-    Number.isSafeInteger(ov.projectCount) && ov.projectCount >= 0 ? String(ov.projectCount) : "Unavailable";
-  document.getElementById("st-payments").textContent =
-    Number.isSafeInteger(ov.recentPaymentCount) && ov.recentPaymentCount >= 0
-      ? String(ov.recentPaymentCount)
-      : "Unavailable";
-
-  const [{ projects }, { payments }, { batches }, { chains }] = await Promise.all([
-    api("/api/projects"),
-    api("/api/payments"),
-    api("/api/sweeps"),
-    api("/api/watcher/status"),
-  ]);
-  renderProjects(projects || []);
-  renderPayments(payments || []);
-  renderSweeps(batches || []);
-  renderWatcher(chains || []);
-  if (window.SweepRouteEscrow) {
-    window.SweepRouteEscrow.refresh({
-      api, el, clear, formatTokenUnits,
-      chainMeta: CHAIN_META, ethereum: window.ethereum,
-    }).catch(() => {});
-  }
-}
-
+/* ---------- Boot and auth forms ---------- */
 async function boot() {
-  refreshBadges();
+  initTheme();
+  refreshHealth();
   if (location.hash.startsWith("#checkout/")) {
     return loadCheckout(location.hash.replace("#checkout/", ""));
   }
   try {
-    return await loadDashboard();
-  } catch {
-    // Not signed in via HttpOnly cookie yet; show setup or login.
-  }
+    const saved = sessionStorage.getItem("sr-user");
+    if (saved) state.user = JSON.parse(saved);
+  } catch (e) { state.user = null; }
+  let signedIn = false;
+  try { signedIn = localStorage.getItem("sr-signed-in") === "1"; } catch (e) { signedIn = false; }
+  if (!signedIn) return showAuth();
   try {
-    const s = await api("/api/auth/setup-status");
-    show(s.initialized ? "view-login" : "view-setup");
-  } catch {
-    show("view-login");
+    await api("/api/overview");
+    return enterDashboard(null);
+  } catch (e) {
+    try { localStorage.removeItem("sr-signed-in"); } catch (err) { /* ignore */ }
+    return showAuth();
   }
 }
-
-document.getElementById("setup-form").addEventListener("submit", async (e) => {
+$("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
+  if (!fd.operatorCollector) delete fd.operatorCollector;
   try {
-    await api("/api/auth/setup", { method: "POST", body: JSON.stringify(fd) });
-    await loadDashboard();
-  } catch (err) {
-    document.getElementById("setup-err").textContent = err.message;
-  }
+    await post("/api/auth/setup", fd);
+    await enterDashboard({ email: fd.email, role: "root", totpEnabled: false });
+  } catch (err) { $("setup-err").textContent = err.message; }
 });
-
-document.getElementById("login-form").addEventListener("submit", async (e) => {
+$("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target).entries());
+  if (!fd.totpCode) delete fd.totpCode;
   try {
-    await api("/api/auth/login", { method: "POST", body: JSON.stringify(fd) });
-    await loadDashboard();
+    const res = await post("/api/auth/login", fd);
+    await enterDashboard(res.user || { email: fd.email });
   } catch (err) {
-    document.getElementById("login-err").textContent = err.message;
+    $("login-err").textContent = err.status === 401
+      ? "Email, password or two-factor code is wrong. Check them and try again."
+      : err.message;
   }
 });
-
-document.getElementById("project-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  fd.operatorFeeBps = Number(fd.operatorFeeBps || 0);
-  if (!fd.webhookUrl) delete fd.webhookUrl;
-  try {
-    const res = await api("/api/projects", { method: "POST", body: JSON.stringify(fd) });
-    document.getElementById("proj-msg").textContent = `Created. API Key (save now): ${res.apiKey} · Webhook Secret: ${res.webhookSecret}`;
-    e.target.reset();
-    await loadDashboard();
-  } catch (err) {
-    document.getElementById("proj-msg").textContent = err.message;
+$("logout-btn").addEventListener("click", () => doLogout(true));
+document.querySelectorAll("[data-logout]").forEach((b) => b.addEventListener("click", () => doLogout(true)));
+document.querySelectorAll("#bottom-nav [data-page]").forEach((b) => {
+  b.addEventListener("click", () => go(b.getAttribute("data-page")));
+});
+$("menu-open").addEventListener("click", () => $("menu-sheet").classList.remove("hidden"));
+$("menu-close").addEventListener("click", () => $("menu-sheet").classList.add("hidden"));
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#checkout/")) {
+    loadCheckout(location.hash.replace("#checkout/", ""));
+    return;
   }
+  stopCheckoutTimers();
+  const page = location.hash.replace("#", "");
+  if (PAGES[page] && !$("view-dashboard").classList.contains("hidden")) go(page);
+  else if (page === "" || page === "/") boot();
 });
-
-document.getElementById("payment-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  fd.chainId = Number(fd.chainId);
-  const msg = document.getElementById("pay-msg");
-  try {
-    const res = await api("/api/payments", { method: "POST", body: JSON.stringify(fd) });
-    clear(msg);
-    msg.appendChild(document.createTextNode("Address: "));
-    msg.appendChild(el("code", { class: "mono", text: res.payment.depositAddress }));
-    msg.appendChild(document.createTextNode(" · "));
-    msg.appendChild(el("a", { href: res.checkoutUrl, text: "Open Checkout" }));
-    await loadDashboard();
-  } catch (err) {
-    msg.textContent = err.message;
-  }
-});
-
-document.getElementById("sweep-trigger-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  const msg = document.getElementById("sweep-msg");
-  try {
-    const res = await api("/api/sweeps/trigger", {
-      method: "POST",
-      body: JSON.stringify({ chainId: Number(fd.chainId) }),
-    });
-    msg.textContent = res.queued ? `Queued batch ${res.batch.id}` : "No confirmed payments ready to sweep on this chain.";
-    await loadDashboard();
-  } catch (err) {
-    msg.textContent = err.message;
-  }
-});
-
-document.getElementById("totp-setup-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  const msg = document.getElementById("totp-msg");
-  try {
-    const res = await api("/api/auth/totp/setup", {
-      method: "POST",
-      body: JSON.stringify({ password: fd.password }),
-    });
-    document.getElementById("totp-secret-val").textContent = res.base32Secret;
-    document.getElementById("totp-secret-box").classList.remove("hidden");
-    document.getElementById("totp-verify-form").classList.remove("hidden");
-    msg.textContent = "Scan or enter secret, then verify a 6-digit code.";
-  } catch (err) {
-    msg.textContent = err.message;
-  }
-});
-
-document.getElementById("totp-verify-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target).entries());
-  const msg = document.getElementById("totp-msg");
-  try {
-    await api("/api/auth/totp/verify", {
-      method: "POST",
-      body: JSON.stringify({ code: fd.code }),
-    });
-    document.getElementById("totp-verify-form").classList.add("hidden");
-    document.getElementById("totp-secret-box").classList.add("hidden");
-    msg.textContent = "2FA enabled. Fresh 6-digit codes are required on future logins.";
-  } catch (err) {
-    msg.textContent = err.message;
-  }
-});
-
-document.getElementById("logout-btn").addEventListener("click", async () => {
-  try { await api("/api/auth/logout", { method: "POST" }); } catch {}
-  show("view-login");
-});
-window.addEventListener("hashchange", boot);
 boot();
