@@ -568,27 +568,5 @@ pub fn env_secret_or_plain(var: &str) -> Result<Option<String>, String> {
     env_secret(&provider, var).map(|value| value.map(|v| v.expose_secret().to_string()))
 }
 
-/// Moves one legacy sealed database value into the provider: opens it
-/// with the legacy master key, stores it encrypted, verifies read-back.
-/// The caller wipes the database copy only after this succeeds.
-pub fn migrate_legacy_sealed_value(
-    provider: &dyn SecretProvider,
-    name: &str,
-    master_key: &[u8],
-    sealed: &str,
-) -> Result<(SecretRef, String), String> {
-    let plain = crate::auth::open_secret(master_key, sealed).ok_or_else(|| {
-        let reference = SecretRef::for_name(name).map_or_else(
-            |_| "invalid secret reference".to_string(),
-            |reference| reference.as_str().to_string(),
-        );
-        format!("legacy sealed secret for {reference} cannot be opened")
-    })?;
-    let (reference, fingerprint) = provider.put(name, &plain)?;
-    provider.get_verified(&reference, &fingerprint)?;
-    Ok((reference, fingerprint))
-}
-
 #[cfg(test)]
-#[path = "secrets_tests.rs"]
 mod tests;

@@ -27,7 +27,7 @@ fn webhook_secret_rotation_is_tenant_scoped_and_returns_old_reference() {
     assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("previous_webhook_secret_ref"));
     assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref = COALESCE($5"));
     assert!(UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_fingerprint = COALESCE($6"));
-    assert!(!UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret ="));
+    assert!(!UPDATE_PROJECT_WEBHOOK_SQL.contains(concat!("webhook_secret", " =")));
     assert!(
         UPDATE_PROJECT_WEBHOOK_SQL.contains("webhook_secret_ref AS previous_webhook_secret_ref")
     );

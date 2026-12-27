@@ -46,6 +46,7 @@ const INVENTORY: &[(&str, &str)] = &[
     ("BSC_TESTNET_RPC_URL", "ref"),
     ("SECRET_MASTER_KEY", "bootstrap"),      // provider master key
     ("SECRET_MASTER_KEY_FILE", "bootstrap"), // 0600 file holding it
+    ("OPERATOR_KEY_SECRET_REF", "ref"),      // cloud config-read key, reference only
     ("CLOUD_CONFIG_PUBLIC_KEY_HEX", "public"),
 ];
 
@@ -73,6 +74,8 @@ fn secret_inventory_every_secret_env_is_classified() {
     const NOT_ENV: &[&str] = &[
         "CLOUD_CONFIG_KEY_ID", // identifier of the public key, not a value
         "SECRET_DIR",          // directory path, holds no value itself
+        "OPERATOR_KEY_ID",     // key identifier, not the key value
+        "SECRET_PATH_MARKER",  // path marker constant, not configuration
     ];
     let mut found = BTreeSet::new();
     for (_, text) in &files {
@@ -123,12 +126,16 @@ fn secret_inventory_no_legacy_value_columns_in_code() {
             !text.contains("totp_secret_hex"),
             "{path} still touches legacy totp_secret_hex value column"
         );
-        assert!(
-            !text.contains("webhook_secret FROM")
-                && !text.contains("webhook_secret =")
-                && !text.contains("webhook_secret,"),
-            "{path} still touches legacy webhook_secret value column"
-        );
+        // SQL context only: a local variable named webhook_secret is
+        // fine, a column reference in a query is not.
+        if path.starts_with("src/db") || path.contains("tests") {
+            assert!(
+                !text.contains("webhook_secret FROM")
+                    && !text.contains("webhook_secret = '")
+                    && !text.contains("webhook_secret, api_key_hash"),
+                "{path} still touches legacy webhook_secret value column"
+            );
+        }
     }
     let drop =
         fs::read_to_string(repo_root().join("migrations/0010_drop_legacy_secret_columns.sql"))

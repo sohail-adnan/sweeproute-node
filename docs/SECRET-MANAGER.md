@@ -38,6 +38,7 @@ without being classified here and put behind a reference.
 | `RELAYER_AUTH_TOKEN` | reference (`RELAYER_AUTH_TOKEN_REF`) |
 | `BASE_RPC_URL`, `BASE_SEPOLIA_RPC_URL`, `BSC_RPC_URL`, `BSC_TESTNET_RPC_URL` | reference (`<VAR>_REF`); RPC URLs may embed API keys |
 | `SECRET_MASTER_KEY`, `SECRET_MASTER_KEY_FILE` | bootstrap, see above |
+| `OPERATOR_KEY_SECRET_REF` | reference only; plaintext key refused (C29) |
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
 
 A plain (non-reference) value is still accepted as a one-time import

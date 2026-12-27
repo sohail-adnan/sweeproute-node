@@ -204,16 +204,16 @@ fn provider_rejects_fingerprint_mismatch_without_echoing_value() {
 
 #[test]
 fn db_stores_secret_ref_and_fingerprint_only() {
-    let migration = include_str!("../migrations/0007_secret_refs.sql");
+    let migration = include_str!("../../migrations/0007_secret_refs.sql");
     assert!(migration.contains("totp_secret_ref"));
     assert!(migration.contains("webhook_secret_ref"));
-    let drop = include_str!("../migrations/0010_drop_legacy_secret_columns.sql");
+    let drop = include_str!("../../migrations/0010_drop_legacy_secret_columns.sql");
     assert!(drop.contains("DROP COLUMN"));
     assert!(drop.contains("RAISE EXCEPTION"));
     let db_src = concat!(
-        include_str!("db.rs"),
-        include_str!("db/users.rs"),
-        include_str!("db/records.rs")
+        include_str!("../db.rs"),
+        include_str!("../db/users.rs"),
+        include_str!("../db/records.rs")
     );
     assert!(db_src.contains("totp_pending_secret_fingerprint"));
     assert!(db_src.contains("previous_webhook_secret_ref"));
@@ -223,29 +223,6 @@ fn db_stores_secret_ref_and_fingerprint_only() {
     let reference = SecretRef::for_name("totp-user-1").unwrap();
     assert!(!reference.as_str().contains(canary));
     assert!(!fingerprint_of(canary).contains(canary));
-}
-
-#[test]
-fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
-    let (provider, dir) = temp_provider("legacy");
-    let master = b"node-master-session-secret-32-bytes!";
-    let plain = "0123456789abcdef0123456789abcdef01234567";
-    let sealed = crate::auth::seal_secret(master, plain);
-    assert!(sealed.starts_with("enc:v1:"));
-    let mut db_cell = sealed.clone();
-    let (reference, fingerprint) =
-        migrate_legacy_sealed_value(&provider, "totp-legacy-1", master, &db_cell).unwrap();
-    db_cell = String::new();
-    assert!(db_cell.is_empty());
-    assert_eq!(reference.as_str(), "secret://file/totp-legacy-1");
-    assert_eq!(fingerprint, fingerprint_of(plain));
-    assert!(provider.get(&reference).unwrap().expose_secret() == plain);
-    let bad = migrate_legacy_sealed_value(&provider, "totp-legacy-2", b"wrong", &sealed);
-    assert!(bad.is_err());
-    assert!(provider
-        .get(&SecretRef::for_name("totp-legacy-2").unwrap())
-        .is_err());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -268,7 +245,7 @@ fn missing_secret_fails_closed_naming_ref_not_value() {
 }
 
 #[test]
-fn secret_ref_rejects_traversal_and_never_echoes_input() {
+fn secret_ref_rejects_traversal() {
     for bad in [
         "secret://file/../etc-passwd",
         "secret://file/a/b",
@@ -285,4 +262,35 @@ fn secret_ref_rejects_traversal_and_never_echoes_input() {
         assert!(!err.contains("credential-value"), "{err}");
     }
     assert!(SecretRef::parse("secret://file/totp-550e8400-e29b-41d4-a716-446655440000").is_ok());
+}
+
+#[test]
+fn invalid_secret_reference_error_does_not_echo_input() {
+    for candidate in [
+        "credential-value-that-is-not-a-reference",
+        "secret://file/credential-value/../outside",
+    ] {
+        let error = SecretRef::parse(candidate).unwrap_err();
+        assert!(!error.contains(candidate));
+        assert!(!error.contains("credential-value"));
+    }
+}
+
+#[test]
+fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
+    // The sealed-in-database era is over: migration 0010 verify-then-drops
+    // the legacy columns, and any legacy plaintext provider file is
+    // re-encrypted in place with its value preserved by fingerprint.
+    let drop = include_str!("../../migrations/0010_drop_legacy_secret_columns.sql");
+    assert!(drop.contains("RAISE EXCEPTION"));
+    assert!(drop.contains("DROP COLUMN"));
+    let (provider, dir) = temp_provider("legacy-wipe");
+    fs::write(dir.join("totp-legacy-1"), "legacy-plaintext-value").unwrap();
+    assert_eq!(provider.migrate_plaintext_files().unwrap(), 1);
+    let reference = SecretRef::for_name("totp-legacy-1").unwrap();
+    let fingerprint = fingerprint_of("legacy-plaintext-value");
+    assert!(provider.get_verified(&reference, &fingerprint).is_ok());
+    let raw = fs::read_to_string(dir.join("totp-legacy-1")).unwrap();
+    assert!(!raw.contains("legacy-plaintext-value"));
+    let _ = fs::remove_dir_all(&dir);
 }

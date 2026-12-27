@@ -116,9 +116,13 @@ def probe_non_root_scram_secret_perms():
     assert any("sweepro" in line and "sweeproute-node" in line for line in ps_out.splitlines()), ps_out
     hba = run(f"docker exec {CONTAINER} grep -E '^host' /data/postgres/pg_hba.conf").stdout
     assert "scram-sha-256" in hba and "trust" not in hba, hba
-    perms = run(f"docker exec {CONTAINER} stat -c '%a %U:%G %n' /data/.pg_password /data/.session_secret").stdout
+    perms = run(f"docker exec {CONTAINER} stat -c '%a %U:%G %n' /data/.pg_password /data/.session_secret /data/.secret_master_key /data/secrets").stdout
     assert "600 root:root /data/.pg_password" in perms, perms
     assert "600 root:root /data/.session_secret" in perms, perms
+    # Encrypted provider: master key outside the secret directory,
+    # readable only by the app user; secret directory itself 700.
+    assert "600 sweeproute:sweeproute /data/.secret_master_key" in perms, perms
+    assert "700 sweeproute:sweeproute /data/secrets" in perms, perms
     print("[PASS] probe_non_root_scram_secret_perms")
 
 
