@@ -434,3 +434,15 @@ fn test_webhook_outcome_dead_letters_after_max_attempts() {
         [30, 120, 600, 3600, 21600]
     );
 }
+
+#[test]
+fn test_webhook_envelope_event_matches_header_event_type() {
+    // SR-PAY-05: payload must not override the delivery event type;
+    // header X-SweepRoute-Event and signed body event must agree.
+    let id = uuid::Uuid::new_v4();
+    let payload = serde_json::json!({"event": "payment.expired", "paymentId": "p1"});
+    let body = build_delivery_body(id, "payment.complete", &payload);
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["event"], "payment.complete");
+    assert_eq!(parsed["eventId"], id.to_string());
+}

@@ -56,8 +56,9 @@ pub fn build_delivery_body(
         "eventId".to_string(),
         serde_json::json!(event_id.to_string()),
     );
-    body.entry("event".to_string())
-        .or_insert_with(|| serde_json::json!(event_type));
+    // Header X-SweepRoute-Event and signed body event must agree:
+    // payload data never overrides the delivery event type.
+    body.insert("event".to_string(), serde_json::json!(event_type));
     serde_json::to_vec(&serde_json::Value::Object(body)).unwrap_or_default()
 }
 

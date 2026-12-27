@@ -20,6 +20,7 @@ pub(super) const RECORD_DEPOSIT_EVENT_SQL: &str = "INSERT INTO deposit_events
 
 pub(super) const RECONCILE_CONFIRMATIONS_SQL: &str =
     "SELECT p.id, p.project_id, pr.tenant_id, p.received_amount,
+        p.token_address, p.token_decimals,
         (SELECT MAX(e.block_number) FROM deposit_events e
          WHERE e.payment_id = p.id AND NOT e.removed) AS max_block
     FROM payments p
@@ -67,6 +68,30 @@ pub(super) const CLAIM_DUE_SWEEP_PAYMENTS_SQL: &str =
 
 pub(super) const WRITE_AUDIT_TX_SQL: &str =
     "INSERT INTO audit_logs (tenant_id, action, details) VALUES ($1,$2,$3)";
+
+/// Signed payment webhook payload (SR-PAY-05): exact amount, coin
+/// and network travel in the payload so the merchant plugin can
+/// check all three before completing an order.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn payment_webhook_payload(
+    event: &str,
+    payment_id: Uuid,
+    chain_id: i64,
+    token_address: &str,
+    token_decimals: i16,
+    received_amount: &str,
+    confirmations: i64,
+) -> serde_json::Value {
+    serde_json::json!({
+        "event": event,
+        "paymentId": payment_id,
+        "chainId": chain_id,
+        "tokenAddress": token_address,
+        "tokenDecimals": token_decimals,
+        "receivedAmount": received_amount,
+        "confirmations": confirmations
+    })
+}
 
 pub(super) fn canonical_tx_hash(tx_hash: &str) -> String {
     tx_hash.trim().to_ascii_lowercase()
@@ -123,7 +148,9 @@ impl NodeDb {
              UPDATE payments p SET status = 'expired', updated_at = now()
              FROM due, projects pr
              WHERE p.id = due.id AND pr.id = p.project_id
-             RETURNING p.id, p.project_id, pr.tenant_id, due.status AS previous_status",
+             RETURNING p.id, p.project_id, pr.tenant_id, due.status AS previous_status,
+                       p.chain_id, p.token_address, p.token_decimals,
+                       p.received_amount, p.confirmations",
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -132,10 +159,20 @@ impl NodeDb {
             let proj: Uuid = r.get("project_id");
             let tenant_id: Uuid = r.get("tenant_id");
             let previous_status: String = r.get("previous_status");
+            let mut payload = payment_webhook_payload(
+                "payment.expired",
+                pid,
+                r.get("chain_id"),
+                &r.get::<String, _>("token_address"),
+                r.get("token_decimals"),
+                &r.get::<String, _>("received_amount"),
+                i64::from(r.get::<i32, _>("confirmations")),
+            );
+            payload["previousStatus"] = serde_json::json!(previous_status);
             sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,'payment.expired',$3)")
                 .bind(Uuid::new_v4())
                 .bind(proj)
-                .bind(serde_json::json!({ "event": "payment.expired", "paymentId": pid }))
+                .bind(payload)
                 .execute(&mut *tx)
                 .await?;
             Self::write_audit_tx(
@@ -171,7 +208,8 @@ impl NodeDb {
         let normalized_tx_hash = canonical_tx_hash(tx_hash);
         let mut tx = self.pool.begin().await?;
         let prow = sqlx::query(
-            "SELECT p.id, p.project_id, pr.tenant_id, p.expected_amount, p.status
+            "SELECT p.id, p.project_id, pr.tenant_id, p.expected_amount, p.status,
+                    p.token_address, p.token_decimals
              FROM payments p
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              JOIN projects pr ON pr.id = p.project_id
@@ -198,6 +236,8 @@ impl NodeDb {
         let tenant_id: Uuid = r.get("tenant_id");
         let expected: u128 = r.get::<String, _>("expected_amount").parse().unwrap_or(0);
         let prev_status: String = r.get("status");
+        let token_address: String = r.get("token_address");
+        let token_decimals: i16 = r.get("token_decimals");
 
         let event_write = sqlx::query(RECORD_DEPOSIT_EVENT_SQL)
             .bind(Uuid::new_v4())
@@ -318,16 +358,21 @@ impl NodeDb {
                 .bind(Uuid::new_v4())
                 .bind(project_id)
                 .bind(&ev_type)
-                .bind(serde_json::json!({
-                    "event": ev_type,
-                    "paymentId": payment_id,
-                    "chainId": chain_id,
-                    "txHash": normalized_tx_hash,
-                    "receivedAmount": total.to_string(),
-                    "confirmations": confs,
-                    "previousStatus": prev_status,
-                    "reorged": reorged
-                }))
+                .bind({
+                    let mut payload = payment_webhook_payload(
+                        &ev_type,
+                        payment_id,
+                        chain_id,
+                        &token_address,
+                        token_decimals,
+                        &total.to_string(),
+                        confs as i64,
+                    );
+                    payload["txHash"] = serde_json::json!(normalized_tx_hash);
+                    payload["previousStatus"] = serde_json::json!(prev_status);
+                    payload["reorged"] = serde_json::json!(reorged);
+                    payload
+                })
                 .execute(&mut *tx)
                 .await?;
         }

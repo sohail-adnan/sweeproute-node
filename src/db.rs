@@ -12,12 +12,12 @@ mod sweeps;
 mod webhook_secrets;
 mod webhooks;
 
-use ledger::RECONCILE_CONFIRMATIONS_SQL;
 #[cfg(test)]
 use ledger::{
     canonical_tx_hash, is_reorg_downgrade, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL,
     WRITE_AUDIT_TX_SQL,
 };
+use ledger::{payment_webhook_payload, RECONCILE_CONFIRMATIONS_SQL};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
@@ -667,6 +667,8 @@ impl NodeDb {
             let project_id: Uuid = r.get("project_id");
             let tenant_id: Uuid = r.get("tenant_id");
             let recv: String = r.get("received_amount");
+            let (token_address, token_decimals): (String, i16) =
+                (r.get("token_address"), r.get("token_decimals"));
             let max_block: i64 = r.get("max_block");
             let confs = (latest_block - max_block + 1).max(0);
             let done = confs >= required_confirmations;
@@ -698,13 +700,10 @@ impl NodeDb {
                 sqlx::query("INSERT INTO webhook_deliveries (id, project_id, event_type, payload) VALUES ($1,$2,'payment.complete',$3)")
                     .bind(Uuid::new_v4())
                     .bind(project_id)
-                    .bind(serde_json::json!({
-                        "event": "payment.complete",
-                        "paymentId": pid,
-                        "chainId": chain_id,
-                        "receivedAmount": recv,
-                        "confirmations": confs
-                    }))
+                    .bind(payment_webhook_payload(
+                        "payment.complete", pid, chain_id, &token_address, token_decimals, &recv,
+                        confs,
+                    ))
                     .execute(&mut *tx)
                     .await?;
             }
