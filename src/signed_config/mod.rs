@@ -8,12 +8,10 @@
 //! zero-signing-keys gate scans all of `src/`, so the tests use
 //! pre-signed fixture configs against a fixed test public key.
 
-mod wire;
-
 #[cfg(test)]
 mod tests;
 
-pub use wire::WireConfig;
+pub use sweeproute_core::signedconfig::wire::WireConfig;
 
 use std::{
     env,
@@ -58,8 +56,9 @@ struct PinConfig {
 /// Cloud operator key with the `config-read` scope (shadow
 /// `GET /operator/config`). The value lives only in the node secret
 /// manager; configuration carries the `secret://file/<name>`
-/// reference, never the plaintext key. Fetched per sync so rotation
-/// in the secret manager needs no restart.
+/// reference, never the plaintext key. Fetched per sync, so
+/// replacing the secret file under the same key id needs no restart;
+/// a new key id is an environment change and needs a restart.
 pub struct OperatorKeyAuth {
     key_id: String,
     secret_ref: SecretRef,
