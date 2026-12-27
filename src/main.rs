@@ -183,11 +183,7 @@ async fn main() {
 
     let chain_integrity: integrity::ChainIntegrityMap =
         Arc::new(std::sync::RwLock::new(chain_integrity));
-    let proof_refresh_secs: u64 = env::var("CHAIN_PROOF_REFRESH_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(300)
-        .clamp(30, 3600);
+    let proof_refresh_secs: u64 = env_number_or("CHAIN_PROOF_REFRESH_SECS", 300).clamp(30, 3600);
 
     // C28: runtime configuration may disable a compiled module and may
     // never enable an absent one; a bad module name fails closed here.
@@ -315,10 +311,7 @@ async fn main() {
         )),
     });
 
-    let port: u16 = env::var("PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8080);
+    let port: u16 = env_number_or("PORT", 8080);
     let bind = format!("0.0.0.0:{port}");
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
