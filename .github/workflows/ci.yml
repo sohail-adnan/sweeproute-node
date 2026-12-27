@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "d16c732435c3d237abff9c838d54ad27505642f1" Cargo.toml
+          grep -q "bf3ae91dcc56a7e398f45e8f833721ed43a81538" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -113,7 +113,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "d16c732435c3d237abff9c838d54ad27505642f1", features = \["signedconfig-serde"\] }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "bf3ae91dcc56a7e398f45e8f833721ed43a81538", features = \["signedconfig-serde"\] }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -121,12 +121,12 @@ jobs:
           # C21.E6/E7 ratchet zero: core money/security logic must not be
           # reimplemented in node. Definitions only; call sites importing
           # sweeproute_core are the required pattern.
-          if grep -rnE "fn (derive_salt|derive_deposit_address|derive_invoice_order_id|encode_sweep_many_calldata|encode_sweep_calldata|validate_sweep_batch|quote_split|ceil_bps_fee|compute_flat_fee|is_safe_ip|is_safe_ipv4|validate_webhook_url|validate_webhook_url_with_policy|validate_resolved_ips|normalize_webhook_host|sign_webhook|verify_webhook|classify_delivery_outcome|next_retry_delay_secs|ct_eq|keccak256|parse_address|parse_bytes32|format_eip55|format_bytes32|normalize_order_id|compute_create2_address|mul_div_bps)\b|(struct|impl|enum) RateLimiter\b|const (VERIFIED_INIT_CODE_HASH|VERIFIED_INIT_CODE_HASH_BYTES|MAX_WEBHOOK_ATTEMPTS|MAX_PLATFORM_FLAT_USD_MICROS|MAX_PLATFORM_FEE_BPS|MAX_OPERATOR_FEE_BPS|MAX_BATCH_SIZE|BPS_DENOMINATOR|USD_MICROS_SCALE|BASE_MAINNET_USDC|BASE_SEPOLIA_USDC|BSC_MAINNET_USDT|BSC_TESTNET_USDT)\b" src/ tests/ crates/; then
+          if grep -rnE "fn (derive_salt|derive_deposit_address|derive_invoice_order_id|encode_sweep_many_calldata|encode_sweep_calldata|validate_sweep_batch|quote_split|ceil_bps_fee|compute_flat_fee|is_safe_ip|is_safe_ipv4|validate_webhook_url|validate_webhook_url_with_policy|validate_resolved_ips|normalize_webhook_host|sign_webhook|verify_webhook|classify_delivery_outcome|next_retry_delay_secs|ct_eq|keccak256|parse_address|parse_bytes32|format_eip55|format_bytes32|normalize_order_id|compute_create2_address|mul_div_bps|collector_canonical_bytes|verify_collector_change)\b|(struct|impl|enum) (RateLimiter|WireConfig|WireCollectorChange|CollectorPolicy|PlatformCollectorChange)\b|const (VERIFIED_INIT_CODE_HASH|VERIFIED_INIT_CODE_HASH_BYTES|MAX_WEBHOOK_ATTEMPTS|MAX_PLATFORM_FLAT_USD_MICROS|MAX_PLATFORM_FEE_BPS|MAX_OPERATOR_FEE_BPS|MAX_BATCH_SIZE|BPS_DENOMINATOR|USD_MICROS_SCALE|BASE_MAINNET_USDC|BASE_SEPOLIA_USDC|BSC_MAINNET_USDT|BSC_TESTNET_USDT)\b" src/ tests/ crates/; then
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "d16c732435c3d237abff9c838d54ad27505642f1", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=d16c732435c3d237abff9c838d54ad27505642f1#d16c732435c3d237abff9c838d54ad27505642f1"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "bf3ae91dcc56a7e398f45e8f833721ed43a81538", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=bf3ae91dcc56a7e398f45e8f833721ed43a81538#bf3ae91dcc56a7e398f45e8f833721ed43a81538"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
           # The contract test parses the real grep above, so the gate
           # cannot silently lose a banned name or a searched folder.

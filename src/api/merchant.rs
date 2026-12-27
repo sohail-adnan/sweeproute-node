@@ -308,12 +308,26 @@ pub(super) async fn create_payment_inner(
                 format!("new invoices paused: signed config state {licence_state}"),
             )
         })?;
-    let factory = state.factories.get(&chain_id).ok_or_else(|| {
+    let pinned_factory = state.factories.get(&chain_id).ok_or_else(|| {
         err(
             StatusCode::BAD_REQUEST,
             format!("no SweepFactory configured for chainId {chain_id}"),
         )
     })?;
+    // C30: lock the platform factory/collector pair for this NEW
+    // invoice only. The locked factory enters the CREATE2 salt and
+    // the deposit row, so a later signed collector change can never
+    // reprice or redirect this deposit. No collector policy on this
+    // chain means the pinned factory, exactly as before.
+    let locked_collector = crate::signed_config::ensure_sweep_claimable(
+        state
+            .signed_config
+            .lock_collector(chain_id, crate::signed_config::unix_now()),
+        pinned_factory,
+    )
+    .map_err(|e| err(StatusCode::SERVICE_UNAVAILABLE, e))?;
+    let factory = locked_collector.map_or(*pinned_factory, |locked| locked.target.factory);
+    let factory = &factory;
     if !state.allow_dev_defaults {
         crate::integrity::is_chain_proven(
             &crate::integrity::read_chain_integrity(&state.chain_integrity),
@@ -419,6 +433,10 @@ pub(super) async fn create_payment_inner(
             &format_eip55(&recipient),
             &format_eip55(&fees.operator_collector),
             &format_eip55(&deposit),
+            &format_eip55(factory),
+            locked_collector
+                .map(|locked| format_eip55(&locked.target.collector))
+                .as_deref(),
             &token_addr,
             token_sym,
             i16::from(token_dec),

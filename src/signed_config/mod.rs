@@ -8,11 +8,21 @@
 //! zero-signing-keys gate scans all of `src/`, so the tests use
 //! pre-signed fixture configs against a fixed test public key.
 
+mod collector;
+mod sync;
+
+use sync::{parse_sync_body, validate_sync_endpoint};
+
 #[cfg(test)]
 mod tests;
 
+pub use collector::ensure_sweep_claimable;
+#[cfg(test)]
+pub use sweeproute_core::signedconfig::wire::WireCollectorChange;
 pub use sweeproute_core::signedconfig::wire::WireConfig;
 
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::OpenOptions,
@@ -24,14 +34,11 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-
-use secrecy::{ExposeSecret, SecretString};
-use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sweeproute_core::signedconfig::may_settle_existing as core_may_settle_existing;
 use sweeproute_core::signedconfig::{
-    lock_fee_terms, may_create_invoice as core_may_create_invoice, CachedConfig, ConfigError,
-    LicenceState, LockedFeeTerms,
+    lock_fee_terms, may_create_invoice as core_may_create_invoice, verify_config, CachedConfig,
+    ConfigError, LicenceState, LockedFeeTerms,
 };
 use tracing::{info, warn};
 
@@ -101,11 +108,14 @@ impl OperatorKeyAuth {
 /// which can deadlock; one lock removes that class entirely.
 struct GateState {
     cache: CachedConfig,
+    collector: Option<collector::CollectorGate>,
     last_wire: Option<WireConfig>,
     last_persisted_trusted: u64,
 }
 
 struct GateInner {
+    #[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
+    operator_id: String,
     key_id: String,
     public_key: [u8; 32],
     cache_path: PathBuf,
@@ -203,10 +213,12 @@ impl SignedConfigGate {
         operator_key: Option<OperatorKeyAuth>,
     ) -> Self {
         let inner = GateInner {
+            operator_id: operator_id.clone(),
             key_id,
             public_key,
             state: Mutex::new(GateState {
                 cache: CachedConfig::new(&operator_id),
+                collector: None,
                 last_wire: None,
                 last_persisted_trusted: 0,
             }),
@@ -320,8 +332,27 @@ impl SignedConfigGate {
             .inner
             .as_ref()
             .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        // Verify the main config first, without mutating anything:
+        // a tampered config must not consume a valid collector
+        // change riding the same wire, or the corrected wire would
+        // then fail as collector replay.
         let (cfg, sig) = wire.decode()?;
         let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
+        {
+            let state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config cache lock poisoned".to_string())?;
+            let cached_epoch = state.cache.config().map_or(0, |c| c.epoch);
+            verify_config(&cfg, &sig, &pin, &inner.operator_id, cached_epoch)
+                .map_err(config_error_name)?;
+        }
+        // C30: then the signed collector change; rejection refuses
+        // the whole wire fail-closed and the config epoch does not
+        // advance. Exact re-delivery is idempotent in the gate.
+        if let Some(change) = &wire.collector_change {
+            self.apply_collector_change(change, now)?;
+        }
         let mut state = inner
             .state
             .lock()
@@ -569,65 +600,6 @@ pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs())
-}
-
-/// Shadow `GET /operator/config` answers an envelope
-/// `{epoch, config, signatureHex}`. A bare wire config or any
-/// other shape is rejected without touching the cache.
-fn parse_sync_body(body: &[u8]) -> Result<WireConfig, String> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct Envelope {
-        epoch: u64,
-        config: WireConfig,
-        signature_hex: String,
-    }
-    let envelope: Envelope =
-        serde_json::from_slice(body).map_err(|e| format!("invalid signed config envelope: {e}"))?;
-    if envelope.epoch != envelope.config.epoch
-        || envelope.signature_hex != envelope.config.signature_hex
-    {
-        return Err("signed config envelope epoch/signature mismatch".to_string());
-    }
-    Ok(envelope.config)
-}
-
-/// The config-read credential travels only over HTTPS, except an
-/// explicit loopback endpoint for local testnet proof.
-fn validate_sync_endpoint(base: &str) -> Result<(), String> {
-    // No userinfo, query, fragment, whitespace or backslash: the
-    // credential must go to exactly the host the operator wrote,
-    // with `/operator/config` appended to a plain path prefix.
-    let authority = base.split("://").nth(1).unwrap_or_default();
-    let host_part = authority.split('/').next().unwrap_or_default();
-    if base
-        .chars()
-        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#' | '\\'))
-        || host_part.is_empty()
-        || host_part.contains('@')
-    {
-        return Err(format!(
-            "refusing to send operator key to malformed cloud endpoint {base}"
-        ));
-    }
-    let lower = base.to_ascii_lowercase();
-    if lower.starts_with("https://") {
-        return Ok(());
-    }
-    let loopback = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
-        .iter()
-        .any(|prefix| {
-            lower == *prefix
-                || lower
-                    .strip_prefix(prefix)
-                    .is_some_and(|rest| rest.starts_with(':') || rest.starts_with('/'))
-        });
-    if loopback {
-        return Ok(());
-    }
-    Err(format!(
-        "refusing to send operator key to non-HTTPS cloud endpoint {base}"
-    ))
 }
 
 fn normalized_input(value: Option<String>) -> Option<String> {

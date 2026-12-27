@@ -714,3 +714,5 @@ fn c29_signed_fee_terms_locked_from_cached_config() {
         .locked_fee_terms(None, 0)
         .is_none());
 }
+
+mod c30;

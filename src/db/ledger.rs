@@ -48,6 +48,7 @@ pub(super) const CLAIM_DUE_SWEEP_PAYMENTS_SQL: &str =
      AND s.chain_id = p.chain_id
      AND lower(s.token_address) = lower(p.token_address)
     WHERE p.chain_id = $1
+      AND (d.factory_address IS NULL OR lower(d.factory_address) = lower($4))
       AND p.status = 'complete'
       AND p.sweep_batch_id IS NULL
       AND pr.tenant_id = $2

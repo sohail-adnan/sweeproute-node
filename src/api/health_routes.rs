@@ -106,3 +106,83 @@ pub(super) async fn alerts(
     }
     Ok(Json(json!({ "alerts": alerts })))
 }
+
+/// C30: operator veto of a pending platform collector change.
+/// Root/operator-admin session only; the veto actor is the session
+/// user, never a claimed name in the body.
+#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
+pub(super) async fn veto_platform_collector(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "platform collector veto requires root or operator_admin",
+        ));
+    }
+    let chain_id = body
+        .get("chainId")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "chainId is required"))?;
+    let epoch = body
+        .get("epoch")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "epoch is required"))?;
+    state
+        .signed_config
+        .veto_collector_change(
+            chain_id,
+            epoch,
+            &claims.user_id.to_string(),
+            crate::signed_config::unix_now(),
+        )
+        .map_err(|e| err(StatusCode::CONFLICT, e))?;
+    Ok(Json(
+        json!({ "vetoed": true, "chainId": chain_id, "epoch": epoch }),
+    ))
+}
+
+/// C30: append-only platform collector audit log, operator only.
+#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
+pub(super) async fn platform_collector_audit(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "platform collector audit requires root or operator_admin",
+        ));
+    }
+    let text = state
+        .signed_config
+        .collector_audit_text()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let entries: Vec<Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    Ok(Json(json!({ "entries": entries })))
+}
+
+/// Config-sync routes (cloud status plus C30 collector veto/audit),
+/// mounted only with the config-sync module.
+pub(super) fn mount_config_sync_routes(
+    router: axum::Router<std::sync::Arc<NodeState>>,
+) -> axum::Router<std::sync::Arc<NodeState>> {
+    use axum::routing::{get, post};
+    router
+        .route("/api/cloud/status", get(cloud_status))
+        .route(
+            "/api/platform-collector/veto",
+            post(veto_platform_collector),
+        )
+        .route(
+            "/api/platform-collector/audit",
+            get(platform_collector_audit),
+        )
+}

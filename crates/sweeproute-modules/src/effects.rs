@@ -265,7 +265,12 @@ impl Module {
                     FsUnavailable,
                     ProcessUnavailable,
                 ],
-                adapters: &["src/cloud.rs", "src/signed_config/mod.rs"],
+                adapters: &[
+                    "src/cloud.rs",
+                    "src/signed_config/mod.rs",
+                    "src/signed_config/collector.rs",
+                    "src/signed_config/sync.rs",
+                ],
             },
         }
     }
@@ -348,6 +353,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
             &[Fs, Env, Clock, Network, Process],
         ),
         // Wire conversion lives in sweeproute-core (pure, no node file).
+        ("src/signed_config/collector.rs", &[Env, Fs, Process]),
+        ("src/signed_config/sync.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
