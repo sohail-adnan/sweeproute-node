@@ -5,15 +5,14 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use axum::{
-    extract::State,
-    http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::Response,
-    routing::{get, post, put},
-    Json, Router,
-};
 #[cfg(feature = "dashboard")]
 use axum::{http::Uri, response::IntoResponse};
+use axum::{
+    http::{header, HeaderValue, StatusCode},
+    response::Response,
+    routing::{get, post, put},
+    Router,
+};
 #[cfg(test)]
 use merchant::{
     create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
@@ -21,7 +20,6 @@ use merchant::{
 };
 #[cfg(feature = "dashboard")]
 use rust_embed::Embed;
-use serde_json::{json, Value};
 use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
@@ -44,7 +42,6 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::NodeDb,
-    health::{detailed_health_body, health_access, public_health_body, HealthAccess},
     secrets::FileSecretProvider,
     webhooks::is_safe_webhook_url,
 };
@@ -53,6 +50,8 @@ use crate::{
 use crate::escrow::fetch_pending_escrow;
 
 mod account;
+mod health_routes;
+use health_routes::{cloud_status, health};
 mod dashboard;
 mod merchant;
 mod session;
@@ -94,6 +93,7 @@ pub struct NodeState {
     pub chain_integrity: crate::integrity::ChainIntegrityMap,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
+    pub signed_config: Arc<crate::signed_config::SignedConfigGate>,
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
@@ -222,51 +222,6 @@ async fn add_security_headers(mut resp: Response) -> Response {
         HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
     );
     resp
-}
-
-/// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
-/// the database is down). Component detail requires a valid session;
-/// supplied-but-invalid credentials are rejected, never downgraded.
-async fn health(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let has_credentials =
-        headers.contains_key("authorization") || extract_cookie(&headers, "sr_session").is_some();
-    let access = health_access(
-        has_credentials,
-        has_credentials && require_auth(&state, &headers).await.is_ok(),
-    );
-    if access == HealthAccess::Reject {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "invalid or expired session token",
-        ));
-    }
-    let db_ok = state.db.health().await;
-    let code = if db_ok {
-        StatusCode::OK
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    let body = match access {
-        HealthAccess::Detailed => {
-            let chains: Vec<u64> = state.factories.keys().copied().collect();
-            detailed_health_body(db_ok, &chains)
-        }
-        _ => public_health_body(db_ok),
-    };
-    Ok((code, Json(body)))
-}
-
-/// C15: cloud endpoint URLs are internal topology; authenticated only.
-#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
-async fn cloud_status(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let _claims = require_auth(&state, &headers).await?;
-    Ok(Json(json!(state.cloud.probe().await)))
 }
 
 #[cfg(feature = "dashboard")]

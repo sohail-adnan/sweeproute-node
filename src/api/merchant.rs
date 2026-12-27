@@ -266,6 +266,19 @@ pub(super) async fn create_payment_inner(
     base_amount_str: &str,
     expires_minutes: i64,
 ) -> Result<Value, (StatusCode, Json<Value>)> {
+    // C29 (EXT-01): signed-config licence gate. Only NEW invoice
+    // creation pauses (revoked/expired/no verified config when a pin
+    // is configured); watcher, sweeper and webhooks never consult
+    // the gate, so existing paid deposits always sweep.
+    state
+        .signed_config
+        .may_create_invoice(crate::signed_config::unix_now())
+        .map_err(|licence_state| {
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("new invoices paused: signed config state {licence_state}"),
+            )
+        })?;
     let factory = state.factories.get(&chain_id).ok_or_else(|| {
         err(
             StatusCode::BAD_REQUEST,

@@ -1,0 +1,375 @@
+use super::*;
+use sweeproute_core::signedconfig::{FeePolicy, RevocationMode, SignedConfig};
+
+// Pre-signed fixture configs. The node holds no signing key, in
+// production or in tests (the zero-signing-keys gate scans all of
+// src/), so these signatures were produced once, outside the node,
+// for exactly the configs built below, against this fixed test
+// public key. If core canonical bytes change, these fixtures fail
+// and must be regenerated outside the node; that is intended.
+const KEY_ID: &str = "platform-test";
+const OPERATOR_ID: &str = "op-A";
+const PUBLIC_KEY_HEX: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+const SIG_BASE_EPOCH1: &str = "83e2991e40b3a03dc2b318f1a0ddd639d2607f7bf0735f40119b7c8c25db32ecdaecbf3f7529e6f8629f1773d3093181c770b36d8af672f0013ca30a9f981204";
+const SIG_BASE_EPOCH5: &str = "8a1bb2d97b9218a257f1dd1e2c4cc276b9bf819e8eaaa21aa59848d12e6a19ee6d4778fd811f31e7b6b98fc950deef38912c2fe59d1ab11eeee18e933cb6540a";
+const SIG_BASE_EPOCH6: &str = "f857b7c02de9591323c0baedaf70ec246c35f6960afad7eb1c8ace20b6c2374daf9d91e4b80df5dbfcdea46ca2da7a60bda9478dafca863d0931ea2261ea4606";
+const SIG_BASE_EPOCH7: &str = "b8d4998d0956b95ea9163595a6e619389e6db57c44b38b6dbfab2da94b00ec1840d1aae572f3c14fa49c6a176937bfc52550a7534abfb96da0f08c88ad049305";
+const SIG_BASE_EPOCH8: &str = "e0aa4dea5823a69c2dac1c15fc4fcaaa0c69921e4d8d3a3e9b7300391858263477e7b6b8d87dfab9b6c456de6875f5950c62b53790634551a1c2aff00dbc1c09";
+const SIG_IMMEDIATE_EPOCH3: &str = "3c376e791bb23553ff925f97df0d3c1a284c7492a06966889168f8aca42f742a8e3a76b906e2fe2cff0d114c88bd7b814033f193255253c7300241faca9cbe0a";
+const SIG_GRACE_EPOCH4: &str = "ac97fc3a12ecbeaf0a6ccb0b3260f1fb72e5a85cfa0bd63a9bb6c71615ece1fbf9a0fdc10780b69a334a4158aa4ed3469d7512b5b6936af132b00cf0d2f22f05";
+const SIG_IMMEDIATE_EPOCH5: &str = "24ca863c58c4aa9b363d187a763c940430679dd7e802efcae15cf8369da189a52024af2144f9ebc08da35d6f945e9f6d214e238e51e391dbe96accc2e087ae08";
+const SIG_WRONG_OPERATOR_EPOCH2: &str = "70776266d2d3801eca0e494a3ecb07fc499092d20637209d5d148ca21c671ce7db92ccec02c24d2ea6cac30beff1bdf748087a1f612d6c8073e4648e25e54108";
+const SIG_UNKNOWN_KEY_EPOCH2: &str = "a88410ffba84d8207c2d7a87dd5478e7350433f98c09742c05a58a11bec368b2b6ec10dd492466cdbcde5cb85f44ba52d53834ce3abc8316a4f721507c24050b";
+
+fn public_key() -> [u8; 32] {
+    hex::decode(PUBLIC_KEY_HEX)
+        .expect("fixture public key hex")
+        .try_into()
+        .expect("fixture public key length")
+}
+
+fn wire_for(cfg: &SignedConfig, signature_hex: &str) -> WireConfig {
+    let sig = hex::decode(signature_hex).expect("fixture signature hex");
+    WireConfig::from_signed(cfg, &sig)
+}
+
+fn base_config(epoch: u64) -> SignedConfig {
+    SignedConfig {
+        key_id: KEY_ID.to_string(),
+        operator_id: OPERATOR_ID.to_string(),
+        epoch,
+        issued_at: 1_000,
+        expires_at: 10_000,
+        grace_secs: 1_000,
+        revoked_at: 0,
+        revocation_mode: RevocationMode::Grace,
+        revocation_grace_days: 0,
+        revocation_reason_code: 0,
+        revocation_effective_at: 0,
+        revocation_requested_by: String::new(),
+        revocation_second_approver: String::new(),
+        fee_policy: FeePolicy::platform_default(),
+        flags: 0,
+    }
+}
+
+fn temp_cache_path(tag: &str) -> PathBuf {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("sweeproute-c29-{}-{tag}-{seq}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp cache dir");
+    dir.join("signed-config.json")
+}
+
+fn test_gate(path: PathBuf) -> SignedConfigGate {
+    SignedConfigGate::enabled(
+        OPERATOR_ID.to_string(),
+        KEY_ID.to_string(),
+        public_key(),
+        path,
+    )
+}
+
+#[test]
+fn c29_tamper_rejected_previous_cache_intact() {
+    let path = temp_cache_path("tamper");
+    let gate = test_gate(path.clone());
+    let original = wire_for(&base_config(7), SIG_BASE_EPOCH7);
+    gate.apply_wire(&original, 1_000).expect("valid config");
+    let persisted_before = std::fs::read(&path).expect("persisted cache");
+
+    let mut tampered = wire_for(&base_config(8), SIG_BASE_EPOCH8);
+    tampered.expires_at += 1;
+    let err = gate.apply_wire(&tampered, 1_100).unwrap_err();
+    assert!(err.contains("bad_signature"), "{err}");
+    assert_eq!(gate.epoch(), Some(7));
+    assert_eq!(gate.state_name(1_100), "active");
+    assert!(gate.may_create_invoice(1_100).is_ok());
+    assert_eq!(
+        std::fs::read(&path).expect("cache still present"),
+        persisted_before
+    );
+}
+
+#[test]
+fn c29_unsigned_rejected() {
+    let gate = test_gate(temp_cache_path("unsigned"));
+    let unsigned = wire_for(&base_config(1), SIG_BASE_EPOCH1);
+    let mut unsigned = unsigned;
+    unsigned.signature_hex.clear();
+    let err = gate.apply_wire(&unsigned, 1_000).unwrap_err();
+    assert!(err.contains("unsigned"), "{err}");
+    assert_eq!(gate.epoch(), None);
+    assert_eq!(gate.state_name(1_000), "no_licence");
+}
+
+#[test]
+fn c29_old_epoch_rollback_rejected() {
+    let gate = test_gate(temp_cache_path("rollback"));
+    gate.apply_wire(&wire_for(&base_config(8), SIG_BASE_EPOCH8), 1_000)
+        .expect("epoch 8 applies");
+    let err = gate
+        .apply_wire(&wire_for(&base_config(7), SIG_BASE_EPOCH7), 1_100)
+        .unwrap_err();
+    assert!(err.contains("epoch_rollback"), "{err}");
+    let err = gate
+        .apply_wire(&wire_for(&base_config(8), SIG_BASE_EPOCH8), 1_200)
+        .unwrap_err();
+    assert!(err.contains("epoch_rollback"), "{err}");
+    assert_eq!(gate.epoch(), Some(8));
+    assert_eq!(gate.state_name(1_200), "active");
+}
+
+#[test]
+fn c29_immediate_revocation_pauses_new_invoices() {
+    let gate = test_gate(temp_cache_path("immediate"));
+    let mut cfg = base_config(3);
+    cfg.revoked_at = 5_000;
+    cfg.revocation_mode = RevocationMode::Immediate;
+    cfg.revocation_reason_code = 42;
+    cfg.revocation_effective_at = 5_000;
+    cfg.revocation_requested_by = "admin-1".to_string();
+    cfg.revocation_second_approver = "admin-2".to_string();
+    gate.apply_wire(&wire_for(&cfg, SIG_IMMEDIATE_EPOCH3), 1_000)
+        .expect("valid revocation");
+    assert_eq!(gate.state_name(1_000), "revoked");
+    let err = gate.may_create_invoice(1_000).unwrap_err();
+    assert_eq!(err, "revoked");
+    assert!(gate.may_settle_existing(1_000));
+    assert!(gate.may_settle_existing(50_000));
+}
+
+#[test]
+fn c29_grace_revocation_allows_until_effective() {
+    let gate = test_gate(temp_cache_path("grace"));
+    let mut cfg = base_config(4);
+    cfg.revoked_at = 5_000;
+    cfg.revocation_mode = RevocationMode::Grace;
+    cfg.revocation_grace_days = 2;
+    cfg.revocation_effective_at = 5_000 + 2 * 86_400;
+    cfg.revocation_reason_code = 7;
+    cfg.revocation_requested_by = "admin-1".to_string();
+    let effective = cfg.revocation_effective_at;
+    gate.apply_wire(&wire_for(&cfg, SIG_GRACE_EPOCH4), 1_000)
+        .expect("valid grace revocation");
+    assert_eq!(gate.state_name(effective - 1), "revocation_grace");
+    assert!(gate.may_create_invoice(effective - 1).is_ok());
+    assert!(gate.may_settle_existing(effective - 1));
+    assert_eq!(gate.state_name(effective), "revoked");
+    assert_eq!(gate.may_create_invoice(effective).unwrap_err(), "revoked");
+    assert_eq!(
+        gate.may_create_invoice(effective + 100).unwrap_err(),
+        "revoked"
+    );
+    assert!(gate.may_settle_existing(effective + 100));
+}
+
+#[tokio::test]
+async fn c29_outage_keeps_cached_policy_and_settle_always_true() {
+    let gate = test_gate(temp_cache_path("outage"));
+    gate.apply_wire(&wire_for(&base_config(5), SIG_BASE_EPOCH5), 1_000)
+        .expect("active config");
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(1))
+        .build()
+        .expect("test http client");
+    let err = gate
+        .sync_once(&["http://127.0.0.1:9".to_string()], &http, 2_000)
+        .await
+        .unwrap_err();
+    assert!(err.contains("unreachable"), "{err}");
+    assert_eq!(gate.epoch(), Some(5));
+    assert_eq!(gate.state_name(2_000), "active");
+    assert!(gate.may_create_invoice(2_000).is_ok());
+    assert!(gate.may_settle_existing(2_000));
+    assert_eq!(gate.state_name(11_000), "grace");
+    assert!(gate.may_create_invoice(11_000).is_ok());
+    assert!(gate.may_settle_existing(11_000));
+    assert_eq!(gate.state_name(11_001), "expired");
+    assert_eq!(gate.may_create_invoice(11_001).unwrap_err(), "expired");
+    assert!(gate.may_settle_existing(11_001));
+}
+
+#[test]
+fn c29_cache_persists_and_reloads() {
+    let path = temp_cache_path("persist");
+    let gate = test_gate(path.clone());
+    let mut cfg = base_config(5);
+    cfg.revoked_at = 5_000;
+    cfg.revocation_mode = RevocationMode::Immediate;
+    cfg.revocation_reason_code = 9;
+    cfg.revocation_effective_at = 5_000;
+    cfg.revocation_requested_by = "admin-1".to_string();
+    cfg.revocation_second_approver = "admin-2".to_string();
+    gate.apply_wire(&wire_for(&cfg, SIG_IMMEDIATE_EPOCH5), 1_000)
+        .expect("revoked config persists");
+    assert!(path.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)
+            .expect("cache metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let reloaded = test_gate(path);
+    assert_eq!(reloaded.epoch(), Some(5));
+    assert_eq!(reloaded.state_name(1_001), "revoked");
+    assert_eq!(reloaded.may_create_invoice(1_001).unwrap_err(), "revoked");
+    assert!(reloaded.may_settle_existing(1_001));
+}
+
+#[test]
+fn c29_tampered_cache_file_ignored() {
+    let path = temp_cache_path("cache-tamper");
+    let gate = test_gate(path.clone());
+    gate.apply_wire(&wire_for(&base_config(6), SIG_BASE_EPOCH6), 1_000)
+        .expect("valid config persists");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read cache")).expect("cache json");
+    let expires = value["config"]["expiresAt"].as_u64().expect("expiresAt");
+    value["config"]["expiresAt"] = serde_json::json!(expires + 1);
+    std::fs::write(&path, serde_json::to_vec(&value).expect("tampered json"))
+        .expect("write tampered cache");
+
+    let reloaded = test_gate(path);
+    assert_eq!(reloaded.epoch(), None);
+    assert_eq!(reloaded.state_name(1_000), "no_licence");
+    assert_eq!(
+        reloaded.may_create_invoice(1_000).unwrap_err(),
+        "no_licence"
+    );
+    assert!(reloaded.may_settle_existing(1_000));
+}
+
+#[test]
+fn c29_disabled_allows_and_no_config_pauses() {
+    let disabled = SignedConfigGate::disabled();
+    assert!(!disabled.is_enabled());
+    assert_eq!(disabled.epoch(), None);
+    assert_eq!(disabled.state_name(1_000), "disabled");
+    assert!(disabled.may_create_invoice(1_000).is_ok());
+    assert!(disabled.may_settle_existing(1_000));
+    assert_eq!(
+        disabled
+            .apply_wire(&wire_for(&base_config(1), SIG_BASE_EPOCH1), 1_000)
+            .unwrap_err(),
+        "signed config gate is disabled"
+    );
+
+    let enabled = test_gate(temp_cache_path("no-config"));
+    assert!(enabled.is_enabled());
+    assert_eq!(enabled.epoch(), None);
+    assert_eq!(enabled.state_name(1_000), "no_licence");
+    assert_eq!(enabled.may_create_invoice(1_000).unwrap_err(), "no_licence");
+    assert!(enabled.may_settle_existing(1_000));
+}
+
+#[test]
+fn c29_wrong_operator_and_unknown_key_rejected() {
+    let gate = test_gate(temp_cache_path("identity"));
+    let mut wrong_operator = base_config(2);
+    wrong_operator.operator_id = "op-B".to_string();
+    let err = gate
+        .apply_wire(&wire_for(&wrong_operator, SIG_WRONG_OPERATOR_EPOCH2), 1_000)
+        .unwrap_err();
+    assert!(err.contains("wrong_operator"), "{err}");
+
+    let mut unknown_key = base_config(2);
+    unknown_key.key_id = "other-key".to_string();
+    let err = gate
+        .apply_wire(&wire_for(&unknown_key, SIG_UNKNOWN_KEY_EPOCH2), 1_000)
+        .unwrap_err();
+    assert!(err.contains("unknown_key"), "{err}");
+    assert_eq!(gate.epoch(), None);
+    assert_eq!(gate.state_name(1_000), "no_licence");
+}
+
+#[test]
+fn c29_partial_env_config_error() {
+    assert!(parse_pin_inputs(None, None, None)
+        .expect("all absent is disabled")
+        .is_none());
+    assert!(parse_pin_inputs(Some("  ".to_string()), None, None)
+        .expect("blank is absent")
+        .is_none());
+    assert!(parse_pin_inputs(Some(OPERATOR_ID.to_string()), None, None).is_err());
+    assert!(parse_pin_inputs(
+        Some(OPERATOR_ID.to_string()),
+        Some(KEY_ID.to_string()),
+        None
+    )
+    .is_err());
+    assert!(parse_pin_inputs(
+        Some(OPERATOR_ID.to_string()),
+        Some(KEY_ID.to_string()),
+        Some("not-hex".to_string())
+    )
+    .is_err());
+    assert!(parse_pin_inputs(
+        Some(OPERATOR_ID.to_string()),
+        Some(KEY_ID.to_string()),
+        Some("00".to_string())
+    )
+    .is_err());
+    let pin = parse_pin_inputs(
+        Some(OPERATOR_ID.to_string()),
+        Some(KEY_ID.to_string()),
+        Some(hex::encode(public_key())),
+    )
+    .expect("valid pin")
+    .expect("enabled pin");
+    assert_eq!(pin.operator_id, OPERATOR_ID);
+    assert_eq!(pin.key_id, KEY_ID);
+    assert_eq!(pin.public_key, public_key());
+}
+
+#[tokio::test]
+async fn c29_outage_after_revocation_keeps_revoked_and_settle_always_true() {
+    let gate = test_gate(temp_cache_path("outage-revoked"));
+    let mut cfg = base_config(3);
+    cfg.revoked_at = 5_000;
+    cfg.revocation_mode = RevocationMode::Immediate;
+    cfg.revocation_reason_code = 42;
+    cfg.revocation_effective_at = 5_000;
+    cfg.revocation_requested_by = "admin-1".to_string();
+    cfg.revocation_second_approver = "admin-2".to_string();
+    gate.apply_wire(&wire_for(&cfg, SIG_IMMEDIATE_EPOCH3), 1_000)
+        .expect("valid revocation");
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(1))
+        .build()
+        .expect("test http client");
+    // Cloud outage after revocation: cached revocation stays
+    // enforced for new invoices, and old paid deposits still settle.
+    let err = gate
+        .sync_once(&["http://127.0.0.1:9".to_string()], &http, 2_000)
+        .await
+        .unwrap_err();
+    assert!(err.contains("unreachable"), "{err}");
+    assert_eq!(gate.state_name(2_000), "revoked");
+    assert_eq!(gate.may_create_invoice(2_000).unwrap_err(), "revoked");
+    assert!(gate.may_settle_existing(2_000));
+    assert!(gate.may_settle_existing(999_999));
+}
+
+#[test]
+fn c29_cached_grace_and_expiry_enforced_after_restart() {
+    let path = temp_cache_path("restart-grace");
+    let gate = test_gate(path.clone());
+    gate.apply_wire(&wire_for(&base_config(5), SIG_BASE_EPOCH5), 1_000)
+        .expect("active config persists");
+    // Restart with no cloud contact: the cached config alone drives
+    // active, then grace, then expiry for new invoices only.
+    let reloaded = test_gate(path);
+    assert_eq!(reloaded.state_name(2_000), "active");
+    assert!(reloaded.may_create_invoice(2_000).is_ok());
+    assert_eq!(reloaded.state_name(11_000), "grace");
+    assert!(reloaded.may_create_invoice(11_000).is_ok());
+    assert_eq!(reloaded.state_name(11_001), "expired");
+    assert_eq!(reloaded.may_create_invoice(11_001).unwrap_err(), "expired");
+    assert!(reloaded.may_settle_existing(11_001));
+}

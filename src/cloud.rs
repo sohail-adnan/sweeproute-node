@@ -41,6 +41,13 @@ impl CloudFailoverClient {
         Self { endpoints, http }
     }
 
+    /// The parsed failover endpoints, in order. Shared so every
+    /// cloud consumer parses `CLOUD_CONTROL_PLANE_URLS` one way.
+    #[must_use]
+    pub fn endpoints(&self) -> &[String] {
+        &self.endpoints
+    }
+
     pub async fn probe(&self) -> CloudStatus {
         for ep in &self.endpoints {
             let url = format!("{ep}/health");

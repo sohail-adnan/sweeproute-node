@@ -1,3 +1,6 @@
+use axum::{http::HeaderMap, Json};
+use serde_json::{json, Value};
+
 use super::session::{
     new_refresh_token, presented_refresh_token, refresh_cookie_header, session_cookie_header,
     RefreshReq,
@@ -31,6 +34,7 @@ fn test_state(
         chain_integrity: Arc::new(std::sync::RwLock::new(HashMap::new())),
         allow_dev_defaults: true,
         cloud: CloudFailoverClient::from_csv(""),
+        signed_config: Arc::new(crate::signed_config::SignedConfigGate::disabled()),
         modules: sweeproute_modules::ModuleSet::all_compiled(),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
         sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
