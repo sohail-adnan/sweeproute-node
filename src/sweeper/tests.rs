@@ -673,6 +673,169 @@ async fn relayer_422_reason_is_captured_sanitized() {
             assert!(msg.contains("factory not allowlisted"), "{msg}");
             assert!(!msg.contains("internal.example"), "{msg}");
         }
-        other => panic!("expected definite reject, got {other:?}"),
+        other @ RelayerSubmitError::Ambiguous(_) => panic!("expected definite reject, got {other:?}"),
     }
+}
+
+#[test]
+fn c8_reconcile_requeues_only_unlanded_tx_and_full_deposits() {
+    use super::reconcile::{decide_reconcile, DepositProof, ReconcileAction, TxPresence};
+    let full = [DepositProof { gross: 10_000_000, balance: 10_000_000, swept_tx_hash: None }];
+    assert_eq!(decide_reconcile(TxPresence::NotFound, &full), ReconcileAction::Requeue);
+    assert_eq!(decide_reconcile(TxPresence::NoTxRecorded, &full), ReconcileAction::Requeue);
+    // A tx the chain can see, or an unreadable chain, never unlocks payments.
+    assert_eq!(decide_reconcile(TxPresence::Pending, &full), ReconcileAction::KeepLocked);
+    assert_eq!(decide_reconcile(TxPresence::Landed, &full), ReconcileAction::KeepLocked);
+    assert_eq!(decide_reconcile(TxPresence::Unknown, &full), ReconcileAction::KeepLocked);
+    // Partially drained deposit: not full, not proven swept.
+    let partial = [DepositProof { gross: 10_000_000, balance: 9_999_999, swept_tx_hash: None }];
+    assert_eq!(decide_reconcile(TxPresence::NotFound, &partial), ReconcileAction::KeepLocked);
+    assert_eq!(decide_reconcile(TxPresence::NotFound, &[]), ReconcileAction::KeepLocked);
+}
+
+#[test]
+fn c8_reconcile_confirms_external_sweep_only_with_zero_and_swept_event() {
+    use super::reconcile::{decide_reconcile, DepositProof, ReconcileAction, TxPresence};
+    let ext = format!("0x{}", "ef".repeat(32));
+    let swept = [DepositProof { gross: 10_000_000, balance: 0, swept_tx_hash: Some(ext.clone()) }];
+    assert_eq!(
+        decide_reconcile(TxPresence::NotFound, &swept),
+        ReconcileAction::ConfirmExternal { tx_hashes: vec![ext] }
+    );
+    // Zero balance alone proves nothing (never funded / wrong token read).
+    let zero_no_event = [DepositProof { gross: 10_000_000, balance: 0, swept_tx_hash: None }];
+    assert_eq!(decide_reconcile(TxPresence::NotFound, &zero_no_event), ReconcileAction::KeepLocked);
+    // Event alone with funds still present is not a completed sweep.
+    let event_but_full = [DepositProof {
+        gross: 10_000_000,
+        balance: 10_000_000,
+        swept_tx_hash: Some(format!("0x{}", "ef".repeat(32))),
+    }];
+    assert_eq!(decide_reconcile(TxPresence::Pending, &event_but_full), ReconcileAction::KeepLocked);
+}
+
+#[test]
+fn c8_swept_event_log_parse_binds_factory_deposit_token_and_gross() {
+    use super::reconcile::{parse_swept_log, swept_topic};
+    let factory = "0x1000000000000000000000000000000000000001";
+    let deposit = "0x2000000000000000000000000000000000000002";
+    let token = "0x3000000000000000000000000000000000000003";
+    let tx = format!("0x{}", "ab".repeat(32));
+    let word = |v: u128| format!("{v:064x}");
+    let addr_word = |a: &str| format!("{:0>64}", &a[2..]);
+    let log = json!({
+        "address": factory,
+        "topics": [swept_topic(), format!("0x{}", addr_word(deposit)),
+                   format!("0x{}", addr_word("0x4000000000000000000000000000000000000004")),
+                   format!("0x{}", addr_word("0x5000000000000000000000000000000000000005"))],
+        "data": format!("0x{}{}{}{}{}{}", word(7), addr_word(token), word(10_000_000), word(1_100_000), word(200_000), word(8_700_000)),
+        "transactionHash": tx,
+        "removed": false,
+    });
+    assert_eq!(parse_swept_log(&log, factory, deposit, token, 10_000_000), Some(tx.clone()));
+    // Wrong factory, wrong deposit, wrong token, short gross, reorged log: no proof.
+    assert_eq!(parse_swept_log(&log, token, deposit, token, 10_000_000), None);
+    assert_eq!(parse_swept_log(&log, factory, token, token, 10_000_000), None);
+    assert_eq!(parse_swept_log(&log, factory, deposit, factory, 10_000_000), None);
+    assert_eq!(parse_swept_log(&log, factory, deposit, token, 10_000_001), None);
+    let mut removed = log.clone();
+    removed["removed"] = json!(true);
+    assert_eq!(parse_swept_log(&removed, factory, deposit, token, 10_000_000), None);
+}
+
+#[tokio::test]
+async fn c8_db_backed_reconcile_transitions_are_once_only() {
+    use sqlx::Row as _;
+    let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
+        "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
+         C8.E4 reconcile proof must not silently skip",
+    );
+    let db_name = url.split('?').next().and_then(|u| u.rsplit('/').next()).unwrap_or_default();
+    assert!(db_name.contains("test"), "refusing to truncate a non-test database");
+    let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
+    db.migrate().await.expect("migrate scratch db");
+    let pool = db.test_pool();
+    sqlx::query(
+        "TRUNCATE webhook_deliveries, sweep_items, sweep_batches, payments, \
+                  deposit_addresses, projects, tenants, audit_logs CASCADE",
+    )
+    .execute(pool)
+    .await
+    .expect("truncate scratch db");
+    let (tenant, project) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO tenants (id, name, mode) VALUES ($1,'c8e4','hybrid')")
+        .bind(tenant).execute(pool).await.expect("tenant");
+    sqlx::query(
+        "INSERT INTO projects (id, tenant_id, name, recipient_address, webhook_secret, api_key_hash) \
+         VALUES ($1,$2,'c8e4','0x4444444444444444444444444444444444444444','test-secret','test-hash')",
+    )
+    .bind(project).bind(tenant).execute(pool).await.expect("project");
+
+    // Two stuck batches, each with one complete payment locked to it.
+    let mut batches = Vec::new();
+    for (status, tx) in [
+        ("submitted", Some(format!("0x{}", "aa".repeat(32)))),
+        ("submission_unknown", None),
+    ] {
+        let (deposit_id, payment, batch) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO deposit_addresses (id, project_id, chain_id, order_id, order_id_bytes32, salt, \
+                                            recipient_address, operator_collector, deposit_address, token_address) \
+             VALUES ($1,$2,84532,$3,'0x00','0x00','0x4444444444444444444444444444444444444444', \
+                     '0x3333333333333333333333333333333333333333', \
+                     '0x2000000000000000000000000000000000000002', \
+                     '0x3000000000000000000000000000000000000003')",
+        )
+        .bind(deposit_id).bind(project).bind(batch.to_string())
+        .execute(pool).await.expect("deposit");
+        sqlx::query(
+            "INSERT INTO sweep_batches (id, tenant_id, chain_id, status, tx_hash, item_count, total_gross) \
+             VALUES ($1,$2,84532,$3,$4,1,'10000000')",
+        )
+        .bind(batch).bind(tenant).bind(status).bind(tx)
+        .execute(pool).await.expect("batch");
+        sqlx::query(
+            "INSERT INTO payments (id, project_id, deposit_address_id, chain_id, token_address, token_symbol, \
+                                   token_decimals, base_amount, expected_amount, received_amount, fee_payer_mode, \
+                                   status, sweep_batch_id, expires_at) \
+             VALUES ($1,$2,$3,84532,'0x3000000000000000000000000000000000000003','USDC',6,'10000000','10000000', \
+                     '10000000','merchant_absorbs','complete',$4, now() + interval '1 hour')",
+        )
+        .bind(payment).bind(project).bind(deposit_id).bind(batch)
+        .execute(pool).await.expect("payment");
+        sqlx::query(
+            "INSERT INTO sweep_items (id, batch_id, payment_id, deposit_address_id, chain_id, token_address, gross_amount) \
+             VALUES ($1,$2,$3,$4,84532,'0x3000000000000000000000000000000000000003','10000000')",
+        )
+        .bind(Uuid::new_v4()).bind(batch).bind(payment).bind(deposit_id)
+        .execute(pool).await.expect("item");
+        batches.push((batch, payment));
+    }
+
+    // External sweep confirm: once only, swept_at set, one webhook.
+    let ext = vec![format!("0x{}", "ef".repeat(32))];
+    assert!(db.confirm_external_sweep(tenant, batches[0].0, &ext).await.expect("confirm external"));
+    assert!(!db.confirm_external_sweep(tenant, batches[0].0, &ext).await.expect("confirm again"));
+    let row = sqlx::query(
+        "SELECT b.status, b.external_tx_hash, p.swept_at IS NOT NULL AS swept \
+         FROM sweep_batches b JOIN payments p ON p.sweep_batch_id = b.id WHERE b.id = $1",
+    )
+    .bind(batches[0].0).fetch_one(pool).await.expect("confirmed row");
+    assert_eq!(row.get::<String, _>("status"), "confirmed");
+    assert_eq!(row.get::<Option<String>, _>("external_tx_hash"), Some(ext[0].clone()));
+    assert!(row.get::<bool, _>("swept"));
+    let hooks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM webhook_deliveries WHERE event_type = 'sweep.confirmed'",
+    )
+    .fetch_one(pool).await.expect("webhook count");
+    assert_eq!(hooks, 1, "exactly one sweep.confirmed webhook");
+
+    // Unlanded requeue: once only, payment unlocked.
+    assert!(db.requeue_unlanded_batch(tenant, batches[1].0, "proof").await.expect("requeue"));
+    assert!(!db.requeue_unlanded_batch(tenant, batches[1].0, "proof").await.expect("requeue again"));
+    let unlocked: bool = sqlx::query_scalar(
+        "SELECT sweep_batch_id IS NULL FROM payments WHERE id = $1",
+    )
+    .bind(batches[1].1).fetch_one(pool).await.expect("payment row");
+    assert!(unlocked);
 }

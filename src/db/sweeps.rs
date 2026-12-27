@@ -7,7 +7,7 @@ use uuid::Uuid;
 use time::OffsetDateTime;
 
 use super::ledger::{canonical_tx_hash, CLAIM_DUE_SWEEP_PAYMENTS_SQL};
-use super::{NodeDb, SweepBatchRecord, SweepCandidate};
+use super::{NodeDb, SweepBatchRecord, SweepCandidate, SweepDepositRow};
 
 fn sweep_batch_record(r: &sqlx::postgres::PgRow) -> SweepBatchRecord {
     SweepBatchRecord {
@@ -305,15 +305,29 @@ impl NodeDb {
             return Ok(false);
         }
 
+        Self::finish_confirmed_batch(&mut tx, tenant_id, batch_id, None).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Shared tail of every confirmed transition (own tx or external
+    /// sweep): mark payments/items swept, stamp last_swept_at, audit, and
+    /// enqueue exactly one deduped sweep.confirmed webhook per project.
+    async fn finish_confirmed_batch(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        external_tx_hashes: Option<&[String]>,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE payments SET swept_at = now(), updated_at = now() WHERE sweep_batch_id = $1",
         )
         .bind(batch_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         sqlx::query("UPDATE sweep_items SET status = 'swept' WHERE batch_id = $1")
             .bind(batch_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         // Update last_swept_at so SmartSweep max_sweep_wait_secs works accurately!
         sqlx::query(
@@ -327,37 +341,104 @@ impl NodeDb {
                AND lower(s.token_address) = lower(i.token_address)",
         )
         .bind(batch_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        let brow = sqlx::query("SELECT chain_id, tx_hash FROM sweep_batches WHERE id = $1")
-            .bind(batch_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let brow = sqlx::query(
+            "SELECT chain_id, tx_hash, external_tx_hash FROM sweep_batches WHERE id = $1",
+        )
+        .bind(batch_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        let chain_id: i64 = brow.get("chain_id");
+        let tx_hash: Option<String> = brow.get("tx_hash");
+        let external_tx_hash: Option<String> = brow.get("external_tx_hash");
         Self::write_audit_tx(
-            &mut tx,
+            tx,
             tenant_id,
             "sweep.confirmed",
             serde_json::json!({
                 "batchId": batch_id,
-                "chainId": brow.get::<i64, _>("chain_id"),
-                "txHash": brow.get::<Option<String>, _>("tx_hash")
+                "chainId": chain_id,
+                "txHash": tx_hash,
+                "externalTxHash": external_tx_hash,
+                "externalTxHashes": external_tx_hashes,
             }),
         )
         .await?;
         Self::enqueue_sweep_webhooks(
-            &mut tx,
+            tx,
             batch_id,
             "sweep.confirmed",
             serde_json::json!({
                 "event": "sweep.confirmed",
                 "batchId": batch_id,
-                "chainId": brow.get::<i64, _>("chain_id"),
-                "txHash": brow.get::<Option<String>, _>("tx_hash"),
+                "chainId": chain_id,
+                "txHash": external_tx_hash.clone().or(tx_hash),
+                "externalTxHash": external_tx_hash,
             }),
             "",
         )
-        .await?;
+        .await
+    }
 
+    /// Deposit rows of one batch, for reconciliation proof (C8.E4).
+    pub async fn list_sweep_deposit_rows(
+        &self,
+        batch_id: Uuid,
+    ) -> Result<Vec<SweepDepositRow>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT d.deposit_address, i.token_address, i.gross_amount
+             FROM sweep_items i
+             JOIN deposit_addresses d ON d.id = i.deposit_address_id
+             WHERE i.batch_id = $1 ORDER BY i.id",
+        )
+        .bind(batch_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepDepositRow {
+                deposit_address: r.get("deposit_address"),
+                token_address: r.get("token_address"),
+                gross_amount: r.get("gross_amount"),
+            })
+            .collect())
+    }
+
+    /// Confirm a batch swept by an external caller (C8.E4). Caller has
+    /// already proven zero deposit balances plus factory `Swept` logs;
+    /// this only records it, once, from submitted/submission_unknown.
+    /// The external hash goes to external_tx_hash: one external tx may
+    /// sweep several batches, so it must not hit the tx_hash unique index.
+    pub async fn confirm_external_sweep(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        external_tx_hashes: &[String],
+    ) -> Result<bool, sqlx::Error> {
+        if external_tx_hashes.is_empty() {
+            return Ok(false);
+        }
+        let mut tx = self.pool.begin().await?;
+        let res = sqlx::query(
+            "UPDATE sweep_batches
+             SET status = 'confirmed', confirmed_at = now(), external_tx_hash = $3,
+                 last_error = 'reconciled: deposits swept externally (zero balance + factory Swept event)',
+                 updated_at = now()
+             WHERE id = $1 AND tenant_id = $2
+               AND status IN ('submitted', 'submission_unknown')",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .bind(external_tx_hashes[0].to_lowercase())
+        .execute(&mut *tx)
+        .await?;
+        if res.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Self::finish_confirmed_batch(&mut tx, tenant_id, batch_id, Some(external_tx_hashes))
+            .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -523,7 +604,7 @@ impl NodeDb {
         batch_id: Uuid,
         reason: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, false)
+        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, "('queued')")
             .await
     }
 
@@ -533,29 +614,40 @@ impl NodeDb {
         batch_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), true)
+        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), "('queued', 'submitted')")
             .await
     }
 
+    /// Safe requeue of a stuck batch (C8.E4): caller proved the recorded
+    /// tx is unknown on chain and every deposit still holds its gross.
+    pub async fn requeue_unlanded_batch(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, sqlx::Error> {
+        self.requeue_failed_batch_inner(
+            tenant_id,
+            batch_id,
+            Some(reason),
+            "('submitted', 'submission_unknown')",
+        )
+        .await
+    }
+
+    /// `from_statuses` is always one of the fixed literals above.
     async fn requeue_failed_batch_inner(
         &self,
         tenant_id: Uuid,
         batch_id: Uuid,
         reason: Option<&str>,
-        allow_submitted_revert: bool,
+        from_statuses: &'static str,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let res = if allow_submitted_revert {
-            sqlx::query(
-                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
-                 WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
-            )
-        } else {
-            sqlx::query(
-                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
-                 WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
-            )
-        }
+        let res = sqlx::query(&format!(
+            "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status IN {from_statuses}"
+        ))
         .bind(batch_id)
         .bind(tenant_id)
         .bind(reason)

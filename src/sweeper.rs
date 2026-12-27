@@ -18,6 +18,8 @@ use uuid::Uuid;
 use crate::db::{NodeDb, SweepCandidate};
 use crate::rpc::{self, RpcError};
 
+pub mod reconcile;
+
 pub fn should_trigger_sweep(
     waiting_total: u128,
     min_sweep_amount: u128,
@@ -590,6 +592,31 @@ async fn check_relayer_gas(
     }
 }
 
+/// One C8.E4 reconciliation attempt for a stuck batch; logs the outcome.
+async fn try_reconcile(
+    db: &NodeDb,
+    http: &reqwest::Client,
+    chain_rpcs: &HashMap<u64, crate::watcher::ChainRpcConfig>,
+    tenant_id: Uuid,
+    batch: &crate::db::SweepBatchRecord,
+) {
+    let Some(rpc_cfg) = chain_rpcs.get(&(batch.chain_id as u64)) else {
+        return;
+    };
+    match reconcile::reconcile_batch(db, http, rpc_cfg, tenant_id, batch).await {
+        Ok(reconcile::ReconcileAction::Requeue) => {
+            warn!(batch_id = %batch.id, "reconciled stuck sweep batch: tx unknown on chain, deposits full; payments unlocked for a fresh batch")
+        }
+        Ok(reconcile::ReconcileAction::ConfirmExternal { tx_hashes }) => {
+            info!(batch_id = %batch.id, ?tx_hashes, "reconciled externally swept batch: zero deposits + factory Swept event; marked confirmed, swept_at set")
+        }
+        Ok(reconcile::ReconcileAction::KeepLocked) => {}
+        Err(e) => {
+            warn!(batch_id = %batch.id, error = %e, "sweep reconciliation proof unavailable; batch stays locked")
+        }
+    }
+}
+
 pub async fn run_sweeper_loop(
     db: NodeDb,
     factories: HashMap<u64, Address>,
@@ -598,6 +625,10 @@ pub async fn run_sweeper_loop(
 ) {
     let interval_secs: u64 = crate::env_number_or("SWEEPER_INTERVAL_SECS", 60).clamp(10, 3600);
     let stuck_alert_secs: i64 = crate::env_number_or("SWEEP_STUCK_ALERT_SECS", 900).max(60);
+    // C8.E4 reconciliation of stuck batches; SWEEP_RECONCILE=0 disables.
+    let reconcile_enabled = crate::env_non_empty("SWEEP_RECONCILE").as_deref() != Some("0");
+    let reconcile_after_secs: i64 =
+        crate::env_number_or("SWEEP_RECONCILE_AFTER_SECS", stuck_alert_secs).max(60);
     let relayer_url = crate::env_non_empty("RELAYER_URL");
     let relayer_token = crate::env_non_empty("RELAYER_TOKEN");
     let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
@@ -631,8 +662,10 @@ pub async fn run_sweeper_loop(
                     for b in db.list_batches_for_polling(tid).await.unwrap_or_default() {
                         let age_secs = (OffsetDateTime::now_utc() - b.created_at).whole_seconds();
                         if b.status == "submission_unknown" {
-                            if age_secs >= stuck_alert_secs {
-                                warn!(batch_id = %b.id, tenant = %tid, age_secs, "ALERT: sweep batch stuck in submission_unknown (manual reconciliation required; payments stay locked)");
+                            if reconcile_enabled && age_secs >= reconcile_after_secs {
+                                try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                            } else if age_secs >= stuck_alert_secs {
+                                warn!(batch_id = %b.id, tenant = %tid, age_secs, "ALERT: sweep batch stuck in submission_unknown (payments stay locked until on-chain reconciliation proof)");
                             }
                             continue;
                         }
@@ -668,11 +701,17 @@ pub async fn run_sweeper_loop(
                                         Err(e) => warn!(batch_id = %b.id, error = %e, "failed to persist verified revert; payments remain locked"),
                                     }
                                 }
-                                Err(
-                                    SweepVerificationError::Availability(e)
-                                    | SweepVerificationError::Other(e),
-                                ) => {
+                                Err(SweepVerificationError::Availability(e)) => {
                                     if age_secs >= stuck_alert_secs {
+                                        warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed (RPC unavailable)");
+                                    }
+                                }
+                                Err(SweepVerificationError::Other(e)) => {
+                                    // Tx missing / never landed / swept by
+                                    // someone else: proof-gated reconcile.
+                                    if reconcile_enabled && age_secs >= reconcile_after_secs {
+                                        try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                                    } else if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }
                                 }

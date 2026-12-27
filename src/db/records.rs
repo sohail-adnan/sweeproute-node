@@ -131,6 +131,14 @@ pub struct SweepBatchRecord {
     pub created_at: OffsetDateTime,
 }
 
+/// One batch item's deposit, for on-chain reconciliation proof (C8.E4).
+#[derive(Debug, Clone)]
+pub struct SweepDepositRow {
+    pub deposit_address: String,
+    pub token_address: String,
+    pub gross_amount: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct WebhookJob {
     pub id: Uuid,
