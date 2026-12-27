@@ -356,12 +356,7 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
         "SWEEPROUTE_TEST_DATABASE_URL database name must contain 'test' (got '{db_name}'); \
          refusing to truncate a non-test database"
     );
-    let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
-    // Serialize DB-backed tests at the database: they migrate and
-    // truncate the same scratch Postgres in parallel threads.
-    let mut _lock_conn = db.test_pool().acquire().await.expect("lock conn");
-    sqlx::query("SELECT pg_advisory_lock(727272)")
-        .execute(&mut *_lock_conn).await.expect("advisory lock");
+    let db = NodeDb::connect_isolated_test_db(&url, "c9").await;
     db.migrate().await.expect("migrate scratch db");
     let payment = seed_complete_payment(&db).await;
 

@@ -252,3 +252,40 @@ pub enum RefreshRotate {
     /// Already-rotated token presented again; the family is now revoked.
     Replay,
 }
+
+/// DB-backed tests each get their own database (`<test_db>_<suffix>`):
+/// they migrate and truncate, so sharing one scratch database races
+/// migration inserts between parallel test threads.
+#[cfg(test)]
+impl super::NodeDb {
+    pub async fn connect_isolated_test_db(url: &str, suffix: &str) -> Self {
+        assert!(
+            suffix.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "test db suffix must be a plain identifier"
+        );
+        let (base, query) = match url.split_once('?') {
+            Some((b, q)) => (b, format!("?{q}")),
+            None => (url, String::new()),
+        };
+        let (prefix, db_name) = base.rsplit_once('/').expect("test db url has a database");
+        assert!(db_name.contains("test"), "refusing non-test database");
+        let isolated = format!("{db_name}_{suffix}");
+        let admin = Self::connect(url, 1).await.expect("connect admin db");
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)",
+        )
+        .bind(&isolated)
+        .fetch_one(admin.test_pool())
+        .await
+        .expect("check isolated test db");
+        if !exists {
+            sqlx::query(&format!("CREATE DATABASE \"{isolated}\""))
+                .execute(admin.test_pool())
+                .await
+                .expect("create isolated test db");
+        }
+        Self::connect(&format!("{prefix}/{isolated}{query}"), 4)
+            .await
+            .expect("connect isolated test db")
+    }
+}

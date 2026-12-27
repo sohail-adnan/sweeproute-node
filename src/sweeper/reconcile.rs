@@ -500,12 +500,7 @@ mod tests {
             db_name.contains("test"),
             "refusing to truncate a non-test database"
         );
-        let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
-        // Serialize DB-backed tests at the database: they migrate and
-        // truncate the same scratch Postgres in parallel threads.
-        let mut _lock_conn = db.test_pool().acquire().await.expect("lock conn");
-        sqlx::query("SELECT pg_advisory_lock(727272)")
-            .execute(&mut *_lock_conn).await.expect("advisory lock");
+        let db = NodeDb::connect_isolated_test_db(&url, "c8").await;
         db.migrate().await.expect("migrate scratch db");
         let pool = db.test_pool();
         sqlx::query(
