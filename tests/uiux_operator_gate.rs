@@ -133,14 +133,23 @@ fn uiux_every_built_route_is_wired() {
 
 #[test]
 fn uiux_backend_routes_exist() {
-    let api = read("src/api.rs");
+    // Routes live in the split route modules, not only src/api.rs.
+    let api = format!(
+        "{}\n{}\n{}",
+        read("src/api.rs"),
+        read("src/api/account.rs"),
+        read("src/api/merchant.rs")
+    );
     for route in [
         "/api/auth/change-password",
         "/api/projects/{id}/disable",
         "/api/projects/{id}/enable",
         "/api/projects/{id}/api-key/rotate",
     ] {
-        assert!(api.contains(route), "api.rs missing route {route}");
+        assert!(
+            api.contains(route),
+            "api route modules missing route {route}"
+        );
     }
     let migration = read("migrations/0013_project_disabled.sql");
     assert!(migration.contains("disabled_at"), "disable column missing");
