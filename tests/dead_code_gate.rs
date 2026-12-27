@@ -43,46 +43,92 @@ fn no_unconditional_allow_dead_code_in_production_sources() {
 
 /// Count dead-code allowances that are not feature-gated.
 ///
-/// Comments are stripped and all whitespace is removed first, so
-/// multi-line attributes, combined lints, trailing comments,
-/// crate-level inner attributes, always-on `cfg_attr(all(), ...)`,
-/// same-line items, and a legal-looking comment after an
-/// unconditional allowance cannot slip through. Each `dead_code`
-/// occurrence is legal only when its own attribute segment, from the
-/// last `#[` before it, is exactly the feature-gated form
-/// `cfg_attr(not(feature="..."),allow(` (possibly with other lints
-/// before `dead_code` inside the same `allow(...)`).
+/// `unused` and `warnings` are lint groups that include `dead_code`,
+/// so unconditional allowances of those count too. Comments (line and
+/// block) are stripped and string contents are blanked first, and all
+/// whitespace is removed, so multi-line attributes, combined lints,
+/// trailing comments, crate-level inner attributes, always-on
+/// `cfg_attr(all(), ...)`, same-line items, a legal-looking comment
+/// after an unconditional allowance, and a `"//"` string before the
+/// attribute cannot slip through. Each lint occurrence is legal only
+/// when its own attribute segment, from the last `#[` before it, is
+/// exactly the feature-gated form `cfg_attr(not(feature="..."),allow(`.
 fn unconditional_dead_code_allows(text: &str) -> usize {
-    let stripped: String = text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let compact: String = stripped.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact: String = strip_comments_and_strings(text)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
 
     let mut count = 0;
-    let mut search_from = 0;
-    while let Some(found) = compact[search_from..].find("dead_code") {
-        let at = search_from + found;
-        search_from = at + "dead_code".len();
-        // Only lint allowances count, not identifiers or strings that
-        // merely mention dead_code outside an allow(...).
-        let Some(allow_at) = compact[..at].rfind("allow(") else {
-            continue;
-        };
-        if compact[allow_at..at].contains(')') {
-            continue;
-        }
-        let segment_start = compact[..allow_at].rfind("#[").map_or(0, |i| i + 2);
-        let segment = &compact[segment_start..allow_at];
-        let legal = segment.starts_with("cfg_attr(not(feature=\"")
-            && segment.ends_with("\"),")
-            && !segment.contains(")]");
-        if !legal {
-            count += 1;
+    for lint in ["dead_code", "unused", "warnings"] {
+        let mut search_from = 0;
+        while let Some(found) = compact[search_from..].find(lint) {
+            let at = search_from + found;
+            search_from = at + lint.len();
+            // Only lint allowances count, not identifiers or strings
+            // that merely mention the lint outside an allow(...).
+            let Some(allow_at) = compact[..at].rfind("allow(") else {
+                continue;
+            };
+            if compact[allow_at..at].contains(')') {
+                continue;
+            }
+            let segment_start = compact[..allow_at].rfind("#[").map_or(0, |i| i + 2);
+            let segment = &compact[segment_start..allow_at];
+            let legal = segment.starts_with("cfg_attr(not(feature=\"")
+                && segment.ends_with("\"),")
+                && !segment.contains(")]");
+            if !legal {
+                count += 1;
+            }
         }
     }
     count
+}
+
+/// Remove line and block comments; blank string contents to `x` so a
+/// `"//"` or `"/*"` inside a string cannot hide following code, while
+/// `feature = "..."` keeps its quoted shape for the segment check.
+fn strip_comments_and_strings(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        match (chars[i], chars.get(i + 1)) {
+            ('/', Some('/')) => {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+            }
+            ('/', Some('*')) => {
+                i += 2;
+                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                    i += 1;
+                }
+                i = (i + 2).min(chars.len());
+            }
+            ('"', _) => {
+                out.push('"');
+                i += 1;
+                while i < chars.len() && chars[i] != '"' {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                out.push('x');
+                if i < chars.len() {
+                    out.push('"');
+                    i += 1;
+                }
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 #[test]
@@ -99,14 +145,17 @@ fn gate_catches_unconditional_forms() {
         "#[allow(dead_code)] // cfg_attr(not(feature = \"x\"), allow(dead_code))",
         "#[cfg_attr(not(feature = \"x\"), allow(dead_code))] #[allow(dead_code)]",
         "#[cfg_attr(any(not(feature = \"x\"), all()), allow(dead_code))]",
+        "#[allow(unused)]",
+        "#[allow(warnings)]",
+        "#[allow/**/(dead_code)]",
+        "let s = \"//\"; #[allow(dead_code)]",
     ] {
-        assert_eq!(unconditional_dead_code_allows(bad), 1, "{bad}");
+        assert!(unconditional_dead_code_allows(bad) >= 1, "{bad}");
     }
     for good in [
         "#[cfg_attr(not(feature = \"watcher\"), allow(dead_code))]",
         "#[cfg_attr(\n not(feature = \"watcher\"),\n allow(dead_code)\n)]",
         "// #[allow(dead_code)] mentioned in a comment",
-        "#[allow(unused)]",
         "pub fn foo() {}",
     ] {
         assert_eq!(unconditional_dead_code_allows(good), 0, "{good}");
