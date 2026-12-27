@@ -170,7 +170,7 @@ pub async fn call_single(
         .await
         .map_err(|e| RpcError::Transport {
             method: method.to_string(),
-            message: e.to_string(),
+            message: e.without_url().to_string(),
         })?;
     if !resp.status().is_success() {
         return Err(RpcError::Http {
@@ -180,7 +180,7 @@ pub async fn call_single(
     }
     let val: Value = resp.json().await.map_err(|e| RpcError::Decode {
         method: method.to_string(),
-        message: e.to_string(),
+        message: e.without_url().to_string(),
     })?;
     if val.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err(RpcError::Version {
@@ -478,5 +478,49 @@ mod tests {
             }
         );
         assert_eq!(backup_hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_transport_error_never_contains_url_secret() {
+        let http = reqwest::Client::new();
+        let error = call_single(
+            &http,
+            "http://127.0.0.1:1/SECRET_PATH_MARKER",
+            "eth_chainId",
+            json!([]),
+        )
+        .await
+        .unwrap_err();
+        let msg = match error {
+            RpcError::Transport { message, .. } => message,
+            other => panic!("expected Transport error, got {other:?}"),
+        };
+        assert!(
+            !msg.contains("SECRET_PATH_MARKER"),
+            "message contains secret marker"
+        );
+        assert!(!msg.contains("127.0.0.1"), "message contains host address");
+    }
+
+    #[test]
+    fn parse_hex_u64_empty_is_zero_and_prefixes_work() {
+        assert_eq!(parse_hex_u64("0x"), Ok(0));
+        assert_eq!(parse_hex_u64("0Xff"), Ok(255));
+        assert_eq!(parse_hex_u64("10"), Ok(16));
+        assert!(parse_hex_u64("zz").is_err());
+    }
+
+    #[test]
+    fn parse_hex_u128_leading_zeros_and_overflow() {
+        assert_eq!(
+            parse_hex_u128("0x0000000000000000000000000000000000000001"),
+            Ok(1)
+        );
+        assert_eq!(
+            parse_hex_u128("0xffffffffffffffffffffffffffffffff"),
+            Ok(u128::MAX)
+        );
+        assert!(parse_hex_u128("0x1ffffffffffffffffffffffffffffffff").is_err());
+        assert_eq!(parse_hex_u128("0x"), Ok(0));
     }
 }
