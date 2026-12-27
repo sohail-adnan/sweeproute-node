@@ -62,7 +62,7 @@ pub fn build_delivery_body(
 }
 
 fn allow_insecure_http_webhooks() -> bool {
-    std::env::var("ALLOW_INSECURE_HTTP_WEBHOOKS").is_ok_and(|v| v == "true")
+    crate::env_bool_true("ALLOW_INSECURE_HTTP_WEBHOOKS")
 }
 
 /// Validates a webhook URL against SSRF, credentials-in-URL, and cleartext HTTP (unless explicitly opted in).
@@ -138,11 +138,7 @@ pub async fn run_webhook_loop(
     secrets: Arc<FileSecretProvider>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let poll_secs: u64 = std::env::var("WEBHOOK_POLL_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(5)
-        .clamp(2, 120);
+    let poll_secs: u64 = crate::env_number_or("WEBHOOK_POLL_SECS", 5).clamp(2, 120);
 
     info!(
         poll_secs,

@@ -123,14 +123,18 @@ pub fn parse_rpc_urls(raw: &str) -> Vec<String> {
     urls
 }
 
+fn strip_hex_prefix(s: &str) -> &str {
+    let trimmed = s.trim();
+    trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed)
+}
+
 /// Parses a `0x`-prefixed hex quantity into `u64`. An empty quantity is
 /// zero, matching the watcher behaviour this helper was moved from.
 pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
-    let h = s
-        .trim()
-        .strip_prefix("0x")
-        .or_else(|| s.trim().strip_prefix("0X"))
-        .unwrap_or(s.trim());
+    let h = strip_hex_prefix(s);
     if h.is_empty() {
         return Ok(0);
     }
@@ -140,11 +144,7 @@ pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
 /// Parses a `0x`-prefixed hex quantity into `u128`, refusing values that
 /// overflow `u128` instead of truncating money amounts.
 pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
-    let h = s
-        .trim()
-        .strip_prefix("0x")
-        .or_else(|| s.trim().strip_prefix("0X"))
-        .unwrap_or(s.trim());
+    let h = strip_hex_prefix(s);
     let trimmed = h.trim_start_matches('0');
     if trimmed.is_empty() {
         return Ok(0);
@@ -522,5 +522,15 @@ mod tests {
         );
         assert!(parse_hex_u128("0x1ffffffffffffffffffffffffffffffff").is_err());
         assert_eq!(parse_hex_u128("0x"), Ok(0));
+    }
+
+    #[test]
+    fn parse_hex_whitespace_and_prefix_combinations() {
+        assert_eq!(parse_hex_u64(" 0x10 "), Ok(16));
+        assert_eq!(parse_hex_u64(" 0X10 "), Ok(16));
+        assert_eq!(parse_hex_u64(" 10 "), Ok(16));
+        assert_eq!(parse_hex_u128(" 0x10 "), Ok(16));
+        assert_eq!(parse_hex_u128(" 0X10 "), Ok(16));
+        assert_eq!(parse_hex_u128(" 10 "), Ok(16));
     }
 }

@@ -29,11 +29,22 @@ use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-fn env_non_empty(key: &str) -> Option<String> {
+pub(crate) fn env_non_empty(key: &str) -> Option<String> {
     env::var(key)
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
+    env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+pub(crate) fn env_bool_true(key: &str) -> bool {
+    env::var(key).is_ok_and(|v| v == "true")
 }
 
 #[tokio::main]
@@ -80,7 +91,7 @@ async fn main() {
         .unwrap_or_else(|e| panic!("FATAL: legacy secret migration failed (fail-closed): {e}"));
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
-    let allow_dev = env::var("ALLOW_DEV_DEFAULTS").is_ok_and(|v| v == "true");
+    let allow_dev = env_bool_true("ALLOW_DEV_DEFAULTS");
     let mut factories = HashMap::new();
     for (chain_id, var) in [
         (8453u64, "BASE_FACTORY"),
@@ -172,11 +183,7 @@ async fn main() {
 
     let chain_integrity: integrity::ChainIntegrityMap =
         Arc::new(std::sync::RwLock::new(chain_integrity));
-    let proof_refresh_secs: u64 = env::var("CHAIN_PROOF_REFRESH_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(300)
-        .clamp(30, 3600);
+    let proof_refresh_secs: u64 = env_number_or("CHAIN_PROOF_REFRESH_SECS", 300).clamp(30, 3600);
 
     // C28: runtime configuration may disable a compiled module and may
     // never enable an absent one; a bad module name fails closed here.
@@ -260,11 +267,7 @@ async fn main() {
         // the status probe uses, never a second hand-rolled split.
         let endpoints: Vec<String> = cloud.endpoints().to_vec();
         if modules.is_enabled(sweeproute_modules::Module::ConfigSync) && !endpoints.is_empty() {
-            let sync_secs: u64 = env::var("SIGNED_CONFIG_SYNC_SECS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(300)
-                .clamp(30, 3600);
+            let sync_secs: u64 = env_number_or("SIGNED_CONFIG_SYNC_SECS", 300).clamp(30, 3600);
             worker_handles.push(tokio::spawn(signed_config::run_sync_loop(
                 Arc::clone(&signed_config),
                 endpoints,
@@ -304,10 +307,7 @@ async fn main() {
         )),
     });
 
-    let port: u16 = env::var("PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8080);
+    let port: u16 = env_number_or("PORT", 8080);
     let bind = format!("0.0.0.0:{port}");
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
@@ -391,4 +391,63 @@ async fn migrate_legacy_secrets(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod env_non_empty_tests {
+    use super::env_non_empty;
+
+    #[test]
+    fn env_non_empty_trims_and_rejects_blank() {
+        let key = "SWEEPROUTE_TEST_ENV_NON_EMPTY_LANEF";
+        std::env::remove_var(key);
+        assert_eq!(env_non_empty(key), None);
+        std::env::set_var(key, "   ");
+        assert_eq!(env_non_empty(key), None);
+        std::env::set_var(key, "  value  ");
+        assert_eq!(env_non_empty(key), Some("value".to_string()));
+        std::env::remove_var(key);
+    }
+}
+
+#[cfg(test)]
+mod env_number_or_tests {
+    use super::env_number_or;
+
+    #[test]
+    fn env_number_or_parses_or_falls_back() {
+        let key = "SWEEPROUTE_TEST_ENV_NUMBER_OR_LANEF";
+        std::env::remove_var(key);
+        assert_eq!(env_number_or::<u64>(key, 60), 60);
+        std::env::set_var(key, "not-a-number");
+        assert_eq!(env_number_or::<u64>(key, 60), 60);
+        std::env::set_var(key, "42");
+        assert_eq!(env_number_or::<u64>(key, 60), 42);
+        std::env::set_var(key, "-5");
+        assert_eq!(env_number_or::<i64>(key, 900), -5);
+        std::env::remove_var(key);
+    }
+}
+
+#[cfg(test)]
+mod env_bool_true_tests {
+    use super::env_bool_true;
+
+    #[test]
+    fn env_bool_true_only_exact_true() {
+        let key = "SWEEPROUTE_TEST_ENV_BOOL_TRUE_LANEF";
+        std::env::remove_var(key);
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "true");
+        assert!(env_bool_true(key));
+        std::env::set_var(key, "True");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, " true");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "1");
+        assert!(!env_bool_true(key));
+        std::env::set_var(key, "false");
+        assert!(!env_bool_true(key));
+        std::env::remove_var(key);
+    }
 }

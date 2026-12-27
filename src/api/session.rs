@@ -89,7 +89,7 @@ const ACCESS_TOKEN_TTL_SECS: u64 = 900;
 const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
 
 fn cookie_header(name: &str, value: &str, path: &str, max_age: u64) -> HeaderValue {
-    let secure = std::env::var("COOKIE_SECURE").is_ok_and(|v| v == "true");
+    let secure = crate::env_bool_true("COOKIE_SECURE");
     let mut val =
         format!("{name}={value}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={max_age}");
     if secure {

@@ -554,28 +554,11 @@ pub async fn run_sweeper_loop(
     chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let interval_secs: u64 = std::env::var("SWEEPER_INTERVAL_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(60)
-        .clamp(10, 3600);
-    let stuck_alert_secs: i64 = std::env::var("SWEEP_STUCK_ALERT_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(900)
-        .max(60);
-    let relayer_url = std::env::var("RELAYER_URL")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let relayer_token = std::env::var("RELAYER_AUTH_TOKEN")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let relayer_address = std::env::var("RELAYER_ADDRESS")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let interval_secs: u64 = crate::env_number_or("SWEEPER_INTERVAL_SECS", 60).clamp(10, 3600);
+    let stuck_alert_secs: i64 = crate::env_number_or("SWEEP_STUCK_ALERT_SECS", 900).max(60);
+    let relayer_url = crate::env_non_empty("RELAYER_URL");
+    let relayer_token = crate::env_non_empty("RELAYER_TOKEN");
+    let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
     let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
         .ok()
         .and_then(|v| v.trim().parse().ok())
