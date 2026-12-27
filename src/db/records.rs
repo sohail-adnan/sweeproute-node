@@ -5,11 +5,6 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Serializes DB-backed tests: they migrate and truncate the same
-/// scratch Postgres, so running them in parallel races migration 11.
-#[cfg(test)]
-pub static DB_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TenantRecord {

@@ -341,7 +341,6 @@ async fn payment_state(db: &NodeDb, payment: Uuid) -> (String, String) {
 
 #[tokio::test]
 async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_cursor_on_error() {
-    let _db_guard = crate::db::DB_TEST_LOCK.lock().await;
     let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
         "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
          C9 reorg proof must not silently skip",
@@ -358,6 +357,11 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
          refusing to truncate a non-test database"
     );
     let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
+    // Serialize DB-backed tests at the database: they migrate and
+    // truncate the same scratch Postgres in parallel threads.
+    let mut _lock_conn = db.test_pool().acquire().await.expect("lock conn");
+    sqlx::query("SELECT pg_advisory_lock(727272)")
+        .execute(&mut *_lock_conn).await.expect("advisory lock");
     db.migrate().await.expect("migrate scratch db");
     let payment = seed_complete_payment(&db).await;
 

@@ -485,8 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn c8_db_backed_reconcile_transitions_are_once_only() {
-        let _db_guard = crate::db::DB_TEST_LOCK.lock().await;
-        use crate::db::NodeDb;
+            use crate::db::NodeDb;
         use sqlx::Row as _;
         let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
             "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
@@ -502,6 +501,11 @@ mod tests {
             "refusing to truncate a non-test database"
         );
         let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
+        // Serialize DB-backed tests at the database: they migrate and
+        // truncate the same scratch Postgres in parallel threads.
+        let mut _lock_conn = db.test_pool().acquire().await.expect("lock conn");
+        sqlx::query("SELECT pg_advisory_lock(727272)")
+            .execute(&mut *_lock_conn).await.expect("advisory lock");
         db.migrate().await.expect("migrate scratch db");
         let pool = db.test_pool();
         sqlx::query(
