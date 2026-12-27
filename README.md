@@ -44,6 +44,7 @@ pay.example.com {
 - `migrations/` — PostgreSQL schema (`0001_init.sql`, `0002_stage4.sql`, `0003_audit_fixes.sql`, `0004_p0_1_exact_sweep_confirm.sql`, `0005_p0_2_idempotent_sweep.sql`, `0006_webhook_lease.sql`, `0007_secret_refs.sql`, `0008_refresh_token_families.sql`, `0009_totp_pending_secret_ref.sql`).
 - `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/backup.sh`, `docker/restore.sh`.
 - `CONTRACTS.md`, `scripts/verify_contracts.py`, `scripts/smoke_test.py`, `deny.toml`, `THIRD_PARTY_NOTICES.md`.
+- `docs/OPERATOR-TEST2-PROOF-CHECKLIST.md` — Operator test2 proof preparation checklist (preparation only, not proof).
 
 ## Verify Locally
 ```bash
