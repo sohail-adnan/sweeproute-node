@@ -10,6 +10,13 @@
 //! payment settlement is on chain and the operator node is the single
 //! point of contact for its merchants.
 
+mod effects;
+
+pub use effects::{
+    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
+    FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
+};
+
 /// Every optional module of the operator node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Module {

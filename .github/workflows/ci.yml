@@ -169,6 +169,14 @@ jobs:
           fi
           echo "OK: feature matrix default/all/minimal/each-module (C28)"
 
+      - name: ci_module_effects_gate
+        run: |
+          # No hidden side effects: every module declares its needs
+          # (db/chain/clock/network/fs/webhook/env/process) and its
+          # failures in the registry, and direct fs/env/clock/network/
+          # db/chain/webhook access outside a declared adapter fails.
+          cargo test --locked --test module_effects_gate
+
       - name: ci_cargo_test
         run: cargo test --locked --workspace
 
