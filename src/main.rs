@@ -78,6 +78,30 @@ async fn main() {
         .canary()
         .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
 
+    // Operator secret tools (never print values):
+    //   sweeproute-node secret-backup <archive-path>
+    //   sweeproute-node secret-restore <archive-path>
+    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only.
+    let args: Vec<String> = env::args().collect();
+    if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
+        std::process::exit(run_secret_tool(&secret_provider, &args[1], &args[2]));
+    }
+    if args.len() > 1 {
+        fatal(format!("unknown argument: {}", args[1]));
+    }
+
+    // Rotation-due warning (names only): values older than
+    // SECRET_ROTATION_MAX_AGE_DAYS (default 90) or expired.
+    let max_age_days: u64 = env_number_or("SECRET_ROTATION_MAX_AGE_DAYS", 90u64);
+    let due = secret_provider.rotation_due(secrets::now_unix(), max_age_days * 86_400);
+    if !due.due.is_empty() || !due.failed.is_empty() {
+        warn!(
+            due = ?due.due,
+            unreadable = ?due.failed,
+            "secrets due for rotation or unreadable (names only)"
+        );
+    }
+
     // Fail closed if DATABASE_URL (or DATABASE_URL_REF) is missing,
     // unresolvable, or unreachable. The value is never logged.
     let db_url = secrets::env_secret(secret_provider.as_ref(), "DATABASE_URL")
@@ -423,5 +447,72 @@ mod env_bool_true_tests {
         std::env::set_var(key, "false");
         assert!(!env_bool_true(key));
         std::env::remove_var(key);
+    }
+}
+
+/// Encrypted secret backup/restore tool. Returns a process exit code;
+/// bad entries are isolated and named, values are never printed.
+fn run_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: &str) -> i32 {
+    use std::io::Write;
+    let passphrase = match secrets::backup_passphrase_from_env() {
+        Ok(passphrase) => passphrase,
+        Err(e) => {
+            eprintln!("FATAL: {e}");
+            return 1;
+        }
+    };
+    if command == "secret-backup" {
+        match provider.export_encrypted_backup(&passphrase) {
+            Ok(backup) => {
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                let written = opts
+                    .open(path)
+                    .and_then(|mut f| f.write_all(&backup.archive).and_then(|()| f.sync_all()));
+                if written.is_ok() {
+                    println!(
+                        "secret backup written (isolated bad entries: {})",
+                        backup.failed.join(",")
+                    );
+                    i32::from(!backup.failed.is_empty())
+                } else {
+                    eprintln!("FATAL: cannot write backup archive (refusing to overwrite)");
+                    1
+                }
+            }
+            Err(e) => {
+                eprintln!("FATAL: {e}");
+                1
+            }
+        }
+    } else {
+        let archive = std::fs::symlink_metadata(path)
+            .ok()
+            .filter(|m| m.is_file() && !m.file_type().is_symlink())
+            .and_then(|_| std::fs::read(path).ok());
+        if let Some(bytes) = archive {
+            match provider.import_encrypted_backup(&bytes, &passphrase) {
+                Ok(outcome) => {
+                    println!(
+                        "secret restore imported {} (isolated bad entries: {})",
+                        outcome.imported,
+                        outcome.failed.join(",")
+                    );
+                    i32::from(!outcome.failed.is_empty())
+                }
+                Err(e) => {
+                    eprintln!("FATAL: {e}");
+                    1
+                }
+            }
+        } else {
+            eprintln!("FATAL: backup archive unreadable or symlinked (fail-closed)");
+            1
+        }
     }
 }

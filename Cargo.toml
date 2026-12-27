@@ -11,7 +11,8 @@ members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]
+default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
 watcher = ["sweeproute-modules/watcher"]
@@ -28,7 +29,7 @@ sweeproute-modules = { path = "crates/sweeproute-modules", default-features = fa
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
-chacha20poly1305 = "0.10"
+chacha20poly1305 = { version = "0.10", optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"

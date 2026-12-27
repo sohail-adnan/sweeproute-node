@@ -12,15 +12,19 @@
 
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "encrypted-file-secrets")]
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     Key, XChaCha20Poly1305, XNonce,
 };
+#[cfg(feature = "encrypted-file-secrets")]
 use hmac::{Hmac, Mac};
+#[cfg(feature = "encrypted-file-secrets")]
 use rand_core::{OsRng, RngCore};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
@@ -29,6 +33,63 @@ use zeroize::Zeroizing;
 
 pub const SECRET_REF_PREFIX: &str = "secret://file/";
 const ENCRYPTED_PREFIX: &str = "enc:v2:";
+const ENCRYPTED_PREFIX_V3: &str = "enc:v3:";
+#[cfg(feature = "encrypted-file-secrets")]
+const BACKUP_PREFIX: &str = "SRBK1:";
+const MAX_SECRET_FILE_BYTES: u64 = 1_048_576;
+
+/// Authenticated per-secret metadata (inside the v3 ciphertext, so it
+/// cannot be edited without the master key). `None` created = legacy
+/// v2/plaintext entry of unknown age, which counts as rotation-due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SecretMetadata {
+    pub created_unix: Option<u64>,
+    pub expires_unix: Option<u64>,
+}
+
+/// Outcome of an isolated bulk operation: good secrets are processed
+/// even when neighbours are bad; bad entries are named, never valued.
+#[derive(Debug, Default)]
+pub struct BulkOutcome {
+    pub rotated: usize,
+    pub imported: usize,
+    pub due: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct EncryptedBackup {
+    pub archive: Vec<u8>,
+    pub failed: Vec<String>,
+}
+
+pub fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Provider selection (`SECRET_PROVIDER`): only the compiled-in
+/// encrypted-file provider may be selected. Runtime configuration can
+/// never enable an absent provider (plaintext/vault/kms/unknown), and
+/// naming the encrypted provider in a build without its Cargo feature
+/// fails closed instead of silently falling back.
+pub fn validate_provider_selection(selection: Option<&str>) -> Result<(), String> {
+    match selection.map(str::trim) {
+        None => Ok(()),
+        Some("encrypted-file") => {
+            if cfg!(feature = "encrypted-file-secrets") {
+                Ok(())
+            } else {
+                Err("SECRET_PROVIDER=encrypted-file but that provider was not compiled in (fail-closed)".to_string())
+            }
+        }
+        Some(_) => Err(
+            "SECRET_PROVIDER names a provider that is not compiled in (fail-closed)".to_string(),
+        ),
+    }
+}
+#[cfg(feature = "encrypted-file-secrets")]
 const MASTER_KEY_LABEL: &[u8] = b"sweeproute:secret-provider:v2";
 
 /// A validated `secret://file/<name>` reference. Names are a single path
@@ -143,10 +204,57 @@ impl std::fmt::Debug for EncryptedFileSecretProvider {
     }
 }
 
+/// Opens a regular file without following a symlink (Linux
+/// `O_NOFOLLOW`), requiring owner-only permissions. Used for secret
+/// files, master-key files and backup passphrase files so a planted
+/// symlink or a world-readable file fails closed instead of being read.
+fn read_owner_only_file(path: &Path) -> Result<String, String> {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(0o400_000); // O_NOFOLLOW
+    }
+    let mut file = opts.open(path).map_err(|_| "unreadable".to_string())?;
+    let meta = file.metadata().map_err(|_| "unreadable".to_string())?;
+    if !meta.is_file() || meta.len() > MAX_SECRET_FILE_BYTES {
+        return Err("not a regular file".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err("permissions are not owner-only".to_string());
+        }
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|_| "unreadable".to_string())?;
+    Ok(text)
+}
+
+fn check_secret_dir(dir: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("cannot stat secret directory {}: {e}", dir.display()))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(format!(
+            "secret directory {} is a symlink or not a directory (fail-closed)",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
 fn open_secret_dir(dir: &Path) -> Result<PathBuf, String> {
     let dir = dir.to_path_buf();
+    // Refuse a pre-planted symlink before create/chmod can follow it.
+    if dir.symlink_metadata().is_ok() {
+        check_secret_dir(&dir)?;
+    }
     fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot create secret directory {}: {e}", dir.display()))?;
+    check_secret_dir(&dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -176,8 +284,10 @@ fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString
     if let Ok(path) = std::env::var(file_var) {
         let path = path.trim();
         if !path.is_empty() {
-            let value = fs::read_to_string(path)
-                .map_err(|_| "SECRET_MASTER_KEY_FILE unreadable (fail-closed)".to_string())?;
+            let value = read_owner_only_file(Path::new(path)).map_err(|_| {
+                "SECRET_MASTER_KEY_FILE unreadable, symlinked or not owner-only (fail-closed)"
+                    .to_string()
+            })?;
             return Ok(SecretString::from(value.trim().to_string()));
         }
     }
@@ -212,6 +322,7 @@ impl EncryptedFileSecretProvider {
     /// secret is re-encrypted under the new key at startup and the old
     /// key can then be removed from the environment.
     pub fn from_env() -> Result<Self, String> {
+        validate_provider_selection(std::env::var("SECRET_PROVIDER").ok().as_deref())?;
         let dir = default_secret_dir();
         let new_master = master_from_env()?;
         let old_configured = ["SECRET_MASTER_KEY_OLD_FILE", "SECRET_MASTER_KEY_OLD"]
@@ -240,6 +351,11 @@ impl EncryptedFileSecretProvider {
         dir: impl AsRef<Path>,
         masters: &[SecretString],
     ) -> Result<Self, String> {
+        if !cfg!(feature = "encrypted-file-secrets") {
+            return Err(
+                "encrypted-file secret provider was not compiled in (fail-closed)".to_string(),
+            );
+        }
         if masters.is_empty() {
             return Err("no secret master key (fail-closed)".to_string());
         }
@@ -257,9 +373,8 @@ impl EncryptedFileSecretProvider {
         self.dir.join(reference.name())
     }
 
+    #[cfg(feature = "encrypted-file-secrets")]
     fn cipher(master: &[u8]) -> XChaCha20Poly1305 {
-        // HMAC accepts any key length; the fallback is unreachable in
-        // practice and still derives a deterministic 32-byte key.
         let derived = if let Ok(mut mac) = <Hmac<Sha256> as Mac>::new_from_slice(master) {
             mac.update(MASTER_KEY_LABEL);
             Zeroizing::new(<[u8; 32]>::from(mac.finalize().into_bytes()))
@@ -272,52 +387,106 @@ impl EncryptedFileSecretProvider {
         XChaCha20Poly1305::new(Key::from_slice(&*derived))
     }
 
-    fn encrypt(&self, reference: &SecretRef, value: &SecretString) -> Result<String, String> {
-        let mut nonce = [0u8; 24];
-        OsRng.fill_bytes(&mut nonce);
-        let ciphertext = Self::cipher(&self.masters[0])
-            .encrypt(
-                XNonce::from_slice(&nonce),
-                Payload {
-                    msg: value.expose_secret().as_bytes(),
-                    aad: reference.as_str().as_bytes(),
-                },
-            )
-            .map_err(|_| format!("cannot encrypt secret {}", reference.as_str()))?;
-        Ok(format!(
-            "{ENCRYPTED_PREFIX}{}:{}",
-            hex::encode(nonce),
-            hex::encode(ciphertext)
-        ))
+    fn encrypt_entry(
+        &self,
+        reference: &SecretRef,
+        value: &SecretString,
+        meta: SecretMetadata,
+    ) -> Result<String, String> {
+        #[cfg(not(feature = "encrypted-file-secrets"))]
+        {
+            let _ = (reference, value, meta);
+            Err("encrypted-file secret provider was not compiled in (fail-closed)".to_string())
+        }
+        #[cfg(feature = "encrypted-file-secrets")]
+        {
+            // v3 plaintext: authenticated metadata header, then value.
+            let plain = format!(
+                "v3\n{}\n{}\n{}",
+                meta.created_unix.unwrap_or(0),
+                meta.expires_unix.unwrap_or(0),
+                value.expose_secret()
+            );
+            let mut nonce = [0u8; 24];
+            OsRng.fill_bytes(&mut nonce);
+            let ciphertext = Self::cipher(&self.masters[0])
+                .encrypt(
+                    XNonce::from_slice(&nonce),
+                    Payload {
+                        msg: plain.as_bytes(),
+                        aad: reference.as_str().as_bytes(),
+                    },
+                )
+                .map_err(|_| format!("cannot encrypt secret {}", reference.as_str()))?;
+            Ok(format!(
+                "{ENCRYPTED_PREFIX_V3}{}:{}",
+                hex::encode(nonce),
+                hex::encode(ciphertext)
+            ))
+        }
     }
 
-    fn decrypt(&self, reference: &SecretRef, stored: &str) -> Option<SecretString> {
-        let rest = stored.strip_prefix(ENCRYPTED_PREFIX)?;
-        let (nonce_hex, ct_hex) = rest.split_once(':')?;
-        let nonce = hex::decode(nonce_hex).ok()?;
-        let ciphertext = hex::decode(ct_hex).ok()?;
-        if nonce.len() != 24 {
-            return None;
+    /// Decrypts one stored entry with the given masters. Legacy v2
+    /// entries carry no metadata (unknown age, no expiry).
+    fn decrypt_entry(
+        masters: &[Zeroizing<Vec<u8>>],
+        reference: &SecretRef,
+        stored: &str,
+    ) -> Option<(SecretString, SecretMetadata)> {
+        #[cfg(not(feature = "encrypted-file-secrets"))]
+        {
+            let _ = (masters, reference, stored);
+            None
         }
-        for master in &self.masters {
-            if let Ok(plain) = Self::cipher(master).decrypt(
-                XNonce::from_slice(&nonce),
-                Payload {
-                    msg: &ciphertext,
-                    aad: reference.as_str().as_bytes(),
-                },
-            ) {
-                let plain = Zeroizing::new(plain);
-                if let Ok(text) = String::from_utf8(plain.to_vec()) {
-                    return Some(SecretString::from(text));
-                }
+        #[cfg(feature = "encrypted-file-secrets")]
+        {
+            let (prefix, v3) = if stored.starts_with(ENCRYPTED_PREFIX_V3) {
+                (ENCRYPTED_PREFIX_V3, true)
+            } else {
+                (ENCRYPTED_PREFIX, false)
+            };
+            let rest = stored.strip_prefix(prefix)?;
+            let (nonce_hex, ct_hex) = rest.split_once(':')?;
+            let nonce = hex::decode(nonce_hex).ok()?;
+            let ciphertext = hex::decode(ct_hex).ok()?;
+            if nonce.len() != 24 {
                 return None;
             }
+            for master in masters {
+                if let Ok(plain) = Self::cipher(master).decrypt(
+                    XNonce::from_slice(&nonce),
+                    Payload {
+                        msg: &ciphertext,
+                        aad: reference.as_str().as_bytes(),
+                    },
+                ) {
+                    let plain = Zeroizing::new(plain);
+                    let text = String::from_utf8(plain.to_vec()).ok()?;
+                    if !v3 {
+                        return Some((SecretString::from(text), SecretMetadata::default()));
+                    }
+                    let mut parts = text.splitn(4, '\n');
+                    if parts.next() != Some("v3") {
+                        return None;
+                    }
+                    let created: u64 = parts.next()?.parse().ok()?;
+                    let expires: u64 = parts.next()?.parse().ok()?;
+                    let value = parts.next()?;
+                    return Some((
+                        SecretString::from(value.to_string()),
+                        SecretMetadata {
+                            created_unix: (created > 0).then_some(created),
+                            expires_unix: (expires > 0).then_some(expires),
+                        },
+                    ));
+                }
+            }
+            None
         }
-        None
     }
 
     fn write_file(&self, reference: &SecretRef, contents: &str) -> Result<(), String> {
+        check_secret_dir(&self.dir)?;
         let path = self.path_for(reference);
         // Unpredictable tmp name + create_new: a pre-planted symlink or a
         // concurrent put() must never be followed or truncated.
@@ -351,16 +520,23 @@ impl EncryptedFileSecretProvider {
                 return Err(format!("cannot secure secret {}", reference.as_str()));
             }
         }
+        // rename replaces a planted symlink itself, never its target.
         if fs::rename(&tmp, &path).is_err() {
             let _ = fs::remove_file(&tmp);
             return Err(format!("cannot store secret {}", reference.as_str()));
         }
+        if let Ok(dir_file) = fs::File::open(&self.dir) {
+            let _ = dir_file.sync_all();
+        }
         Ok(())
     }
 
-    /// Stores `value` encrypted under `name` (atomic tmp-file + rename,
-    /// `0600`) and returns the reference plus fingerprint.
-    fn store(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
+    fn store(
+        &self,
+        name: &str,
+        value: &SecretString,
+        meta: SecretMetadata,
+    ) -> Result<(SecretRef, String), String> {
         let reference = SecretRef::for_name(name)?;
         if value.expose_secret().is_empty() {
             return Err(format!(
@@ -368,34 +544,51 @@ impl EncryptedFileSecretProvider {
                 reference.as_str()
             ));
         }
-        let stored = self.encrypt(&reference, value)?;
+        let stored = self.encrypt_entry(&reference, value, meta)?;
         self.write_file(&reference, &stored)?;
         Ok((reference, fingerprint_of(value.expose_secret())))
     }
 
-    /// Fetches a secret by reference. A legacy plaintext file (pre-Lane-E
-    /// provider) is read once and re-encrypted in place; failure to
-    /// re-encrypt fails closed rather than leaving plaintext at rest.
-    fn fetch(&self, reference: &SecretRef) -> Result<SecretString, String> {
-        let path = self.path_for(reference);
-        let meta = fs::symlink_metadata(&path)
-            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            return Err(format!(
-                "secret {} is not a regular file (fail-closed)",
-                reference.as_str()
-            ));
+    /// Stores a value with an optional expiry. Expired secrets fail
+    /// closed on read; metadata is authenticated inside the ciphertext.
+    pub fn put_with_expiry(
+        &self,
+        name: &str,
+        value: &SecretString,
+        expires_unix: Option<u64>,
+    ) -> Result<(SecretRef, String), String> {
+        let created = now_unix();
+        if expires_unix.is_some_and(|e| e <= created) {
+            return Err("secret expiry is in the past (fail-closed)".to_string());
         }
-        let stored = fs::read_to_string(&path)
-            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
+        self.store(
+            name,
+            value,
+            SecretMetadata {
+                created_unix: Some(created),
+                expires_unix,
+            },
+        )
+    }
+
+    /// Reads one entry without expiry enforcement (rotation/backup/
+    /// metadata paths). Legacy plaintext is upgraded in place first.
+    fn read_entry(&self, reference: &SecretRef) -> Result<(SecretString, SecretMetadata), String> {
+        check_secret_dir(&self.dir)?;
+        let stored = read_owner_only_file(&self.path_for(reference)).map_err(|_| {
+            format!(
+                "secret {} unavailable, symlinked or not owner-only (fail-closed)",
+                reference.as_str()
+            )
+        })?;
         if stored.is_empty() {
             return Err(format!(
                 "secret {} is empty (fail-closed)",
                 reference.as_str()
             ));
         }
-        if stored.starts_with(ENCRYPTED_PREFIX) {
-            return self.decrypt(reference, &stored).ok_or_else(|| {
+        if stored.starts_with(ENCRYPTED_PREFIX) || stored.starts_with(ENCRYPTED_PREFIX_V3) {
+            return Self::decrypt_entry(&self.masters, reference, &stored).ok_or_else(|| {
                 format!(
                     "secret {} cannot be decrypted (wrong master key or tampered, fail-closed)",
                     reference.as_str()
@@ -404,62 +597,37 @@ impl EncryptedFileSecretProvider {
         }
         // Legacy plaintext: upgrade in place before returning the value.
         let value = SecretString::from(stored);
-        self.put(reference.name(), &value)?;
+        let meta = SecretMetadata {
+            created_unix: Some(now_unix()),
+            expires_unix: None,
+        };
+        self.store(reference.name(), &value, meta)?;
+        Ok((value, meta))
+    }
+
+    fn fetch_at(&self, reference: &SecretRef, now: u64) -> Result<SecretString, String> {
+        let (value, meta) = self.read_entry(reference)?;
+        if meta.expires_unix.is_some_and(|e| now >= e) {
+            return Err(format!(
+                "secret {} expired (fail-closed; rotate the value)",
+                reference.as_str()
+            ));
+        }
         Ok(value)
     }
 
-    fn list_names(&self) -> Result<Vec<String>, String> {
-        let mut names = Vec::new();
-        let entries = fs::read_dir(&self.dir)
-            .map_err(|_| "secret directory unreadable (fail-closed)".to_string())?;
-        for entry in entries {
-            let entry =
-                entry.map_err(|_| "secret directory unreadable (fail-closed)".to_string())?;
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || validate_secret_name(&name).is_err() {
-                continue;
-            }
-            if entry
-                .file_type()
-                .is_ok_and(|t| t.is_file() && !t.is_symlink())
-            {
-                names.push(name);
-            }
-        }
-        names.sort();
-        Ok(names)
+    #[cfg(test)]
+    pub fn get_at(&self, reference: &SecretRef, now: u64) -> Result<SecretString, String> {
+        self.fetch_at(reference, now)
     }
 
-    /// Re-encrypts every legacy plaintext file. Returns how many files
-    /// were migrated. Encrypted files are left untouched.
-    pub fn migrate_plaintext_files(&self) -> Result<usize, String> {
-        let mut migrated = 0;
-        for name in self.list_names()? {
-            let reference = SecretRef::for_name(&name)?;
-            let stored = fs::read_to_string(self.path_for(&reference))
-                .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
-            if !stored.starts_with(ENCRYPTED_PREFIX) {
-                // get() performs the verified in-place upgrade.
-                self.get(&reference)?;
-                migrated += 1;
-            }
-        }
-        Ok(migrated)
+    fn fetch(&self, reference: &SecretRef) -> Result<SecretString, String> {
+        self.fetch_at(reference, now_unix())
     }
 
-    /// Re-encrypts every secret under the first (write) master key and
-    /// verifies each by fingerprint. Construct with `[new, old]` first;
-    /// after this returns, the old key is no longer needed.
-    pub fn rotate_master_key(&self) -> Result<usize, String> {
-        let names = self.list_names()?;
-        for name in &names {
-            let reference = SecretRef::for_name(name)?;
-            let value = self.get(&reference)?;
-            let fingerprint = fingerprint_of(value.expose_secret());
-            self.put(name, &value)?;
-            self.get_verified(&reference, &fingerprint)?;
-        }
-        Ok(names.len())
+    /// Metadata only; never returns or logs the value.
+    pub fn metadata(&self, reference: &SecretRef) -> Result<SecretMetadata, String> {
+        self.read_entry(reference).map(|(_, meta)| meta)
     }
 
     /// End-to-end proof: store a random canary, prove the file bytes do
@@ -485,12 +653,16 @@ impl EncryptedFileSecretProvider {
 
 impl SecretProvider for EncryptedFileSecretProvider {
     fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
-        self.store(name, value)
+        self.put_with_expiry(name, value, None)
     }
     fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
         self.fetch(reference)
     }
     fn delete(&self, reference: &SecretRef) -> Result<(), String> {
+        if check_secret_dir(&self.dir).is_err() {
+            return Err(format!("cannot delete secret {}", reference.as_str()));
+        }
+        // remove_file unlinks a symlink itself; it never follows it.
         match fs::remove_file(self.path_for(reference)) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -556,6 +728,11 @@ pub fn env_secret_or_plain(var: &str) -> Result<Option<String>, String> {
     let provider = EncryptedFileSecretProvider::from_env()?;
     env_secret(&provider, var).map(|value| value.map(|v| v.expose_secret().to_string()))
 }
+
+mod backup;
+mod bulk;
+
+pub use backup::backup_passphrase_from_env;
 
 #[cfg(test)]
 mod tests;
