@@ -5,11 +5,16 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "dashboard")]
+use axum::http::Uri;
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
+#[cfg(feature = "dashboard")]
+use rust_embed::Embed;
 use serde_json::{json, Value};
 
 use super::{err, require_auth, NodeState};
@@ -135,4 +140,32 @@ pub(super) async fn escrow_rows(
         }
     }
     Ok(Json(json!({ "rows": rows })))
+}
+
+#[cfg(feature = "dashboard")]
+#[derive(Embed)]
+#[folder = "web/"]
+struct WebAssets;
+
+#[cfg(feature = "dashboard")]
+pub(super) async fn serve_spa(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let asset = if path.is_empty() {
+        WebAssets::get("index.html")
+    } else {
+        WebAssets::get(path).or_else(|| WebAssets::get("index.html"))
+    };
+    match asset {
+        Some(content) => {
+            let mime = if path.is_empty() || !path.contains('.') {
+                "text/html; charset=utf-8".to_string()
+            } else {
+                mime_guess::from_path(path)
+                    .first_or_octet_stream()
+                    .to_string()
+            };
+            ([(header::CONTENT_TYPE, mime)], content.data).into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "UI asset not found").into_response(),
+    }
 }

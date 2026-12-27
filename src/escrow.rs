@@ -41,7 +41,7 @@ pub async fn verify_rpc_chain_id(
     let chain_id = result
         .as_str()
         .ok_or_else(|| "rpc eth_chainId missing result".to_string())
-        .and_then(crate::watcher::parse_hex_u64)?;
+        .and_then(crate::rpc::parse_hex_u64)?;
     if chain_id != expected_chain_id {
         return Err(format!(
             "rpc eth_chainId mismatch: expected {expected_chain_id}, got {chain_id}"

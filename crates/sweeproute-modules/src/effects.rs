@@ -226,29 +226,17 @@ impl Module {
             },
             Self::Backup => ModuleManifest {
                 module: self,
-                needs: &[Db, Fs, Clock, Env, Process],
-                indirect: &[Db, Clock],
-                failures: &[
-                    ConfigInvalid,
-                    DbUnavailable,
-                    FsUnavailable,
-                    ClockUnavailable,
-                    ProcessUnavailable,
-                ],
-                adapters: &["src/secrets.rs"],
+                needs: &[Fs, Clock, Env],
+                indirect: &[],
+                failures: &[ConfigInvalid, FsUnavailable, ClockUnavailable],
+                adapters: &["src/backup.rs"],
             },
             Self::Alerts => ModuleManifest {
                 module: self,
-                needs: &[Db, Network, Webhook, Clock, Env],
+                needs: &[Clock, Env],
                 indirect: &[],
-                failures: &[
-                    ConfigInvalid,
-                    DbUnavailable,
-                    NetworkUnavailable,
-                    WebhookDeliveryFailed,
-                    ClockUnavailable,
-                ],
-                adapters: &["src/webhooks.rs"],
+                failures: &[ConfigInvalid, ClockUnavailable],
+                adapters: &["src/alerts.rs"],
             },
             Self::ConfigSync => ModuleManifest {
                 module: self,
@@ -298,6 +286,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/db/users.rs",
     "src/integrity.rs",
     "src/secrets.rs",
+    "src/ssrf.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -320,8 +309,10 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/session.rs", &[Env, Clock]),
         ("src/api/sweep.rs", &[Network]),
         ("src/api/webhook_config.rs", &[Webhook]),
+        ("src/alerts.rs", &[Clock, Env]),
         ("src/api.rs", &[Webhook]),
         ("src/auth.rs", &[Clock]),
+        ("src/backup.rs", &[Fs, Clock, Env]),
         ("src/cloud.rs", &[Network]),
         ("src/db/ledger.rs", &[Db, Webhook]),
         ("src/db/records.rs", &[Webhook]),
@@ -334,8 +325,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/integrity.rs", &[Clock, Network, Chain]),
         ("src/main.rs", &[Env, Network, Process]),
         ("src/qr.rs", &[Clock]),
-        ("src/rpc.rs", &[Network, Chain]),
+        ("src/rpc.rs", &[Network, Chain, Env]),
         ("src/secrets.rs", &[Fs, Env, Process]),
+        ("src/ssrf.rs", &[Env]),
         (
             "src/signed_config/mod.rs",
             &[Fs, Env, Clock, Network, Process],
