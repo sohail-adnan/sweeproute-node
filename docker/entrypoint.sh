@@ -15,6 +15,20 @@ mkdir -p "$SECRET_DIR"
 chown sweeproute:sweeproute "$SECRET_DIR"
 chmod 700 "$SECRET_DIR"
 export SECRET_DIR
+# Encrypted secret provider master key: generated once, kept OUTSIDE the
+# secret directory so a copy of that directory alone decrypts nothing.
+# The app runs as sweeproute, so the key file is 0600 for that user only.
+# Operators may instead supply SECRET_MASTER_KEY_FILE or SECRET_MASTER_KEY.
+if [ -z "${SECRET_MASTER_KEY_FILE:-}" ] && [ -z "${SECRET_MASTER_KEY:-}" ]; then
+  MASTER_KEY_FILE="${DATA_DIR}/.secret_master_key"
+  if [ ! -f "$MASTER_KEY_FILE" ]; then
+    umask 077
+    openssl rand -hex 32 > "$MASTER_KEY_FILE"
+  fi
+  chmod 600 "$MASTER_KEY_FILE"
+  chown sweeproute:sweeproute "$MASTER_KEY_FILE"
+  export SECRET_MASTER_KEY_FILE="$MASTER_KEY_FILE"
+fi
 chown -R postgres:postgres "$PG_DATA"
 chmod 700 "$PG_DATA"
 

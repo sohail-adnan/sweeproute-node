@@ -22,7 +22,32 @@ use super::{
     hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
     verify_totp_hex_step, NodeState,
 };
+use secrecy::ExposeSecret;
 use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+
+use crate::secrets::{resolve_config_secret, SecretProvider, SecretRef};
+
+/// The setup token may be a `secret://` reference (SETUP_TOKEN_REF, or a
+/// reference value in SETUP_TOKEN) resolved through the encrypted
+/// provider, or a legacy plain import value.
+fn setup_token_reference(state: &NodeState) -> Option<SecretRef> {
+    state
+        .setup_token
+        .as_deref()
+        .and_then(|raw| SecretRef::parse(raw.trim()).ok())
+}
+
+/// Burns the one-time setup token: deletes it from the secret provider
+/// so it cannot be presented again, even after a restart. A legacy
+/// plain token has no provider copy; the existing root account blocks
+/// reuse in that case. Burn failure is logged, never silent.
+fn burn_setup_token(state: &NodeState) {
+    if let Some(reference) = setup_token_reference(state) {
+        if let Err(error) = state.secrets.delete(&reference) {
+            tracing::warn!(error = %error, "setup token burn failed; root account still blocks reuse");
+        }
+    }
+}
 
 pub(super) async fn setup_status(
     State(state): State<Arc<NodeState>>,
@@ -32,8 +57,18 @@ pub(super) async fn setup_status(
         .has_root_user()
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // After setup the token is burned: a reference that no longer
+    // resolves, or an initialized root, means no token is required.
+    let requires_setup_token = !initialized
+        && match setup_token_reference(&state) {
+            Some(reference) => state.secrets.exists(&reference),
+            None => state
+                .setup_token
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+        };
     Ok(Json(
-        json!({ "initialized": initialized, "requiresSetupToken": state.setup_token.is_some() }),
+        json!({ "initialized": initialized, "requiresSetupToken": requires_setup_token }),
     ))
 }
 
@@ -54,21 +89,27 @@ pub(super) async fn setup_root(
     Json(body): Json<SetupReq>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     check_rate_limit(&state, "auth:setup")?;
-    let expected = state
+    let configured = state
         .setup_token
         .as_deref()
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| {
             err(
                 StatusCode::FORBIDDEN,
                 "SETUP_TOKEN not configured on server",
             )
         })?;
+    let expected = resolve_config_secret(state.secrets.as_ref(), configured).map_err(|_| {
+        err(
+            StatusCode::FORBIDDEN,
+            "SETUP_TOKEN not configured on server",
+        )
+    })?;
     if !bool::from(
         body.setup_token
             .trim()
             .as_bytes()
-            .ct_eq(expected.as_bytes()),
+            .ct_eq(expected.expose_secret().as_bytes()),
     ) {
         return Err(err(StatusCode::FORBIDDEN, "invalid setup token"));
     }
@@ -78,6 +119,9 @@ pub(super) async fn setup_root(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     {
+        // Valid token, root already exists: burn it so a leftover
+        // one-time token cannot linger in the provider.
+        burn_setup_token(&state);
         return Err(err(
             StatusCode::CONFLICT,
             "root account already initialized",
@@ -119,6 +163,7 @@ pub(super) async fn setup_root(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
+    burn_setup_token(&state);
     state
         .db
         .write_audit(

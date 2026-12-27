@@ -21,7 +21,7 @@ use ledger::{payment_webhook_payload, RECONCILE_CONFIRMATIONS_SQL};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
-                              totp_secret_hex = NULL, totp_enabled = true,
+                              totp_enabled = true,
                               totp_pending_secret_ref = NULL,
                               totp_pending_secret_fingerprint = NULL,
                               totp_pending_expires_at = NULL,

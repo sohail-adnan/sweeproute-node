@@ -138,7 +138,7 @@ impl NodeDb {
         };
         sqlx::query(
             "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
-                              totp_secret_hex = NULL, totp_enabled = $4,
+                              totp_enabled = $4,
                               totp_pending_secret_ref = NULL,
                               totp_pending_secret_fingerprint = NULL,
                               totp_pending_expires_at = NULL
@@ -194,32 +194,16 @@ impl NodeDb {
         Ok(res.rows_affected() > 0)
     }
 
-    /// Legacy sealed values still in the database, for the one-time startup
-    /// move into the secret provider. Empty after migration.
+    /// Legacy sealed-value columns were dropped by migration 0010, which
+    /// fails closed if unmigrated values remain. These shims keep the
+    /// startup migration call a no-op until it is removed from main;
+    /// there is nothing left in the database to move.
     pub async fn list_legacy_totp_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, totp_secret_hex FROM users
-             WHERE totp_secret_hex IS NOT NULL AND totp_secret_hex <> ''",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| (r.get("id"), r.get("totp_secret_hex")))
-            .collect())
+        Ok(Vec::new())
     }
 
     pub async fn list_legacy_webhook_secrets(&self) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, webhook_secret FROM projects
-             WHERE webhook_secret IS NOT NULL AND webhook_secret <> ''",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| (r.get("id"), r.get("webhook_secret")))
-            .collect())
+        Ok(Vec::new())
     }
 
     pub async fn apply_totp_secret_ref_and_wipe(
@@ -229,8 +213,7 @@ impl NodeDb {
         fingerprint: &str,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
-                              totp_secret_hex = NULL
+            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3
              WHERE id = $1",
         )
         .bind(user_id)
@@ -248,8 +231,7 @@ impl NodeDb {
         fingerprint: &str,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE projects SET webhook_secret_ref = $2, webhook_secret_fingerprint = $3,
-                                 webhook_secret = ''
+            "UPDATE projects SET webhook_secret_ref = $2, webhook_secret_fingerprint = $3
              WHERE id = $1",
         )
         .bind(project_id)

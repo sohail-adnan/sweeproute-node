@@ -189,8 +189,7 @@ pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
     UPDATE projects p SET \
         webhook_url = CASE WHEN $3 THEN $4 ELSE p.webhook_url END, \
         webhook_secret_ref = COALESCE($5, p.webhook_secret_ref), \
-        webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint), \
-        webhook_secret = NULL \
+        webhook_secret_fingerprint = COALESCE($6, p.webhook_secret_fingerprint) \
     FROM target t WHERE p.id = t.id \
     RETURNING p.id, p.tenant_id, p.name, p.recipient_address, p.fee_payer_mode, \
               p.webhook_url, p.operator_fee_bps, p.created_at, \

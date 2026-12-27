@@ -282,10 +282,14 @@ async fn seed_complete_payment(db: &NodeDb) -> Uuid {
     sqlx::query("INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,'c9','hybrid','0x3333333333333333333333333333333333333333')")
         .bind(tenant).execute(pool).await.expect("tenant");
     sqlx::query(
-        "INSERT INTO projects (id, tenant_id, name, recipient_address, webhook_secret, api_key_hash)
-         VALUES ($1,$2,'c9','0x4444444444444444444444444444444444444444','test-secret','test-hash')",
+        "INSERT INTO projects (id, tenant_id, name, recipient_address, api_key_hash)
+         VALUES ($1,$2,'c9','0x4444444444444444444444444444444444444444','test-hash')",
     )
-    .bind(project).bind(tenant).execute(pool).await.expect("project");
+    .bind(project)
+    .bind(tenant)
+    .execute(pool)
+    .await
+    .expect("project");
     sqlx::query(
         "INSERT INTO deposit_addresses (id, project_id, chain_id, order_id, order_id_bytes32, salt,
                                         recipient_address, operator_collector, deposit_address, token_address)

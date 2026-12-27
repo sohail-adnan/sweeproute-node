@@ -124,7 +124,18 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
             3u64,
         ),
     ] {
-        if let Ok(raw_urls) = std::env::var(url_var) {
+        // RPC URLs may embed API keys: `<VAR>_REF=secret://file/...`
+        // (or a reference value) resolves through the encrypted secret
+        // provider. A reference that cannot be resolved fails closed
+        // for that chain: no RPC, integrity unproven, invoices blocked.
+        let raw_urls = match crate::secrets::env_secret_or_plain(url_var) {
+            Ok(value) => value,
+            Err(error) => {
+                warn!(chain_id, error = %error, "RPC secret reference unresolved; chain disabled (fail-closed)");
+                None
+            }
+        };
+        if let Some(raw_urls) = raw_urls {
             let rpc_urls = rpc::parse_rpc_urls(&raw_urls);
             if !rpc_urls.is_empty() {
                 let confirmations = crate::env_number_or(conf_var, default_conf).max(1);

@@ -1,11 +1,14 @@
-//! Secret provider: credential values live outside the database.
+//! Secret manager: credential values live outside the database, encrypted.
 //!
-//! The database stores only `secret://file/<name>` references plus a SHA-256
-//! fingerprint (CONTRACTS.md C13, issues #80/#49/#50). Values are held in
-//! memory as `secrecy::SecretString` (redacted `Debug`, zeroized on drop via
-//! `zeroize`) and at rest as owner-only files in a dedicated directory.
-//! A missing/unreadable secret fails closed: errors name the reference only,
-//! never a value.
+//! The database and configuration store only `secret://file/<name>`
+//! references plus a SHA-256 fingerprint (CONTRACTS.md C13). Values are
+//! held in memory as `secrecy::SecretString` (redacted `Debug`, zeroized
+//! on drop) and at rest as XChaCha20-Poly1305 ciphertext in owner-only
+//! files, each bound to its reference name as associated data so files
+//! cannot be swapped between secrets. The master key comes from
+//! `SECRET_MASTER_KEY_FILE` (preferred) or `SECRET_MASTER_KEY`; without
+//! one the provider fails closed. Errors name the reference only, never
+//! a value. See `docs/SECRET-MANAGER.md` for the full inventory.
 
 use std::{
     fs,
@@ -13,11 +16,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use chacha20poly1305::{
+    aead::{Aead, KeyInit, Payload},
+    Key, XChaCha20Poly1305, XNonce,
+};
+use hmac::{Hmac, Mac};
+use rand_core::{OsRng, RngCore};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 pub const SECRET_REF_PREFIX: &str = "secret://file/";
+const ENCRYPTED_PREFIX: &str = "enc:v2:";
+const MASTER_KEY_LABEL: &[u8] = b"sweeproute:secret-provider:v2";
 
 /// A validated `secret://file/<name>` reference. Names are a single path
 /// component from `[A-Za-z0-9._-]`; traversal (`..`, `/`, `\`) is rejected.
@@ -62,52 +74,257 @@ fn validate_secret_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// SHA-256 fingerprint stored in the database next to the reference. The
-/// secrets fingerprinted here are high-entropy random values (TOTP seeds,
-/// webhook secrets), so a plain hash is a safe version/integrity check.
+/// SHA-256 fingerprint stored next to the reference. The secrets
+/// fingerprinted here are high-entropy random values (TOTP seeds,
+/// webhook secrets, generated tokens), so a plain hash is a safe
+/// version/integrity check.
 pub fn fingerprint_of(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 
-/// File-backed secret provider: one owner-only file per secret.
-#[derive(Debug, Clone)]
-pub struct FileSecretProvider {
-    dir: PathBuf,
+/// The secret provider contract. Implementations store values outside
+/// the database; callers keep only the returned reference + fingerprint.
+pub trait SecretProvider: Send + Sync {
+    fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String>;
+    fn get(&self, reference: &SecretRef) -> Result<SecretString, String>;
+    fn delete(&self, reference: &SecretRef) -> Result<(), String>;
+
+    /// Fetches and verifies against the fingerprint stored with the
+    /// reference. A mismatch fails closed without exposing content.
+    fn get_verified(
+        &self,
+        reference: &SecretRef,
+        expected_fingerprint: &str,
+    ) -> Result<SecretString, String> {
+        let value = self.get(reference)?;
+        let fingerprint = fingerprint_of(value.expose_secret());
+        let valid_format = expected_fingerprint.len() == 64
+            && expected_fingerprint.bytes().all(|b| b.is_ascii_hexdigit());
+        if !valid_format
+            || fingerprint
+                .as_bytes()
+                .ct_eq(expected_fingerprint.as_bytes())
+                .unwrap_u8()
+                != 1
+        {
+            return Err(format!(
+                "secret {} fingerprint mismatch (fail-closed)",
+                reference.as_str()
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Rotates one secret value in place: writes the new value, verifies
+    /// read-back by fingerprint, returns the fingerprint to store next
+    /// to the unchanged reference.
+    fn rotate_value(
+        &self,
+        reference: &SecretRef,
+        new_value: &SecretString,
+    ) -> Result<String, String> {
+        let (_, fingerprint) = self.put(reference.name(), new_value)?;
+        self.get_verified(reference, &fingerprint)?;
+        Ok(fingerprint)
+    }
+
+    fn exists(&self, reference: &SecretRef) -> bool {
+        self.get(reference).is_ok()
+    }
 }
 
-impl FileSecretProvider {
-    /// Opens (creating if needed) the secret directory and forces `0700`
-    /// permissions on Unix. Fails closed if the directory cannot be created
-    /// or tightened.
-    pub fn new(dir: impl AsRef<Path>) -> Result<Self, String> {
-        let dir = dir.as_ref().to_path_buf();
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("cannot create secret directory {}: {e}", dir.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-                format!("cannot set 0700 on secret directory {}: {e}", dir.display())
-            })?;
+/// Encrypted file provider: one owner-only ciphertext file per secret.
+///
+/// Holds one or more master keys. Writes always use the first key;
+/// reads try every key, which is the master-key rotation window: start
+/// with `[new, old]`, call `rotate_master_key`, then restart with only
+/// the new key.
+pub struct EncryptedFileSecretProvider {
+    dir: PathBuf,
+    masters: Vec<Zeroizing<Vec<u8>>>,
+}
+
+/// Compatibility name: the file provider is encrypted since Lane E.
+pub type FileSecretProvider = EncryptedFileSecretProvider;
+
+impl std::fmt::Debug for EncryptedFileSecretProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EncryptedFileSecretProvider")
+            .field("dir", &self.dir)
+            .field("masters", &"<redacted>")
+            .finish()
+    }
+}
+
+fn open_secret_dir(dir: &Path) -> Result<PathBuf, String> {
+    let dir = dir.to_path_buf();
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("cannot create secret directory {}: {e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot set 0700 on secret directory {}: {e}", dir.display()))?;
+    }
+    Ok(dir)
+}
+
+fn validate_master(master: &SecretString) -> Result<Zeroizing<Vec<u8>>, String> {
+    let bytes = master.expose_secret().trim().as_bytes();
+    if bytes.len() < 32 {
+        return Err(
+            "secret master key too short (need at least 32 characters, fail-closed)".to_string(),
+        );
+    }
+    Ok(Zeroizing::new(bytes.to_vec()))
+}
+
+/// Master key from the environment: `SECRET_MASTER_KEY_FILE` (a `0600`
+/// file, preferred) or `SECRET_MASTER_KEY`. Names only in errors.
+fn master_from_env() -> Result<SecretString, String> {
+    if let Ok(path) = std::env::var("SECRET_MASTER_KEY_FILE") {
+        let path = path.trim();
+        if !path.is_empty() {
+            let value = fs::read_to_string(path)
+                .map_err(|_| "SECRET_MASTER_KEY_FILE unreadable (fail-closed)".to_string())?;
+            return Ok(SecretString::from(value.trim().to_string()));
         }
-        Ok(Self { dir })
+    }
+    match std::env::var("SECRET_MASTER_KEY") {
+        Ok(value) if !value.trim().is_empty() => Ok(SecretString::from(value)),
+        _ => Err(
+            "no secret master key: set SECRET_MASTER_KEY_FILE or SECRET_MASTER_KEY (fail-closed)"
+                .to_string(),
+        ),
+    }
+}
+
+/// Default secret directory: `$SECRET_DIR`, else `$DATA_DIR/secrets`,
+/// else `./secrets`. One definition for every caller.
+pub fn default_secret_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("SECRET_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir.trim());
+        }
+    }
+    if let Ok(data) = std::env::var("DATA_DIR") {
+        if !data.trim().is_empty() {
+            return PathBuf::from(data.trim()).join("secrets");
+        }
+    }
+    PathBuf::from("secrets")
+}
+
+impl EncryptedFileSecretProvider {
+    /// Opens the provider with the master key from the environment.
+    /// Fails closed when no master key is configured.
+    pub fn new(dir: impl AsRef<Path>) -> Result<Self, String> {
+        Self::with_master_key(dir, &master_from_env()?)
+    }
+
+    /// Opens the provider from the default directory and env master key.
+    pub fn from_env() -> Result<Self, String> {
+        Self::new(default_secret_dir())
+    }
+
+    pub fn with_master_key(dir: impl AsRef<Path>, master: &SecretString) -> Result<Self, String> {
+        Self::with_master_keys(dir, std::slice::from_ref(master))
+    }
+
+    /// Rotation window: first key writes, every key reads.
+    pub fn with_master_keys(
+        dir: impl AsRef<Path>,
+        masters: &[SecretString],
+    ) -> Result<Self, String> {
+        if masters.is_empty() {
+            return Err("no secret master key (fail-closed)".to_string());
+        }
+        let masters = masters
+            .iter()
+            .map(validate_master)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            dir: open_secret_dir(dir.as_ref())?,
+            masters,
+        })
     }
 
     fn path_for(&self, reference: &SecretRef) -> PathBuf {
         self.dir.join(reference.name())
     }
 
-    /// Stores `value` under `name` (atomic tmp-file + rename, `0600`) and
-    /// returns the reference plus fingerprint for the database row.
-    pub fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
-        let reference = SecretRef::for_name(name)?;
-        let path = self.path_for(&reference);
+    fn cipher(master: &[u8]) -> XChaCha20Poly1305 {
+        // HMAC accepts any key length; the fallback is unreachable in
+        // practice and still derives a deterministic 32-byte key.
+        let derived = match <Hmac<Sha256> as Mac>::new_from_slice(master) {
+            Ok(mut mac) => {
+                mac.update(MASTER_KEY_LABEL);
+                Zeroizing::new(<[u8; 32]>::from(mac.finalize().into_bytes()))
+            }
+            Err(_) => {
+                let mut hasher = Sha256::new();
+                hasher.update(master);
+                hasher.update(MASTER_KEY_LABEL);
+                Zeroizing::new(<[u8; 32]>::from(hasher.finalize()))
+            }
+        };
+        XChaCha20Poly1305::new(Key::from_slice(&*derived))
+    }
+
+    fn encrypt(&self, reference: &SecretRef, value: &SecretString) -> Result<String, String> {
+        let mut nonce = [0u8; 24];
+        OsRng.fill_bytes(&mut nonce);
+        let ciphertext = Self::cipher(&self.masters[0])
+            .encrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: value.expose_secret().as_bytes(),
+                    aad: reference.as_str().as_bytes(),
+                },
+            )
+            .map_err(|_| format!("cannot encrypt secret {}", reference.as_str()))?;
+        Ok(format!(
+            "{ENCRYPTED_PREFIX}{}:{}",
+            hex::encode(nonce),
+            hex::encode(ciphertext)
+        ))
+    }
+
+    fn decrypt(&self, reference: &SecretRef, stored: &str) -> Option<SecretString> {
+        let rest = stored.strip_prefix(ENCRYPTED_PREFIX)?;
+        let (nonce_hex, ct_hex) = rest.split_once(':')?;
+        let nonce = hex::decode(nonce_hex).ok()?;
+        let ciphertext = hex::decode(ct_hex).ok()?;
+        if nonce.len() != 24 {
+            return None;
+        }
+        for master in &self.masters {
+            if let Ok(plain) = Self::cipher(master).decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: reference.as_str().as_bytes(),
+                },
+            ) {
+                let plain = Zeroizing::new(plain);
+                if let Ok(text) = String::from_utf8(plain.to_vec()) {
+                    return Some(SecretString::from(text));
+                }
+                return None;
+            }
+        }
+        None
+    }
+
+    fn write_file(&self, reference: &SecretRef, contents: &str) -> Result<(), String> {
+        let path = self.path_for(reference);
         // Unpredictable tmp name + create_new: a pre-planted symlink or a
-        // concurrent put() for the same name must never be followed or
-        // truncated (predictable .tmp-<pid> + truncate did both).
-        let tmp = self
-            .dir
-            .join(format!(".{name}.tmp-{}", crate::auth::random_hex(8)));
+        // concurrent put() must never be followed or truncated.
+        let tmp = self.dir.join(format!(
+            ".{}.tmp-{}",
+            reference.name(),
+            crate::auth::random_hex(8)
+        ));
         {
             let mut opts = fs::OpenOptions::new();
             opts.write(true).create_new(true);
@@ -119,8 +336,7 @@ impl FileSecretProvider {
             let mut file = opts
                 .open(&tmp)
                 .map_err(|_| format!("cannot write secret {}", reference.as_str()))?;
-            if file.write_all(value.expose_secret().as_bytes()).is_err() || file.sync_all().is_err()
-            {
+            if file.write_all(contents.as_bytes()).is_err() || file.sync_all().is_err() {
                 drop(file);
                 let _ = fs::remove_file(&tmp);
                 return Err(format!("cannot write secret {}", reference.as_str()));
@@ -138,49 +354,65 @@ impl FileSecretProvider {
             let _ = fs::remove_file(&tmp);
             return Err(format!("cannot store secret {}", reference.as_str()));
         }
-        Ok((reference, fingerprint_of(value.expose_secret())))
+        Ok(())
     }
 
-    /// Fetches a secret by reference. Fail-closed: any error names the
-    /// reference only, never a value.
-    pub fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
-        let value = fs::read_to_string(self.path_for(reference))
-            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
-        if value.is_empty() {
+    /// Stores `value` encrypted under `name` (atomic tmp-file + rename,
+    /// `0600`) and returns the reference plus fingerprint.
+    pub fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
+        let reference = SecretRef::for_name(name)?;
+        if value.expose_secret().is_empty() {
             return Err(format!(
                 "secret {} is empty (fail-closed)",
                 reference.as_str()
             ));
         }
-        Ok(SecretString::from(value))
+        let stored = self.encrypt(&reference, value)?;
+        self.write_file(&reference, &stored)?;
+        Ok((reference, fingerprint_of(value.expose_secret())))
     }
 
-    /// Fetches and verifies a secret against the fingerprint stored with its
-    /// database reference. A mismatch fails closed without exposing content.
+    /// Fetches a secret by reference. A legacy plaintext file (pre-Lane-E
+    /// provider) is read once and re-encrypted in place; failure to
+    /// re-encrypt fails closed rather than leaving plaintext at rest.
+    pub fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
+        let path = self.path_for(reference);
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(format!(
+                "secret {} is not a regular file (fail-closed)",
+                reference.as_str()
+            ));
+        }
+        let stored = fs::read_to_string(&path)
+            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
+        if stored.is_empty() {
+            return Err(format!(
+                "secret {} is empty (fail-closed)",
+                reference.as_str()
+            ));
+        }
+        if stored.starts_with(ENCRYPTED_PREFIX) {
+            return self.decrypt(reference, &stored).ok_or_else(|| {
+                format!(
+                    "secret {} cannot be decrypted (wrong master key or tampered, fail-closed)",
+                    reference.as_str()
+                )
+            });
+        }
+        // Legacy plaintext: upgrade in place before returning the value.
+        let value = SecretString::from(stored);
+        self.put(reference.name(), &value)?;
+        Ok(value)
+    }
+
     pub fn get_verified(
         &self,
         reference: &SecretRef,
         expected_fingerprint: &str,
     ) -> Result<SecretString, String> {
-        let value = self.get(reference)?;
-        let fingerprint = fingerprint_of(value.expose_secret());
-        let valid_format = expected_fingerprint.len() == 64
-            && expected_fingerprint
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit());
-        if !valid_format
-            || fingerprint
-                .as_bytes()
-                .ct_eq(expected_fingerprint.as_bytes())
-                .unwrap_u8()
-                != 1
-        {
-            return Err(format!(
-                "secret {} fingerprint mismatch (fail-closed)",
-                reference.as_str()
-            ));
-        }
-        Ok(value)
+        <Self as SecretProvider>::get_verified(self, reference, expected_fingerprint)
     }
 
     pub fn delete(&self, reference: &SecretRef) -> Result<(), String> {
@@ -190,18 +422,161 @@ impl FileSecretProvider {
             Err(_) => Err(format!("cannot delete secret {}", reference.as_str())),
         }
     }
+
+    fn list_names(&self) -> Result<Vec<String>, String> {
+        let mut names = Vec::new();
+        let entries = fs::read_dir(&self.dir)
+            .map_err(|_| "secret directory unreadable (fail-closed)".to_string())?;
+        for entry in entries {
+            let entry =
+                entry.map_err(|_| "secret directory unreadable (fail-closed)".to_string())?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || validate_secret_name(&name).is_err() {
+                continue;
+            }
+            if entry
+                .file_type()
+                .is_ok_and(|t| t.is_file() && !t.is_symlink())
+            {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// Re-encrypts every legacy plaintext file. Returns how many files
+    /// were migrated. Encrypted files are left untouched.
+    pub fn migrate_plaintext_files(&self) -> Result<usize, String> {
+        let mut migrated = 0;
+        for name in self.list_names()? {
+            let reference = SecretRef::for_name(&name)?;
+            let stored = fs::read_to_string(self.path_for(&reference))
+                .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
+            if !stored.starts_with(ENCRYPTED_PREFIX) {
+                // get() performs the verified in-place upgrade.
+                self.get(&reference)?;
+                migrated += 1;
+            }
+        }
+        Ok(migrated)
+    }
+
+    /// Re-encrypts every secret under the first (write) master key and
+    /// verifies each by fingerprint. Construct with `[new, old]` first;
+    /// after this returns, the old key is no longer needed.
+    pub fn rotate_master_key(&self) -> Result<usize, String> {
+        let names = self.list_names()?;
+        for name in &names {
+            let reference = SecretRef::for_name(name)?;
+            let value = self.get(&reference)?;
+            let fingerprint = fingerprint_of(value.expose_secret());
+            self.put(name, &value)?;
+            self.get_verified(&reference, &fingerprint)?;
+        }
+        Ok(names.len())
+    }
+
+    /// End-to-end proof: store a random canary, prove the file bytes do
+    /// not contain it, read it back by fingerprint, delete it.
+    pub fn canary(&self) -> Result<String, String> {
+        let name = format!("canary-{}", crate::auth::random_hex(8));
+        let value = SecretString::from(crate::auth::random_hex(32));
+        let (reference, fingerprint) = self.put(&name, &value)?;
+        let raw = fs::read(self.path_for(&reference))
+            .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
+        let leaked = raw
+            .windows(value.expose_secret().len())
+            .any(|w| w == value.expose_secret().as_bytes());
+        let verified = self.get_verified(&reference, &fingerprint);
+        self.delete(&reference)?;
+        if leaked {
+            return Err("canary value present in secret file bytes (fail-closed)".to_string());
+        }
+        verified?;
+        Ok(fingerprint)
+    }
 }
 
-/// Moves one legacy sealed database value into the provider: opens it with
-/// the legacy master key, stores it, and verifies read-back by fingerprint.
+impl SecretProvider for EncryptedFileSecretProvider {
+    fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
+        EncryptedFileSecretProvider::put(self, name, value)
+    }
+    fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
+        EncryptedFileSecretProvider::get(self, reference)
+    }
+    fn delete(&self, reference: &SecretRef) -> Result<(), String> {
+        EncryptedFileSecretProvider::delete(self, reference)
+    }
+}
+
+/// Resolves a configuration value that may be a `secret://` reference.
+/// A plain value is accepted only as a one-time import path for existing
+/// deployments; the inventory gate tracks every such variable.
+pub fn resolve_config_secret(
+    provider: &dyn SecretProvider,
+    raw: &str,
+) -> Result<SecretString, String> {
+    let raw = raw.trim();
+    if raw.starts_with(SECRET_REF_PREFIX) {
+        provider.get(&SecretRef::parse(raw)?)
+    } else if raw.is_empty() {
+        Err("empty secret configuration value (fail-closed)".to_string())
+    } else {
+        Ok(SecretString::from(raw.to_string()))
+    }
+}
+
+/// Reads `<VAR>_REF` (must be a reference) or `<VAR>` (reference or
+/// legacy plain import value) for one inventoried variable.
+pub fn env_secret(
+    provider: &dyn SecretProvider,
+    var: &str,
+) -> Result<Option<SecretString>, String> {
+    if let Ok(raw) = std::env::var(format!("{var}_REF")) {
+        if !raw.trim().is_empty() {
+            let reference = SecretRef::parse(raw.trim())
+                .map_err(|_| format!("{var}_REF is not a valid secret reference"))?;
+            return provider.get(&reference).map(Some);
+        }
+    }
+    match std::env::var(var) {
+        Ok(raw) if !raw.trim().is_empty() => resolve_config_secret(provider, &raw).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// Convenience for configuration read outside the main state (watcher
+/// RPC URLs, sweeper relayer token): returns the plain value unchanged
+/// when no reference is configured, and only then constructs the
+/// encrypted provider from the environment to resolve a reference.
+/// An unresolved reference is an error, never a silent plain fallback.
+pub fn env_secret_or_plain(var: &str) -> Result<Option<String>, String> {
+    let ref_var = format!("{var}_REF");
+    let ref_value = std::env::var(&ref_var)
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    let plain_value = std::env::var(var).ok().filter(|v| !v.trim().is_empty());
+    let needs_provider = ref_value.is_some()
+        || plain_value
+            .as_deref()
+            .is_some_and(|v| v.trim().starts_with(SECRET_REF_PREFIX));
+    if !needs_provider {
+        return Ok(plain_value.map(|v| v.trim().to_string()));
+    }
+    let provider = EncryptedFileSecretProvider::from_env()?;
+    env_secret(&provider, var).map(|value| value.map(|v| v.expose_secret().to_string()))
+}
+
+/// Moves one legacy sealed database value into the provider: opens it
+/// with the legacy master key, stores it encrypted, verifies read-back.
 /// The caller wipes the database copy only after this succeeds.
 pub fn migrate_legacy_sealed_value(
-    provider: &FileSecretProvider,
+    provider: &dyn SecretProvider,
     name: &str,
     master_key: &[u8],
     sealed: &str,
 ) -> Result<(SecretRef, String), String> {
-    // open_secret returns SecretString: no plaintext String copy here.
     let plain = crate::auth::open_secret(master_key, sealed).ok_or_else(|| {
         let reference = SecretRef::for_name(name).map_or_else(
             |_| "invalid secret reference".to_string(),
@@ -215,187 +590,5 @@ pub fn migrate_legacy_sealed_value(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_provider(tag: &str) -> (FileSecretProvider, PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
-            "sweeproute-secrets-test-{}-{}",
-            tag,
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        let provider = FileSecretProvider::new(&dir).unwrap();
-        (provider, dir)
-    }
-
-    #[test]
-    fn secret_ref_file_provider_roundtrip_owner_only() {
-        let (provider, dir) = temp_provider("roundtrip");
-        let canary = "canary-secret-value-never-in-db";
-        let (reference, fingerprint) = provider
-            .put("webhook-test-1", &SecretString::from(canary.to_string()))
-            .unwrap();
-        assert_eq!(reference.as_str(), "secret://file/webhook-test-1");
-        assert_eq!(fingerprint, fingerprint_of(canary));
-        assert_ne!(fingerprint, canary);
-        assert!(!reference.as_str().contains(canary));
-
-        let got = provider.get(&reference).unwrap();
-        assert!(got.expose_secret() == canary);
-        // SecretString Debug must never leak the value into logs.
-        assert!(!format!("{got:?}").contains(canary));
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let file_mode = fs::metadata(dir.join("webhook-test-1"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777;
-            assert_eq!(file_mode, 0o600, "secret file must be owner-only");
-            let dir_mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-            assert_eq!(dir_mode, 0o700, "secret directory must be owner-only");
-        }
-
-        provider.delete(&reference).unwrap();
-        assert!(provider.get(&reference).is_err());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn provider_rejects_fingerprint_mismatch_without_echoing_value() {
-        let (provider, dir) = temp_provider("fingerprint");
-        let canary = "distinct-canary-secret-value";
-        let (reference, fingerprint) = provider
-            .put(
-                "fingerprint-test-1",
-                &SecretString::from(canary.to_string()),
-            )
-            .unwrap();
-        assert!(provider.get_verified(&reference, &fingerprint).is_ok());
-        fs::write(dir.join(reference.name()), "tampered-secret-value").unwrap();
-
-        let error = provider.get_verified(&reference, &fingerprint).unwrap_err();
-        assert!(error.contains(reference.as_str()));
-        assert!(!error.contains(canary));
-        assert!(!error.contains("tampered-secret-value"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn invalid_reference_errors_do_not_echo_input() {
-        let canary = "private-secret-value";
-        let error = SecretRef::parse(canary).unwrap_err();
-        assert!(!error.contains("private-secret-value"));
-    }
-
-    #[test]
-    fn db_stores_secret_ref_and_fingerprint_only() {
-        // The migration adds reference+fingerprint columns with a format
-        // check, and no code path writes a secret value column any more:
-        // new TOTP/webhook writes bind only the reference and fingerprint.
-        let migration = include_str!("../migrations/0007_secret_refs.sql");
-        assert!(migration.contains("totp_secret_ref"));
-        assert!(migration.contains("totp_secret_fingerprint"));
-        assert!(migration.contains("webhook_secret_ref"));
-        assert!(migration.contains("webhook_secret_fingerprint"));
-        // SR-QUAL-04 split: the same assertions cover every db module file.
-        let db_src = concat!(
-            include_str!("db.rs"),
-            include_str!("db/users.rs"),
-            include_str!("db/records.rs")
-        );
-        assert!(db_src.contains("totp_pending_secret_fingerprint"));
-        assert!(db_src.contains("p.webhook_secret_fingerprint"));
-        assert!(db_src.contains("previous_webhook_secret_ref"));
-        assert!(migration.contains("secret://file/%"));
-        assert!(
-            !db_src.contains("SET totp_secret_hex = $2"),
-            "db must not write TOTP secret values"
-        );
-        assert!(
-            !db_src.contains("webhook_url, webhook_secret, api_key_hash"),
-            "db must not insert webhook secret values"
-        );
-        let canary = "canary-db-value";
-        let reference = SecretRef::for_name("totp-user-1").unwrap();
-        assert!(!reference.as_str().contains(canary));
-        assert!(!fingerprint_of(canary).contains(canary));
-    }
-
-    #[test]
-    fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
-        let (provider, dir) = temp_provider("legacy");
-        let master = b"node-master-session-secret-32-bytes!";
-        let plain = "0123456789abcdef0123456789abcdef01234567";
-        let sealed = crate::auth::seal_secret(master, plain);
-        assert!(sealed.starts_with("enc:v1:"));
-
-        // Simulated legacy row: sealed value in the "database" cell.
-        let mut db_cell = sealed.clone();
-        let (reference, fingerprint) =
-            migrate_legacy_sealed_value(&provider, "totp-legacy-1", master, &db_cell).unwrap();
-        // Caller wipes the database copy only after verified migration.
-        db_cell = String::new();
-        assert!(db_cell.is_empty());
-        assert_eq!(reference.as_str(), "secret://file/totp-legacy-1");
-        assert_eq!(fingerprint, fingerprint_of(plain));
-        assert!(provider.get(&reference).unwrap().expose_secret() == plain);
-
-        // Wrong master key fails closed and stores nothing.
-        let bad = migrate_legacy_sealed_value(&provider, "totp-legacy-2", b"wrong", &sealed);
-        assert!(bad.is_err());
-        assert!(provider
-            .get(&SecretRef::for_name("totp-legacy-2").unwrap())
-            .is_err());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn missing_secret_fails_closed_naming_ref_not_value() {
-        let (provider, dir) = temp_provider("missing");
-        let reference = SecretRef::parse("secret://file/totp-does-not-exist").unwrap();
-        let err = provider.get(&reference).unwrap_err();
-        assert!(
-            err.contains("secret://file/totp-does-not-exist"),
-            "got: {err}"
-        );
-        assert!(err.contains("fail-closed"), "got: {err}");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn secret_ref_rejects_traversal() {
-        for bad in [
-            "secret://file/../etc-passwd",
-            "secret://file/a/b",
-            "secret://file/..",
-            "secret://file/",
-            "secret://file/a\\b",
-            " secret://file/valid-name",
-            "secret://file/valid-name ",
-            "file:///etc/passwd",
-            "totp-plain-name",
-            "secret://env/HOME",
-        ] {
-            assert!(SecretRef::parse(bad).is_err(), "must reject {bad}");
-        }
-        assert!(
-            SecretRef::parse("secret://file/totp-550e8400-e29b-41d4-a716-446655440000").is_ok()
-        );
-    }
-
-    #[test]
-    fn invalid_secret_reference_error_does_not_echo_input() {
-        for candidate in [
-            "credential-value-that-is-not-a-reference",
-            "secret://file/credential-value/../outside",
-        ] {
-            let error = SecretRef::parse(candidate).unwrap_err();
-            assert!(!error.contains(candidate));
-            assert!(!error.contains("credential-value"));
-        }
-    }
-}
+#[path = "secrets_tests.rs"]
+mod tests;
