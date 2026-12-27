@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -74,7 +75,7 @@ impl CloudFailoverClient {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub async fn post_json_failover(
         &self,
         path: &str,

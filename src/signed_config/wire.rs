@@ -136,7 +136,7 @@ pub struct WireConfig {
 impl WireConfig {
     /// Wire producer half of the contract (cloud side / tests); the
     /// node itself only consumes wire configs.
-    #[allow(dead_code)]
+    #[cfg(test)]
     #[must_use]
     pub fn from_signed(cfg: &SignedConfig, signature: &[u8]) -> Self {
         Self {

@@ -28,9 +28,10 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use sweeproute_core::signedconfig::may_settle_existing as core_may_settle_existing;
 use sweeproute_core::signedconfig::{
-    may_create_invoice as core_may_create_invoice, may_settle_existing as core_may_settle_existing,
-    CachedConfig, ConfigError, LicenceState,
+    may_create_invoice as core_may_create_invoice, CachedConfig, ConfigError, LicenceState,
 };
 use tracing::{info, warn};
 
@@ -285,7 +286,7 @@ impl SignedConfigGate {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     /// Existing paid deposits always settle. Sweeper, watcher and
     /// webhook paths never consult this gate (C29); only new invoice
     /// creation checks `may_create_invoice`. Mirrors the core rule.
