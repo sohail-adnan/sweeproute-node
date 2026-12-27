@@ -42,7 +42,7 @@ serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "time", "uuid", "migrate", "macros"] }
 subtle = "2"
-sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "4bd2e5e58d844e5e774d5f4e640a256bab314b49" }
+sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "9e53c5e682630f775955192528a9453a524b7351" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }

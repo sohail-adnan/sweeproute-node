@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "4bd2e5e58d844e5e774d5f4e640a256bab314b49" Cargo.toml
+          grep -q "9e53c5e682630f775955192528a9453a524b7351" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -113,7 +113,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "4bd2e5e58d844e5e774d5f4e640a256bab314b49" }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "9e53c5e682630f775955192528a9453a524b7351" }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -121,13 +121,21 @@ jobs:
           # C21.E6/E7 ratchet zero: core money/security logic must not be
           # reimplemented in node. Definitions only; call sites importing
           # sweeproute_core are the required pattern.
-          if grep -rnE "fn (derive_salt|derive_deposit_address|derive_invoice_order_id|encode_sweep_many_calldata|encode_sweep_calldata|validate_sweep_batch|quote_split|ceil_bps_fee|compute_flat_fee|is_safe_ip|validate_webhook_url|validate_webhook_url_with_policy|validate_resolved_ips|normalize_webhook_host|sign_webhook|verify_webhook|classify_delivery_outcome|next_retry_delay_secs|ct_eq|keccak256|parse_address|parse_bytes32|format_eip55|format_bytes32|normalize_order_id)\b|struct RateLimiter\b|const VERIFIED_INIT_CODE_HASH\b|const MAX_WEBHOOK_ATTEMPTS\b" src/ tests/; then
+          if grep -rnE "fn (derive_salt|derive_deposit_address|derive_invoice_order_id|encode_sweep_many_calldata|encode_sweep_calldata|validate_sweep_batch|quote_split|ceil_bps_fee|compute_flat_fee|is_safe_ip|validate_webhook_url|validate_webhook_url_with_policy|validate_resolved_ips|normalize_webhook_host|sign_webhook|verify_webhook|classify_delivery_outcome|next_retry_delay_secs|ct_eq|keccak256|parse_address|parse_bytes32|format_eip55|format_bytes32|normalize_order_id)\b|struct RateLimiter\b|const (VERIFIED_INIT_CODE_HASH|VERIFIED_INIT_CODE_HASH_BYTES|MAX_WEBHOOK_ATTEMPTS|MAX_PLATFORM_FLAT_USD_MICROS|MAX_PLATFORM_FEE_BPS|MAX_OPERATOR_FEE_BPS|MAX_BATCH_SIZE|BPS_DENOMINATOR|USD_MICROS_SCALE|BASE_MAINNET_USDC|BASE_SEPOLIA_USDC|BSC_MAINNET_USDT|BSC_TESTNET_USDT)\b" src/ tests/; then
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "4bd2e5e58d844e5e774d5f4e640a256bab314b49" }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=4bd2e5e58d844e5e774d5f4e640a256bab314b49#4bd2e5e58d844e5e774d5f4e640a256bab314b49"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "9e53c5e682630f775955192528a9453a524b7351" }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=9e53c5e682630f775955192528a9453a524b7351#9e53c5e682630f775955192528a9453a524b7351"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
+
+      - name: ci_core_pin_drift
+        run: |
+          python3 scripts/check_core_pin_drift.py --self-test
+          python3 scripts/check_core_pin_drift.py
+
+      - name: ci_golden_vectors
+        run: cargo test --locked --test alloy_golden
 
       - name: ci_no_valkey_dead_weight
         run: |
