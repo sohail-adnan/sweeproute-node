@@ -485,7 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn c8_db_backed_reconcile_transitions_are_once_only() {
-            use crate::db::NodeDb;
+        use crate::db::NodeDb;
         use sqlx::Row as _;
         let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
             "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
@@ -520,7 +520,11 @@ mod tests {
             "INSERT INTO projects (id, tenant_id, name, recipient_address, api_key_hash) \
              VALUES ($1,$2,'c8e4','0x4444444444444444444444444444444444444444','test-hash')",
         )
-        .bind(project).bind(tenant).execute(pool).await.expect("project");
+        .bind(project)
+        .bind(tenant)
+        .execute(pool)
+        .await
+        .expect("project");
 
         // Two stuck batches, each with one complete payment locked to it.
         let mut batches = Vec::new();

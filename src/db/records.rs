@@ -260,7 +260,9 @@ pub enum RefreshRotate {
 impl super::NodeDb {
     pub async fn connect_isolated_test_db(url: &str, suffix: &str) -> Self {
         assert!(
-            suffix.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            suffix
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_'),
             "test db suffix must be a plain identifier"
         );
         let (base, query) = match url.split_once('?') {
@@ -271,13 +273,12 @@ impl super::NodeDb {
         assert!(db_name.contains("test"), "refusing non-test database");
         let isolated = format!("{db_name}_{suffix}");
         let admin = Self::connect(url, 1).await.expect("connect admin db");
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)",
-        )
-        .bind(&isolated)
-        .fetch_one(admin.test_pool())
-        .await
-        .expect("check isolated test db");
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+                .bind(&isolated)
+                .fetch_one(admin.test_pool())
+                .await
+                .expect("check isolated test db");
         if !exists {
             sqlx::query(&format!("CREATE DATABASE \"{isolated}\""))
                 .execute(admin.test_pool())

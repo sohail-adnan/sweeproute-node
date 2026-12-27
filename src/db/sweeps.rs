@@ -692,4 +692,3 @@ impl NodeDb {
         Ok(true)
     }
 }
-
