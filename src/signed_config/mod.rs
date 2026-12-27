@@ -250,8 +250,13 @@ impl SignedConfigGate {
                 let auth =
                     OperatorKeyAuth::new(operator_key_id, secret_ref, Arc::clone(secret_provider));
                 // Prove the secret exists and is well-formed at
-                // startup; the value itself is never logged.
-                auth.bearer_secret()?;
+                // startup when sync will run; the value itself is
+                // never logged. With sync off or no cloud URLs a
+                // missing/broken secret must not stop the node:
+                // cached policy and settlement keep running (C28.E4).
+                if sync_will_run {
+                    auth.bearer_secret()?;
+                }
                 Some(auth)
             }
             None if sync_will_run => {
@@ -547,8 +552,8 @@ pub fn unix_now() -> u64 {
 }
 
 /// Shadow `GET /operator/config` answers an envelope
-/// `{epoch, config, signatureHex}`; a bare wire config is also
-/// accepted. Anything else is rejected without touching the cache.
+/// `{epoch, config, signatureHex}`. A bare wire config or any
+/// other shape is rejected without touching the cache.
 fn parse_sync_body(body: &[u8]) -> Result<WireConfig, String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -570,14 +575,30 @@ fn parse_sync_body(body: &[u8]) -> Result<WireConfig, String> {
 /// The config-read credential travels only over HTTPS, except an
 /// explicit loopback endpoint for local testnet proof.
 fn validate_sync_endpoint(base: &str) -> Result<(), String> {
-    if base.starts_with("https://") {
+    // No userinfo, query, fragment, whitespace or backslash: the
+    // credential must go to exactly the host the operator wrote,
+    // with `/operator/config` appended to a plain path prefix.
+    let authority = base.split("://").nth(1).unwrap_or_default();
+    let host_part = authority.split('/').next().unwrap_or_default();
+    if base
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#' | '\\'))
+        || host_part.is_empty()
+        || host_part.contains('@')
+    {
+        return Err(format!(
+            "refusing to send operator key to malformed cloud endpoint {base}"
+        ));
+    }
+    let lower = base.to_ascii_lowercase();
+    if lower.starts_with("https://") {
         return Ok(());
     }
     let loopback = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
         .iter()
         .any(|prefix| {
-            base == *prefix
-                || base
+            lower == *prefix
+                || lower
                     .strip_prefix(prefix)
                     .is_some_and(|rest| rest.starts_with(':') || rest.starts_with('/'))
         });
@@ -605,6 +626,14 @@ fn parse_operator_key_inputs(
     match (normalized_input(key_id), normalized_input(secret_ref)) {
         (None, None) => Ok(None),
         (Some(key_id), Some(secret_ref)) => {
+            // Sent as a header value: visible ASCII only, bounded,
+            // so a malformed id can never break or smuggle headers.
+            if key_id.len() > 128 || !key_id.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(
+                    "OPERATOR_KEY_ID must be 1-128 visible ASCII characters with no spaces"
+                        .to_string(),
+                );
+            }
             let reference = SecretRef::parse(&secret_ref).map_err(|_| {
                 "OPERATOR_KEY_SECRET_REF must be a secret://file/<name> reference into the node secret manager, never a plaintext key"
                     .to_string()

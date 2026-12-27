@@ -608,3 +608,28 @@ fn c29_sync_envelope_mismatch_rejected() {
     // Bare wire config without the shadow envelope is refused.
     assert!(parse_sync_body(serde_json::to_string(&wire).unwrap().as_bytes()).is_err());
 }
+
+#[test]
+fn c29_sync_endpoint_and_key_id_hardening() {
+    assert!(validate_sync_endpoint("https://cloud.example.test").is_ok());
+    assert!(validate_sync_endpoint("HTTPS://cloud.example.test/base").is_ok());
+    assert!(validate_sync_endpoint("http://127.0.0.1:8787").is_ok());
+    assert!(validate_sync_endpoint("http://localhost.evil.test").is_err());
+    assert!(validate_sync_endpoint("http://127.0.0.1.evil.test").is_err());
+    assert!(validate_sync_endpoint("https://trusted.test@evil.test").is_err());
+    assert!(validate_sync_endpoint("https://cloud.example.test?x=1").is_err());
+    assert!(validate_sync_endpoint("https://cloud.example.test#frag").is_err());
+    assert!(validate_sync_endpoint("https://").is_err());
+    assert!(validate_sync_endpoint("cloud.example.test").is_err());
+    // Header-unsafe key ids are refused before any sync.
+    assert!(parse_operator_key_inputs(
+        Some("op key 1".to_string()),
+        Some("secret://file/operator-cloud-key".to_string())
+    )
+    .is_err());
+    assert!(parse_operator_key_inputs(
+        Some("op-key-1\r\nx-injected: 1".to_string()),
+        Some("secret://file/operator-cloud-key".to_string())
+    )
+    .is_err());
+}
