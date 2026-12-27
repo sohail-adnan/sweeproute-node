@@ -69,6 +69,20 @@ async fn main() {
         secrets::FileSecretProvider::from_env()
             .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}"))),
     );
+    // Operator secret tools (never print values):
+    //   sweeproute-node secret-backup <archive-path>
+    //   sweeproute-node secret-restore <archive-path>
+    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only. Tools
+    // run before plaintext migration so a bad entry is isolated and
+    // reported by the tool instead of blocking backup/restore.
+    let args: Vec<String> = env::args().collect();
+    if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
+        std::process::exit(run_secret_tool(&secret_provider, &args[1], &args[2]));
+    }
+    if args.len() > 1 {
+        fatal(format!("unknown argument: {}", args[1]));
+    }
+
     match secret_provider.migrate_plaintext_files() {
         Ok(0) => {}
         Ok(count) => info!(count, "legacy plaintext secret files re-encrypted"),
@@ -77,18 +91,6 @@ async fn main() {
     secret_provider
         .canary()
         .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
-
-    // Operator secret tools (never print values):
-    //   sweeproute-node secret-backup <archive-path>
-    //   sweeproute-node secret-restore <archive-path>
-    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only.
-    let args: Vec<String> = env::args().collect();
-    if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
-        std::process::exit(run_secret_tool(&secret_provider, &args[1], &args[2]));
-    }
-    if args.len() > 1 {
-        fatal(format!("unknown argument: {}", args[1]));
-    }
 
     // Rotation-due warning (names only): values older than
     // SECRET_ROTATION_MAX_AGE_DAYS (default 90) or expired.

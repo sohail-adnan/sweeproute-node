@@ -16,7 +16,7 @@ impl EncryptedFileSecretProvider {
             return Err("backup passphrase too short (need at least 12 characters)".to_string());
         }
         let (names, mut failed) = self.list_entries()?;
-        let mut body = format!("master:{}\n", hex::encode(&*self.masters[0]));
+        let mut body = Zeroizing::new(format!("master:{}\n", hex::encode(&*self.masters[0])));
         for name in names {
             let reference = SecretRef::for_name(&name)?;
             // read_entry upgrades legacy plaintext and proves decryptability.
@@ -24,7 +24,7 @@ impl EncryptedFileSecretProvider {
                 Ok(_) => match read_owner_only_file(&self.path_for(&reference)) {
                     Ok(stored) => {
                         use std::fmt::Write as _;
-                        let _ = writeln!(body, "entry:{name}:{}", hex::encode(stored));
+                        let _ = writeln!(*body, "entry:{name}:{}", hex::encode(stored));
                     }
                     Err(_) => failed.push(name),
                 },
