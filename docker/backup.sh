@@ -7,6 +7,10 @@ set -euo pipefail
 # A failed/interrupted dump never leaves a partial file at the final path:
 # write to a temp file in the same directory, gzip -t it, sha256 sidecar,
 # then rename. Retention prunes only our own pattern, never other files.
+# This dump holds secret references/fingerprints only: never secret
+# values and never the secret master key. Back secrets up separately
+# with the encrypted archive tool (docs/SECRET-MANAGER.md):
+#   sweeproute-node secret-backup <archive-path>
 log() { printf '{"event":"backup","result":"%s","file":"%s"}\n' "$1" "${2:-}"; }
 
 if [ "${1:-}" = "-" ]; then
@@ -18,6 +22,7 @@ RETENTION="${BACKUP_RETENTION_DAYS:-14}"
 case "$RETENTION" in (*[!0-9]*|'') echo "BACKUP_RETENTION_DAYS must be a non-negative integer" >&2; exit 1;; esac
 OUT="${1:-${DATA_DIR:-/data}/backups/sweeproute-$(date -u +%Y%m%dT%H%M%SZ).sql.gz}"
 DIR="$(dirname "$OUT")"
+if [ -L "$DIR" ] || [ -L "$OUT" ]; then echo "backup path is a symlink (fail-closed)" >&2; exit 1; fi
 mkdir -p "$DIR"
 TMP="$(mktemp "$DIR/.backup.tmp.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT

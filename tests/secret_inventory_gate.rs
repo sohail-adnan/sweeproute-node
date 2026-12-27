@@ -49,6 +49,9 @@ const INVENTORY: &[(&str, &str)] = &[
     ("SECRET_MASTER_KEY_OLD", "bootstrap"),  // rotation window only
     ("SECRET_MASTER_KEY_OLD_FILE", "bootstrap"),
     ("OPERATOR_KEY_SECRET_REF", "ref"), // cloud config-read key, reference only
+    ("SECRET_PROVIDER", "config"),      // provider selection, compiled-in only
+    ("SECRET_BACKUP_PASSPHRASE_FILE", "bootstrap"), // owner-only passphrase file
+    ("SECRET_ROTATION_MAX_AGE_DAYS", "config"), // rotation-due warning age
     ("CLOUD_CONFIG_PUBLIC_KEY_HEX", "public"),
 ];
 
@@ -57,6 +60,7 @@ const NOT_ENV: &[&str] = &[
     "SECRET_DIR",          // directory path, holds no value itself
     "OPERATOR_KEY_ID",     // key identifier, not the key value
     "SECRET_PATH_MARKER",  // path marker constant, not configuration
+    "MASTER_KEY_FILE",     // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
@@ -166,4 +170,86 @@ fn secret_inventory_provider_is_encrypted_with_rotation() {
     ] {
         assert!(secrets.contains(needle), "secrets.rs missing {needle}");
     }
+}
+
+#[test]
+fn secret_inventory_syncs_env_docs_scripts_and_provider_flag() {
+    // Inventory must stay in sync with every surface an operator or a
+    // tool reads: .env.example, the operator guide, container scripts
+    // and smoke/observability tools. A var classified in code but
+    // missing from docs/env example (or a legacy value column named by
+    // a tool after migration 0010 dropped it) fails here.
+    let root = repo_root();
+    let env_example = fs::read_to_string(root.join(".env.example")).expect(".env.example");
+    let guide = fs::read_to_string(root.join("docs/SECRET-MANAGER.md")).expect("guide");
+    for (name, _) in INVENTORY {
+        assert!(
+            env_example.contains(name),
+            "{name} missing from .env.example"
+        );
+        assert!(
+            guide.contains(name),
+            "{name} missing from docs/SECRET-MANAGER.md"
+        );
+    }
+    for extra in [
+        "SECRET_PROVIDER",
+        "SECRET_BACKUP_PASSPHRASE_FILE",
+        "SECRET_ROTATION_MAX_AGE_DAYS",
+    ] {
+        assert!(
+            env_example.contains(extra),
+            "{extra} missing from .env.example"
+        );
+        assert!(guide.contains(extra), "{extra} missing from guide");
+    }
+    // Tools/scripts must not name dropped legacy value columns, and any
+    // secret-bearing name they use must be classified above.
+    let known: BTreeSet<&str> = INVENTORY.iter().map(|(n, _)| *n).collect();
+    for dir in ["docker", "scripts"] {
+        for entry in fs::read_dir(root.join(dir)).expect("tool dir") {
+            let path = entry.expect("entry").path();
+            if !path.is_file() {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap_or_default();
+            assert!(
+                !text.contains("totp_secret_hex"),
+                "{} names dropped legacy column totp_secret_hex",
+                path.display()
+            );
+            for token in
+                text.split(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+            {
+                if token.len() >= 4
+                    && token.contains('_')
+                    && looks_secret_bearing(token)
+                    && !known.contains(token)
+                    && !NOT_ENV.contains(&token)
+                    && !token.contains("TEST")
+                    && ![
+                        "SECRET_PROVIDER",
+                        "SECRET_BACKUP_PASSPHRASE_FILE",
+                        "SECRET_ROTATION_MAX_AGE_DAYS",
+                    ]
+                    .contains(&token)
+                {
+                    panic!(
+                        "{} uses unclassified secret-bearing name {token}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+    // Provider is a compile-time feature, on by default; runtime can
+    // never enable a provider that was not compiled in.
+    let cargo = fs::read_to_string(root.join("Cargo.toml")).expect("Cargo.toml");
+    assert!(
+        cargo.contains("encrypted-file-secrets"),
+        "provider feature missing"
+    );
+    let secrets = fs::read_to_string(root.join("src/secrets.rs")).expect("secrets.rs");
+    assert!(secrets.contains("validate_provider_selection"));
+    assert!(secrets.contains("SECRET_PROVIDER"));
 }

@@ -30,7 +30,10 @@ fn secret_ref_file_provider_roundtrip_owner_only() {
     assert_eq!(fingerprint, fingerprint_of(canary));
     // Ciphertext at rest: the value is nowhere in the file bytes.
     let raw = fs::read_to_string(dir.join("webhook-test-1")).unwrap();
-    assert!(raw.starts_with(ENCRYPTED_PREFIX), "stored form: {raw}");
+    assert!(
+        raw.starts_with(ENCRYPTED_PREFIX_V3),
+        "stored form prefix only"
+    );
     assert!(!raw.contains(canary));
 
     let got = provider.get(&reference).unwrap();
@@ -132,9 +135,14 @@ fn plaintext_files_migrate_to_encrypted_and_value_rotation() {
     let (provider, dir) = temp_provider("plaintext");
     // Legacy provider file: plaintext value, owner-only.
     fs::write(dir.join("legacy-1"), "legacy-plaintext-value").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("legacy-1"), fs::Permissions::from_mode(0o600)).unwrap();
+    }
     assert_eq!(provider.migrate_plaintext_files().unwrap(), 1);
     let raw = fs::read_to_string(dir.join("legacy-1")).unwrap();
-    assert!(raw.starts_with(ENCRYPTED_PREFIX));
+    assert!(raw.starts_with(ENCRYPTED_PREFIX_V3));
     assert!(!raw.contains("legacy-plaintext-value"));
     let reference = SecretRef::for_name("legacy-1").unwrap();
     assert_eq!(
@@ -286,6 +294,11 @@ fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
     assert!(drop.contains("DROP COLUMN"));
     let (provider, dir) = temp_provider("legacy-wipe");
     fs::write(dir.join("totp-legacy-1"), "legacy-plaintext-value").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("totp-legacy-1"), fs::Permissions::from_mode(0o600)).unwrap();
+    }
     assert_eq!(provider.migrate_plaintext_files().unwrap(), 1);
     let reference = SecretRef::for_name("totp-legacy-1").unwrap();
     let fingerprint = fingerprint_of("legacy-plaintext-value");
@@ -293,4 +306,190 @@ fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
     let raw = fs::read_to_string(dir.join("totp-legacy-1")).unwrap();
     assert!(!raw.contains("legacy-plaintext-value"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn secret_expiry_metadata_enforced_and_rotation_due() {
+    let (provider, dir) = temp_provider("expiry");
+    let now = 1_800_000_000u64;
+    let (reference, _) = provider
+        .put_with_expiry(
+            "short-lived-1",
+            &SecretString::from("expiry-canary-value".to_string()),
+            Some(now + 60),
+        )
+        .unwrap();
+    let meta = provider.metadata(&reference).unwrap();
+    assert!(meta.created_unix.is_some_and(|c| c <= now + 60));
+    assert_eq!(meta.expires_unix, Some(now + 60));
+    assert!(provider.get_at(&reference, now).is_ok());
+    let err = provider.get_at(&reference, now + 61).unwrap_err();
+    assert!(err.contains("expired"), "{err}");
+    assert!(!err.contains("expiry-canary-value"), "{err}");
+    // Rotation-due: aged past max age, and legacy v2 (unknown age) counts.
+    let (old_ref, _) = provider
+        .put("aged-1", &SecretString::from("aged-value-123".to_string()))
+        .unwrap();
+    let report = provider.rotation_due(now + 100 * 86_400, 90 * 86_400);
+    assert!(
+        report.due.contains(&old_ref.name().to_string()),
+        "{report:?}"
+    );
+    assert!(report.failed.is_empty(), "{report:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bad_secret_isolated_in_rotate_migrate_and_backup() {
+    let (provider, dir) = temp_provider("isolation");
+    provider
+        .put("good-1", &SecretString::from("good-value-123".to_string()))
+        .unwrap();
+    // One tampered ciphertext + one legacy plaintext + one symlink.
+    fs::write(dir.join("bad-1"), format!("{ENCRYPTED_PREFIX}00:00")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("bad-1"), fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(dir.join("good-1"), dir.join("link-1")).unwrap();
+    }
+    fs::write(dir.join("legacy-1"), "legacy-value-123").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.join("legacy-1"), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    // Migration upgrades the good plaintext despite bad neighbours, then
+    // reports the bad names only (never values).
+    let err = provider.migrate_plaintext_files().unwrap_err();
+    assert!(err.contains("bad-1") || err.contains("link-1"), "{err}");
+    assert!(!err.contains("legacy-value-123"), "{err}");
+    let legacy = SecretRef::for_name("legacy-1").unwrap();
+    assert_eq!(
+        provider.get(&legacy).unwrap().expose_secret(),
+        "legacy-value-123"
+    );
+    // Rotation rotates good secrets despite the bad one.
+    let rotating = EncryptedFileSecretProvider::with_master_keys(
+        &dir,
+        &[
+            SecretString::from(TEST_MASTER_2.to_string()),
+            SecretString::from(TEST_MASTER.to_string()),
+        ],
+    )
+    .unwrap();
+    let outcome = rotating.rotate_master_key_isolated();
+    assert!(outcome.rotated >= 2, "{outcome:?}");
+    assert!(outcome.failed.iter().any(|n| n == "bad-1"), "{outcome:?}");
+    let good = SecretRef::for_name("good-1").unwrap();
+    assert_eq!(
+        rotating.get(&good).unwrap().expose_secret(),
+        "good-value-123"
+    );
+    // Backup exports good secrets, reports bad, never embeds plain values.
+    let backup = rotating
+        .export_encrypted_backup(&SecretString::from("backup-passphrase-123".to_string()))
+        .unwrap();
+    assert!(
+        backup.failed.iter().any(|n| n == "bad-1"),
+        "{:?}",
+        backup.failed
+    );
+    let text = String::from_utf8_lossy(&backup.archive);
+    assert!(!text.contains("good-value-123"));
+    assert!(!text.contains(TEST_MASTER_2));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn encrypted_backup_roundtrip_includes_master_never_plain() {
+    let (provider, dir) = temp_provider("backup");
+    let (reference, fingerprint) = provider
+        .put(
+            "totp-backup-1",
+            &SecretString::from("backup-canary-value".to_string()),
+        )
+        .unwrap();
+    let pass = SecretString::from("correct horse battery staple".to_string());
+    let backup = provider.export_encrypted_backup(&pass).unwrap();
+    assert!(backup.failed.is_empty());
+    let text = String::from_utf8_lossy(&backup.archive);
+    assert!(!text.contains("backup-canary-value"));
+    assert!(!text.contains(TEST_MASTER));
+    // Restore into a fresh directory under a different master key: the
+    // archived master decrypts entries, which are re-encrypted locally.
+    let (restored, dir2) = temp_provider("backup-restore");
+    let wrong = SecretString::from("wrong passphrase value".to_string());
+    assert!(restored
+        .import_encrypted_backup(&backup.archive, &wrong)
+        .is_err());
+    let outcome = restored
+        .import_encrypted_backup(&backup.archive, &pass)
+        .unwrap();
+    assert_eq!(outcome.imported, 1);
+    assert!(outcome.failed.is_empty(), "{outcome:?}");
+    assert!(restored.get_verified(&reference, &fingerprint).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir2);
+}
+
+#[cfg(unix)]
+#[test]
+fn secret_permissions_and_symlink_attacks_fail_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let (provider, dir) = temp_provider("perms");
+    let (reference, _) = provider
+        .put(
+            "perm-1",
+            &SecretString::from("perm-canary-value".to_string()),
+        )
+        .unwrap();
+    // World-readable secret file is refused, not read.
+    fs::set_permissions(dir.join("perm-1"), fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(provider.get(&reference).is_err());
+    fs::set_permissions(dir.join("perm-1"), fs::Permissions::from_mode(0o600)).unwrap();
+    // Symlinked secret file is never followed.
+    fs::remove_file(dir.join("perm-1")).unwrap();
+    std::os::unix::fs::symlink("/etc/hostname", dir.join("perm-1")).unwrap();
+    assert!(provider.get(&reference).is_err());
+    // Symlinked secret directory is refused at open (never chmod target).
+    let link_dir = dir.with_extension("linkdir");
+    let _ = fs::remove_file(&link_dir);
+    std::os::unix::fs::symlink(&dir, &link_dir).unwrap();
+    assert!(EncryptedFileSecretProvider::with_master_key(
+        &link_dir,
+        &SecretString::from(TEST_MASTER.to_string())
+    )
+    .is_err());
+    // Master key file: symlink and world-readable both refused.
+    let master_file = dir.join("master-key");
+    fs::write(&master_file, TEST_MASTER).unwrap();
+    fs::set_permissions(&master_file, fs::Permissions::from_mode(0o644)).unwrap();
+    std::env::set_var("SR_TEST_MASTER_FILE", &master_file);
+    std::env::remove_var("SR_TEST_MASTER");
+    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
+    fs::set_permissions(&master_file, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_ok());
+    let master_link = dir.join("master-link");
+    std::os::unix::fs::symlink(&master_file, &master_link).unwrap();
+    std::env::set_var("SR_TEST_MASTER_FILE", &master_link);
+    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
+    std::env::remove_var("SR_TEST_MASTER_FILE");
+    let _ = fs::remove_file(&link_dir);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn provider_flag_runtime_cannot_enable_absent_or_plaintext() {
+    assert!(validate_provider_selection(None).is_ok());
+    assert_eq!(
+        validate_provider_selection(Some("encrypted-file")).is_ok(),
+        cfg!(feature = "encrypted-file-secrets")
+    );
+    for absent in ["plaintext", "vault", "kms", "env", ""] {
+        assert!(
+            validate_provider_selection(Some(absent)).is_err(),
+            "{absent} must fail closed"
+        );
+    }
 }
