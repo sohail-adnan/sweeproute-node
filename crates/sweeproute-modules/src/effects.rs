@@ -237,6 +237,10 @@ impl Module {
             },
             Self::ConfigSync => ModuleManifest {
                 module: self,
+                // Signed-config sync (C29) is part of config-sync:
+                // it reads the pin from env, fetches over network,
+                // caches the last verified config on fs, and its
+                // temp-file name uses the process id.
                 needs: &[Db, Network, Clock, Env, Fs, Process],
                 failures: &[
                     ConfigInvalid,
@@ -246,7 +250,11 @@ impl Module {
                     FsUnavailable,
                     ProcessUnavailable,
                 ],
-                adapters: &["src/cloud.rs", "src/signed_config/mod.rs"],
+                adapters: &[
+                    "src/cloud.rs",
+                    "src/signed_config/mod.rs",
+                    "src/signed_config/wire.rs",
+                ],
             },
         }
     }
@@ -269,6 +277,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/main.rs",
     "src/api.rs",
     "src/api/account.rs",
+    "src/api/health_routes.rs",
     "src/api/session.rs",
     "src/auth.rs",
     "src/db.rs",
@@ -294,6 +303,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // clock access stays behind declared adapters. The empty
         // list is the declaration, and the gate enforces it.
         ("src/api/merchant.rs", &[]),
+        // Health handlers touch no effect directly either.
+        ("src/api/health_routes.rs", &[]),
         ("src/api/session.rs", &[Env, Clock]),
         ("src/api/sweep.rs", &[Network]),
         ("src/api/webhook_config.rs", &[Webhook]),
@@ -313,7 +324,12 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain]),
         ("src/secrets.rs", &[Fs, Env, Process]),
-        ("src/signed_config/mod.rs", &[Fs, Env, Clock, Network, Process]),
+        (
+            "src/signed_config/mod.rs",
+            &[Fs, Env, Clock, Network, Process],
+        ),
+        // Wire conversion is pure; the empty list enforces it.
+        ("src/signed_config/wire.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
