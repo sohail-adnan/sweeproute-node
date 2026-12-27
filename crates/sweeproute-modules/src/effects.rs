@@ -400,6 +400,13 @@ pub fn validate_manifests() -> Result<(), String> {
                     effect.name()
                 ));
             }
+            if !table.iter().any(|(_, effects)| effects.contains(effect)) {
+                return Err(format!(
+                    "module '{}' indirect effect '{}' has no declared adapter providing it",
+                    module.name(),
+                    effect.name()
+                ));
+            }
             if !manifest.needs.contains(effect) {
                 return Err(format!(
                     "module '{}' indirect effect '{}' is not a declared need",

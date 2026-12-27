@@ -110,7 +110,16 @@ fn test_doubles_are_deterministic() {
 fn patterns(effect: Effect) -> &'static [&'static str] {
     match effect {
         Effect::Fs => &["std::fs", "fs::", "File::"],
-        Effect::Env => &["std::env", "env::var", "env!(", "option_env!("],
+        Effect::Env => &[
+            "std::env",
+            "env::var",
+            "env!(",
+            "env![",
+            "env!{",
+            "option_env!(",
+            "option_env![",
+            "option_env!{",
+        ],
         Effect::Clock => &[
             "SystemTime::now",
             "Instant::now",
@@ -182,8 +191,8 @@ fn compact(source: &str) -> String {
         if ch.is_whitespace() {
             let prev = out.chars().last();
             let next = chars[idx..].iter().find(|c| !c.is_whitespace());
-            let drop =
-                matches!(prev, Some(':' | '!' | '(')) || matches!(next, Some(':' | '!' | '('));
+            let drop = matches!(prev, Some(':' | '!' | '(' | '[' | '{'))
+                || matches!(next, Some(':' | '!' | '(' | '[' | '{'));
             if !drop {
                 out.push(' ');
             }
@@ -201,7 +210,7 @@ fn effect_detected(effect: Effect, source: &str) -> Option<&'static str> {
         // named `some_env!` is not read as the env macro.
         let boundary = |text: &str| {
             text.match_indices(pattern).any(|(idx, _)| {
-                !pattern.ends_with("!(")
+                !(pattern.ends_with("!(") || pattern.ends_with("![") || pattern.ends_with("!{"))
                     || idx == 0
                     || !text[..idx]
                         .chars()
@@ -238,6 +247,9 @@ fn scanner_catches_macro_chrono_and_spaced_paths() {
         (Effect::Env, "let v = option_env!(\"HOME\");"),
         (Effect::Env, "let v = std :: env :: var(\"HOME\");"),
         (Effect::Env, "let v = env ! (\"HOME\");"),
+        (Effect::Env, "let v = env![\"HOME\"];"),
+        (Effect::Env, "let v = env!{\"HOME\"};"),
+        (Effect::Env, "let v = option_env ! [\"HOME\"];"),
         (Effect::Env, "let v = std::env /*x*/ :: var_os(\"HOME\");"),
         (Effect::Clock, "let t = chrono::Utc::now();"),
         (Effect::Clock, "let t = Utc :: now();"),
