@@ -115,19 +115,6 @@ pub trait SecretProvider: Send + Sync {
         Ok(value)
     }
 
-    /// Rotates one secret value in place: writes the new value, verifies
-    /// read-back by fingerprint, returns the fingerprint to store next
-    /// to the unchanged reference.
-    fn rotate_value(
-        &self,
-        reference: &SecretRef,
-        new_value: &SecretString,
-    ) -> Result<String, String> {
-        let (_, fingerprint) = self.put(reference.name(), new_value)?;
-        self.get_verified(reference, &fingerprint)?;
-        Ok(fingerprint)
-    }
-
     fn exists(&self, reference: &SecretRef) -> bool {
         self.get(reference).is_ok()
     }
@@ -182,7 +169,11 @@ fn validate_master(master: &SecretString) -> Result<Zeroizing<Vec<u8>>, String> 
 /// Master key from the environment: `SECRET_MASTER_KEY_FILE` (a `0600`
 /// file, preferred) or `SECRET_MASTER_KEY`. Names only in errors.
 fn master_from_env() -> Result<SecretString, String> {
-    if let Ok(path) = std::env::var("SECRET_MASTER_KEY_FILE") {
+    master_from_named_env("SECRET_MASTER_KEY_FILE", "SECRET_MASTER_KEY")
+}
+
+fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString, String> {
+    if let Ok(path) = std::env::var(file_var) {
         let path = path.trim();
         if !path.is_empty() {
             let value = fs::read_to_string(path)
@@ -190,12 +181,11 @@ fn master_from_env() -> Result<SecretString, String> {
             return Ok(SecretString::from(value.trim().to_string()));
         }
     }
-    match std::env::var("SECRET_MASTER_KEY") {
+    match std::env::var(value_var) {
         Ok(value) if !value.trim().is_empty() => Ok(SecretString::from(value)),
-        _ => Err(
-            "no secret master key: set SECRET_MASTER_KEY_FILE or SECRET_MASTER_KEY (fail-closed)"
-                .to_string(),
-        ),
+        _ => Err(format!(
+            "no secret master key: set {file_var} or {value_var} (fail-closed)"
+        )),
     }
 }
 
@@ -216,15 +206,29 @@ pub fn default_secret_dir() -> PathBuf {
 }
 
 impl EncryptedFileSecretProvider {
-    /// Opens the provider with the master key from the environment.
-    /// Fails closed when no master key is configured.
-    pub fn new(dir: impl AsRef<Path>) -> Result<Self, String> {
-        Self::with_master_key(dir, &master_from_env()?)
-    }
-
     /// Opens the provider from the default directory and env master key.
+    /// When an old master key is also configured
+    /// (`SECRET_MASTER_KEY_OLD_FILE` / `SECRET_MASTER_KEY_OLD`), every
+    /// secret is re-encrypted under the new key at startup and the old
+    /// key can then be removed from the environment.
     pub fn from_env() -> Result<Self, String> {
-        Self::new(default_secret_dir())
+        let dir = default_secret_dir();
+        let new_master = master_from_env()?;
+        let old_configured = ["SECRET_MASTER_KEY_OLD_FILE", "SECRET_MASTER_KEY_OLD"]
+            .iter()
+            .any(|var| std::env::var(var).is_ok_and(|v| !v.trim().is_empty()));
+        if !old_configured {
+            return Self::with_master_key(dir, &new_master);
+        }
+        let old_master =
+            master_from_named_env("SECRET_MASTER_KEY_OLD_FILE", "SECRET_MASTER_KEY_OLD")?;
+        let rotating = Self::with_master_keys(&dir, &[new_master.clone(), old_master])?;
+        let count = rotating.rotate_master_key()?;
+        tracing::info!(
+            count,
+            "secret master key rotated; remove SECRET_MASTER_KEY_OLD from the environment"
+        );
+        Self::with_master_key(dir, &new_master)
     }
 
     pub fn with_master_key(dir: impl AsRef<Path>, master: &SecretString) -> Result<Self, String> {
@@ -256,17 +260,14 @@ impl EncryptedFileSecretProvider {
     fn cipher(master: &[u8]) -> XChaCha20Poly1305 {
         // HMAC accepts any key length; the fallback is unreachable in
         // practice and still derives a deterministic 32-byte key.
-        let derived = match <Hmac<Sha256> as Mac>::new_from_slice(master) {
-            Ok(mut mac) => {
-                mac.update(MASTER_KEY_LABEL);
-                Zeroizing::new(<[u8; 32]>::from(mac.finalize().into_bytes()))
-            }
-            Err(_) => {
-                let mut hasher = Sha256::new();
-                hasher.update(master);
-                hasher.update(MASTER_KEY_LABEL);
-                Zeroizing::new(<[u8; 32]>::from(hasher.finalize()))
-            }
+        let derived = if let Ok(mut mac) = <Hmac<Sha256> as Mac>::new_from_slice(master) {
+            mac.update(MASTER_KEY_LABEL);
+            Zeroizing::new(<[u8; 32]>::from(mac.finalize().into_bytes()))
+        } else {
+            let mut hasher = Sha256::new();
+            hasher.update(master);
+            hasher.update(MASTER_KEY_LABEL);
+            Zeroizing::new(<[u8; 32]>::from(hasher.finalize()))
         };
         XChaCha20Poly1305::new(Key::from_slice(&*derived))
     }
@@ -359,7 +360,7 @@ impl EncryptedFileSecretProvider {
 
     /// Stores `value` encrypted under `name` (atomic tmp-file + rename,
     /// `0600`) and returns the reference plus fingerprint.
-    pub fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
+    fn store(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
         let reference = SecretRef::for_name(name)?;
         if value.expose_secret().is_empty() {
             return Err(format!(
@@ -375,7 +376,7 @@ impl EncryptedFileSecretProvider {
     /// Fetches a secret by reference. A legacy plaintext file (pre-Lane-E
     /// provider) is read once and re-encrypted in place; failure to
     /// re-encrypt fails closed rather than leaving plaintext at rest.
-    pub fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
+    fn fetch(&self, reference: &SecretRef) -> Result<SecretString, String> {
         let path = self.path_for(reference);
         let meta = fs::symlink_metadata(&path)
             .map_err(|_| format!("secret {} unavailable (fail-closed)", reference.as_str()))?;
@@ -405,22 +406,6 @@ impl EncryptedFileSecretProvider {
         let value = SecretString::from(stored);
         self.put(reference.name(), &value)?;
         Ok(value)
-    }
-
-    pub fn get_verified(
-        &self,
-        reference: &SecretRef,
-        expected_fingerprint: &str,
-    ) -> Result<SecretString, String> {
-        <Self as SecretProvider>::get_verified(self, reference, expected_fingerprint)
-    }
-
-    pub fn delete(&self, reference: &SecretRef) -> Result<(), String> {
-        match fs::remove_file(self.path_for(reference)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(format!("cannot delete secret {}", reference.as_str())),
-        }
     }
 
     fn list_names(&self) -> Result<Vec<String>, String> {
@@ -500,13 +485,17 @@ impl EncryptedFileSecretProvider {
 
 impl SecretProvider for EncryptedFileSecretProvider {
     fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String> {
-        EncryptedFileSecretProvider::put(self, name, value)
+        self.store(name, value)
     }
     fn get(&self, reference: &SecretRef) -> Result<SecretString, String> {
-        EncryptedFileSecretProvider::get(self, reference)
+        self.fetch(reference)
     }
     fn delete(&self, reference: &SecretRef) -> Result<(), String> {
-        EncryptedFileSecretProvider::delete(self, reference)
+        match fs::remove_file(self.path_for(reference)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(format!("cannot delete secret {}", reference.as_str())),
+        }
     }
 }
 

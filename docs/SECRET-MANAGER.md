@@ -37,7 +37,7 @@ without being classified here and put behind a reference.
 | `SETUP_TOKEN` | reference (`SETUP_TOKEN_REF`); burned (deleted from the provider) after first setup, and after any setup attempt once a root exists |
 | `RELAYER_AUTH_TOKEN` | reference (`RELAYER_AUTH_TOKEN_REF`) |
 | `BASE_RPC_URL`, `BASE_SEPOLIA_RPC_URL`, `BSC_RPC_URL`, `BSC_TESTNET_RPC_URL` | reference (`<VAR>_REF`); RPC URLs may embed API keys |
-| `SECRET_MASTER_KEY`, `SECRET_MASTER_KEY_FILE` | bootstrap, see above |
+| `SECRET_MASTER_KEY`, `SECRET_MASTER_KEY_FILE`, `SECRET_MASTER_KEY_OLD`, `SECRET_MASTER_KEY_OLD_FILE` | bootstrap / rotation window, see above |
 | `OPERATOR_KEY_SECRET_REF` | reference only; plaintext key refused (C29) |
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
 
@@ -55,13 +55,14 @@ its startup migration moves and wipes them).
 
 ## Rotation
 
-- One secret value: `SecretProvider::rotate_value` writes the new
-  value, verifies read-back by fingerprint, and returns the new
-  fingerprint to store next to the unchanged reference.
-- Master key: construct the provider with the new key first and the
-  old key second (`with_master_keys`); reads try both, writes use the
-  new key. `rotate_master_key()` re-encrypts every file under the new
-  key and verifies each one. Then restart with only the new key.
+- One secret value: `put` the new value under the same name, verify
+  read-back by fingerprint, and store the new fingerprint next to the
+  unchanged reference.
+- Master key: set the new key as `SECRET_MASTER_KEY_FILE` (or
+  `SECRET_MASTER_KEY`) and the old key as `SECRET_MASTER_KEY_OLD_FILE`
+  (or `SECRET_MASTER_KEY_OLD`), restart once: startup re-encrypts
+  every secret under the new key and verifies each one. Then remove
+  the old key from the environment and restart again.
 - `canary()` proves the provider end to end: it stores a random
   canary, verifies the file bytes do not contain it, reads it back by
   fingerprint, and deletes it. Run it after any rotation or restore.

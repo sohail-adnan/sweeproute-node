@@ -27,7 +27,7 @@ use sweeproute_core::webhook::{
 
 use crate::{
     db::NodeDb,
-    secrets::{FileSecretProvider, SecretRef},
+    secrets::{FileSecretProvider, SecretProvider, SecretRef},
 };
 
 const MAX_PINNED_CLIENTS: usize = 64;

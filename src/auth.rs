@@ -9,13 +9,13 @@ use argon2::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
+#[cfg(test)]
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use totp_rs::{Algorithm, TOTP};
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -146,7 +146,6 @@ pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use secrecy::ExposeSecret;
     use sweeproute_core::ratelimit::RateLimiter;
 
     #[test]

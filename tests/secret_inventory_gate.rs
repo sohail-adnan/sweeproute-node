@@ -46,8 +46,17 @@ const INVENTORY: &[(&str, &str)] = &[
     ("BSC_TESTNET_RPC_URL", "ref"),
     ("SECRET_MASTER_KEY", "bootstrap"),      // provider master key
     ("SECRET_MASTER_KEY_FILE", "bootstrap"), // 0600 file holding it
-    ("OPERATOR_KEY_SECRET_REF", "ref"),      // cloud config-read key, reference only
+    ("SECRET_MASTER_KEY_OLD", "bootstrap"),  // rotation window only
+    ("SECRET_MASTER_KEY_OLD_FILE", "bootstrap"),
+    ("OPERATOR_KEY_SECRET_REF", "ref"), // cloud config-read key, reference only
     ("CLOUD_CONFIG_PUBLIC_KEY_HEX", "public"),
+];
+
+const NOT_ENV: &[&str] = &[
+    "CLOUD_CONFIG_KEY_ID", // identifier of the public key, not a value
+    "SECRET_DIR",          // directory path, holds no value itself
+    "OPERATOR_KEY_ID",     // key identifier, not the key value
+    "SECRET_PATH_MARKER",  // path marker constant, not configuration
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
@@ -71,12 +80,6 @@ fn secret_inventory_every_secret_env_is_classified() {
     // Only quoted literals count: env var names are read as strings,
     // while Rust constants (ACCESS_TOKEN_TTL_SECS and friends) are not
     // configuration and must not need inventory entries.
-    const NOT_ENV: &[&str] = &[
-        "CLOUD_CONFIG_KEY_ID", // identifier of the public key, not a value
-        "SECRET_DIR",          // directory path, holds no value itself
-        "OPERATOR_KEY_ID",     // key identifier, not the key value
-        "SECRET_PATH_MARKER",  // path marker constant, not configuration
-    ];
     let mut found = BTreeSet::new();
     for (_, text) in &files {
         for literal in text.split('"').skip(1).step_by(2) {

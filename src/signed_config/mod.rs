@@ -36,7 +36,7 @@ use sweeproute_core::signedconfig::{
 };
 use tracing::{info, warn};
 
-use crate::secrets::{FileSecretProvider, SecretRef};
+use crate::secrets::{FileSecretProvider, SecretProvider, SecretRef};
 
 /// Largest signed-config sync body the node will buffer.
 const MAX_SYNC_BODY_BYTES: usize = 256 * 1024;

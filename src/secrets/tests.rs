@@ -144,9 +144,9 @@ fn plaintext_files_migrate_to_encrypted_and_value_rotation() {
     assert_eq!(provider.migrate_plaintext_files().unwrap(), 0);
 
     // Value rotation keeps the reference, changes the fingerprint.
-    let new_fp = provider
-        .rotate_value(
-            &reference,
+    let (_, new_fp) = provider
+        .put(
+            reference.name(),
             &SecretString::from("rotated-value-456".to_string()),
         )
         .unwrap();
