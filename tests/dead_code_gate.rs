@@ -31,7 +31,7 @@ fn no_unconditional_allow_dead_code_in_production_sources() {
     for file in &files {
         let text = fs::read_to_string(file).expect("read source");
         for (index, line) in text.lines().enumerate() {
-            if line.trim() == "#[allow(dead_code)]" {
+            if is_unconditional_dead_code_allow(line) {
                 offenders.push(format!("{}:{}", file.display(), index + 1));
             }
         }
@@ -41,4 +41,39 @@ fn no_unconditional_allow_dead_code_in_production_sources() {
         "unconditional #[allow(dead_code)] found; gate the item with \
          #[cfg(test)] or a feature cfg_attr instead: {offenders:?}"
     );
+}
+
+/// True for any allowance of dead code that is not feature-gated.
+/// Catches combined lints, trailing comments, crate-level inner
+/// attributes, always-on `cfg_attr(all(), ...)`, and same-line items.
+/// The one legal form is `cfg_attr(not(feature = ...), allow(...))`,
+/// where the item is live in the default build.
+fn is_unconditional_dead_code_allow(line: &str) -> bool {
+    let line = line.trim();
+    if line.starts_with("//") || !line.contains("allow(") || !line.contains("dead_code") {
+        return false;
+    }
+    !(line.contains("cfg_attr(not(feature") || line.contains("cfg_attr(not (feature"))
+}
+
+#[test]
+fn gate_predicate_catches_unconditional_forms() {
+    for bad in [
+        "#[allow(dead_code)]",
+        "    #[allow(dead_code, unused)]",
+        "#[allow(dead_code)] // comment",
+        "#![allow(dead_code)]",
+        "#[cfg_attr(all(), allow(dead_code))]",
+        "#[allow(dead_code)] pub fn foo() {}",
+    ] {
+        assert!(is_unconditional_dead_code_allow(bad), "{bad}");
+    }
+    for good in [
+        "#[cfg_attr(not(feature = \"watcher\"), allow(dead_code))]",
+        "// #[allow(dead_code)] mentioned in a comment",
+        "#[allow(unused)]",
+        "pub fn foo() {}",
+    ] {
+        assert!(!is_unconditional_dead_code_allow(good), "{good}");
+    }
 }
