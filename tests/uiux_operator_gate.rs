@@ -151,3 +151,36 @@ fn uiux_merchant_isolation_gap_is_honest() {
         "merchant view must state the isolation gap, never fake it"
     );
 }
+
+#[test]
+fn uiux_no_web_storage() {
+    // CI ci_session_storage_probe: no browser web storage anywhere in
+    // web/. Theme is a plain non-sensitive cookie plus the system
+    // colour scheme; signed-in state and the current user come from
+    // the authenticated overview call (session cookie), in memory only.
+    let all = web();
+    for banned in ["localStorage", "sessionStorage"] {
+        assert!(!all.contains(banned), "web/ must not use {banned}");
+    }
+    let js = read("web/app.js");
+    for needle in [
+        "prefers-color-scheme: dark",
+        "sr-theme=",
+        "document.cookie",
+        "const s = await api(\"/api/auth/setup-status\");",
+        "enterDashboard(s.user)",
+        "post(\"/api/auth/refresh\")",
+    ] {
+        assert!(js.contains(needle), "app.js missing {needle}");
+    }
+    let account = read("src/api/account.rs");
+    assert!(
+        account.contains("\"canRefresh\": can_refresh"),
+        "setup-status must report the session-derived boot state"
+    );
+    let dashboard = read("src/api/dashboard.rs");
+    assert!(
+        dashboard.contains("\"user\": { \"id\": claims.user_id"),
+        "overview must return the session user for the dashboard shell"
+    );
+}

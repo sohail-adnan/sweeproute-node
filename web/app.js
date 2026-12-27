@@ -54,7 +54,11 @@ async function api(path, opts, retried) {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: "{}",
     }).catch(() => null);
-    if (refreshed && refreshed.ok) return api(path, opts, true);
+    if (refreshed && refreshed.ok) {
+      const refreshedData = await refreshed.json().catch(() => ({}));
+      if (refreshedData.user) state.user = refreshedData.user;
+      return api(path, opts, true);
+    }
   }
   if (!resp.ok) {
     const err = new Error(data.error || ("Request failed with code " + resp.status));
@@ -67,15 +71,20 @@ function post(path, body) {
   return api(path, { method: "POST", body: JSON.stringify(body || {}) });
 }
 
-/* Theme: light and dark, remembered on this device. */
+/* Theme: light and dark, remembered on this device in a plain cookie
+   that holds only the word light or dark, never session data. */
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  try { localStorage.setItem("sr-theme", theme); } catch (e) { /* private mode */ }
+  document.cookie = "sr-theme=" + theme + "; Path=/; Max-Age=31536000; SameSite=Strict" +
+    (location.protocol === "https:" ? "; Secure" : "");
   $("theme-btn").textContent = theme === "dark" ? "Light" : "Dark";
 }
 function initTheme() {
   let theme = null;
-  try { theme = localStorage.getItem("sr-theme"); } catch (e) { theme = null; }
+  for (const part of document.cookie.split(";")) {
+    const [k, v] = part.trim().split("=");
+    if (k === "sr-theme") theme = v;
+  }
   if (theme !== "dark" && theme !== "light") {
     theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
@@ -98,9 +107,7 @@ async function refreshHealth() {
     hp.className = "pill pill-warn";
   }
   const cp = $("cloud-pill");
-  let signedIn = false;
-  try { signedIn = localStorage.getItem("sr-signed-in") === "1"; } catch (e) { signedIn = false; }
-  if (!signedIn && $("view-dashboard").classList.contains("hidden")) {
+  if (!state.user && $("view-dashboard").classList.contains("hidden")) {
     cp.textContent = "Cloud check after sign in";
     cp.className = "pill";
     return;
@@ -237,6 +244,7 @@ async function reloadCore() {
     api("/api/payments").catch(() => ({ payments: [] })),
   ]);
   state.overview = ov;
+  if (ov && ov.user) state.user = ov.user;
   state.projects = proj.projects || [];
   state.payments = pay.payments || [];
 }
@@ -1139,15 +1147,11 @@ async function showAuth() {
 async function doLogout(callApi) {
   if (callApi !== false) { try { await post("/api/auth/logout"); } catch (e) { /* already out */ } }
   state.user = null;
-  try { sessionStorage.removeItem("sr-user"); localStorage.removeItem("sr-signed-in"); } catch (e) { /* ignore */ }
   showOnly("view-login");
   refreshHealth();
 }
 async function enterDashboard(user) {
-  if (user) {
-    state.user = user;
-    try { sessionStorage.setItem("sr-user", JSON.stringify(user)); localStorage.setItem("sr-signed-in", "1"); } catch (e) { /* ignore */ }
-  }
+  if (user) state.user = user;
   const u = state.user;
   $("rail-user").textContent = u && u.email
     ? u.email + " · " + (ROLE_LABEL[u.role] || u.role || "signed in")
@@ -1359,18 +1363,21 @@ async function boot() {
   if (location.hash.startsWith("#checkout/")) {
     return loadCheckout(location.hash.replace("#checkout/", ""));
   }
+  // Signed-in state comes from the session cookie, never stored in the
+  // browser: setup-status returns the user when the session is valid,
+  // and a presented refresh cookie is exchanged once when it is not.
   try {
-    const saved = sessionStorage.getItem("sr-user");
-    if (saved) state.user = JSON.parse(saved);
-  } catch (e) { state.user = null; }
-  let signedIn = false;
-  try { signedIn = localStorage.getItem("sr-signed-in") === "1"; } catch (e) { signedIn = false; }
-  if (!signedIn) return showAuth();
-  try {
-    await api("/api/overview");
-    return enterDashboard(null);
+    const s = await api("/api/auth/setup-status");
+    if (s.user) return enterDashboard(s.user);
+    if (s.canRefresh) {
+      const res = await post("/api/auth/refresh");
+      return enterDashboard(res.user || null);
+    }
+    state.user = null;
+    showOnly(s.initialized ? "view-login" : "view-setup");
+    refreshHealth();
   } catch (e) {
-    try { localStorage.removeItem("sr-signed-in"); } catch (err) { /* ignore */ }
+    state.user = null;
     return showAuth();
   }
 }

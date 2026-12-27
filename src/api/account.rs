@@ -16,7 +16,8 @@ use subtle::ConstantTimeEq;
 
 use super::session::{
     auth_response, check_rate_limit, check_sensitive_auth_rate_limit, check_totp_rate_limit,
-    delete_secret_ref, err, issue_auth_pair, require_auth, resolve_secret_ref, resolve_totp_secret,
+    delete_secret_ref, err, extract_cookie, issue_auth_pair, require_auth, resolve_secret_ref,
+    resolve_totp_secret,
 };
 use super::{
     hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
@@ -51,6 +52,7 @@ fn burn_setup_token(state: &NodeState) {
 
 pub(super) async fn setup_status(
     State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let initialized = state
         .db
@@ -67,9 +69,32 @@ pub(super) async fn setup_status(
                 .as_deref()
                 .is_some_and(|s| !s.trim().is_empty()),
         };
-    Ok(Json(
-        json!({ "initialized": initialized, "requiresSetupToken": requires_setup_token }),
-    ))
+    // Boot probe for the dashboard shell: the browser stores no user or
+    // signed-in flag, so the current user is derived here from the
+    // HttpOnly session cookie when it is still valid. `canRefresh` only
+    // says a refresh cookie was presented (its path covers this route);
+    // validity is decided by the refresh call itself. Signed-out calls
+    // stay 200 with user null, so first paint has no 401 console noise.
+    let user = match require_auth(&state, &headers).await {
+        Ok(claims) => {
+            let totp_enabled = state
+                .db
+                .find_user_by_email(&claims.email)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|u| u.totp_enabled);
+            json!({ "id": claims.user_id, "email": claims.email, "role": claims.role, "totpEnabled": totp_enabled })
+        }
+        Err(_) => Value::Null,
+    };
+    let can_refresh = extract_cookie(&headers, "sr_refresh").is_some();
+    Ok(Json(json!({
+        "initialized": initialized,
+        "requiresSetupToken": requires_setup_token,
+        "user": user,
+        "canRefresh": can_refresh,
+    })))
 }
 
 #[derive(Deserialize)]

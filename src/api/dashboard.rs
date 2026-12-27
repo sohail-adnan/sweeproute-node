@@ -42,7 +42,18 @@ pub(super) async fn overview(
         .list_payments(claims.tenant_id, 50)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // Current user for the dashboard shell, derived from the session
+    // claims on this authenticated call so the browser stores no user
+    // or signed-in flag. Two-factor state comes from the user row.
+    let totp_enabled = state
+        .db
+        .find_user_by_email(&claims.email)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|u| u.totp_enabled);
     Ok(Json(json!({
+        "user": { "id": claims.user_id, "email": claims.email, "role": claims.role, "totpEnabled": totp_enabled },
         "tenant": tenant,
         "projectCount": projects.len(),
         "recentPaymentCount": payments.len(),
