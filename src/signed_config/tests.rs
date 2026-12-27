@@ -706,4 +706,57 @@ fn c29_signed_fee_terms_locked_from_cached_config() {
         .is_none());
 }
 
+/// Golden-vector acceptance for the shadow producer: the exact
+/// WireConfig JSON text shadow must emit (camelCase field names,
+/// signed over core canonical bytes for the fixed test key above)
+/// parses, verifies and enforces. Struct-built fixtures above do
+/// not pin the JSON field names, so a producer/consumer rename
+/// would pass them and fail only in production sync.
+#[test]
+fn c29_golden_wire_json_grace_and_immediate_revocation() {
+    let fee_policy = r#"{"defaultTerms":{"flatMicros":1000000,"platformBps":100},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500}"#;
+
+    // Grace revocation, effective at 5000 + 2 days = 177800.
+    let grace_json = format!(
+        r#"{{"keyId":"platform-test","operatorId":"op-A","epoch":4,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":5000,"revocationMode":"grace","revocationGraceDays":2,"revocationReasonCode":7,"revocationEffectiveAt":177800,"revocationRequestedBy":"admin-1","revocationSecondApprover":"","feePolicy":{fee_policy},"flags":0,"signatureHex":"{SIG_GRACE_EPOCH4}"}}"#
+    );
+    let grace: WireConfig =
+        serde_json::from_str(&grace_json).expect("golden grace wire JSON parses");
+    let gate = test_gate(temp_cache_path("golden-grace"));
+    gate.apply_wire(&grace, 1_000)
+        .expect("golden grace config verifies over core canonical bytes");
+    assert_eq!(gate.state_name(177_799), "revocation_grace");
+    assert!(gate.may_create_invoice(177_799).is_ok());
+    assert!(gate.may_settle_existing(177_799));
+    assert_eq!(gate.state_name(177_800), "revoked");
+    assert_eq!(gate.may_create_invoice(177_800).unwrap_err(), "revoked");
+    assert!(gate.may_settle_existing(177_800));
+
+    // Same JSON with one field tampered in the text must refuse.
+    let tampered_json = grace_json.replace("177800", "177801");
+    let tampered: WireConfig =
+        serde_json::from_str(&tampered_json).expect("tampered wire JSON still parses");
+    let err = gate.apply_wire(&tampered, 1_100).unwrap_err();
+    assert!(err.contains("bad_signature"), "{err}");
+    assert_eq!(gate.epoch(), Some(4));
+
+    // Immediate revocation with a distinct second approver.
+    let immediate_json = format!(
+        r#"{{"keyId":"platform-test","operatorId":"op-A","epoch":3,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":5000,"revocationMode":"immediate","revocationGraceDays":0,"revocationReasonCode":42,"revocationEffectiveAt":5000,"revocationRequestedBy":"admin-1","revocationSecondApprover":"admin-2","feePolicy":{fee_policy},"flags":0,"signatureHex":"{SIG_IMMEDIATE_EPOCH3}"}}"#
+    );
+    let immediate: WireConfig =
+        serde_json::from_str(&immediate_json).expect("golden immediate wire JSON parses");
+    assert_ne!(
+        immediate.revocation_requested_by, immediate.revocation_second_approver,
+        "immediate revocation needs a distinct second approver"
+    );
+    let gate = test_gate(temp_cache_path("golden-immediate"));
+    gate.apply_wire(&immediate, 1_000)
+        .expect("golden immediate config verifies over core canonical bytes");
+    assert_eq!(gate.state_name(1_000), "revoked");
+    assert_eq!(gate.may_create_invoice(1_000).unwrap_err(), "revoked");
+    assert!(gate.may_settle_existing(1_000));
+    assert!(gate.may_settle_existing(999_999));
+}
+
 mod c30;
