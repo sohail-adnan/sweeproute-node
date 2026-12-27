@@ -564,18 +564,9 @@ pub async fn run_sweeper_loop(
         .and_then(|v| v.parse().ok())
         .unwrap_or(900)
         .max(60);
-    let relayer_url = std::env::var("RELAYER_URL")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let relayer_token = std::env::var("RELAYER_AUTH_TOKEN")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let relayer_address = std::env::var("RELAYER_ADDRESS")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let relayer_url = crate::env_non_empty("RELAYER_URL");
+    let relayer_token = crate::env_non_empty("RELAYER_AUTH_TOKEN");
+    let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
     let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
         .ok()
         .and_then(|v| v.trim().parse().ok())

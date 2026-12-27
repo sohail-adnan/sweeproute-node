@@ -29,7 +29,7 @@ use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-fn env_non_empty(key: &str) -> Option<String> {
+pub(crate) fn env_non_empty(key: &str) -> Option<String> {
     env::var(key)
         .ok()
         .map(|v| v.trim().to_string())
@@ -391,4 +391,21 @@ async fn migrate_legacy_secrets(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod env_non_empty_tests {
+    use super::env_non_empty;
+
+    #[test]
+    fn env_non_empty_trims_and_rejects_blank() {
+        let key = "SWEEPROUTE_TEST_ENV_NON_EMPTY_LANEF";
+        std::env::remove_var(key);
+        assert_eq!(env_non_empty(key), None);
+        std::env::set_var(key, "   ");
+        assert_eq!(env_non_empty(key), None);
+        std::env::set_var(key, "  value  ");
+        assert_eq!(env_non_empty(key), Some("value".to_string()));
+        std::env::remove_var(key);
+    }
 }
