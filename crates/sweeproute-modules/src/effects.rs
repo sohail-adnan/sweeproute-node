@@ -321,7 +321,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/backup.rs", &[Fs, Clock, Env]),
         ("src/cloud.rs", &[Network]),
         ("src/db/ledger.rs", &[Db, Webhook]),
-        ("src/db/records.rs", &[Webhook]),
+        ("src/db/records.rs", &[Db, Webhook]),
         ("src/db/sweeps/settings.rs", &[Db]),
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/users.rs", &[Clock, Db]),
