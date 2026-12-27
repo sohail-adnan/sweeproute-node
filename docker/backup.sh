@@ -24,9 +24,10 @@ RETENTION="${BACKUP_RETENTION_DAYS:-14}"
 case "$RETENTION" in (*[!0-9]*|'') echo "BACKUP_RETENTION_DAYS must be a non-negative integer" >&2; exit 1;; esac
 OUT="${1:-${DATA_DIR:-/data}/backups/sweeproute-$(date -u +%Y%m%dT%H%M%SZ).sql.gz}"
 DIR="$(dirname "$OUT")"
+if [ -L "$DIR" ] || [ -L "$OUT" ]; then echo "backup path is a symlink (fail-closed)" >&2; exit 1; fi
 SECRET_DIR="${SECRET_DIR:-${DATA_DIR:-/data}/secrets}"
-if [ ! -d "$SECRET_DIR" ]; then
-  echo "secret manager directory not found (fail-closed, backup would be incomplete)" >&2
+if [ -L "$SECRET_DIR" ] || [ ! -d "$SECRET_DIR" ]; then
+  echo "secret manager directory missing or symlinked (fail-closed, backup would be incomplete)" >&2
   exit 1
 fi
 mkdir -p "$DIR"

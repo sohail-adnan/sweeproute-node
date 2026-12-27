@@ -11,6 +11,8 @@ mkdir -p "$PG_DATA"
 # Secret provider directory: TOTP/webhook values live here (0700, app user),
 # never in PostgreSQL; the database stores only secret:// references.
 SECRET_DIR="${SECRET_DIR:-${DATA_DIR}/secrets}"
+# Never follow a planted symlink for the secret directory or key files.
+if [ -L "$SECRET_DIR" ]; then echo "SECRET_DIR is a symlink (fail-closed)" >&2; exit 1; fi
 mkdir -p "$SECRET_DIR"
 chown sweeproute:sweeproute "$SECRET_DIR"
 chmod 700 "$SECRET_DIR"
@@ -21,6 +23,7 @@ export SECRET_DIR
 # Operators may instead supply SECRET_MASTER_KEY_FILE or SECRET_MASTER_KEY.
 if [ -z "${SECRET_MASTER_KEY_FILE:-}" ] && [ -z "${SECRET_MASTER_KEY:-}" ]; then
   MASTER_KEY_FILE="${DATA_DIR}/.secret_master_key"
+  if [ -L "$MASTER_KEY_FILE" ]; then echo "master key file is a symlink (fail-closed)" >&2; exit 1; fi
   if [ ! -f "$MASTER_KEY_FILE" ]; then
     umask 077
     openssl rand -hex 32 > "$MASTER_KEY_FILE"
@@ -33,6 +36,7 @@ chown -R postgres:postgres "$PG_DATA"
 chmod 700 "$PG_DATA"
 
 # Generate and persist a random PostgreSQL password on first boot (never hardcoded)
+if [ -L "$PG_PASS_FILE" ]; then echo "PG_PASS_FILE is a symlink (fail-closed)" >&2; exit 1; fi
 if [ ! -f "$PG_PASS_FILE" ]; then
   umask 077
   openssl rand -hex 24 > "$PG_PASS_FILE"
@@ -43,6 +47,7 @@ PG_PASS="$(cat "$PG_PASS_FILE")"
 
 # Persist a random SESSION_SECRET if not explicitly provided by env
 if [ -z "${SESSION_SECRET:-}" ]; then
+  if [ -L "$SESSION_FILE" ]; then echo "SESSION_FILE is a symlink (fail-closed)" >&2; exit 1; fi
   if [ ! -f "$SESSION_FILE" ]; then
     umask 077
     openssl rand -hex 32 > "$SESSION_FILE"
