@@ -1,0 +1,203 @@
+//! Blood-principle declaration gate (principle only; Rust, no new
+//! language): every module declares the side effects it needs and the
+//! failures it can return, and direct side-effect access in production
+//! source is allowed only in adapter files declared in the registry.
+//! A new file that touches fs/env/clock/network/db/chain/webhook
+//! without a declaration fails this test, so the effect cannot hide.
+//!
+//! Limits, stated plainly: this is a lexical scan, not a proof. It
+//! scans `src/` and `crates/*/src/` whole (inline test code included,
+//! so a file may over-declare an effect only its tests use; that is
+//! safe, under-declaring is the hole) and skips `tests/` and
+//! `tests.rs` files. Indirect effects through a declared adapter are
+//! the adapter's declaration.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use sweeproute_modules::{
+    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
+    FakeClock, Module, ModuleSet, RecordingWebhook, WebhookSink,
+};
+
+#[test]
+fn every_module_declares_needs_failures_and_adapters() {
+    validate_manifests().expect("manifests must be complete and consistent");
+    for module in Module::ALL {
+        let manifest = module.manifest();
+        assert_eq!(manifest.module, module);
+        assert!(!manifest.needs.is_empty(), "{} needs", module.name());
+        assert!(!manifest.failures.is_empty(), "{} failures", module.name());
+        assert!(!manifest.adapters.is_empty(), "{} adapters", module.name());
+        // Every declared need has its matching declared failure.
+        for need in manifest.needs {
+            assert!(
+                manifest.failures.contains(&need.failure()),
+                "{} needs {} but does not declare {}",
+                module.name(),
+                need.name(),
+                need.failure().name()
+            );
+        }
+    }
+    // The money-path workers must declare what they really touch.
+    for module in [Module::Watcher, Module::Sweeper] {
+        for need in [Effect::Db, Effect::Chain, Effect::Clock, Effect::Network] {
+            assert!(module.needs().contains(&need), "{} {need:?}", module.name());
+        }
+    }
+    assert!(Module::Webhook.needs().contains(&Effect::Webhook));
+    assert!(Module::Backup.needs().contains(&Effect::Fs));
+}
+
+#[test]
+fn disabled_module_needs_no_effects_and_has_no_routes_or_worker() {
+    for module in Module::ALL {
+        let set = ModuleSet::resolve(module.name(), "").expect("disable one module");
+        assert!(!set.is_enabled(module));
+        assert!(
+            !set.required_effects().is_empty() || ModuleSet::minimal() == set,
+            "other modules still declare their effects"
+        );
+        for route in module.routes() {
+            assert!(!set.route_paths().contains(route), "{route}");
+        }
+        if let Some(worker) = module.worker() {
+            assert!(!set.worker_names().contains(&worker), "{worker}");
+        }
+    }
+    // Minimal set needs nothing: no routes, no workers, no effects.
+    assert!(ModuleSet::minimal().required_effects().is_empty());
+    // Runtime can disable, never enable an absent module.
+    assert!(ModuleSet::resolve("", "no-such-module").is_err());
+    for module in Module::ALL {
+        assert_eq!(
+            ModuleSet::resolve("", module.name()).is_ok(),
+            module.compiled_in(),
+            "{}",
+            module.name()
+        );
+    }
+}
+
+#[test]
+fn test_doubles_are_deterministic() {
+    let mut clock = FakeClock::new(1_700_000_000);
+    assert_eq!(clock.now_unix(), 1_700_000_000);
+    clock.advance(60);
+    assert_eq!(clock.now_unix(), 1_700_000_060);
+
+    let mut webhook = RecordingWebhook::default();
+    webhook
+        .deliver("payment.complete", b"{}")
+        .expect("recording webhook accepts");
+    assert_eq!(webhook.deliveries.len(), 1);
+    assert_eq!(webhook.deliveries[0].0, "payment.complete");
+    let mut failing = RecordingWebhook::failing();
+    assert_eq!(
+        failing.deliver("payment.complete", b"{}"),
+        Err(FailureKind::WebhookDeliveryFailed)
+    );
+
+    let chain = FakeChain::new(42, 1_000);
+    assert_eq!(chain.block_number(84532), Ok(42));
+    assert_eq!(chain.balance_wei(84532, "0xabc"), Ok(1_000));
+    assert_eq!(chain.block_number(999), Err(FailureKind::ChainUnavailable));
+}
+
+/// Direct-access patterns per effect. Kept in this test file, which is
+/// excluded from its own scan.
+fn patterns(effect: Effect) -> &'static [&'static str] {
+    match effect {
+        Effect::Fs => &["std::fs", "fs::", "File::"],
+        Effect::Env => &["std::env", "env::var"],
+        Effect::Clock => &[
+            "SystemTime::now",
+            "Instant::now",
+            "now_utc",
+            "tokio::time::sleep",
+            "tokio::time::interval",
+        ],
+        Effect::Network => &[
+            "reqwest",
+            "TcpListener",
+            "TcpStream",
+            "UdpSocket",
+            "std::net",
+            "tokio::net",
+        ],
+        Effect::Db => &["sqlx", "PgPool"],
+        Effect::Chain => &["eth_", "jsonrpc"],
+        Effect::Webhook => &["webhook_deliveries", "sign_webhook"],
+        Effect::Process => &["std::process", "Command::"],
+    }
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs")
+            && path.file_name().is_some_and(|n| n != "tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn no_hidden_side_effects_outside_declared_adapters() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let declared: BTreeMap<&str, &[Effect]> = declared_adapters().iter().copied().collect();
+
+    // Declared adapter files must exist, so declarations cannot rot.
+    for path in declared.keys() {
+        assert!(
+            root.join(path).is_file(),
+            "declared adapter missing: {path}"
+        );
+    }
+
+    let mut files = Vec::new();
+    collect_rs(&root.join("src"), &mut files);
+    collect_rs(&root.join("crates"), &mut files);
+    assert!(
+        files.len() > 20,
+        "scan must cover the tree: {}",
+        files.len()
+    );
+
+    let mut violations = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .expect("file under root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let production = std::fs::read_to_string(&file).expect("read source");
+        let allowed: &[Effect] = declared.get(rel.as_str()).copied().unwrap_or(&[]);
+        for effect in Effect::ALL {
+            if allowed.contains(&effect) {
+                continue;
+            }
+            for pattern in patterns(effect) {
+                if production.contains(pattern) {
+                    violations.push(format!(
+                        "{rel}: direct {} access via `{pattern}` is not declared; \
+                         add it to the module manifest adapters or move it behind a declared adapter",
+                        effect.name()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "hidden side effects:\n{}",
+        violations.join("\n")
+    );
+}

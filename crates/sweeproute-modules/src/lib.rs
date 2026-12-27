@@ -268,6 +268,513 @@ impl ModuleSet {
     }
 }
 
+/// A side effect a module may need. Declaring it here is the only way
+/// direct access to it is allowed, and only in a declared adapter
+/// file (see [`declared_adapters`]). This is the Blood principle --
+/// no hidden effects, failures declared up front -- expressed in
+/// plain Rust; no new language is adopted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Effect {
+    Db,
+    Chain,
+    Clock,
+    Network,
+    Fs,
+    Webhook,
+    Env,
+    Process,
+}
+
+impl Effect {
+    pub const ALL: [Self; 8] = [
+        Self::Db,
+        Self::Chain,
+        Self::Clock,
+        Self::Network,
+        Self::Fs,
+        Self::Webhook,
+        Self::Env,
+        Self::Process,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Db => "db",
+            Self::Chain => "chain",
+            Self::Clock => "clock",
+            Self::Network => "network",
+            Self::Fs => "fs",
+            Self::Webhook => "webhook",
+            Self::Env => "env",
+            Self::Process => "process",
+        }
+    }
+
+    /// The failure a module must declare for needing this effect.
+    #[must_use]
+    pub const fn failure(self) -> FailureKind {
+        match self {
+            Self::Db => FailureKind::DbUnavailable,
+            Self::Chain => FailureKind::ChainUnavailable,
+            Self::Clock => FailureKind::ClockUnavailable,
+            Self::Network => FailureKind::NetworkUnavailable,
+            Self::Fs => FailureKind::FsUnavailable,
+            Self::Webhook => FailureKind::WebhookDeliveryFailed,
+            Self::Env => FailureKind::ConfigInvalid,
+            Self::Process => FailureKind::ProcessUnavailable,
+        }
+    }
+}
+
+/// A failure a module can return. Every module declares its set in
+/// its manifest, so callers know the failure surface before wiring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FailureKind {
+    InvalidInput,
+    Unauthorized,
+    Conflict,
+    ConfigInvalid,
+    DbUnavailable,
+    ChainUnavailable,
+    ClockUnavailable,
+    NetworkUnavailable,
+    FsUnavailable,
+    WebhookDeliveryFailed,
+    ProcessUnavailable,
+}
+
+impl FailureKind {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::InvalidInput => "invalid-input",
+            Self::Unauthorized => "unauthorized",
+            Self::Conflict => "conflict",
+            Self::ConfigInvalid => "config-invalid",
+            Self::DbUnavailable => "db-unavailable",
+            Self::ChainUnavailable => "chain-unavailable",
+            Self::ClockUnavailable => "clock-unavailable",
+            Self::NetworkUnavailable => "network-unavailable",
+            Self::FsUnavailable => "fs-unavailable",
+            Self::WebhookDeliveryFailed => "webhook-delivery-failed",
+            Self::ProcessUnavailable => "process-unavailable",
+        }
+    }
+}
+
+/// One module's declaration: what it needs, how it can fail, and the
+/// adapter files allowed to touch those effects directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModuleManifest {
+    pub module: Module,
+    pub needs: &'static [Effect],
+    pub failures: &'static [FailureKind],
+    pub adapters: &'static [&'static str],
+}
+
+impl Module {
+    #[must_use]
+    pub const fn manifest(self) -> ModuleManifest {
+        use Effect::{Chain, Clock, Db, Env, Fs, Network, Process, Webhook};
+        use FailureKind::{
+            ChainUnavailable, ClockUnavailable, ConfigInvalid, Conflict, DbUnavailable,
+            FsUnavailable, InvalidInput, NetworkUnavailable, ProcessUnavailable, Unauthorized,
+            WebhookDeliveryFailed,
+        };
+        match self {
+            Self::MerchantApi => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock],
+                failures: &[InvalidInput, Unauthorized, DbUnavailable, ClockUnavailable],
+                adapters: &["src/api/merchant.rs"],
+            },
+            Self::Invoice => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock, Chain, Webhook],
+                failures: &[
+                    InvalidInput,
+                    Conflict,
+                    DbUnavailable,
+                    ClockUnavailable,
+                    ChainUnavailable,
+                    WebhookDeliveryFailed,
+                ],
+                adapters: &["src/api/checkout.rs", "src/qr.rs"],
+            },
+            Self::Watcher => ModuleManifest {
+                module: self,
+                needs: &[Db, Chain, Clock, Network, Env],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                    NetworkUnavailable,
+                ],
+                adapters: &["src/watcher.rs", "src/rpc.rs"],
+            },
+            Self::Sweeper => ModuleManifest {
+                module: self,
+                needs: &[Db, Chain, Clock, Network, Env, Webhook],
+                failures: &[
+                    InvalidInput,
+                    Conflict,
+                    ConfigInvalid,
+                    DbUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                    NetworkUnavailable,
+                    WebhookDeliveryFailed,
+                ],
+                adapters: &["src/sweeper.rs", "src/api/sweep.rs", "src/db/sweeps.rs"],
+            },
+            Self::Webhook => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock, Network, Env, Webhook, Fs],
+                failures: &[
+                    InvalidInput,
+                    ConfigInvalid,
+                    DbUnavailable,
+                    ClockUnavailable,
+                    NetworkUnavailable,
+                    WebhookDeliveryFailed,
+                    FsUnavailable,
+                ],
+                adapters: &[
+                    "src/webhooks.rs",
+                    "src/api/webhook_config.rs",
+                    "src/db/webhooks.rs",
+                    "src/db/webhook_secrets.rs",
+                ],
+            },
+            Self::Dashboard => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock, Network, Chain],
+                failures: &[
+                    Unauthorized,
+                    DbUnavailable,
+                    ClockUnavailable,
+                    NetworkUnavailable,
+                    ChainUnavailable,
+                ],
+                adapters: &["src/api/dashboard.rs"],
+            },
+            Self::Escrow => ModuleManifest {
+                module: self,
+                needs: &[Db, Chain, Network, Clock],
+                failures: &[
+                    InvalidInput,
+                    Conflict,
+                    DbUnavailable,
+                    ChainUnavailable,
+                    NetworkUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["src/escrow.rs"],
+            },
+            Self::Backup => ModuleManifest {
+                module: self,
+                needs: &[Db, Fs, Clock, Env, Process],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    FsUnavailable,
+                    ClockUnavailable,
+                    ProcessUnavailable,
+                ],
+                adapters: &["src/secrets.rs"],
+            },
+            Self::Alerts => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Webhook, Clock, Env],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    WebhookDeliveryFailed,
+                    ClockUnavailable,
+                ],
+                adapters: &["src/webhooks.rs"],
+            },
+            Self::ConfigSync => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Clock, Env],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["src/cloud.rs"],
+            },
+        }
+    }
+
+    #[must_use]
+    pub const fn needs(self) -> &'static [Effect] {
+        self.manifest().needs
+    }
+
+    #[must_use]
+    pub const fn failures(self) -> &'static [FailureKind] {
+        self.manifest().failures
+    }
+}
+
+/// Core (non-module) adapter files: startup, auth, the shared
+/// database layer and secret store. They are declared here so their
+/// direct effects are visible in the same place as module effects.
+pub const CORE_ADAPTERS: &[&str] = &[
+    "src/main.rs",
+    "src/api.rs",
+    "src/api/account.rs",
+    "src/api/session.rs",
+    "src/auth.rs",
+    "src/db.rs",
+    "src/db/ledger.rs",
+    "src/db/records.rs",
+    "src/db/users.rs",
+    "src/integrity.rs",
+    "src/secrets.rs",
+];
+
+/// Every file allowed direct side-effect access, with the exact
+/// effects allowed in it. The gate test scans production source and
+/// fails on any direct access outside this table, so a new effect
+/// must be declared here (and in a manifest) before it can land.
+#[must_use]
+pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
+    use Effect::{Chain, Clock, Db, Env, Fs, Network, Process, Webhook};
+    &[
+        ("src/api/account.rs", &[Clock]),
+        ("src/api/checkout.rs", &[Clock]),
+        ("src/api/dashboard.rs", &[Network, Chain]),
+        ("src/api/session.rs", &[Env, Clock]),
+        ("src/api/sweep.rs", &[Network]),
+        ("src/api/webhook_config.rs", &[Webhook]),
+        ("src/api.rs", &[Webhook]),
+        ("src/auth.rs", &[Clock]),
+        ("src/cloud.rs", &[Network]),
+        ("src/db/ledger.rs", &[Db, Webhook]),
+        ("src/db/records.rs", &[Webhook]),
+        ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
+        ("src/db/users.rs", &[Clock, Db]),
+        ("src/db/webhook_secrets.rs", &[Db]),
+        ("src/db/webhooks.rs", &[Db, Webhook]),
+        ("src/db.rs", &[Clock, Db, Webhook]),
+        ("src/escrow.rs", &[Network, Chain]),
+        ("src/integrity.rs", &[Clock, Network, Chain]),
+        ("src/main.rs", &[Env, Network, Process]),
+        ("src/qr.rs", &[Clock]),
+        ("src/rpc.rs", &[Network, Chain]),
+        ("src/secrets.rs", &[Fs, Env, Process]),
+        ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
+        ("src/watcher.rs", &[Env, Clock, Network, Chain]),
+        ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
+    ]
+}
+
+/// Check every manifest is complete and consistent with the adapter
+/// table. Fails closed with the first problem named.
+pub fn validate_manifests() -> Result<(), String> {
+    let table = declared_adapters();
+    for (i, (path, _)) in table.iter().enumerate() {
+        if table[..i].iter().any(|(p, _)| p == path) {
+            return Err(format!("adapter '{path}' declared twice"));
+        }
+        let owned = Module::ALL
+            .into_iter()
+            .any(|m| m.manifest().adapters.contains(path));
+        if !owned && !CORE_ADAPTERS.contains(path) {
+            return Err(format!(
+                "adapter '{path}' is in no module manifest and is not a core adapter"
+            ));
+        }
+    }
+    for module in Module::ALL {
+        let manifest = module.manifest();
+        if manifest.needs.is_empty() || manifest.failures.is_empty() || manifest.adapters.is_empty()
+        {
+            return Err(format!("module '{}' manifest is incomplete", module.name()));
+        }
+        for (i, need) in manifest.needs.iter().enumerate() {
+            if manifest.needs[..i].contains(need) {
+                return Err(format!(
+                    "module '{}' declares need '{}' twice",
+                    module.name(),
+                    need.name()
+                ));
+            }
+            if !manifest.failures.contains(&need.failure()) {
+                return Err(format!(
+                    "module '{}' needs '{}' but does not declare failure '{}'",
+                    module.name(),
+                    need.name(),
+                    need.failure().name()
+                ));
+            }
+        }
+        for adapter in manifest.adapters {
+            if let Some((_, effects)) = table.iter().find(|(p, _)| p == adapter) {
+                for effect in *effects {
+                    if !manifest.needs.contains(effect) {
+                        return Err(format!(
+                            "module '{}' adapter '{adapter}' may touch '{}' which the module does not declare",
+                            module.name(),
+                            effect.name()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+impl ModuleSet {
+    /// Union of effects the enabled modules declare they need, in
+    /// registry order. A minimal set needs nothing.
+    #[must_use]
+    pub fn required_effects(self) -> Vec<Effect> {
+        Effect::ALL
+            .into_iter()
+            .filter(|effect| {
+                Module::ALL
+                    .into_iter()
+                    .any(|m| self.is_enabled(m) && m.needs().contains(effect))
+            })
+            .collect()
+    }
+}
+
+/// Clock port. Production adapters read the system clock; tests use
+/// [`FakeClock`] so time never hides inside a unit under test.
+pub trait Clock {
+    fn now_unix(&self) -> i64;
+}
+
+/// Deterministic clock double.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FakeClock {
+    now_unix: i64,
+}
+
+impl FakeClock {
+    #[must_use]
+    pub const fn new(now_unix: i64) -> Self {
+        Self { now_unix }
+    }
+
+    pub fn advance(&mut self, secs: i64) {
+        self.now_unix += secs;
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_unix(&self) -> i64 {
+        self.now_unix
+    }
+}
+
+/// Webhook delivery port. The real adapter is the webhook worker;
+/// tests use [`RecordingWebhook`].
+pub trait WebhookSink {
+    /// # Errors
+    /// Returns [`FailureKind::WebhookDeliveryFailed`] when the
+    /// delivery cannot be accepted.
+    fn deliver(&mut self, event: &str, payload: &[u8]) -> Result<(), FailureKind>;
+}
+
+/// Recording webhook double; [`RecordingWebhook::failing`] models a
+/// receiver that always rejects.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RecordingWebhook {
+    pub deliveries: Vec<(String, Vec<u8>)>,
+    fail: bool,
+}
+
+impl RecordingWebhook {
+    #[must_use]
+    pub fn failing() -> Self {
+        Self {
+            deliveries: Vec::new(),
+            fail: true,
+        }
+    }
+}
+
+impl WebhookSink for RecordingWebhook {
+    fn deliver(&mut self, event: &str, payload: &[u8]) -> Result<(), FailureKind> {
+        if self.fail {
+            return Err(FailureKind::WebhookDeliveryFailed);
+        }
+        self.deliveries.push((event.to_string(), payload.to_vec()));
+        Ok(())
+    }
+}
+
+/// Chain read port. The real adapter is the RPC client; tests use
+/// [`FakeChain`]. Reads only: this port cannot move money.
+pub trait ChainReader {
+    /// # Errors
+    /// Returns [`FailureKind::ChainUnavailable`] for an unknown or
+    /// unreachable chain.
+    fn block_number(&self, chain_id: u64) -> Result<u64, FailureKind>;
+
+    /// # Errors
+    /// Returns [`FailureKind::ChainUnavailable`] for an unknown or
+    /// unreachable chain.
+    fn balance_wei(&self, chain_id: u64, address: &str) -> Result<u128, FailureKind>;
+}
+
+/// Deterministic chain double for one chain (Base Sepolia testnet
+/// by default; testnet only, never a live-money stand-in).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FakeChain {
+    chain_id: u64,
+    block: u64,
+    balance_wei: u128,
+}
+
+impl FakeChain {
+    #[must_use]
+    pub const fn new(block: u64, balance_wei: u128) -> Self {
+        Self {
+            chain_id: 84532,
+            block,
+            balance_wei,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_chain(chain_id: u64, block: u64, balance_wei: u128) -> Self {
+        Self {
+            chain_id,
+            block,
+            balance_wei,
+        }
+    }
+}
+
+impl ChainReader for FakeChain {
+    fn block_number(&self, chain_id: u64) -> Result<u64, FailureKind> {
+        if chain_id == self.chain_id {
+            Ok(self.block)
+        } else {
+            Err(FailureKind::ChainUnavailable)
+        }
+    }
+
+    fn balance_wei(&self, chain_id: u64, _address: &str) -> Result<u128, FailureKind> {
+        if chain_id == self.chain_id {
+            Ok(self.balance_wei)
+        } else {
+            Err(FailureKind::ChainUnavailable)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Module, ModuleSet};
