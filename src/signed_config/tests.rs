@@ -167,7 +167,13 @@ fn c29_grace_revocation_allows_until_effective() {
 
 #[tokio::test]
 async fn c29_outage_keeps_cached_policy_and_settle_always_true() {
-    let gate = test_gate(temp_cache_path("outage"));
+    let gate = test_gate_with_operator_key(
+        temp_cache_path("outage"),
+        temp_cache_path("outage-secret")
+            .parent()
+            .unwrap()
+            .join("secrets"),
+    );
     gate.apply_wire(&wire_for(&base_config(5), SIG_BASE_EPOCH5), 1_000)
         .expect("active config");
     let http = reqwest::Client::builder()
@@ -329,7 +335,13 @@ fn c29_partial_env_config_error() {
 
 #[tokio::test]
 async fn c29_outage_after_revocation_keeps_revoked_and_settle_always_true() {
-    let gate = test_gate(temp_cache_path("outage-revoked"));
+    let gate = test_gate_with_operator_key(
+        temp_cache_path("outage-revoked"),
+        temp_cache_path("outage-revoked-secret")
+            .parent()
+            .unwrap()
+            .join("secrets"),
+    );
     let mut cfg = base_config(3);
     cfg.revoked_at = 5_000;
     cfg.revocation_mode = RevocationMode::Immediate;
@@ -372,4 +384,196 @@ fn c29_cached_grace_and_expiry_enforced_after_restart() {
     assert_eq!(reloaded.state_name(11_001), "expired");
     assert_eq!(reloaded.may_create_invoice(11_001).unwrap_err(), "expired");
     assert!(reloaded.may_settle_existing(11_001));
+}
+
+// --- sync alignment with shadow /operator/config (config-read) ---
+
+fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConfigGate {
+    let provider = std::sync::Arc::new(
+        crate::secrets::FileSecretProvider::new(&secret_dir).expect("secret provider"),
+    );
+    provider
+        .put(
+            "operator-cloud-key",
+            &secrecy::SecretString::from("ab".repeat(32)),
+        )
+        .expect("store operator key in secret manager");
+    let auth = OperatorKeyAuth::new(
+        "op-key-1".to_string(),
+        crate::secrets::SecretRef::parse("secret://file/operator-cloud-key").expect("secret ref"),
+        provider,
+    );
+    SignedConfigGate::enabled_with_operator_key(
+        OPERATOR_ID.to_string(),
+        KEY_ID.to_string(),
+        public_key(),
+        path,
+        Some(auth),
+    )
+}
+
+/// One-shot HTTP server: captures request heads, serves queued JSON
+/// bodies in order. Returns (base_url, captured_heads).
+fn spawn_config_server(
+    bodies: Vec<String>,
+) -> (
+    String,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    std::thread::JoinHandle<()>,
+) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind test server");
+    let addr = listener.local_addr().expect("server addr");
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&captured);
+    let handle = std::thread::spawn(move || {
+        for body in bodies {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 1024];
+            loop {
+                let n = stream.read(&mut chunk).expect("read request");
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            sink.lock()
+                .expect("capture lock")
+                .push(String::from_utf8_lossy(&buf).to_string());
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).expect("respond");
+        }
+    });
+    (format!("http://{addr}"), captured, handle)
+}
+
+fn envelope(wire: &WireConfig) -> String {
+    serde_json::json!({
+        "epoch": wire.epoch,
+        "config": wire,
+        "signatureHex": wire.signature_hex,
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn c29_sync_uses_operator_config_path_and_config_read_key() {
+    let secret_dir = temp_cache_path("sync-secret")
+        .parent()
+        .unwrap()
+        .join("secrets");
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-renewal"), secret_dir);
+    let (base, captured, server) = spawn_config_server(vec![
+        envelope(&wire_for(&base_config(1), SIG_BASE_EPOCH1)),
+        envelope(&wire_for(&base_config(5), SIG_BASE_EPOCH5)),
+    ]);
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .expect("test http client");
+    // Renewal arrival: epoch 1 then epoch 5 over the aligned route.
+    gate.sync_once(std::slice::from_ref(&base), &http, 1_000)
+        .await
+        .expect("first sync");
+    assert_eq!(gate.epoch(), Some(1));
+    gate.sync_once(std::slice::from_ref(&base), &http, 1_100)
+        .await
+        .expect("renewal sync");
+    server.join().expect("server thread");
+    assert_eq!(gate.epoch(), Some(5));
+    assert_eq!(gate.state_name(1_100), "active");
+    assert!(gate.may_create_invoice(1_100).is_ok());
+    assert!(gate.may_settle_existing(1_100));
+
+    let heads = captured.lock().expect("captured heads").clone();
+    assert_eq!(heads.len(), 2);
+    for head in &heads {
+        let lower = head.to_ascii_lowercase();
+        assert!(head.starts_with("GET /operator/config "), "{head}");
+        assert!(lower.contains("x-operator-key-id: op-key-1"), "{head}");
+        assert!(
+            lower.contains(&format!("authorization: bearer {}", "ab".repeat(32))),
+            "bearer operator key missing"
+        );
+        assert!(!lower.contains("x-operator-id"), "{head}");
+    }
+    // Outage after renewal: cached policy keeps working, old
+    // deposits still settle.
+    let err = gate
+        .sync_once(&["http://127.0.0.1:9".to_string()], &http, 2_000)
+        .await
+        .unwrap_err();
+    assert!(err.contains("unreachable"), "{err}");
+    assert_eq!(gate.epoch(), Some(5));
+    assert!(gate.may_create_invoice(2_000).is_ok());
+    assert!(gate.may_settle_existing(2_000));
+}
+
+#[tokio::test]
+async fn c29_sync_revocation_arrival_pauses_new_old_deposits_settle() {
+    let secret_dir = temp_cache_path("sync-revoke-secret")
+        .parent()
+        .unwrap()
+        .join("secrets");
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-revoke"), secret_dir);
+    let mut revoked = base_config(3);
+    revoked.revoked_at = 5_000;
+    revoked.revocation_mode = RevocationMode::Immediate;
+    revoked.revocation_reason_code = 42;
+    revoked.revocation_effective_at = 5_000;
+    revoked.revocation_requested_by = "admin-1".to_string();
+    revoked.revocation_second_approver = "admin-2".to_string();
+    let (base, _captured, server) = spawn_config_server(vec![
+        envelope(&wire_for(&base_config(1), SIG_BASE_EPOCH1)),
+        envelope(&wire_for(&revoked, SIG_IMMEDIATE_EPOCH3)),
+    ]);
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .expect("test http client");
+    gate.sync_once(std::slice::from_ref(&base), &http, 1_000)
+        .await
+        .expect("first sync");
+    assert!(gate.may_create_invoice(1_000).is_ok());
+    gate.sync_once(std::slice::from_ref(&base), &http, 1_100)
+        .await
+        .expect("revocation sync");
+    server.join().expect("server thread");
+    assert_eq!(gate.epoch(), Some(3));
+    assert_eq!(gate.state_name(1_100), "revoked");
+    assert_eq!(gate.may_create_invoice(1_100).unwrap_err(), "revoked");
+    assert!(gate.may_settle_existing(1_100));
+    assert!(gate.may_settle_existing(999_999));
+}
+
+#[test]
+fn c29_operator_key_must_be_secret_manager_reference() {
+    // Plaintext in env is refused; only secret://file/<name> passes.
+    let err =
+        parse_operator_key_inputs(Some("op-key-1".to_string()), Some("ab".repeat(32))).unwrap_err();
+    assert!(!err.contains(&"ab".repeat(32)), "error must not echo value");
+    assert!(parse_operator_key_inputs(Some("op-key-1".to_string()), None).is_err());
+    assert!(
+        parse_operator_key_inputs(None, Some("secret://file/operator-cloud-key".to_string()))
+            .is_err()
+    );
+    assert!(parse_operator_key_inputs(None, None)
+        .expect("both absent")
+        .is_none());
+    let (key_id, reference) = parse_operator_key_inputs(
+        Some("op-key-1".to_string()),
+        Some("secret://file/operator-cloud-key".to_string()),
+    )
+    .expect("valid inputs")
+    .expect("present");
+    assert_eq!(key_id, "op-key-1");
+    assert_eq!(reference.as_str(), "secret://file/operator-cloud-key");
 }
