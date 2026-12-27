@@ -6,7 +6,7 @@
 //! without a declaration fails this test, so the effect cannot hide.
 //!
 //! Limits, stated plainly: this is a lexical scan, not a proof. It
-//! scans `src/` and `crates/*/src/` whole (inline test code included,
+//! scans `src/`, `crates/` and a root `build.rs` whole (inline test code included,
 //! so a file may over-declare an effect only its tests use; that is
 //! safe, under-declaring is the hole) and skips `tests/` and
 //! `tests.rs` files. Indirect effects through a declared adapter are
@@ -109,10 +109,29 @@ fn test_doubles_are_deterministic() {
 /// excluded from its own scan.
 fn patterns(effect: Effect) -> &'static [&'static str] {
     match effect {
-        Effect::Fs => &["std::fs", "fs::", "File::"],
+        // `include!`/`include_str!`/`include_bytes!` read a file at
+        // compile time, so they are fs access like any other read.
+        Effect::Fs => &[
+            "std::fs",
+            "fs::",
+            "File::",
+            "include!(",
+            "include![",
+            "include!{",
+            "include_str!(",
+            "include_str![",
+            "include_str!{",
+            "include_bytes!(",
+            "include_bytes![",
+            "include_bytes!{",
+        ],
+        // `env::` covers every env entry point (`var`, `args`,
+        // `temp_dir`, `current_dir`, ...), not only `var`; the
+        // identifier-boundary check in `effect_detected` keeps a
+        // name like `my_env::` from matching.
         Effect::Env => &[
             "std::env",
-            "env::var",
+            "env::",
             "env!(",
             "env![",
             "env!{",
@@ -128,6 +147,9 @@ fn patterns(effect: Effect) -> &'static [&'static str] {
             "Local::now",
             "chrono::",
             "OffsetDateTime::now",
+            // `UNIX_EPOCH.elapsed()` reads the clock without ever
+            // spelling `SystemTime::now`.
+            "UNIX_EPOCH",
             "tokio::time::sleep",
             "tokio::time::interval",
         ],
@@ -142,7 +164,10 @@ fn patterns(effect: Effect) -> &'static [&'static str] {
         Effect::Db => &["sqlx", "PgPool"],
         Effect::Chain => &["eth_", "jsonrpc"],
         Effect::Webhook => &["webhook_deliveries", "sign_webhook"],
-        Effect::Process => &["std::process", "Command::"],
+        // `process::` covers `id`/`exit`/`abort` reached through a
+        // plain `use std::process;`, with the same boundary check
+        // as `env::`.
+        Effect::Process => &["std::process", "process::", "Command::"],
     }
 }
 
@@ -206,11 +231,20 @@ fn compact(source: &str) -> String {
 fn effect_detected(effect: Effect, source: &str) -> Option<&'static str> {
     let compacted = compact(source);
     patterns(effect).iter().copied().find(|pattern| {
-        // Macro patterns need an identifier boundary, so a macro
-        // named `some_env!` is not read as the env macro.
+        // Macro patterns and the bare `env::`/`process::` module
+        // patterns need an identifier boundary, so a macro named
+        // `some_env!` is not read as the env macro and a module
+        // named `my_env::` is not read as the env module. A path
+        // separator before the pattern (`std::env::var`) still
+        // counts, since `:` is not an identifier character.
+        let needs_boundary = pattern.ends_with("!(")
+            || pattern.ends_with("![")
+            || pattern.ends_with("!{")
+            || *pattern == "env::"
+            || *pattern == "process::";
         let boundary = |text: &str| {
             text.match_indices(pattern).any(|(idx, _)| {
-                !(pattern.ends_with("!(") || pattern.ends_with("![") || pattern.ends_with("!{"))
+                !needs_boundary
                     || idx == 0
                     || !text[..idx]
                         .chars()
@@ -259,11 +293,39 @@ fn scanner_catches_macro_chrono_and_spaced_paths() {
             Effect::Process,
             "let c = std :: process :: Command :: new(\"x\");",
         ),
+        // Env entry points other than `var`, plain and spaced.
+        (Effect::Env, "let a: Vec<_> = env::args().collect();"),
+        (Effect::Env, "let d = env :: temp_dir();"),
+        (Effect::Env, "let d = env::current_dir();"),
+        // Compile-time file reads are fs access.
+        (Effect::Fs, "let s = include_str!(\"secret.txt\");"),
+        (Effect::Fs, "let b = include_bytes![\"secret.bin\"];"),
+        (Effect::Fs, "include!(\"generated.rs\");"),
+        (Effect::Fs, "let s = include_str ! (\"secret.txt\");"),
+        // Clock read that never spells `SystemTime::now`.
+        (Effect::Clock, "let e = std::time::UNIX_EPOCH.elapsed();"),
+        // Process access through a plain `use std::process;`.
+        (Effect::Process, "let p = process::id();"),
+        (Effect::Process, "process :: exit(1);"),
     ];
     for (effect, sample) in samples {
         assert!(
             effect_detected(*effect, sample).is_some(),
             "{effect:?} bypass not caught: {sample}"
+        );
+    }
+    // Look-alike names are not the real effect: the identifier
+    // boundary must keep these from matching.
+    let lookalikes: &[(Effect, &str)] = &[
+        (Effect::Env, "let v = some_env!(\"HOME\");"),
+        (Effect::Env, "let v = my_env::var(\"HOME\");"),
+        (Effect::Fs, "let s = my_include_str!(\"x\");"),
+        (Effect::Process, "let p = my_process::id();"),
+    ];
+    for (effect, sample) in lookalikes {
+        assert!(
+            effect_detected(*effect, sample).is_none(),
+            "{effect:?} look-alike wrongly flagged: {sample}"
         );
     }
 }
@@ -307,6 +369,14 @@ fn no_hidden_side_effects_outside_declared_adapters() {
     let mut files = Vec::new();
     collect_rs(&root.join("src"), &mut files);
     collect_rs(&root.join("crates"), &mut files);
+    // A root build script runs at build time with full fs/env/
+    // process access, so it is production source for this gate:
+    // adding one must declare its effects like any adapter.
+    // (`crates/*/build.rs` is already covered by the crates scan.)
+    let build_rs = root.join("build.rs");
+    if build_rs.is_file() {
+        files.push(build_rs);
+    }
     assert!(
         files.len() > 20,
         "scan must cover the tree: {}",
