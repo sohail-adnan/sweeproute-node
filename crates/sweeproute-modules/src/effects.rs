@@ -175,7 +175,13 @@ impl Module {
                     NetworkUnavailable,
                     WebhookDeliveryFailed,
                 ],
-                adapters: &["src/sweeper.rs", "src/api/sweep.rs", "src/db/sweeps.rs"],
+                adapters: &[
+                    "src/sweeper.rs",
+                    "src/sweeper/reconcile.rs",
+                    "src/api/sweep.rs",
+                    "src/db/sweeps/settings.rs",
+                    "src/db/sweeps.rs",
+                ],
             },
             Self::Webhook => ModuleManifest {
                 module: self,
@@ -333,7 +339,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/backup.rs", &[Fs, Clock, Env]),
         ("src/cloud.rs", &[Network]),
         ("src/db/ledger.rs", &[Db, Webhook]),
-        ("src/db/records.rs", &[Webhook]),
+        ("src/db/records.rs", &[Db, Webhook]),
+        ("src/db/sweeps/settings.rs", &[Db]),
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),
@@ -356,6 +363,10 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/signed_config/collector.rs", &[Env, Fs, Process]),
         ("src/signed_config/sync.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
+        (
+            "src/sweeper/reconcile.rs",
+            &[Env, Network, Chain, Db, Webhook],
+        ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
     ]

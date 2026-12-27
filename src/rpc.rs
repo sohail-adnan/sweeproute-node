@@ -214,6 +214,16 @@ pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
     u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
 }
 
+pub fn address_to_topic(addr_hex: &str) -> String {
+    let clean = addr_hex
+        .trim()
+        .strip_prefix("0x")
+        .or_else(|| addr_hex.trim().strip_prefix("0X"))
+        .unwrap_or(addr_hex.trim())
+        .to_lowercase();
+    format!("0x{clean:0>64}")
+}
+
 /// One strict JSON-RPC call pinned to a single endpoint. Multi-call
 /// proofs use this directly so their answers never mix two endpoints.
 pub async fn call_single(

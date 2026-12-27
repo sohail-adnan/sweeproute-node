@@ -356,7 +356,7 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
         "SWEEPROUTE_TEST_DATABASE_URL database name must contain 'test' (got '{db_name}'); \
          refusing to truncate a non-test database"
     );
-    let db = NodeDb::connect(&url, 4).await.expect("connect scratch db");
+    let db = NodeDb::connect_isolated_test_db(&url, "c9").await;
     db.migrate().await.expect("migrate scratch db");
     let payment = seed_complete_payment(&db).await;
 

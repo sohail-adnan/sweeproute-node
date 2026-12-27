@@ -1,13 +1,15 @@
 //! Sweep batch lifecycle (split from `db.rs` for the C16 line-cap
 //! ratchet and the C28 modular rework; behaviour unchanged by the move).
 
+mod settings;
+
 use sqlx::Row;
 use uuid::Uuid;
 
 use time::OffsetDateTime;
 
 use super::ledger::{canonical_tx_hash, CLAIM_DUE_SWEEP_PAYMENTS_SQL};
-use super::{NodeDb, SweepBatchRecord, SweepCandidate, SweepSettingRecord};
+use super::{NodeDb, SweepBatchRecord, SweepCandidate, SweepDepositRow};
 
 fn sweep_batch_record(r: &sqlx::postgres::PgRow) -> SweepBatchRecord {
     SweepBatchRecord {
@@ -306,15 +308,29 @@ impl NodeDb {
             return Ok(false);
         }
 
+        Self::finish_confirmed_batch(&mut tx, tenant_id, batch_id, None).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Shared tail of every confirmed transition (own tx or external
+    /// sweep): mark payments/items swept, stamp last_swept_at, audit, and
+    /// enqueue exactly one deduped sweep.confirmed webhook per project.
+    async fn finish_confirmed_batch(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        external_tx_hashes: Option<&[String]>,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE payments SET swept_at = now(), updated_at = now() WHERE sweep_batch_id = $1",
         )
         .bind(batch_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         sqlx::query("UPDATE sweep_items SET status = 'swept' WHERE batch_id = $1")
             .bind(batch_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         // Update last_swept_at so SmartSweep max_sweep_wait_secs works accurately!
         sqlx::query(
@@ -328,37 +344,104 @@ impl NodeDb {
                AND lower(s.token_address) = lower(i.token_address)",
         )
         .bind(batch_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        let brow = sqlx::query("SELECT chain_id, tx_hash FROM sweep_batches WHERE id = $1")
-            .bind(batch_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let brow = sqlx::query(
+            "SELECT chain_id, tx_hash, external_tx_hash FROM sweep_batches WHERE id = $1",
+        )
+        .bind(batch_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        let chain_id: i64 = brow.get("chain_id");
+        let tx_hash: Option<String> = brow.get("tx_hash");
+        let external_tx_hash: Option<String> = brow.get("external_tx_hash");
         Self::write_audit_tx(
-            &mut tx,
+            tx,
             tenant_id,
             "sweep.confirmed",
             serde_json::json!({
                 "batchId": batch_id,
-                "chainId": brow.get::<i64, _>("chain_id"),
-                "txHash": brow.get::<Option<String>, _>("tx_hash")
+                "chainId": chain_id,
+                "txHash": tx_hash,
+                "externalTxHash": external_tx_hash,
+                "externalTxHashes": external_tx_hashes,
             }),
         )
         .await?;
         Self::enqueue_sweep_webhooks(
-            &mut tx,
+            tx,
             batch_id,
             "sweep.confirmed",
             serde_json::json!({
                 "event": "sweep.confirmed",
                 "batchId": batch_id,
-                "chainId": brow.get::<i64, _>("chain_id"),
-                "txHash": brow.get::<Option<String>, _>("tx_hash"),
+                "chainId": chain_id,
+                "txHash": external_tx_hash.clone().or(tx_hash),
+                "externalTxHash": external_tx_hash,
             }),
             "",
         )
-        .await?;
+        .await
+    }
 
+    /// Deposit rows of one batch, for reconciliation proof (C8.E4).
+    pub async fn list_sweep_deposit_rows(
+        &self,
+        batch_id: Uuid,
+    ) -> Result<Vec<SweepDepositRow>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT d.deposit_address, i.token_address, i.gross_amount
+             FROM sweep_items i
+             JOIN deposit_addresses d ON d.id = i.deposit_address_id
+             WHERE i.batch_id = $1 ORDER BY i.id",
+        )
+        .bind(batch_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepDepositRow {
+                deposit_address: r.get("deposit_address"),
+                token_address: r.get("token_address"),
+                gross_amount: r.get("gross_amount"),
+            })
+            .collect())
+    }
+
+    /// Confirm a batch swept by an external caller (C8.E4). Caller has
+    /// already proven zero deposit balances plus factory `Swept` logs;
+    /// this only records it, once, from submitted/submission_unknown.
+    /// The external hash goes to external_tx_hash: one external tx may
+    /// sweep several batches, so it must not hit the tx_hash unique index.
+    pub async fn confirm_external_sweep(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        external_tx_hashes: &[String],
+    ) -> Result<bool, sqlx::Error> {
+        if external_tx_hashes.is_empty() {
+            return Ok(false);
+        }
+        let mut tx = self.pool.begin().await?;
+        let res = sqlx::query(
+            "UPDATE sweep_batches
+             SET status = 'confirmed', confirmed_at = now(), external_tx_hash = $3,
+                 last_error = 'reconciled: deposits swept externally (zero balance + factory Swept event)',
+                 updated_at = now()
+             WHERE id = $1 AND tenant_id = $2
+               AND status IN ('submitted', 'submission_unknown')",
+        )
+        .bind(batch_id)
+        .bind(tenant_id)
+        .bind(external_tx_hashes[0].to_lowercase())
+        .execute(&mut *tx)
+        .await?;
+        if res.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        Self::finish_confirmed_batch(&mut tx, tenant_id, batch_id, Some(external_tx_hashes))
+            .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -524,7 +607,7 @@ impl NodeDb {
         batch_id: Uuid,
         reason: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, false)
+        self.requeue_failed_batch_inner(tenant_id, batch_id, reason, "('queued')")
             .await
     }
 
@@ -534,29 +617,45 @@ impl NodeDb {
         batch_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
-        self.requeue_failed_batch_inner(tenant_id, batch_id, Some(reason), true)
-            .await
+        self.requeue_failed_batch_inner(
+            tenant_id,
+            batch_id,
+            Some(reason),
+            "('queued', 'submitted')",
+        )
+        .await
     }
 
+    /// Safe requeue of a stuck batch (C8.E4): caller proved the recorded
+    /// tx is unknown on chain and every deposit still holds its gross.
+    pub async fn requeue_unlanded_batch(
+        &self,
+        tenant_id: Uuid,
+        batch_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, sqlx::Error> {
+        self.requeue_failed_batch_inner(
+            tenant_id,
+            batch_id,
+            Some(reason),
+            "('submitted', 'submission_unknown')",
+        )
+        .await
+    }
+
+    /// `from_statuses` is always one of the fixed literals above.
     async fn requeue_failed_batch_inner(
         &self,
         tenant_id: Uuid,
         batch_id: Uuid,
         reason: Option<&str>,
-        allow_submitted_revert: bool,
+        from_statuses: &'static str,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        let res = if allow_submitted_revert {
-            sqlx::query(
-                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
-                 WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'submitted')",
-            )
-        } else {
-            sqlx::query(
-                "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
-                 WHERE id = $1 AND tenant_id = $2 AND status = 'queued'",
-            )
-        }
+        let res = sqlx::query(&format!(
+            "UPDATE sweep_batches SET status = 'failed', last_error = $3, updated_at = now()
+             WHERE id = $1 AND tenant_id = $2 AND status IN {from_statuses}"
+        ))
         .bind(batch_id)
         .bind(tenant_id)
         .bind(reason)
@@ -591,118 +690,5 @@ impl NodeDb {
         .await?;
         tx.commit().await?;
         Ok(true)
-    }
-}
-
-impl NodeDb {
-    #[allow(clippy::too_many_arguments)]
-    pub async fn upsert_sweep_setting(
-        &self,
-        project_id: Uuid,
-        chain_id: i64,
-        token_address: &str,
-        token_symbol: &str,
-        token_decimals: i16,
-        activation_balance: &str,
-        min_sweep_amount: &str,
-        max_sweep_wait_secs: i32,
-        fee_status: &str,
-        contract_rate_bps: i16,
-    ) -> Result<SweepSettingRecord, sqlx::Error> {
-        let row = sqlx::query(
-            "INSERT INTO sweep_settings (
-                id, project_id, chain_id, token_address, token_symbol, token_decimals,
-                address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
-                fee_status, contract_rate_bps, updated_at
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())
-             ON CONFLICT (project_id, chain_id, token_address) DO UPDATE SET
-                token_symbol = EXCLUDED.token_symbol,
-                token_decimals = EXCLUDED.token_decimals,
-                address_activation_balance = EXCLUDED.address_activation_balance,
-                min_sweep_amount = EXCLUDED.min_sweep_amount,
-                max_sweep_wait_secs = EXCLUDED.max_sweep_wait_secs,
-                fee_status = EXCLUDED.fee_status,
-                contract_rate_bps = EXCLUDED.contract_rate_bps,
-                updated_at = now()
-             RETURNING id, project_id, chain_id, token_address, token_symbol, token_decimals,
-                       address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
-                       fee_status, contract_rate_bps, last_swept_at, updated_at",
-        )
-        .bind(Uuid::new_v4())
-        .bind(project_id)
-        .bind(chain_id)
-        .bind(token_address)
-        .bind(token_symbol)
-        .bind(token_decimals)
-        .bind(activation_balance)
-        .bind(min_sweep_amount)
-        .bind(max_sweep_wait_secs)
-        .bind(fee_status)
-        .bind(contract_rate_bps)
-        .fetch_one(&self.pool)
-        .await?;
-
-        Ok(SweepSettingRecord {
-            id: row.get("id"),
-            project_id: row.get("project_id"),
-            chain_id: row.get("chain_id"),
-            token_address: row.get("token_address"),
-            token_symbol: row.get("token_symbol"),
-            token_decimals: row.get("token_decimals"),
-            address_activation_balance: row.get("address_activation_balance"),
-            min_sweep_amount: row.get("min_sweep_amount"),
-            max_sweep_wait_secs: row.get("max_sweep_wait_secs"),
-            fee_status: row.get("fee_status"),
-            contract_rate_bps: row.get("contract_rate_bps"),
-            last_swept_at: row.get("last_swept_at"),
-            updated_at: row.get("updated_at"),
-        })
-    }
-
-    pub async fn list_sweep_settings(
-        &self,
-        project_id: Uuid,
-    ) -> Result<Vec<SweepSettingRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, project_id, chain_id, token_address, token_symbol, token_decimals,
-                    address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
-                    fee_status, contract_rate_bps, last_swept_at, updated_at
-             FROM sweep_settings WHERE project_id = $1 ORDER BY chain_id, token_symbol",
-        )
-        .bind(project_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| SweepSettingRecord {
-                id: r.get("id"),
-                project_id: r.get("project_id"),
-                chain_id: r.get("chain_id"),
-                token_address: r.get("token_address"),
-                token_symbol: r.get("token_symbol"),
-                token_decimals: r.get("token_decimals"),
-                address_activation_balance: r.get("address_activation_balance"),
-                min_sweep_amount: r.get("min_sweep_amount"),
-                max_sweep_wait_secs: r.get("max_sweep_wait_secs"),
-                fee_status: r.get("fee_status"),
-                contract_rate_bps: r.get("contract_rate_bps"),
-                last_swept_at: r.get("last_swept_at"),
-                updated_at: r.get("updated_at"),
-            })
-            .collect())
-    }
-}
-
-impl NodeDb {
-    /// Age in seconds of the oldest open (not terminal) sweep batch,
-    /// for the alerts module. None when no sweep is open.
-    pub async fn oldest_open_sweep_age_secs(&self) -> Result<Option<i64>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT EXTRACT(EPOCH FROM (now() - MIN(created_at)))::bigint AS age_secs \
-             FROM sweep_batches WHERE status IN ('prepared','submitted')",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.get::<Option<i64>, _>("age_secs"))
     }
 }
