@@ -673,6 +673,8 @@ async fn relayer_422_reason_is_captured_sanitized() {
             assert!(msg.contains("factory not allowlisted"), "{msg}");
             assert!(!msg.contains("internal.example"), "{msg}");
         }
-        other @ RelayerSubmitError::Ambiguous(_) => panic!("expected definite reject, got {other:?}"),
+        other @ RelayerSubmitError::Ambiguous(_) => {
+            panic!("expected definite reject, got {other:?}")
+        }
     }
 }
