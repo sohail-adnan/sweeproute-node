@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "93b3fd824fae051dcf7ff8d5a2d660b9bf984011" Cargo.toml
+          grep -q "d16c732435c3d237abff9c838d54ad27505642f1" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -113,7 +113,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "93b3fd824fae051dcf7ff8d5a2d660b9bf984011", features = \["signedconfig"\] }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "d16c732435c3d237abff9c838d54ad27505642f1", features = \["signedconfig"\] }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -125,8 +125,8 @@ jobs:
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "93b3fd824fae051dcf7ff8d5a2d660b9bf984011", features = \["signedconfig"\] }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=93b3fd824fae051dcf7ff8d5a2d660b9bf984011#93b3fd824fae051dcf7ff8d5a2d660b9bf984011"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "d16c732435c3d237abff9c838d54ad27505642f1", features = \["signedconfig"\] }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=d16c732435c3d237abff9c838d54ad27505642f1#d16c732435c3d237abff9c838d54ad27505642f1"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
           # The contract test parses the real grep above, so the gate
           # cannot silently lose a banned name or a searched folder.

@@ -20,7 +20,7 @@ use sweeproute_core::fees::{quote_split, SplitRequest};
 use uuid::Uuid;
 
 use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
-use super::terms::{default_exp, resolve_invoice_fees, CreatePaymentReq};
+use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{
     can_create_invoices, can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex,
     NodeState,
@@ -342,10 +342,36 @@ pub(super) async fn create_payment_inner(
         .trim()
         .parse()
         .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
-    let fees = resolve_invoice_fees(
+    // Signed fee policy consumed at creation (C29.E8): core-locked
+    // terms from the cached verified config, with weekly settled
+    // volume for tiers and the project id as the merchant key for
+    // per-merchant overrides. Standalone keeps local defaults.
+    let signed_fees = if state.signed_config.is_enabled() {
+        let weekly_volume = state
+            .db
+            .weekly_settled_volume_usd_micros()
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let merchant_key = proj.id.to_string();
+        Some(
+            state
+                .signed_config
+                .locked_fee_terms(Some(&merchant_key), weekly_volume)
+                .ok_or_else(|| {
+                    err(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "new invoices paused: no verified signed config",
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
+    let fees = resolve_invoice_fees_with_signed(
         &proj.fee_payer_mode,
         proj.operator_fee_bps,
         tenant_collector,
+        signed_fees,
     )
     .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let split = quote_split(&SplitRequest {

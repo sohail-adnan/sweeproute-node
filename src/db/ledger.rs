@@ -102,6 +102,23 @@ pub(super) fn is_reorg_downgrade(previous_status: &str, next_status: &str) -> bo
 }
 
 impl NodeDb {
+    /// Settled volume in the last 7 days, in USD micros, for signed
+    /// fee-tier resolution. Complete payments only; received token
+    /// units are scaled by token decimals (stablecoin = USD).
+    pub async fn weekly_settled_volume_usd_micros(&self) -> Result<u64, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT COALESCE(SUM(received_amount::numeric * \
+             power(10::numeric, 6 - token_decimals)), 0)::bigint AS volume \
+             FROM payments \
+             WHERE status = 'complete' \
+               AND created_at >= now() - interval '7 days'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        let volume: i64 = row.get("volume");
+        Ok(u64::try_from(volume).unwrap_or(0))
+    }
+
     pub async fn write_audit(
         &self,
         tenant_id: Uuid,
