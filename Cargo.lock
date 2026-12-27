@@ -2162,6 +2162,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64 0.22.1",
+ "ed25519-dalek",
  "hex",
  "hmac",
  "mime_guess",

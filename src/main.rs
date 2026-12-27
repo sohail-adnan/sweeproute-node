@@ -10,6 +10,7 @@ mod integrity;
 mod qr;
 mod rpc;
 mod secrets;
+mod signed_config;
 mod sweeper;
 mod watcher;
 mod webhooks;
@@ -233,6 +234,45 @@ async fn main() {
         )));
     }
 
+    // C29 (EXT-01): pinned cloud public key (public only). All three
+    // pin variables absent = standalone, behaviour unchanged; a
+    // partial or invalid pin fails startup closed.
+    let signed_config = Arc::new(
+        signed_config::SignedConfigGate::from_env()
+            .unwrap_or_else(|e| panic!("FATAL: signed config pin invalid (fail-closed): {e}")),
+    );
+    if signed_config.is_enabled() {
+        info!(
+            key_id = signed_config.key_id().unwrap_or_default(),
+            epoch = ?signed_config.epoch(),
+            state = signed_config.state_name(signed_config::unix_now()),
+            "signed config gate enabled (C29)"
+        );
+        let cloud_urls = env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default();
+        let endpoints: Vec<String> = cloud_urls
+            .split(',')
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if modules.is_enabled(sweeproute_modules::Module::ConfigSync) && !endpoints.is_empty() {
+            let sync_secs: u64 = env::var("SIGNED_CONFIG_SYNC_SECS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300)
+                .clamp(30, 3600);
+            worker_handles.push(tokio::spawn(signed_config::run_sync_loop(
+                Arc::clone(&signed_config),
+                endpoints,
+                sync_secs,
+                shutdown_rx.clone(),
+            )));
+        } else {
+            info!("signed config sync not started (config-sync off or no cloud URLs); cached policy enforced");
+        }
+    } else {
+        info!("signed config gate disabled (standalone, no cloud pin configured)");
+    }
+
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -248,6 +288,7 @@ async fn main() {
         cloud: CloudFailoverClient::from_csv(
             &env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default(),
         ),
+        signed_config,
         modules,
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),

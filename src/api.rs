@@ -94,6 +94,7 @@ pub struct NodeState {
     pub chain_integrity: crate::integrity::ChainIntegrityMap,
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
+    pub signed_config: Arc<crate::signed_config::SignedConfigGate>,
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
