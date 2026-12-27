@@ -618,6 +618,9 @@ def probe_backup_restore_drill():
     # Live DB is never the drill target.
     run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-backup.sh /data/backups/drill.sql.gz")
     run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.sha256")
+    # C13/C25: secret-manager archive rides with the database backup.
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.secrets.tar.gz")
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.secrets.tar.gz.sha256")
     # Live restore without confirm must refuse.
     bad = run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz", check=False)
     assert bad.returncode != 0 and "SWEEPROUTE_RESTORE_CONFIRM" in (bad.stdout + bad.stderr), bad.stdout + bad.stderr

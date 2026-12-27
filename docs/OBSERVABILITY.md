@@ -25,15 +25,23 @@ journald; grep `'"result":"fail"'` or non-zero cron exits for alerts.
 - Daily (operator cron): `docker exec sweeproute-node
   /usr/local/bin/sweeproute-backup.sh` — atomic temp+rename, `gzip -t`,
   `.sha256` sidecar, `0600`, retention `BACKUP_RETENTION_DAYS` (default
-  14, own pattern only). Copy off-host with the operator's existing free
-  storage; encrypt before off-host transfer (age/gpg, key in the
-  operator's secret manager, never in this repo).
+  14, own pattern only). Each file backup also writes
+  `<backup>.secrets.tar.gz` (`0600`, sha256 sidecar): the secret-manager
+  files the database references by `secret://` name only, without which
+  a restored database cannot use its TOTP/webhook secrets. Treat the
+  pair as one backup set. Copy both off-host with the operator's
+  existing free storage; encrypt before off-host transfer (age/gpg, key
+  in the operator's secret manager, never in this repo). Streaming
+  backup (`-`) is database-only and warns on stderr.
 - Alert if the newest `sweeproute-*.sql.gz` is older than 26 hours or the
   backup cron exits non-zero — a silent backup failure is the failure.
 - Restore drill (CI smoke + operator monthly): restore the newest backup
   into scratch DB `SWEEPROUTE_RESTORE_DB=sweeproute_drill`, check row
-  counts, drop it. Live restore needs `SWEEPROUTE_RESTORE_CONFIRM=restore`
-  and auto-takes a `pre-restore-*.sql.gz` snapshot first.
+  counts, drop it; the drill verifies the secret archive but never
+  extracts it over live secrets. Live restore needs
+  `SWEEPROUTE_RESTORE_CONFIRM=restore`, auto-takes `pre-restore-*.sql.gz`
+  plus `.secrets.tar.gz` snapshots first, and restores the secret set
+  owner-only after the database restore succeeds.
 
 ## Alert list (MVP)
 
