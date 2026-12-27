@@ -528,7 +528,9 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     row = psql1(
         "SELECT totp_secret_ref, totp_pending_secret_ref, "
         "totp_pending_secret_fingerprint IS NOT NULL, "
-        "totp_pending_expires_at > now(), totp_secret_hex IS NULL, totp_enabled "
+        "totp_pending_expires_at > now(), (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0, totp_enabled "
         "FROM users WHERE email = 'root@example.com';")
     parts = row.split("|")
     assert parts[0] == active_ref, row  # active unchanged
@@ -557,7 +559,9 @@ def probe_totp_password_check_and_replay_rejection(root_token):
     reset_step()
     assert req("POST", "/api/auth/totp/verify", {"code": cur_code(new2_b32)}, auth)[0] == 200
     row = psql1(
-        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, totp_secret_hex IS NULL "
+        "SELECT totp_secret_ref, totp_pending_secret_ref IS NULL, (SELECT count(*) FROM information_schema.columns WHERE "
+        "(table_name = 'users' AND column_name = 'totp_secret_hex') OR "
+        "(table_name = 'projects' AND column_name = 'webhook_secret')) = 0 "
         "FROM users WHERE email = 'root@example.com';")
     assert row.split("|") == [pending_ref, "t", "t"], row
     reset_step()
@@ -622,6 +626,9 @@ def probe_backup_restore_drill():
     # Live DB is never the drill target.
     run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-backup.sh /data/backups/drill.sql.gz")
     run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.sha256")
+    # C13/C25: secret-manager archive rides with the database backup.
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.secrets.tar.gz")
+    run(f"docker exec {CONTAINER} test -f /data/backups/drill.sql.gz.secrets.tar.gz.sha256")
     # Live restore without confirm must refuse.
     bad = run(f"docker exec {CONTAINER} /usr/local/bin/sweeproute-restore.sh /data/backups/drill.sql.gz", check=False)
     assert bad.returncode != 0 and "SWEEPROUTE_RESTORE_CONFIRM" in (bad.stdout + bad.stderr), bad.stdout + bad.stderr
