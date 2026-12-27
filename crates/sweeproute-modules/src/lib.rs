@@ -124,7 +124,11 @@ impl Module {
             Self::Escrow => &["/api/escrow"],
             Self::Backup => &["/api/backup/status"],
             Self::Alerts => &["/api/alerts"],
-            Self::ConfigSync => &["/api/cloud/status"],
+            Self::ConfigSync => &[
+                "/api/cloud/status",
+                "/api/platform-collector/veto",
+                "/api/platform-collector/audit",
+            ],
         }
     }
 

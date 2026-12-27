@@ -328,6 +328,14 @@ async fn main() {
             }
         },
     );
+    // C30: platform collector targets from pinned factories plus
+    // PLATFORM_COLLECTOR_<chainId> pins; invalid pin fails closed.
+    if signed_config.is_enabled() {
+        if let Err(e) = signed_config.init_collector_from_env(&factories) {
+            eprintln!("FATAL: platform collector configuration invalid (fail-closed): {e}");
+            std::process::exit(1);
+        }
+    }
     if signed_config.is_enabled() {
         info!(
             key_id = signed_config.key_id().unwrap_or_default(),

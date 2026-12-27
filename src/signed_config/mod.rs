@@ -8,10 +8,12 @@
 //! zero-signing-keys gate scans all of `src/`, so the tests use
 //! pre-signed fixture configs against a fixed test public key.
 
+mod collector;
+
 #[cfg(test)]
 mod tests;
 
-pub use sweeproute_core::signedconfig::wire::WireConfig;
+pub use sweeproute_core::signedconfig::wire::{WireCollectorChange, WireConfig};
 
 use std::{
     env,
@@ -101,6 +103,7 @@ impl OperatorKeyAuth {
 /// which can deadlock; one lock removes that class entirely.
 struct GateState {
     cache: CachedConfig,
+    collector: Option<collector::CollectorGate>,
     last_wire: Option<WireConfig>,
     last_persisted_trusted: u64,
 }
@@ -207,6 +210,7 @@ impl SignedConfigGate {
             public_key,
             state: Mutex::new(GateState {
                 cache: CachedConfig::new(&operator_id),
+                collector: None,
                 last_wire: None,
                 last_persisted_trusted: 0,
             }),
@@ -320,6 +324,12 @@ impl SignedConfigGate {
             .inner
             .as_ref()
             .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        // C30: a signed collector change riding this wire is
+        // verified first; rejection refuses the whole wire
+        // fail-closed and the config epoch does not advance.
+        if let Some(change) = &wire.collector_change {
+            self.apply_collector_change(change, now)?;
+        }
         let (cfg, sig) = wire.decode()?;
         let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
         let mut state = inner
@@ -366,6 +376,165 @@ impl SignedConfigGate {
             .cache
             .config()
             .map(|cfg| lock_fee_terms(cfg, weekly_volume_usd_micros, merchant_id))
+    /// C30: registers the operator's pinned factory/collector pair
+    /// per chain. Without this, collector changes are refused and
+    /// invoice creation keeps the pinned factory exactly as before.
+    /// With the `config-sync` feature off there is no collector
+    /// surface at all.
+    pub fn init_collector_targets(
+        &self,
+        targets: &[(u64, [u8; 20], [u8; 20])],
+    ) -> Result<(), String> {
+        #[cfg(not(feature = "config-sync"))]
+        {
+            let _ = targets;
+            return Ok(());
+        }
+        #[cfg(feature = "config-sync")]
+        {
+            let inner = self
+                .inner
+                .as_ref()
+                .ok_or_else(|| "signed config gate is disabled".to_string())?;
+            let limits = collector::limits_from_env()?;
+            let gate = collector::CollectorGate::new(
+                &inner.operator_id,
+                targets,
+                limits,
+                &inner.cache_path,
+            )?;
+            let mut state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config lock poisoned".to_string())?;
+            state.collector = Some(gate);
+            Ok(())
+        }
+    }
+
+    /// C30: builds collector targets from the configured factories
+    /// plus `PLATFORM_COLLECTOR_<chainId>` environment pins. A chain
+    /// without a collector pin keeps standalone behaviour; an
+    /// invalid pin fails startup closed.
+    pub fn init_collector_from_env(
+        &self,
+        factories: &std::collections::HashMap<u64, [u8; 20]>,
+    ) -> Result<(), String> {
+        let mut targets = Vec::new();
+        for (&chain_id, &factory) in factories {
+            if let Some(raw) = crate::env_non_empty(&format!("PLATFORM_COLLECTOR_{chain_id}")) {
+                let collector = sweeproute_core::evm::parse_address(&raw)
+                    .map_err(|e| format!("PLATFORM_COLLECTOR_{chain_id} invalid: {e}"))?;
+                targets.push((chain_id, factory, collector));
+            }
+        }
+        if targets.is_empty() {
+            return Ok(());
+        }
+        self.init_collector_targets(&targets)
+    }
+
+    /// C30: verifies a signed collector change into its operator
+    /// notice period. It never takes effect here.
+    pub fn apply_collector_change(
+        &self,
+        wire: &WireCollectorChange,
+        now: u64,
+    ) -> Result<(), String> {
+        #[cfg(not(feature = "config-sync"))]
+        {
+            let _ = (wire, now);
+            Err("platform collector change module is not compiled in (config-sync off)".to_string())
+        }
+        #[cfg(feature = "config-sync")]
+        {
+            let inner = self
+                .inner
+                .as_ref()
+                .ok_or_else(|| "signed config gate is disabled".to_string())?;
+            let pin = |id: &str| (id == inner.key_id).then_some(inner.public_key);
+            let mut state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config lock poisoned".to_string())?;
+            let gate = state
+                .collector
+                .as_mut()
+                .ok_or_else(|| "no collector target configured (fail-closed)".to_string())?;
+            gate.propose(wire, &pin, now)
+        }
+    }
+
+    /// C30: operator veto of a pending collector change.
+    pub fn veto_collector_change(
+        &self,
+        chain_id: u64,
+        epoch: u64,
+        vetoed_by: &str,
+        now: u64,
+    ) -> Result<(), String> {
+        #[cfg(not(feature = "config-sync"))]
+        {
+            let _ = (chain_id, epoch, vetoed_by, now);
+            Err("platform collector change module is not compiled in (config-sync off)".to_string())
+        }
+        #[cfg(feature = "config-sync")]
+        {
+            let inner = self
+                .inner
+                .as_ref()
+                .ok_or_else(|| "signed config gate is disabled".to_string())?;
+            let mut state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config lock poisoned".to_string())?;
+            let gate = state
+                .collector
+                .as_mut()
+                .ok_or_else(|| "no collector target configured (fail-closed)".to_string())?;
+            gate.veto(chain_id, epoch, vetoed_by, now)
+        }
+    }
+
+    /// C30: locks the factory/collector pair for one new invoice.
+    /// `None` keeps the caller's pinned factory exactly as before.
+    /// Existing deposits are never consulted or changed here.
+    #[must_use]
+    pub fn lock_collector(
+        &self,
+        chain_id: u64,
+        now: u64,
+    ) -> Option<sweeproute_core::signedconfig::collector::LockedCollector> {
+        #[cfg(not(feature = "config-sync"))]
+        {
+            let _ = (chain_id, now);
+            None
+        }
+        #[cfg(feature = "config-sync")]
+        {
+            let inner = self.inner.as_ref()?;
+            let mut state = inner.state.lock().ok()?;
+            state
+                .collector
+                .as_mut()
+                .and_then(|gate| gate.lock_for_new_invoice(chain_id, now))
+        }
+    }
+
+    /// C30: append-only collector audit log text.
+    pub fn collector_audit_text(&self) -> Result<String, String> {
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| "signed config gate is disabled".to_string())?;
+        let state = inner
+            .state
+            .lock()
+            .map_err(|_| "signed config lock poisoned".to_string())?;
+        match &state.collector {
+            Some(gate) => gate.audit_text(),
+            None => Ok(String::new()),
+        }
     }
 
     pub fn may_create_invoice(&self, now: u64) -> Result<(), String> {

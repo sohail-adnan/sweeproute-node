@@ -2210,7 +2210,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sweeproute-core"
 version = "0.1.0"
-source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=d16c732435c3d237abff9c838d54ad27505642f1#d16c732435c3d237abff9c838d54ad27505642f1"
+source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=928f2de3a06837f01524f002de4a6c9b1c68eabf#928f2de3a06837f01524f002de4a6c9b1c68eabf"
 dependencies = [
  "ed25519-dalek",
  "hex",
