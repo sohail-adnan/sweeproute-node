@@ -459,7 +459,19 @@ pub fn sanitize_relayer_reason(body: &str) -> String {
                 .find_map(|k| v.get(k).and_then(|x| x.as_str()).map(str::to_string))
         })
         .unwrap_or_else(|| body.to_string());
-    raw.chars()
+    // The reason is stored and sent in sweep.failed webhooks, so strip
+    // anything URL- or token-shaped before it can leave the node.
+    raw.split_whitespace()
+        .map(|w| {
+            if w.contains("://") || w.len() > 40 {
+                "[redacted]"
+            } else {
+                w
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
         .filter(|c| !c.is_control())
         .take(300)
         .collect::<String>()

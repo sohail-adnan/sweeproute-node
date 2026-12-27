@@ -648,7 +648,7 @@ async fn relayer_422_reason_is_captured_sanitized() {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = [0u8; 4096];
         let _ = sock.read(&mut buf).await;
-        let body = "{\"error\":\"factory not allowlisted\"}";
+        let body = "{\"error\":\"factory not allowlisted https://internal.example/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}";
         let response = format!(
             "HTTP/1.1 422 Unprocessable Entity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -671,6 +671,7 @@ async fn relayer_422_reason_is_captured_sanitized() {
         RelayerSubmitError::DefiniteReject(msg) => {
             assert!(msg.contains("422"), "{msg}");
             assert!(msg.contains("factory not allowlisted"), "{msg}");
+            assert!(!msg.contains("internal.example"), "{msg}");
         }
         other => panic!("expected definite reject, got {other:?}"),
     }
