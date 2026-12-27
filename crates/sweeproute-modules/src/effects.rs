@@ -356,9 +356,17 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
 /// table. Fails closed with the first problem named.
 pub fn validate_manifests() -> Result<(), String> {
     let table = declared_adapters();
-    for (i, (path, _)) in table.iter().enumerate() {
+    for (i, (path, effects)) in table.iter().enumerate() {
         if table[..i].iter().any(|(p, _)| p == path) {
             return Err(format!("adapter '{path}' declared twice"));
+        }
+        for (j, effect) in effects.iter().enumerate() {
+            if effects[..j].contains(effect) {
+                return Err(format!(
+                    "adapter '{path}' declares effect '{}' twice",
+                    effect.name()
+                ));
+            }
         }
         let owned = Module::ALL
             .into_iter()
@@ -366,6 +374,18 @@ pub fn validate_manifests() -> Result<(), String> {
         if !owned && !CORE_ADAPTERS.contains(path) {
             return Err(format!(
                 "adapter '{path}' is in no module manifest and is not a core adapter"
+            ));
+        }
+    }
+    // The reverse direction too: a core-adapter name with no table
+    // entry is a stale declaration and fails closed.
+    for (i, path) in CORE_ADAPTERS.iter().enumerate() {
+        if CORE_ADAPTERS[..i].contains(path) {
+            return Err(format!("core adapter '{path}' declared twice"));
+        }
+        if !table.iter().any(|(p, _)| p == path) {
+            return Err(format!(
+                "core adapter '{path}' has no declared-adapter entry"
             ));
         }
     }
@@ -415,7 +435,22 @@ pub fn validate_manifests() -> Result<(), String> {
                 ));
             }
         }
-        for adapter in manifest.adapters {
+        for (i, failure) in manifest.failures.iter().enumerate() {
+            if manifest.failures[..i].contains(failure) {
+                return Err(format!(
+                    "module '{}' declares failure '{}' twice",
+                    module.name(),
+                    failure.name()
+                ));
+            }
+        }
+        for (i, adapter) in manifest.adapters.iter().enumerate() {
+            if manifest.adapters[..i].contains(adapter) {
+                return Err(format!(
+                    "module '{}' declares adapter '{adapter}' twice",
+                    module.name()
+                ));
+            }
             let Some((_, effects)) = table.iter().find(|(p, _)| p == adapter) else {
                 return Err(format!(
                     "module '{}' adapter '{adapter}' has no declared-adapter entry",

@@ -81,3 +81,31 @@ fn sweep_claim_and_audit_are_transaction_safe() {
     assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("min_sweep_amount"));
     assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("max_sweep_wait_secs"));
 }
+
+#[test]
+fn sr_pay_05_payment_webhook_payload_carries_coin_and_network() {
+    // SR-PAY-05: merchant plugin must be able to check exact amount,
+    // coin and network, so the signed payload carries token fields.
+    let pid = uuid::Uuid::new_v4();
+    let payload = payment_webhook_payload(
+        "payment.complete",
+        pid,
+        84532,
+        "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        6,
+        "10000000",
+        3,
+    );
+    assert_eq!(payload["event"], "payment.complete");
+    assert_eq!(payload["paymentId"], pid.to_string());
+    assert_eq!(payload["chainId"], 84532);
+    assert_eq!(
+        payload["tokenAddress"],
+        "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    );
+    assert_eq!(payload["tokenDecimals"], 6);
+    assert_eq!(payload["receivedAmount"], "10000000");
+    assert_eq!(payload["confirmations"], 3);
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("p.token_address"));
+    assert!(RECONCILE_CONFIRMATIONS_SQL.contains("p.token_decimals"));
+}
