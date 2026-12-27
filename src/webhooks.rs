@@ -138,11 +138,7 @@ pub async fn run_webhook_loop(
     secrets: Arc<FileSecretProvider>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let poll_secs: u64 = std::env::var("WEBHOOK_POLL_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(5)
-        .clamp(2, 120);
+    let poll_secs: u64 = crate::env_number_or("WEBHOOK_POLL_SECS", 5).clamp(2, 120);
 
     info!(
         poll_secs,

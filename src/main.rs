@@ -36,6 +36,13 @@ pub(crate) fn env_non_empty(key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
+    env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -406,6 +413,25 @@ mod env_non_empty_tests {
         assert_eq!(env_non_empty(key), None);
         std::env::set_var(key, "  value  ");
         assert_eq!(env_non_empty(key), Some("value".to_string()));
+        std::env::remove_var(key);
+    }
+}
+
+#[cfg(test)]
+mod env_number_or_tests {
+    use super::env_number_or;
+
+    #[test]
+    fn env_number_or_parses_or_falls_back() {
+        let key = "SWEEPROUTE_TEST_ENV_NUMBER_OR_LANEF";
+        std::env::remove_var(key);
+        assert_eq!(env_number_or::<u64>(key, 60), 60);
+        std::env::set_var(key, "not-a-number");
+        assert_eq!(env_number_or::<u64>(key, 60), 60);
+        std::env::set_var(key, "42");
+        assert_eq!(env_number_or::<u64>(key, 60), 42);
+        std::env::set_var(key, "-5");
+        assert_eq!(env_number_or::<i64>(key, 900), -5);
         std::env::remove_var(key);
     }
 }

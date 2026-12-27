@@ -127,11 +127,7 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
         if let Ok(raw_urls) = std::env::var(url_var) {
             let rpc_urls = rpc::parse_rpc_urls(&raw_urls);
             if !rpc_urls.is_empty() {
-                let confirmations = std::env::var(conf_var)
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(default_conf)
-                    .max(1);
+                let confirmations = crate::env_number_or(conf_var, default_conf).max(1);
                 map.insert(
                     chain_id,
                     ChainRpcConfig {
@@ -158,11 +154,7 @@ pub async fn run_watcher_loop(
         .build()
         .expect("watcher http client");
 
-    let poll_secs: u64 = std::env::var("WATCHER_POLL_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(10)
-        .clamp(3, 300);
+    let poll_secs: u64 = crate::env_number_or("WATCHER_POLL_SECS", 10).clamp(3, 300);
 
     info!(
         chains = rpcs.len(),
@@ -402,10 +394,7 @@ async fn sync_chain_once_on_endpoint(
     let latest_hex = rpc::call_single(http, rpc_url, "eth_blockNumber", json!([])).await?;
     let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
-    let initial_lookback: u64 = std::env::var("WATCHER_INITIAL_LOOKBACK_BLOCKS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(2000);
+    let initial_lookback: u64 = crate::env_number_or("WATCHER_INITIAL_LOOKBACK_BLOCKS", 2000);
     let start_block_override: Option<u64> =
         std::env::var(format!("WATCHER_START_BLOCK_{}", cfg.chain_id))
             .ok()
