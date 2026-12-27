@@ -266,11 +266,7 @@ impl Module {
                     FsUnavailable,
                     ProcessUnavailable,
                 ],
-                adapters: &[
-                    "src/cloud.rs",
-                    "src/signed_config/mod.rs",
-                    "src/signed_config/wire.rs",
-                ],
+                adapters: &["src/cloud.rs", "src/signed_config/mod.rs"],
             },
         }
     }
@@ -344,8 +340,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
             "src/signed_config/mod.rs",
             &[Fs, Env, Clock, Network, Process],
         ),
-        // Wire conversion is pure; the empty list enforces it.
-        ("src/signed_config/wire.rs", &[]),
+        // Wire conversion lives in sweeproute-core (pure, no node file).
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),

@@ -637,3 +637,80 @@ fn c29_sync_endpoint_and_key_id_hardening() {
     )
     .is_err());
 }
+
+// --- shared cloud/node golden vector (exact shadow wire JSON) ---
+
+// Same fixture values the shadow cloud lane signs: grace revocation
+// revoked at 2000, two grace days, effective 174800. The signature
+// and public key were produced outside the node (zero-signing-keys
+// gate); the canonical hex is the shared golden vector both sides
+// assert, so a core canonical change breaks cloud and node alike.
+const GOLDEN_PUBLIC_KEY_HEX: &str =
+    "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1";
+const GOLDEN_SIGNATURE_HEX: &str = "56f81ddd69f05aca1ee99bbf59d94e01edd40d0b85e6d8afb80c7a43225414a08c294d82565fce4a4366ffb8a9f3bb1b43f76ddb4ebd58f02e6145fb615b7f0f";
+const GOLDEN_CANONICAL_HEX: &str = "7377656570726f7574653a7369676e65642d636f6e6669673a76310000000a706c6174666f726d2d31000000046f702d610000000761646d696e2d6100000000000000000000000700000000000003e800000000000023280000000000278d0000000000000007d0000000000002aad002000000020007000f42400064000000000000000000000005dc000000000000007f";
+
+fn golden_wire_json(signature_hex: &str) -> String {
+    format!(
+        r#"{{"keyId":"platform-1","operatorId":"op-a","epoch":7,"issuedAt":1000,"expiresAt":9000,"graceSecs":2592000,"revokedAt":2000,"revocationMode":"grace","revocationGraceDays":2,"revocationReasonCode":7,"revocationEffectiveAt":174800,"revocationRequestedBy":"admin-a","revocationSecondApprover":"","feePolicy":{{"defaultTerms":{{"flatMicros":1000000,"platformBps":100}},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500}},"flags":127,"signatureHex":"{signature_hex}"}}"#
+    )
+}
+
+#[test]
+fn golden_cloud_wire_grace_revocation_accepted() {
+    // Exact envelope the shadow cloud publishes on /operator/config.
+    let body = format!(
+        r#"{{"epoch":7,"config":{},"signatureHex":"{}"}}"#,
+        golden_wire_json(GOLDEN_SIGNATURE_HEX),
+        GOLDEN_SIGNATURE_HEX
+    );
+    let wire = parse_sync_body(body.as_bytes()).expect("golden envelope parses");
+    let (cfg, _sig) = wire.decode().expect("golden wire decodes");
+    assert_eq!(
+        hex::encode(sweeproute_core::signedconfig::canonical_bytes(&cfg)),
+        GOLDEN_CANONICAL_HEX,
+        "canonical bytes must match the shared cloud golden vector"
+    );
+
+    let public_key: [u8; 32] = hex::decode(GOLDEN_PUBLIC_KEY_HEX)
+        .expect("golden public key hex")
+        .try_into()
+        .expect("golden public key length");
+    let gate = SignedConfigGate::enabled(
+        "op-a".to_string(),
+        "platform-1".to_string(),
+        public_key,
+        temp_cache_path("golden-grace"),
+    );
+    gate.apply_wire(&wire, 2_000)
+        .expect("golden config applies");
+    assert_eq!(gate.epoch(), Some(7));
+    // Before the signed effective time new invoices still work.
+    assert_eq!(gate.state_name(174_799), "revocation_grace");
+    assert!(gate.may_create_invoice(174_799).is_ok());
+    assert!(gate.may_settle_existing(174_799));
+    // At and after it new invoices pause; old deposits still settle.
+    assert_eq!(gate.state_name(174_800), "revoked");
+    assert_eq!(gate.may_create_invoice(174_800).unwrap_err(), "revoked");
+    assert_eq!(gate.may_create_invoice(174_801).unwrap_err(), "revoked");
+    assert!(gate.may_settle_existing(174_800));
+    assert!(gate.may_settle_existing(999_999));
+}
+
+#[test]
+fn c29_signed_fee_terms_locked_from_cached_config() {
+    let gate = test_gate(temp_cache_path("fee-terms"));
+    assert!(gate.locked_fee_terms(Some("m-1"), 0).is_none());
+    gate.apply_wire(&wire_for(&base_config(1), SIG_BASE_EPOCH1), 1_000)
+        .expect("valid config");
+    let locked = gate
+        .locked_fee_terms(Some("m-1"), 0)
+        .expect("signed fee terms");
+    assert_eq!(locked.config_epoch, 1);
+    assert_eq!(locked.terms.flat_micros, 1_000_000);
+    assert_eq!(locked.terms.platform_bps, 100);
+    assert_eq!(locked.terms.operator_markup_bps, 0);
+    assert!(SignedConfigGate::disabled()
+        .locked_fee_terms(None, 0)
+        .is_none());
+}
