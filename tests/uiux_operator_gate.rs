@@ -54,6 +54,20 @@ fn uiux_design_tokens_and_shell() {
         "reduced motion missing"
     );
     assert!(css.contains(":focus-visible"), "visible focus missing");
+    // Mobile bottom nav must never cover the last card (audit 2026-12-27):
+    // same clearance as cloud admin, plus the device safe area.
+    for needle in [
+        "scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))",
+        ".main { padding:14px 12px calc(112px + env(safe-area-inset-bottom,0px)); }",
+        ".auth-wrap { padding-bottom:calc(112px + env(safe-area-inset-bottom,0px)); }",
+        ".menu-sheet { padding-bottom:calc(16px + env(safe-area-inset-bottom,0px)); }",
+    ] {
+        assert!(css.contains(needle), "mobile bottom clearance missing {needle}");
+    }
+    assert!(
+        html.contains("viewport-fit=cover"),
+        "viewport-fit=cover missing, safe-area inset would stay zero"
+    );
 }
 
 #[test]

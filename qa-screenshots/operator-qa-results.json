@@ -1,0 +1,730 @@
+[
+  {
+    "name": "desktop-light",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "theme": "light",
+    "stats": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "0.20 USDC",
+      "1.10 USDC"
+    ],
+    "overviewHasQa1001": true,
+    "overviewHasSplit": true,
+    "txHasQa1001": true,
+    "txTotals": "Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.",
+    "bottom": {
+      "lastPanelBottom": 943.5,
+      "navTop": 0,
+      "navHeight": 0,
+      "clearance": -943.5,
+      "mainPaddingBottom": "40px",
+      "scrollPaddingBottom": "auto",
+      "viewportH": 1000,
+      "scrollY": 34
+    },
+    "pageChecks": {
+      "overview": {
+        "overflow": 0,
+        "h1": "Overview",
+        "textLen": 868,
+        "hash": "#overview"
+      },
+      "health": {
+        "overflow": 0,
+        "h1": "Health",
+        "textLen": 199,
+        "hash": "#health"
+      },
+      "alerts": {
+        "overflow": 0,
+        "h1": "Alerts",
+        "textLen": 74,
+        "hash": "#alerts"
+      },
+      "backup": {
+        "overflow": 0,
+        "h1": "Backup",
+        "textLen": 207,
+        "hash": "#backup"
+      },
+      "cloud": {
+        "overflow": 0,
+        "h1": "Cloud link",
+        "textLen": 384,
+        "hash": "#cloud"
+      },
+      "merchants": {
+        "overflow": 0,
+        "h1": "Merchants",
+        "textLen": 412,
+        "hash": "#merchants"
+      },
+      "add-merchant": {
+        "overflow": 0,
+        "h1": "Add merchant",
+        "textLen": 426,
+        "hash": "#add-merchant"
+      },
+      "merchant-view": {
+        "overflow": 0,
+        "h1": "Merchant view",
+        "textLen": 747,
+        "hash": "#merchant-view"
+      },
+      "projects": {
+        "overflow": 0,
+        "h1": "Projects",
+        "textLen": 275,
+        "hash": "#projects"
+      },
+      "create-project": {
+        "overflow": 0,
+        "h1": "Create project",
+        "textLen": 390,
+        "hash": "#create-project"
+      },
+      "sweep-settings": {
+        "overflow": 0,
+        "h1": "Sweep settings",
+        "textLen": 501,
+        "hash": "#sweep-settings"
+      },
+      "invoices": {
+        "overflow": 0,
+        "h1": "Invoices",
+        "textLen": 319,
+        "hash": "#invoices"
+      },
+      "create-invoice": {
+        "overflow": 0,
+        "h1": "Create invoice",
+        "textLen": 542,
+        "hash": "#create-invoice"
+      },
+      "transactions": {
+        "overflow": 0,
+        "h1": "Transactions",
+        "textLen": 518,
+        "hash": "#transactions"
+      },
+      "sweeps": {
+        "overflow": 0,
+        "h1": "Sweeps",
+        "textLen": 599,
+        "hash": "#sweeps"
+      },
+      "escrow": {
+        "overflow": 0,
+        "h1": "Escrow",
+        "textLen": 705,
+        "hash": "#escrow"
+      },
+      "watcher": {
+        "overflow": 0,
+        "h1": "Watcher",
+        "textLen": 167,
+        "hash": "#watcher"
+      },
+      "api-keys": {
+        "overflow": 0,
+        "h1": "API keys",
+        "textLen": 691,
+        "hash": "#api-keys"
+      },
+      "webhooks": {
+        "overflow": 0,
+        "h1": "Webhooks",
+        "textLen": 504,
+        "hash": "#webhooks"
+      },
+      "deliveries": {
+        "overflow": 0,
+        "h1": "Deliveries",
+        "textLen": 146,
+        "hash": "#deliveries"
+      },
+      "users": {
+        "overflow": 0,
+        "h1": "Users",
+        "textLen": 404,
+        "hash": "#users"
+      },
+      "security": {
+        "overflow": 0,
+        "h1": "Security",
+        "textLen": 670,
+        "hash": "#security"
+      },
+      "settings": {
+        "overflow": 0,
+        "h1": "Settings",
+        "textLen": 405,
+        "hash": "#settings"
+      }
+    },
+    "afterReload": {
+      "theme": "light",
+      "stats": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "0.20 USDC",
+        "1.10 USDC"
+      ]
+    },
+    "consoleErrors": []
+  },
+  {
+    "name": "desktop-dark",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "theme": "dark",
+    "stats": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "0.20 USDC",
+      "1.10 USDC"
+    ],
+    "overviewHasQa1001": true,
+    "overviewHasSplit": true,
+    "txHasQa1001": true,
+    "txTotals": "Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.",
+    "bottom": {
+      "lastPanelBottom": 943.5,
+      "navTop": 0,
+      "navHeight": 0,
+      "clearance": -943.5,
+      "mainPaddingBottom": "40px",
+      "scrollPaddingBottom": "auto",
+      "viewportH": 1000,
+      "scrollY": 34
+    },
+    "pageChecks": {
+      "overview": {
+        "overflow": 0,
+        "h1": "Overview",
+        "textLen": 868,
+        "hash": "#overview"
+      },
+      "health": {
+        "overflow": 0,
+        "h1": "Health",
+        "textLen": 199,
+        "hash": "#health"
+      },
+      "alerts": {
+        "overflow": 0,
+        "h1": "Alerts",
+        "textLen": 74,
+        "hash": "#alerts"
+      },
+      "backup": {
+        "overflow": 0,
+        "h1": "Backup",
+        "textLen": 207,
+        "hash": "#backup"
+      },
+      "cloud": {
+        "overflow": 0,
+        "h1": "Cloud link",
+        "textLen": 384,
+        "hash": "#cloud"
+      },
+      "merchants": {
+        "overflow": 0,
+        "h1": "Merchants",
+        "textLen": 412,
+        "hash": "#merchants"
+      },
+      "add-merchant": {
+        "overflow": 0,
+        "h1": "Add merchant",
+        "textLen": 426,
+        "hash": "#add-merchant"
+      },
+      "merchant-view": {
+        "overflow": 0,
+        "h1": "Merchant view",
+        "textLen": 747,
+        "hash": "#merchant-view"
+      },
+      "projects": {
+        "overflow": 0,
+        "h1": "Projects",
+        "textLen": 275,
+        "hash": "#projects"
+      },
+      "create-project": {
+        "overflow": 0,
+        "h1": "Create project",
+        "textLen": 390,
+        "hash": "#create-project"
+      },
+      "sweep-settings": {
+        "overflow": 0,
+        "h1": "Sweep settings",
+        "textLen": 501,
+        "hash": "#sweep-settings"
+      },
+      "invoices": {
+        "overflow": 0,
+        "h1": "Invoices",
+        "textLen": 319,
+        "hash": "#invoices"
+      },
+      "create-invoice": {
+        "overflow": 0,
+        "h1": "Create invoice",
+        "textLen": 542,
+        "hash": "#create-invoice"
+      },
+      "transactions": {
+        "overflow": 0,
+        "h1": "Transactions",
+        "textLen": 518,
+        "hash": "#transactions"
+      },
+      "sweeps": {
+        "overflow": 0,
+        "h1": "Sweeps",
+        "textLen": 599,
+        "hash": "#sweeps"
+      },
+      "escrow": {
+        "overflow": 0,
+        "h1": "Escrow",
+        "textLen": 705,
+        "hash": "#escrow"
+      },
+      "watcher": {
+        "overflow": 0,
+        "h1": "Watcher",
+        "textLen": 167,
+        "hash": "#watcher"
+      },
+      "api-keys": {
+        "overflow": 0,
+        "h1": "API keys",
+        "textLen": 691,
+        "hash": "#api-keys"
+      },
+      "webhooks": {
+        "overflow": 0,
+        "h1": "Webhooks",
+        "textLen": 504,
+        "hash": "#webhooks"
+      },
+      "deliveries": {
+        "overflow": 0,
+        "h1": "Deliveries",
+        "textLen": 146,
+        "hash": "#deliveries"
+      },
+      "users": {
+        "overflow": 0,
+        "h1": "Users",
+        "textLen": 404,
+        "hash": "#users"
+      },
+      "security": {
+        "overflow": 0,
+        "h1": "Security",
+        "textLen": 670,
+        "hash": "#security"
+      },
+      "settings": {
+        "overflow": 0,
+        "h1": "Settings",
+        "textLen": 405,
+        "hash": "#settings"
+      }
+    },
+    "afterReload": {
+      "theme": "dark",
+      "stats": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "0.20 USDC",
+        "1.10 USDC"
+      ]
+    },
+    "consoleErrors": []
+  },
+  {
+    "name": "mobile-light",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "theme": "light",
+    "stats": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "0.20 USDC",
+      "1.10 USDC"
+    ],
+    "overviewHasQa1001": true,
+    "overviewHasSplit": true,
+    "txHasQa1001": true,
+    "txTotals": "Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.",
+    "bottom": {
+      "lastPanelBottom": 716,
+      "navTop": 801,
+      "navHeight": 43,
+      "clearance": 85,
+      "mainPaddingBottom": "112px",
+      "scrollPaddingBottom": "112px",
+      "viewportH": 844,
+      "scrollY": 718
+    },
+    "pageChecks": {
+      "overview": {
+        "overflow": 0,
+        "h1": "Overview",
+        "textLen": 868,
+        "hash": "#overview"
+      },
+      "health": {
+        "overflow": 0,
+        "h1": "Health",
+        "textLen": 199,
+        "hash": "#health"
+      },
+      "alerts": {
+        "overflow": 0,
+        "h1": "Alerts",
+        "textLen": 74,
+        "hash": "#alerts"
+      },
+      "backup": {
+        "overflow": 0,
+        "h1": "Backup",
+        "textLen": 207,
+        "hash": "#backup"
+      },
+      "cloud": {
+        "overflow": 0,
+        "h1": "Cloud link",
+        "textLen": 384,
+        "hash": "#cloud"
+      },
+      "merchants": {
+        "overflow": 0,
+        "h1": "Merchants",
+        "textLen": 412,
+        "hash": "#merchants"
+      },
+      "add-merchant": {
+        "overflow": 0,
+        "h1": "Add merchant",
+        "textLen": 426,
+        "hash": "#add-merchant"
+      },
+      "merchant-view": {
+        "overflow": 0,
+        "h1": "Merchant view",
+        "textLen": 747,
+        "hash": "#merchant-view"
+      },
+      "projects": {
+        "overflow": 0,
+        "h1": "Projects",
+        "textLen": 275,
+        "hash": "#projects"
+      },
+      "create-project": {
+        "overflow": 0,
+        "h1": "Create project",
+        "textLen": 390,
+        "hash": "#create-project"
+      },
+      "sweep-settings": {
+        "overflow": 0,
+        "h1": "Sweep settings",
+        "textLen": 501,
+        "hash": "#sweep-settings"
+      },
+      "invoices": {
+        "overflow": 0,
+        "h1": "Invoices",
+        "textLen": 319,
+        "hash": "#invoices"
+      },
+      "create-invoice": {
+        "overflow": 0,
+        "h1": "Create invoice",
+        "textLen": 542,
+        "hash": "#create-invoice"
+      },
+      "transactions": {
+        "overflow": 0,
+        "h1": "Transactions",
+        "textLen": 518,
+        "hash": "#transactions"
+      },
+      "sweeps": {
+        "overflow": 0,
+        "h1": "Sweeps",
+        "textLen": 599,
+        "hash": "#sweeps"
+      },
+      "escrow": {
+        "overflow": 0,
+        "h1": "Escrow",
+        "textLen": 705,
+        "hash": "#escrow"
+      },
+      "watcher": {
+        "overflow": 0,
+        "h1": "Watcher",
+        "textLen": 167,
+        "hash": "#watcher"
+      },
+      "api-keys": {
+        "overflow": 0,
+        "h1": "API keys",
+        "textLen": 691,
+        "hash": "#api-keys"
+      },
+      "webhooks": {
+        "overflow": 0,
+        "h1": "Webhooks",
+        "textLen": 504,
+        "hash": "#webhooks"
+      },
+      "deliveries": {
+        "overflow": 0,
+        "h1": "Deliveries",
+        "textLen": 146,
+        "hash": "#deliveries"
+      },
+      "users": {
+        "overflow": 0,
+        "h1": "Users",
+        "textLen": 404,
+        "hash": "#users"
+      },
+      "security": {
+        "overflow": 0,
+        "h1": "Security",
+        "textLen": 670,
+        "hash": "#security"
+      },
+      "settings": {
+        "overflow": 0,
+        "h1": "Settings",
+        "textLen": 405,
+        "hash": "#settings"
+      }
+    },
+    "afterReload": {
+      "theme": "light",
+      "stats": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "0.20 USDC",
+        "1.10 USDC"
+      ]
+    },
+    "consoleErrors": []
+  },
+  {
+    "name": "mobile-dark",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "theme": "dark",
+    "stats": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "0.20 USDC",
+      "1.10 USDC"
+    ],
+    "overviewHasQa1001": true,
+    "overviewHasSplit": true,
+    "txHasQa1001": true,
+    "txTotals": "Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.",
+    "bottom": {
+      "lastPanelBottom": 716,
+      "navTop": 801,
+      "navHeight": 43,
+      "clearance": 85,
+      "mainPaddingBottom": "112px",
+      "scrollPaddingBottom": "112px",
+      "viewportH": 844,
+      "scrollY": 718
+    },
+    "pageChecks": {
+      "overview": {
+        "overflow": 0,
+        "h1": "Overview",
+        "textLen": 868,
+        "hash": "#overview"
+      },
+      "health": {
+        "overflow": 0,
+        "h1": "Health",
+        "textLen": 199,
+        "hash": "#health"
+      },
+      "alerts": {
+        "overflow": 0,
+        "h1": "Alerts",
+        "textLen": 74,
+        "hash": "#alerts"
+      },
+      "backup": {
+        "overflow": 0,
+        "h1": "Backup",
+        "textLen": 207,
+        "hash": "#backup"
+      },
+      "cloud": {
+        "overflow": 0,
+        "h1": "Cloud link",
+        "textLen": 384,
+        "hash": "#cloud"
+      },
+      "merchants": {
+        "overflow": 0,
+        "h1": "Merchants",
+        "textLen": 412,
+        "hash": "#merchants"
+      },
+      "add-merchant": {
+        "overflow": 0,
+        "h1": "Add merchant",
+        "textLen": 426,
+        "hash": "#add-merchant"
+      },
+      "merchant-view": {
+        "overflow": 0,
+        "h1": "Merchant view",
+        "textLen": 747,
+        "hash": "#merchant-view"
+      },
+      "projects": {
+        "overflow": 0,
+        "h1": "Projects",
+        "textLen": 275,
+        "hash": "#projects"
+      },
+      "create-project": {
+        "overflow": 0,
+        "h1": "Create project",
+        "textLen": 390,
+        "hash": "#create-project"
+      },
+      "sweep-settings": {
+        "overflow": 0,
+        "h1": "Sweep settings",
+        "textLen": 501,
+        "hash": "#sweep-settings"
+      },
+      "invoices": {
+        "overflow": 0,
+        "h1": "Invoices",
+        "textLen": 319,
+        "hash": "#invoices"
+      },
+      "create-invoice": {
+        "overflow": 0,
+        "h1": "Create invoice",
+        "textLen": 542,
+        "hash": "#create-invoice"
+      },
+      "transactions": {
+        "overflow": 0,
+        "h1": "Transactions",
+        "textLen": 518,
+        "hash": "#transactions"
+      },
+      "sweeps": {
+        "overflow": 0,
+        "h1": "Sweeps",
+        "textLen": 599,
+        "hash": "#sweeps"
+      },
+      "escrow": {
+        "overflow": 0,
+        "h1": "Escrow",
+        "textLen": 705,
+        "hash": "#escrow"
+      },
+      "watcher": {
+        "overflow": 0,
+        "h1": "Watcher",
+        "textLen": 167,
+        "hash": "#watcher"
+      },
+      "api-keys": {
+        "overflow": 0,
+        "h1": "API keys",
+        "textLen": 691,
+        "hash": "#api-keys"
+      },
+      "webhooks": {
+        "overflow": 0,
+        "h1": "Webhooks",
+        "textLen": 504,
+        "hash": "#webhooks"
+      },
+      "deliveries": {
+        "overflow": 0,
+        "h1": "Deliveries",
+        "textLen": 146,
+        "hash": "#deliveries"
+      },
+      "users": {
+        "overflow": 0,
+        "h1": "Users",
+        "textLen": 404,
+        "hash": "#users"
+      },
+      "security": {
+        "overflow": 0,
+        "h1": "Security",
+        "textLen": 670,
+        "hash": "#security"
+      },
+      "settings": {
+        "overflow": 0,
+        "h1": "Settings",
+        "textLen": 405,
+        "hash": "#settings"
+      }
+    },
+    "afterReload": {
+      "theme": "dark",
+      "stats": [
+        "1",
+        "1",
+        "1",
+        "1",
+        "0.20 USDC",
+        "1.10 USDC"
+      ]
+    },
+    "consoleErrors": []
+  }
+]
