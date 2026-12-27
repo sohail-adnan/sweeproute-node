@@ -517,8 +517,8 @@ mod tests {
             .await
             .expect("tenant");
         sqlx::query(
-            "INSERT INTO projects (id, tenant_id, name, recipient_address, webhook_secret, api_key_hash) \
-             VALUES ($1,$2,'c8e4','0x4444444444444444444444444444444444444444','test-secret','test-hash')",
+            "INSERT INTO projects (id, tenant_id, name, recipient_address, api_key_hash) \
+             VALUES ($1,$2,'c8e4','0x4444444444444444444444444444444444444444','test-hash')",
         )
         .bind(project).bind(tenant).execute(pool).await.expect("project");
 
