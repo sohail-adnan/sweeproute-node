@@ -158,7 +158,7 @@ impl Module {
             Self::Sweeper => &[
                 "0004_p0_1_exact_sweep_confirm.sql",
                 "0005_p0_2_idempotent_sweep.sql",
-                "0011_external_sweep_reconcile.sql",
+                "0012_external_sweep_reconcile.sql",
             ],
             Self::Webhook => &["0006_webhook_lease.sql", "0007_secret_refs.sql"],
             _ => &[],
