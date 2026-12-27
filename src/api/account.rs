@@ -701,6 +701,23 @@ pub(super) async fn list_users(
     Ok(Json(json!({ "users": users })))
 }
 
+/// Core account routes (setup, login, TOTP, change-password and the
+/// user list/invite), mounted by `build_router` in `api.rs`.
+pub(super) fn mount_account_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    use axum::routing::{get, post};
+    router
+        .route("/api/auth/setup-status", get(setup_status))
+        .route("/api/auth/setup", post(setup_root))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/totp/setup", post(totp_setup))
+        .route("/api/auth/totp/verify", post(totp_verify))
+        .route("/api/auth/totp/disable", post(totp_disable))
+        .route("/api/auth/change-password", post(change_password))
+        .route("/api/users", get(list_users).post(invite_user))
+}
+
 #[cfg(test)]
 mod password_tests {
     use super::validate_new_password;

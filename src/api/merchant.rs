@@ -684,6 +684,22 @@ pub(super) async fn rotate_project_api_key(
     })))
 }
 
+/// Core project routes (list/create plus disable, enable and API-key
+/// rotation), mounted by `build_router` in `api.rs`.
+pub(super) fn mount_project_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    use axum::routing::{get, post};
+    router
+        .route("/api/projects/{id}/disable", post(disable_project))
+        .route("/api/projects/{id}/enable", post(enable_project))
+        .route(
+            "/api/projects/{id}/api-key/rotate",
+            post(rotate_project_api_key),
+        )
+        .route("/api/projects", get(list_projects).post(create_project))
+}
+
 #[cfg(test)]
 mod removal_tests {
     use super::removal_notice;

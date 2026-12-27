@@ -110,32 +110,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     // (CONTRACTS.md C28); a disabled module answers 404, never a stub.
     let mut router = Router::new()
         .route("/health", get(health))
-        .route("/api/auth/setup-status", get(account::setup_status))
-        .route("/api/auth/setup", post(account::setup_root))
-        .route("/api/auth/login", post(account::login))
         .route("/api/auth/logout", post(logout))
-        .route("/api/auth/refresh", post(refresh_session))
-        .route("/api/auth/totp/setup", post(account::totp_setup))
-        .route("/api/auth/totp/verify", post(account::totp_verify))
-        .route("/api/auth/totp/disable", post(account::totp_disable))
-        .route("/api/auth/change-password", post(account::change_password))
-        .route(
-            "/api/users",
-            get(account::list_users).post(account::invite_user),
-        )
-        .route(
-            "/api/projects/{id}/disable",
-            post(merchant::disable_project),
-        )
-        .route("/api/projects/{id}/enable", post(merchant::enable_project))
-        .route(
-            "/api/projects/{id}/api-key/rotate",
-            post(merchant::rotate_project_api_key),
-        )
-        .route(
-            "/api/projects",
-            get(merchant::list_projects).post(merchant::create_project),
-        );
+        .route("/api/auth/refresh", post(refresh_session));
+    router = account::mount_account_routes(router);
+    router = merchant::mount_project_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }
