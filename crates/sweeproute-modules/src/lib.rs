@@ -122,7 +122,8 @@ impl Module {
             ],
             Self::Dashboard => &["/api/overview", "/*spa"],
             Self::Escrow => &["/api/escrow"],
-            Self::Backup | Self::Alerts => &[],
+            Self::Backup => &["/api/backup/status"],
+            Self::Alerts => &["/api/alerts"],
             Self::ConfigSync => &["/api/cloud/status"],
         }
     }
@@ -134,6 +135,8 @@ impl Module {
             Self::Watcher => Some("watcher"),
             Self::Sweeper => Some("sweeper"),
             Self::Webhook => Some("webhook"),
+            Self::Backup => Some("backup"),
+            Self::Alerts => Some("alerts"),
             _ => None,
         }
     }

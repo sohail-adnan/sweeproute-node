@@ -15,9 +15,7 @@ use tracing::{info, warn};
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
-use sweeproute_core::ssrf::{
-    is_safe_ip, normalize_webhook_host, validate_resolved_ips, validate_webhook_url_with_policy,
-};
+use sweeproute_core::ssrf::{is_safe_ip, normalize_webhook_host, validate_resolved_ips};
 use sweeproute_core::webhook::sign_webhook;
 #[cfg(test)]
 use sweeproute_core::webhook::{
@@ -25,6 +23,9 @@ use sweeproute_core::webhook::{
     MAX_WEBHOOK_ATTEMPTS,
 };
 
+#[cfg(test)]
+use crate::ssrf::is_safe_webhook_url;
+use crate::ssrf::{allow_insecure_http_webhooks, is_safe_webhook_url_with_policy};
 use crate::{
     db::NodeDb,
     secrets::{FileSecretProvider, SecretProvider, SecretRef},
@@ -60,21 +61,6 @@ pub fn build_delivery_body(
     // payload data never overrides the delivery event type.
     body.insert("event".to_string(), serde_json::json!(event_type));
     serde_json::to_vec(&serde_json::Value::Object(body)).unwrap_or_default()
-}
-
-fn allow_insecure_http_webhooks() -> bool {
-    crate::env_bool_true("ALLOW_INSECURE_HTTP_WEBHOOKS")
-}
-
-/// Validates a webhook URL against SSRF, credentials-in-URL, and cleartext HTTP (unless explicitly opted in).
-pub fn is_safe_webhook_url(raw: &str) -> bool {
-    is_safe_webhook_url_with_policy(raw, allow_insecure_http_webhooks())
-}
-
-pub fn is_safe_webhook_url_with_policy(raw: &str, allow_http: bool) -> bool {
-    // Pure policy lives in sweeproute-core (CORE-3, C21.E3); this adapter
-    // only maps the node env opt-in onto the core validator.
-    validate_webhook_url_with_policy(raw, allow_http).is_ok()
 }
 
 /// Builds a redirect-disabled HTTP client pinned exclusively to `pinned_addrs` for `host`,

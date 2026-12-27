@@ -18,8 +18,8 @@ use serde_json::json;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+use crate::rpc::ChainRpcConfig;
 use crate::rpc::{self, RpcError};
-use crate::watcher::ChainRpcConfig;
 
 use sweeproute_core::constants::{
     BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT, VERIFIED_INIT_CODE_HASH,
@@ -397,7 +397,7 @@ async fn verify_chain_factory_on_endpoint(
     let cid = cid_val
         .as_str()
         .ok_or_else(|| "eth_chainId returned a non-string result".to_string())?;
-    let got_cid = crate::watcher::parse_hex_u64(cid)?;
+    let got_cid = crate::rpc::parse_hex_u64(cid)?;
     if got_cid != expected_chain_id {
         return Err(IntegrityError::Identity(format!(
             "RPC eth_chainId mismatch: expected {expected_chain_id}, got {got_cid}"

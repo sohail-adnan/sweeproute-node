@@ -4,7 +4,6 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -12,32 +11,12 @@ use tracing::{info, warn};
 use sweeproute_core::evm::parse_bytes32;
 
 use crate::db::NodeDb;
-use crate::rpc::{self, RpcError};
+use crate::rpc::{self, ChainRpcConfig, RpcError};
 
 pub use crate::rpc::{parse_hex_u128, parse_hex_u64};
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-
-#[derive(Debug, Clone)]
-pub struct ChainRpcConfig {
-    pub chain_id: u64,
-    pub rpc_urls: Vec<String>,
-    pub confirmations: u64,
-    pub max_block_span: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatcherChainStatus {
-    pub chain_id: u64,
-    pub rpc_configured: bool,
-    pub confirmations_required: u64,
-    pub last_processed_block: i64,
-    pub last_error: Option<String>,
-    pub integrity_verified: bool,
-    pub integrity_error: Option<String>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedTransferLog {
@@ -87,71 +66,6 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
         block_number,
         removed,
     })
-}
-
-pub fn next_payment_status(
-    received: u128,
-    expected: u128,
-    confirmations: u64,
-    required_confirmations: u64,
-) -> &'static str {
-    if received == 0 {
-        "pending"
-    } else if received < expected {
-        "scanning"
-    } else if confirmations < required_confirmations {
-        "confirming"
-    } else {
-        "complete"
-    }
-}
-
-pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
-    let mut map = HashMap::new();
-    for (chain_id, url_var, conf_var, default_conf) in [
-        (8453u64, "BASE_RPC_URL", "BASE_CONFIRMATIONS", 6u64),
-        (
-            84532u64,
-            "BASE_SEPOLIA_RPC_URL",
-            "BASE_SEPOLIA_CONFIRMATIONS",
-            2u64,
-        ),
-        (56u64, "BSC_RPC_URL", "BSC_CONFIRMATIONS", 12u64),
-        (
-            97u64,
-            "BSC_TESTNET_RPC_URL",
-            "BSC_TESTNET_CONFIRMATIONS",
-            3u64,
-        ),
-    ] {
-        // RPC URLs may embed API keys: `<VAR>_REF=secret://file/...`
-        // (or a reference value) resolves through the encrypted secret
-        // provider. A reference that cannot be resolved fails closed
-        // for that chain: no RPC, integrity unproven, invoices blocked.
-        let raw_urls = match crate::secrets::env_secret_or_plain(url_var) {
-            Ok(value) => value,
-            Err(error) => {
-                warn!(chain_id, error = %error, "RPC secret reference unresolved; chain disabled (fail-closed)");
-                None
-            }
-        };
-        if let Some(raw_urls) = raw_urls {
-            let rpc_urls = rpc::parse_rpc_urls(&raw_urls);
-            if !rpc_urls.is_empty() {
-                let confirmations = crate::env_number_or(conf_var, default_conf).max(1);
-                map.insert(
-                    chain_id,
-                    ChainRpcConfig {
-                        chain_id,
-                        rpc_urls,
-                        confirmations,
-                        max_block_span: 1000,
-                    },
-                );
-            }
-        }
-    }
-    map
 }
 
 pub async fn run_watcher_loop(

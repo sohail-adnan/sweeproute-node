@@ -204,7 +204,7 @@ pub fn validate_sweep_tx_match(
     }
     // sweepMany is non-payable; a value-bearing tx is not our submission.
     if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str()) {
-        if crate::watcher::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
+        if crate::rpc::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
             return Err(SweepVerificationError::Other(
                 "sweep tx carries native value; refusing to confirm".to_string(),
             ));
@@ -244,7 +244,7 @@ pub fn validate_sweep_tx_match(
         .get("blockNumber")
         .and_then(|v| v.as_str())
         .ok_or("receipt missing blockNumber")?;
-    let tx_block = crate::watcher::parse_hex_u64(blk_hex)?;
+    let tx_block = crate::rpc::parse_hex_u64(blk_hex)?;
     let confs = if latest_block >= tx_block {
         latest_block - tx_block + 1
     } else {
@@ -399,9 +399,9 @@ async fn verify_sweep_tx_on_endpoint(
     required_confirmations: u64,
 ) -> Result<String, SweepVerificationError> {
     let cid_val = rpc::call_single(http, rpc_url, "eth_chainId", serde_json::json!([])).await?;
-    let got_chain = crate::watcher::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
+    let got_chain = crate::rpc::parse_hex_u64(cid_val.as_str().unwrap_or("0x0"))?;
     let blk_val = rpc::call_single(http, rpc_url, "eth_blockNumber", serde_json::json!([])).await?;
-    let latest_block = crate::watcher::parse_hex_u64(blk_val.as_str().unwrap_or("0x0"))?;
+    let latest_block = crate::rpc::parse_hex_u64(blk_val.as_str().unwrap_or("0x0"))?;
     let tx_obj = rpc::call_single(
         http,
         rpc_url,
@@ -545,7 +545,11 @@ pub async fn submit_batch_via_relayer_idempotent(
 }
 
 /// C8.E3: true when the relayer gas balance is below the operator
-/// threshold. A zero threshold disables the alert.
+/// threshold. A zero threshold disables the alert. The evaluation
+/// lives in the alerts module when it is compiled in.
+#[cfg(feature = "alerts")]
+pub use crate::alerts::relayer_gas_alert;
+#[cfg(not(feature = "alerts"))]
 pub fn relayer_gas_alert(balance_wei: u128, min_gas_wei: u128) -> bool {
     min_gas_wei > 0 && balance_wei < min_gas_wei
 }
@@ -554,7 +558,7 @@ pub fn relayer_gas_alert(balance_wei: u128, min_gas_wei: u128) -> bool {
 /// log an ALERT when it is low or unreadable. Read-only; moves no funds.
 async fn check_relayer_gas(
     http: &reqwest::Client,
-    chain_rpcs: &HashMap<u64, crate::watcher::ChainRpcConfig>,
+    chain_rpcs: &HashMap<u64, crate::rpc::ChainRpcConfig>,
     relayer_address: &str,
     min_gas_wei: u128,
 ) {
@@ -572,7 +576,7 @@ async fn check_relayer_gas(
             Ok(value) => {
                 let balance = value
                     .as_str()
-                    .and_then(|s| crate::watcher::parse_hex_u128(s).ok());
+                    .and_then(|s| crate::rpc::parse_hex_u128(s).ok());
                 match balance {
                     Some(balance) if relayer_gas_alert(balance, min_gas_wei) => {
                         warn!(chain_id, balance_wei = %balance, min_gas_wei = %min_gas_wei, "ALERT: relayer gas balance low; sweeps will stall until the relayer wallet is funded (manual sweep trigger remains available)");
@@ -593,7 +597,7 @@ async fn check_relayer_gas(
 pub async fn run_sweeper_loop(
     db: NodeDb,
     factories: HashMap<u64, Address>,
-    chain_rpcs: HashMap<u64, crate::watcher::ChainRpcConfig>,
+    chain_rpcs: HashMap<u64, crate::rpc::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let interval_secs: u64 = crate::env_number_or("SWEEPER_INTERVAL_SECS", 60).clamp(10, 3600);
