@@ -1,3 +1,5 @@
+#[cfg(feature = "secret-backup-age")]
+mod age_backup;
 #[cfg(feature = "alerts")]
 mod alerts;
 mod api;

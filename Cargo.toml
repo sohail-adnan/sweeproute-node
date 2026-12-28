@@ -37,6 +37,7 @@ alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
 # cache feature enables the moka-based memory cache (optional, off by default)
 cache = ["moka/sync"]
+secret-backup-age = ["dep:age"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -68,10 +69,12 @@ sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
+tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
+age = { version = "0.12", default-features = false, optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
