@@ -323,9 +323,9 @@ mod tests {
         )
         .expect("minimal set");
         assert_eq!(minimal, ModuleSet::minimal());
-        assert!(minimal.enabled_names().is_empty());
-        assert!(minimal.worker_names().is_empty());
-        assert!(minimal.route_paths().is_empty());
+        assert_eq!(minimal.enabled_names().len(), 0);
+        assert_eq!(minimal.worker_names().len(), 0);
+        assert_eq!(minimal.route_paths().len(), 0);
     }
 
     #[test]

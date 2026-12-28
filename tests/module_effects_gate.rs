@@ -67,7 +67,7 @@ fn disabled_module_needs_no_effects_and_has_no_routes_or_worker() {
         }
     }
     // Minimal set needs nothing: no routes, no workers, no effects.
-    assert!(ModuleSet::minimal().required_effects().is_empty());
+    assert_eq!(ModuleSet::minimal().required_effects().len(), 0);
     // Runtime can disable, never enable an absent module.
     assert!(ModuleSet::resolve("", "no-such-module").is_err());
     for module in Module::ALL {
