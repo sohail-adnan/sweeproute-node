@@ -278,6 +278,22 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::RemotePatch => ModuleManifest {
+                module: self,
+                // Foundation lane: remote patch system (kill-switch, signed update, rollback)
+                // Needs DB for audit/policy tables, network for manifest sync,
+                // clock for timestamps, env for configuration, fs for cache
+                needs: &[Db, Network, Clock, Env, Fs],
+                indirect: &[Db],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ClockUnavailable,
+                    FsUnavailable,
+                ],
+                adapters: &["src/remote_patch.rs", "src/api/remote_patch.rs"],
+            },
         }
     }
 

@@ -19,7 +19,7 @@
 
 use std::{collections::HashMap, fmt};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Maximum RPC endpoints kept per chain, so worst-case failover latency
 /// stays bounded by four client timeouts instead of growing with config.
@@ -350,8 +350,8 @@ pub async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Spawns a mock RPC server that answers the queued

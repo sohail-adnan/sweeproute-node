@@ -7,19 +7,19 @@ use std::{
 };
 
 use axum::{
-    extract::State,
-    http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
     Json,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sweeproute_core::constants::pinned_token_for_chain;
 use sweeproute_core::evm::{format_eip55, parse_address};
 use uuid::Uuid;
 
 use crate::{
-    auth::{issue_session_token, random_hex, sha256_hex, verify_session_token, SessionClaims},
+    auth::{SessionClaims, issue_session_token, random_hex, sha256_hex, verify_session_token},
     db::RefreshRotate,
     secrets::{SecretProvider, SecretRef},
 };

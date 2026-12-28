@@ -1,5 +1,6 @@
 //! Hardened PostgreSQL repository for unified Merchant & Operator `sweeproute-node`.
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -17,10 +18,10 @@ mod webhooks;
 
 #[cfg(test)]
 use ledger::{
-    canonical_tx_hash, is_reorg_downgrade, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL,
-    WRITE_AUDIT_TX_SQL,
+    CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL, WRITE_AUDIT_TX_SQL, canonical_tx_hash,
+    is_reorg_downgrade,
 };
-use ledger::{payment_webhook_payload, RECONCILE_CONFIRMATIONS_SQL};
+use ledger::{RECONCILE_CONFIRMATIONS_SQL, payment_webhook_payload};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
@@ -50,6 +51,15 @@ impl NodeDb {
     #[cfg(test)]
     pub(crate) fn test_pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    /// Get the database pool as Arc<PgPool> for shared access.
+    /// Used by remote patch gate for audit queries.
+    #[must_use]
+    pub fn pool_arc(&self) -> Arc<PgPool> {
+        // Note: This creates a new Arc from the pool.
+        // In production, NodeDb should store pool as Arc<PgPool> to avoid this.
+        Arc::new(self.pool.clone())
     }
 
     pub async fn connect(database_url: &str, max_conns: u32) -> Result<Self, sqlx::Error> {

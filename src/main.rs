@@ -12,6 +12,8 @@ mod health;
 mod integrity;
 #[cfg(feature = "invoice")]
 mod qr;
+#[cfg(feature = "remote-patch")]
+mod remote_patch;
 mod rpc;
 mod secrets;
 mod signed_config;
@@ -23,17 +25,17 @@ mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
 
-use std::{collections::HashMap, env, sync::Arc};
+use std::{collections::HashMap, env, path::PathBuf, sync::Arc};
 
-use api::{build_router, NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
+use api::{NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS, build_router};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
 use integrity::{
-    dev_mode_integrity_status, expected_token_decimals, load_init_code_hash_strict,
-    run_chain_proof_refresh_loop, verify_chain_factory_on_rpc, ChainIntegrityStatus,
+    ChainIntegrityStatus, dev_mode_integrity_status, expected_token_decimals,
+    load_init_code_hash_strict, run_chain_proof_refresh_loop, verify_chain_factory_on_rpc,
 };
-use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+use sweeproute_core::evm::{ZERO_ADDRESS, format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -355,11 +357,44 @@ async fn main() {
                 shutdown_rx.clone(),
             )));
         } else {
-            info!("signed config sync not started (config-sync off or no cloud URLs); cached policy enforced");
+            info!(
+                "signed config sync not started (config-sync off or no cloud URLs); cached policy enforced"
+            );
         }
     } else {
         info!("signed config gate disabled (standalone, no cloud pin configured)");
     }
+
+    // Foundation lane: remote patch gate (kill-switch + signed update + rollback)
+    #[cfg(feature = "remote-patch")]
+    let remote_patch_gate = if modules.is_enabled(sweeproute_modules::Module::RemotePatch) {
+        let operator_id = env_non_empty("OPERATOR_ID").unwrap_or_else(|| {
+            info!("remote-patch enabled but OPERATOR_ID not set; using fallback");
+            "default-operator".to_string()
+        });
+        let cache_path = crate::env_non_empty("REMOTE_PATCH_CACHE_PATH")
+            .map(PathBuf::from)
+            .or_else(|| {
+                crate::env_non_empty("DATA_DIR")
+                    .map(|dir| PathBuf::from(dir).join("remote-patch.json"))
+            })
+            .unwrap_or_else(|| PathBuf::from("remote-patch.json"));
+
+        // Get PgPool from db (requires accessing internal pool)
+        let pool = db.pool_arc();
+
+        let gate = Arc::new(crate::remote_patch::RemotePatchGate::new(
+            pool,
+            cache_path,
+            secret_provider.clone(),
+            operator_id,
+        ));
+        info!("remote patch gate enabled (foundation lane)");
+        Some(gate)
+    } else {
+        info!("remote patch gate disabled (module not enabled)");
+        None
+    };
 
     let state = Arc::new(NodeState {
         db,
@@ -375,6 +410,8 @@ async fn main() {
         allow_dev_defaults: allow_dev,
         cloud,
         signed_config,
+        #[cfg(feature = "remote-patch")]
+        remote_patch_gate,
         modules,
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),

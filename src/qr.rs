@@ -1,7 +1,7 @@
 //! Server-rendered checkout QR codes using the native `qrcode` Rust crate (issue #67, C17.E1).
 //! Replaces the hand-rolled client-side `web/qr.js` encoder with zero extra runtime dependencies.
 
-use qrcode::{render::svg, EcLevel, QrCode};
+use qrcode::{EcLevel, QrCode, render::svg};
 #[cfg(test)]
 use sweeproute_core::constants::pinned_token_for_chain;
 use sweeproute_core::evm::parse_address;

@@ -5,16 +5,16 @@ use std::{collections::HashMap, sync::Arc};
 
 #[cfg(test)]
 use axum::http::StatusCode;
-use axum::http::{header, HeaderValue};
+use axum::http::{HeaderValue, header};
 use axum::{
+    Router,
     response::Response,
     routing::{get, post, put},
-    Router,
 };
 #[cfg(test)]
 use merchant::{
-    create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
-    default_zero, ApiInvoiceReq,
+    ApiInvoiceReq, create_payment_inner, default_fee_payer, default_rate, default_status,
+    default_wait, default_zero,
 };
 use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
@@ -23,7 +23,7 @@ use sweeproute_core::evm::{Address, Bytes32};
 #[cfg(test)]
 use sweeproute_core::evm::{DepositTerms, ZERO_ADDRESS};
 #[cfg(test)]
-use sweeproute_core::fees::{quote_split, SplitRequest};
+use sweeproute_core::fees::{SplitRequest, quote_split};
 use sweeproute_core::ratelimit::RateLimiter;
 use sweeproute_modules::Module;
 use tower_http::cors::CorsLayer;
@@ -50,19 +50,21 @@ mod health_routes;
 use health_routes::health;
 mod dashboard;
 mod merchant;
+#[cfg(feature = "remote-patch")]
+mod remote_patch;
 mod session;
 mod terms;
 #[cfg(feature = "webhook")]
 mod webhook_config;
 #[cfg(test)]
-use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
+use terms::{CreatePaymentReq, resolve_invoice_fees_with_signed};
 
 #[cfg(feature = "invoice")]
 mod checkout;
 #[cfg(feature = "sweeper")]
 mod sweep;
 #[cfg(all(test, feature = "sweeper"))]
-use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+use sweep::{ConfirmSweepReq, required_confirm_tx_hash};
 #[cfg(test)]
 use sweeproute_core::evm::parse_bytes32;
 
@@ -70,8 +72,8 @@ use sweeproute_core::evm::parse_bytes32;
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
-use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
+use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 
 pub struct NodeState {
     pub db: NodeDb,
@@ -87,6 +89,8 @@ pub struct NodeState {
     pub allow_dev_defaults: bool,
     pub cloud: CloudFailoverClient,
     pub signed_config: Arc<crate::signed_config::SignedConfigGate>,
+    #[cfg(feature = "remote-patch")]
+    pub remote_patch_gate: Option<Arc<crate::remote_patch::RemotePatchGate>>,
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
@@ -183,6 +187,27 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     #[cfg(feature = "alerts")]
     if modules.is_enabled(Module::Alerts) {
         router = router.route("/api/alerts", get(health_routes::alerts));
+    }
+    #[cfg(feature = "remote-patch")]
+    if modules.is_enabled(Module::RemotePatch) {
+        router = router
+            .route("/api/remote-patches", get(remote_patch::list_patches))
+            .route(
+                "/api/remote-patches/pending",
+                get(remote_patch::list_pending_patches),
+            )
+            .route(
+                "/api/remote-patches/{id}/approve",
+                post(remote_patch::approve_patch),
+            )
+            .route(
+                "/api/remote-patches/{id}/reject",
+                post(remote_patch::reject_patch),
+            )
+            .route(
+                "/api/remote-patches/{id}/apply",
+                post(remote_patch::apply_patch),
+            );
     }
     if modules.is_enabled(Module::MerchantApi) {
         router = router.route(
