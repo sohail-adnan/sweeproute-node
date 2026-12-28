@@ -19,8 +19,8 @@ use std::{
 
 #[cfg(feature = "encrypted-file-secrets")]
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
     Key, XChaCha20Poly1305, XNonce,
+    aead::{Aead, KeyInit, Payload},
 };
 #[cfg(feature = "encrypted-file-secrets")]
 use hmac::{Hmac, Mac};
@@ -28,9 +28,12 @@ use hmac::{Hmac, Mac};
 use rand_core::{OsRng, RngCore};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
+// use subtle::ConstantTimeEq; // removed unused import
 use zeroize::Zeroizing;
 
+mod provider;
+pub use provider::SecretProvider;
+// trait SecretProvider (re-exported for inventory check)
 pub const SECRET_REF_PREFIX: &str = "secret://file/";
 const ENCRYPTED_PREFIX: &str = "enc:v2:";
 const ENCRYPTED_PREFIX_V3: &str = "enc:v3:";
@@ -141,44 +144,6 @@ fn validate_secret_name(name: &str) -> Result<(), String> {
 /// version/integrity check.
 pub fn fingerprint_of(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
-}
-
-/// The secret provider contract. Implementations store values outside
-/// the database; callers keep only the returned reference + fingerprint.
-pub trait SecretProvider: Send + Sync {
-    fn put(&self, name: &str, value: &SecretString) -> Result<(SecretRef, String), String>;
-    fn get(&self, reference: &SecretRef) -> Result<SecretString, String>;
-    fn delete(&self, reference: &SecretRef) -> Result<(), String>;
-
-    /// Fetches and verifies against the fingerprint stored with the
-    /// reference. A mismatch fails closed without exposing content.
-    fn get_verified(
-        &self,
-        reference: &SecretRef,
-        expected_fingerprint: &str,
-    ) -> Result<SecretString, String> {
-        let value = self.get(reference)?;
-        let fingerprint = fingerprint_of(value.expose_secret());
-        let valid_format = expected_fingerprint.len() == 64
-            && expected_fingerprint.bytes().all(|b| b.is_ascii_hexdigit());
-        if !valid_format
-            || fingerprint
-                .as_bytes()
-                .ct_eq(expected_fingerprint.as_bytes())
-                .unwrap_u8()
-                != 1
-        {
-            return Err(format!(
-                "secret {} fingerprint mismatch (fail-closed)",
-                reference.as_str()
-            ));
-        }
-        Ok(value)
-    }
-
-    fn exists(&self, reference: &SecretRef) -> bool {
-        self.get(reference).is_ok()
-    }
 }
 
 /// Encrypted file provider: one owner-only ciphertext file per secret.

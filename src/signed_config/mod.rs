@@ -29,16 +29,16 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
         Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 #[cfg(test)]
 use sweeproute_core::signedconfig::may_settle_existing as core_may_settle_existing;
 use sweeproute_core::signedconfig::{
-    lock_fee_terms, may_create_invoice as core_may_create_invoice, verify_config, CachedConfig,
-    ConfigError, LicenceState, LockedFeeTerms,
+    CachedConfig, ConfigError, LicenceState, LockedFeeTerms, lock_fee_terms,
+    may_create_invoice as core_may_create_invoice, verify_config,
 };
 use tracing::{info, warn};
 
