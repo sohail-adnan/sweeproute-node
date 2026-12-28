@@ -39,7 +39,7 @@ pub fn should_trigger_sweep(
     }
     match last_swept_at {
         None => true,
-        Some(ts) => (now - ts).whole_seconds() >= max_sweep_wait_secs,
+        Some(ts) => (now - ts).as_seconds() >= max_sweep_wait_secs,
     }
 }
 
@@ -650,7 +650,7 @@ pub async fn run_sweeper_loop(
                 // 1. Poll already-submitted batches for auto-confirmation / verified revert requeue, and alert on stuck ones.
                 for &tid in &tenants {
                     for b in db.list_batches_for_polling(tid).await.unwrap_or_default() {
-                        let age_secs = (OffsetDateTime::now_utc() - b.created_at).whole_seconds();
+                        let age_secs = (OffsetDateTime::now_utc() - b.created_at).as_seconds();
                         if b.status == "submission_unknown" {
                             if reconcile_enabled && age_secs >= reconcile_after_secs {
                                 reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;

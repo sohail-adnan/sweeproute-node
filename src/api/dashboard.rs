@@ -9,8 +9,7 @@ use std::sync::Arc;
 use axum::http::Uri;
 use axum::{
     extract::State,
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    http::{HeaderMap, StatusCode},
     Json,
 };
 #[cfg(feature = "dashboard")]

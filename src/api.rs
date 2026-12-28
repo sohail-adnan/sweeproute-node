@@ -8,14 +8,17 @@ use axum::http::StatusCode;
 use axum::http::{header, HeaderValue};
 use axum::{
     response::Response,
-    routing::{get, post, put},
+    routing::{get, post},
     Router,
 };
+#[cfg(feature = "webhook")]
+use axum::routing::put;
 #[cfg(test)]
 use merchant::{
     create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
     default_zero, ApiInvoiceReq,
 };
+#[cfg(feature = "sweeper")]
 use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
@@ -70,7 +73,7 @@ use sweeproute_core::evm::parse_bytes32;
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
-use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
+use session::{err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
 pub struct NodeState {

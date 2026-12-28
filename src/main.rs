@@ -23,6 +23,9 @@ mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
 
+#[cfg(feature = "validation-openapi")]
+mod validation_openapi;
+
 use std::{collections::HashMap, env, sync::Arc};
 
 use api::{build_router, NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};

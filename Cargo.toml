@@ -1,20 +1,20 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+default = []
 encrypted-file-secrets = ["dep:chacha20poly1305"]
-merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
+merchant-api = ["sweeproute-modules/merchant-api"]
 watcher = ["sweeproute-modules/watcher"]
 sweeper = ["sweeproute-modules/sweeper"]
 webhook = ["sweeproute-modules/webhook"]
@@ -23,6 +23,7 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+validation-openapi = ["dep:garde", "dep:utoipa", "dep:schemars", "dep:rust_decimal"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -30,6 +31,8 @@ argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
 chacha20poly1305 = { version = "0.10", optional = true }
+garde = { version = "0.20", default-features = false, features = ["derive"], optional = true }
+rust_decimal = { version = "1", default-features = false, optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
@@ -38,6 +41,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"], optio
 rand_core = { version = "0.6", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rust-embed = { version = "8", optional = true }
+schemars = { version = "0.8", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 secrecy = "0.10"
 serde_json = "1"
@@ -50,7 +54,9 @@ totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+utoipa = { version = "4", default-features = false, features = ["axum_extras", "chrono", "uuid"], optional = true }
 uuid = { version = "1", features = ["v4", "serde"] }
+validator = { version = "0.18", default-features = false, features = ["derive"], optional = true }
 zeroize = "1"
 
 [workspace.lints.rust]
