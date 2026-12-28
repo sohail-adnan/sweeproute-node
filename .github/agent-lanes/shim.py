@@ -15,7 +15,7 @@ MODEL = "deepseek/deepseek-v4.1-flash-1214"
 def call(method, path, payload=None, timeout=30):
     req = urllib.request.Request(RELAY + path, method=method,
         data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}"})
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}", "User-Agent": "sweeproute-relay/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
