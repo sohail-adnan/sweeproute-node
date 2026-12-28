@@ -165,6 +165,14 @@ jobs:
           cargo test --locked -p sweeproute-modules
           cargo check --locked --no-default-features
           cargo check --locked --all-features
+          # Secret provider boundary, both ways: compiled in alone, and
+          # absent (runtime selection must fail closed, never fall back).
+          cargo check --locked --no-default-features --features encrypted-file-secrets
+          cargo test --locked --no-default-features --bin sweeproute-node provider_flag_runtime_cannot_enable_absent_or_plaintext
+          if cargo tree --locked --no-default-features -e normal | grep -E "chacha20poly1305"; then
+            echo "FAIL: encrypted-file-secrets dependency present in minimal build"
+            exit 1
+          fi
           for module in merchant-api invoice watcher sweeper webhook dashboard escrow backup alerts config-sync; do
             cargo check --locked --no-default-features --features "$module"
           done
