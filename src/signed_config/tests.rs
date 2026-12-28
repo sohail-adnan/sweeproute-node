@@ -36,7 +36,7 @@ fn wire_for(cfg: &SignedConfig, signature_hex: &str) -> WireConfig {
 fn base_config(epoch: u64) -> SignedConfig {
     SignedConfig {
         key_id: KEY_ID.to_string(),
-        operator_id: OPERATOR_ID.to_string(),
+        operator_id: OPERATOR_ID.to_owned(),
         epoch,
         issued_at: 1_000,
         expires_at: 10_000,
@@ -63,12 +63,7 @@ fn temp_cache_path(tag: &str) -> PathBuf {
 }
 
 fn test_gate(path: PathBuf) -> SignedConfigGate {
-    SignedConfigGate::enabled(
-        OPERATOR_ID.to_string(),
-        KEY_ID.to_string(),
-        public_key(),
-        path,
-    )
+    SignedConfigGate::enabled(OPERATOR_ID, KEY_ID.to_string(), public_key(), path)
 }
 
 #[test]
@@ -167,13 +162,11 @@ fn c29_grace_revocation_allows_until_effective() {
 
 #[tokio::test]
 async fn c29_outage_keeps_cached_policy_and_settle_always_true() {
-    let gate = test_gate_with_operator_key(
-        temp_cache_path("outage"),
-        temp_cache_path("outage-secret")
-            .parent()
-            .unwrap()
-            .join("secrets"),
-    );
+    let secret_dir = temp_cache_path("outage-secret")
+        .parent()
+        .unwrap()
+        .join("secrets");
+    let gate = test_gate_with_operator_key(temp_cache_path("outage"), &secret_dir);
     gate.apply_wire(&wire_for(&base_config(5), SIG_BASE_EPOCH5), 1_000)
         .expect("active config");
     let http = reqwest::Client::builder()
@@ -335,13 +328,11 @@ fn c29_partial_env_config_error() {
 
 #[tokio::test]
 async fn c29_outage_after_revocation_keeps_revoked_and_settle_always_true() {
-    let gate = test_gate_with_operator_key(
-        temp_cache_path("outage-revoked"),
-        temp_cache_path("outage-revoked-secret")
-            .parent()
-            .unwrap()
-            .join("secrets"),
-    );
+    let secret_dir = temp_cache_path("outage-revoked-secret")
+        .parent()
+        .unwrap()
+        .join("secrets");
+    let gate = test_gate_with_operator_key(temp_cache_path("outage-revoked"), &secret_dir);
     let mut cfg = base_config(3);
     cfg.revoked_at = 5_000;
     cfg.revocation_mode = RevocationMode::Immediate;
@@ -388,10 +379,10 @@ fn c29_cached_grace_and_expiry_enforced_after_restart() {
 
 // --- sync alignment with shadow /operator/config (config-read) ---
 
-fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConfigGate {
+fn test_gate_with_operator_key(path: PathBuf, secret_dir: &PathBuf) -> SignedConfigGate {
     let provider = std::sync::Arc::new(
         crate::secrets::FileSecretProvider::with_master_key(
-            &secret_dir,
+            secret_dir,
             &secrecy::SecretString::from("signed-config-test-master-key-32-chars".to_string()),
         )
         .expect("secret provider"),
@@ -408,7 +399,7 @@ fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConf
         provider,
     );
     SignedConfigGate::enabled_with_operator_key(
-        OPERATOR_ID.to_string(),
+        OPERATOR_ID,
         KEY_ID.to_string(),
         public_key(),
         path,
@@ -417,7 +408,7 @@ fn test_gate_with_operator_key(path: PathBuf, secret_dir: PathBuf) -> SignedConf
 }
 
 /// One-shot HTTP server: captures request heads, serves queued JSON
-/// bodies in order. Returns (base_url, captured_heads).
+/// bodies in order. Returns (`base_url`, `captured_heads`).
 fn spawn_config_server(
     bodies: Vec<String>,
 ) -> (
@@ -474,7 +465,7 @@ async fn c29_sync_uses_operator_config_path_and_config_read_key() {
         .parent()
         .unwrap()
         .join("secrets");
-    let gate = test_gate_with_operator_key(temp_cache_path("sync-renewal"), secret_dir);
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-renewal"), &secret_dir);
     let (base, captured, server) = spawn_config_server(vec![
         envelope(&wire_for(&base_config(1), SIG_BASE_EPOCH1)),
         envelope(&wire_for(&base_config(5), SIG_BASE_EPOCH5)),
@@ -527,7 +518,7 @@ async fn c29_sync_revocation_arrival_pauses_new_old_deposits_settle() {
         .parent()
         .unwrap()
         .join("secrets");
-    let gate = test_gate_with_operator_key(temp_cache_path("sync-revoke"), secret_dir);
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-revoke"), &secret_dir);
     let mut revoked = base_config(3);
     revoked.revoked_at = 5_000;
     revoked.revocation_mode = RevocationMode::Immediate;
@@ -588,7 +579,7 @@ async fn c29_sync_refuses_plain_http_public_endpoint() {
         .parent()
         .unwrap()
         .join("secrets");
-    let gate = test_gate_with_operator_key(temp_cache_path("sync-http"), secret_dir);
+    let gate = test_gate_with_operator_key(temp_cache_path("sync-http"), &secret_dir);
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(1))
         .build()
@@ -677,7 +668,7 @@ fn golden_cloud_wire_grace_revocation_accepted() {
         .try_into()
         .expect("golden public key length");
     let gate = SignedConfigGate::enabled(
-        "op-a".to_string(),
+        "op-a",
         "platform-1".to_string(),
         public_key,
         temp_cache_path("golden-grace"),

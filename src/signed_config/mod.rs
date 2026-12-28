@@ -197,7 +197,7 @@ impl SignedConfigGate {
 
     #[cfg(test)]
     fn enabled(
-        operator_id: String,
+        operator_id: &str,
         key_id: String,
         public_key: [u8; 32],
         cache_path: PathBuf,
@@ -206,18 +206,18 @@ impl SignedConfigGate {
     }
 
     fn enabled_with_operator_key(
-        operator_id: String,
+        operator_id: &str,
         key_id: String,
         public_key: [u8; 32],
         cache_path: PathBuf,
         operator_key: Option<OperatorKeyAuth>,
     ) -> Self {
         let inner = GateInner {
-            operator_id: operator_id.clone(),
+            operator_id: operator_id.to_string(),
             key_id,
             public_key,
             state: Mutex::new(GateState {
-                cache: CachedConfig::new(&operator_id),
+                cache: CachedConfig::new(operator_id),
                 collector: None,
                 last_wire: None,
                 last_persisted_trusted: 0,
@@ -288,7 +288,7 @@ impl SignedConfigGate {
             })
             .unwrap_or_else(|| PathBuf::from("signed-config.json"));
         Ok(Self::enabled_with_operator_key(
-            pin.operator_id,
+            &pin.operator_id,
             pin.key_id,
             pin.public_key,
             cache_path,
@@ -362,6 +362,16 @@ impl SignedConfigGate {
             .apply(cfg, &sig, &pin, now)
             .map_err(config_error_name)?;
         state.last_wire = Some(wire.clone());
+        // A newly applied signed config must not serve stale cached
+        // config/policy/fee values.
+        #[cfg(feature = "cache")]
+        for ns in [
+            crate::cache::Namespace::Config,
+            crate::cache::Namespace::Policy,
+            crate::cache::Namespace::Fee,
+        ] {
+            crate::cache::invalidate_ns(ns);
+        }
         let trusted = state.last_persisted_trusted.max(now);
         let file = PersistedFile {
             config: wire.clone(),

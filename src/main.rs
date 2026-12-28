@@ -4,6 +4,8 @@ mod api;
 mod auth;
 #[cfg(feature = "backup")]
 mod backup;
+#[cfg(feature = "cache")]
+mod cache;
 mod cloud;
 pub mod db;
 #[cfg(feature = "escrow")]
@@ -76,6 +78,9 @@ async fn main() {
                 .unwrap_or_else(|_| "sweeproute_node=info,tower_http=info".into()),
         )
         .init();
+
+    #[cfg(feature = "cache")]
+    cache::init_cache();
 
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the encrypted provider

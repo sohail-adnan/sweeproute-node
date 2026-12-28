@@ -352,7 +352,8 @@ impl NodeDb {
         .bind(payment_id)
         .bind(total.to_string())
         .bind(next_status)
-        .bind(confs as i32)
+        // Confirmations count is bounded and safe to cast to i32 for DB storage
+        .bind(i32::try_from(confs).unwrap_or(i32::MAX))
         .bind(&normalized_tx_hash)
         .bind(log_index)
         .execute(&mut *tx)

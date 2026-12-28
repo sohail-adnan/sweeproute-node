@@ -194,6 +194,9 @@ jobs:
       - name: ci_cargo_test
         run: cargo test --locked --workspace
 
+      - name: ci_cache_feature_tests
+        run: cargo test --locked --features cache cache::tests
+
       - name: Build hardened Docker image
         run: docker build -t sweeproute-node:test .
 
