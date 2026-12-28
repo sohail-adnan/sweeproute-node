@@ -61,6 +61,7 @@
 | Boundary | Feature flag | What is proven | Glue file lines (incl. tests) |
 |---|---|---|---:|
 | x402 wire boundary | `x402`, off by default (not in `default`) | `PaymentRequiredChallenge` (402 body: `x402Version`, `accepts[]` with scheme/network/asset/payTo/maxAmountRequired/resource/maxTimeoutSeconds) and `PaymentPayload` header decode/encode in `src/x402.rs`, using only `serde`/`serde_json`/`base64`, which the tree already always compiles. Fail-closed validation: only version 1 and scheme `exact`, positive decimal amounts, EVM text-shape addresses, non-empty fields, payment window opens before it closes. No route, no settlement, no signature verification, no money logic (that stays in `sweeproute-core`) | `src/x402.rs` 423 (312 glue + 111 tests) |
+| checkout partial / overpayment policy | `checkout-partial`, off by default (not in `default`); no new dependency, so the feature-off tree is unchanged by construction (CI `--all-features` / minimal checks are the proof on this packet) | `classify_payment` in `src/checkout_partial.rs`: one payment compared with an invoice gross in integer minor units only (`i64`, checked subtraction, no floats), classified exact / underpaid (shortfall) / overpaid (excess) / expired-payment. Zero or negative payments and a non-positive gross are refused. No DB, no route, no money movement; fee/split money logic stays in `sweeproute-core` and is not reimplemented. Utilization % and hand-rolled deleted: UNKNOWN | UNKNOWN |
 
 ## Known gaps in the rows above
 
