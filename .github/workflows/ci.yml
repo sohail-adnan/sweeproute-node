@@ -361,7 +361,7 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: ci_feature_matrix_checks
+      - name: ci_feature_matrix
         run: |
           cargo check --locked --no-default-features
           cargo check --locked --all-features
