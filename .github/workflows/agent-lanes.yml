@@ -129,6 +129,9 @@ jobs:
                      "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
                      "limit": {"context": 262144, "input": 120000, "output": 8192}}}}}}
           open("/tmp/opencode.json", "w").write(json.dumps(cfg))
+          import os
+          os.makedirs(os.path.expanduser("~/.config/opencode"), exist_ok=True)
+          open(os.path.expanduser("~/.config/opencode/opencode.json"), "w").write(json.dumps(cfg))
           PY
           echo "OPENCODE_CONFIG=/tmp/opencode.json" >> "$GITHUB_ENV"
           echo "LANE_MODEL=lane/$MODEL_ID" >> "$GITHUB_ENV"
@@ -161,10 +164,15 @@ jobs:
             for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
             curl -sf http://127.0.0.1:8899/v1/models
             echo "shim up mode=$SHIM_MODE"
+            curl -s -X POST http://127.0.0.1:8899/v1/chat/completions -H 'Content-Type: application/json' \
+              -d '{"model":"deepseek/deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":64}' | head -c 300; echo
+            echo "shim probe done"
           fi
           PROMPT="$(cat /tmp/agent-packets/${{ matrix.packet }}.md)
 
           GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
+          opencode --version || true
+          opencode models lane 2>&1 | head -5 || true
           opencode run --model "$LANE_MODEL" "$PROMPT"
 
       - name: Compile and test on GitHub runner
@@ -178,7 +186,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git add -A
+          git add -A -- ':!opencode.json'
           if git diff --cached --quiet; then
             echo "::error::Agent produced no changes for ${{ matrix.packet }}; verdict UNKNOWN, park after second failure."
             exit 1
