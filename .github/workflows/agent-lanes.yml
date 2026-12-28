@@ -1,7 +1,11 @@
-name: Agent lanes (OpenRouter/OpenCode)
+name: Agent lanes (coding+compile on GitHub runners)
 
 # Trusted-branch only: workflow_dispatch requires write access.
-# No pull_request trigger, so forks can never reach the secret.
+# No pull_request trigger, so forks can never reach secrets.
+# Provider order: (1) relay proxy secrets AGENT_PROXY_URL/AGENT_PROXY_TOKEN
+# (generated proxy token in GitHub secret vault; real OpenRouter key never
+# leaves Muse secure storage), (2) OPENROUTER_API_KEY secret if Sohail adds
+# one, (3) GitHub Models via built-in GITHUB_TOKEN + models:read if alive.
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +22,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  models: read
 
 concurrency:
   group: agent-lane-${{ inputs.packet }}-${{ github.ref }}
@@ -40,7 +45,7 @@ jobs:
     needs: setup
     name: lane-${{ matrix.packet }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -60,29 +65,73 @@ jobs:
     env:
       SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      AGENT_PROXY_URL: ${{ secrets.AGENT_PROXY_URL }}
+      AGENT_PROXY_TOKEN: ${{ secrets.AGENT_PROXY_TOKEN }}
+      GH_MODELS_TOKEN: ${{ github.token }}
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
     steps:
-      - name: Preflight secret present (name only, never printed)
-        run: |
-          if [ -z "$OPENROUTER_API_KEY" ]; then
-            echo "::error::OPENROUTER_API_KEY secret missing. Sohail must add it in repo Settings > Secrets and variables > Actions. No key is copied from anywhere else."
-            exit 1
-          fi
-          echo "OPENROUTER_API_KEY present (value not shown)"
-
-      - uses: actions/checkout@v4
+      - name: Checkout workflow ref (packets + shim live here)
+        uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base_ref }}
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
-      - name: Create packet branch
+      - name: Create packet branch from base, keep packets aside
         run: |
+          cp -r .github/agent-packets /tmp/agent-packets
+          cp .github/agent-lanes/shim.py /tmp/shim.py
+          git fetch origin "${{ inputs.base_ref }}"
           BRANCH="sr-gha-${{ matrix.packet }}-${{ github.run_number }}"
           echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
-          git checkout -b "$BRANCH"
+          git checkout -b "$BRANCH" "origin/${{ inputs.base_ref }}"
           git config user.name "sweeproute-agent-lane"
           git config user.email "agent-lane@sweeproute.invalid"
+
+      - name: Select model provider (secrets vault only, values never printed)
+        run: |
+          MODEL_ID="deepseek/deepseek-v4.1-flash-1214"
+          if [ -n "$AGENT_PROXY_URL" ] && [ -n "$AGENT_PROXY_TOKEN" ]; then
+            echo "provider=relay-proxy (vault secrets present)"
+            nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
+            curl -sf http://127.0.0.1:8899/v1/models > /dev/null
+            BASE_URL="http://127.0.0.1:8899/v1"
+            API_KEY="relay-local"
+          elif [ -n "$OPENROUTER_API_KEY" ]; then
+            echo "provider=openrouter (vault secret present)"
+            BASE_URL="https://openrouter.ai/api/v1"
+            API_KEY="$OPENROUTER_API_KEY"
+          else
+            echo "provider=probe-github-models"
+            CODE=$(curl -s -o /tmp/models-probe.json -w '%{http_code}' -X POST \
+              https://models.github.ai/inference/chat/completions \
+              -H "Authorization: Bearer $GH_MODELS_TOKEN" -H 'Content-Type: application/json' \
+              -d '{"model":"openai/gpt-4o","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":8}')
+            echo "github-models probe http=$CODE"
+            head -c 300 /tmp/models-probe.json; echo
+            if [ "$CODE" != "200" ]; then
+              echo "::error::No provider: relay secrets missing, OPENROUTER_API_KEY missing, GitHub Models probe http=$CODE"
+              exit 1
+            fi
+            BASE_URL="https://models.github.ai/inference"
+            API_KEY="$GH_MODELS_TOKEN"
+            MODEL_ID="openai/gpt-4o"
+          fi
+          python3 - "$BASE_URL" "$API_KEY" "$MODEL_ID" <<'PY'
+          import json, sys
+          base, key, model = sys.argv[1], sys.argv[2], sys.argv[3]
+          cfg = {"$schema": "https://opencode.ai/config.json",
+                 "providers": {"lane": {"name": "Agent lane provider",
+                   "package": "@opencode/ai/providers/openai-compatible",
+                   "settings": {"baseURL": base, "apiKey": key},
+                   "models": {model: {"name": model,
+                     "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
+                     "limit": {"context": 262144, "input": 120000, "output": 8192}}}}}}
+          open("/tmp/opencode.json", "w").write(json.dumps(cfg))
+          PY
+          echo "OPENCODE_CONFIG=/tmp/opencode.json" >> "$GITHUB_ENV"
+          echo "LANE_MODEL=lane/$MODEL_ID" >> "$GITHUB_ENV"
 
       - name: Rust 1.101.0
         uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a
@@ -101,12 +150,12 @@ jobs:
         run: curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
       - name: Run coding agent (one packet, disjoint files)
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
-          PROMPT="$(cat .github/agent-packets/${{ matrix.packet }}.md)
+          PROMPT="$(cat /tmp/agent-packets/${{ matrix.packet }}.md)
 
           GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
-          opencode run --model openrouter/deepseek/deepseek-v4.1-flash-1214 "$PROMPT"
+          opencode run --model "$LANE_MODEL" "$PROMPT"
 
       - name: Compile and test on GitHub runner
         run: |
@@ -128,7 +177,7 @@ jobs:
           git push origin "$BRANCH"
           gh pr create --base "${{ inputs.base_ref }}" --head "$BRANCH" \
             --title "Foundation ${{ matrix.packet }} (agent lane, audit required)" \
-            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions with OpenRouter/OpenCode. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park."
+            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park."
 
       - name: Upload report
         if: always()
