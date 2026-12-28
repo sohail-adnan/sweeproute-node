@@ -154,7 +154,8 @@ async fn query_funnel_data(
     if let Some(token) = token_address {
         query = query.bind(token);
     }
-    let rows = query.fetch_all(db.pool()).await?;
+    let pool = db.pool();
+    let rows = query.fetch_all(&pool).await?;
 
     let mut funnels = Vec::new();
     for row in rows {

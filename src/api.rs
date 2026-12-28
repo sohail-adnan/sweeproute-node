@@ -75,7 +75,8 @@ use sweeproute_core::evm::parse_bytes32;
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
-use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
+use session::{delete_secret_ref, extract_cookie, logout, refresh_session};
+pub(crate) use session::{err, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
 pub struct NodeState {
@@ -109,7 +110,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         None => CorsLayer::new(), // No wildcard CORS `*`
     };
     let modules = state.modules;
-
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/api/auth/logout", post(logout))
