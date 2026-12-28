@@ -7,6 +7,23 @@ use super::{
     UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
 };
 
+fn user_row(r: &sqlx::postgres::PgRow) -> UserRow {
+    UserRow {
+        id: r.get("id"),
+        tenant_id: r.get("tenant_id"),
+        email: r.get("email"),
+        password_hash: r.get("password_hash"),
+        role: r.get("role"),
+        totp_secret_ref: r.get("totp_secret_ref"),
+        totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
+        totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
+        totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
+        totp_pending_expires_at: r.get("totp_pending_expires_at"),
+        totp_enabled: r.get("totp_enabled"),
+        last_totp_step: r.get("last_totp_step"),
+    }
+}
+
 impl NodeDb {
     pub async fn list_tenant_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
         let rows = sqlx::query("SELECT id FROM tenants ORDER BY created_at ASC")
@@ -154,20 +171,24 @@ impl NodeDb {
         .bind(email)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|r| UserRow {
-            id: r.get("id"),
-            tenant_id: r.get("tenant_id"),
-            email: r.get("email"),
-            password_hash: r.get("password_hash"),
-            role: r.get("role"),
-            totp_secret_ref: r.get("totp_secret_ref"),
-            totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
-            totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
-            totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
-            totp_pending_expires_at: r.get("totp_pending_expires_at"),
-            totp_enabled: r.get("totp_enabled"),
-            last_totp_step: r.get("last_totp_step"),
-        }))
+        Ok(row.as_ref().map(user_row))
+    }
+
+    /// User lookup by id for the library session backend
+    /// (`sessions` feature): axum-login reloads the user on every
+    /// request, so a deleted or changed account ends the session.
+    #[cfg(feature = "sessions")]
+    pub async fn find_user_by_id(&self, id: Uuid) -> Result<Option<UserRow>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
+                    totp_pending_secret_ref, totp_pending_secret_fingerprint,
+                    totp_pending_expires_at, totp_enabled, last_totp_step
+             FROM users WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(user_row))
     }
 
     /// Stores only the secret reference + fingerprint; the TOTP value itself
