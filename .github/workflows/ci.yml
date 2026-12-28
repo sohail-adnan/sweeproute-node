@@ -336,6 +336,8 @@ jobs:
         run: |
           cargo test --locked -p sweeproute-modules
           cargo test --locked --no-default-features --bin sweeproute-node provider_flag_runtime_cannot_enable_absent_or_plaintext
+          # Smart Bridge is default-off: prove its quote-validation tests run.
+          cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its HMAC/mapping tests run.
           cargo test --locked --features shopify shopify::
 

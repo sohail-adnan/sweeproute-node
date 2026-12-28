@@ -47,6 +47,8 @@ mod secrets;
 #[cfg(feature = "shopify")]
 mod shopify;
 mod signed_config;
+#[cfg(feature = "smart-bridge")]
+mod smart_bridge;
 mod ssrf;
 #[cfg(feature = "sweeper")]
 mod sweeper;
