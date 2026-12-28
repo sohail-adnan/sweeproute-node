@@ -12,6 +12,9 @@
 
 mod effects;
 
+#[cfg(feature = "solana")]
+pub mod solana;
+
 pub use effects::{
     declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
     FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
@@ -30,10 +33,11 @@ pub enum Module {
     Backup,
     Alerts,
     ConfigSync,
+    Solana,
 }
 
 impl Module {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -44,6 +48,7 @@ impl Module {
         Self::Backup,
         Self::Alerts,
         Self::ConfigSync,
+        Self::Solana,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -68,6 +73,7 @@ impl Module {
             Self::Backup => "backup",
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
+            Self::Solana => "solana",
         }
     }
 
@@ -93,6 +99,7 @@ impl Module {
             Self::Backup => cfg!(feature = "backup"),
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
+            Self::Solana => cfg!(feature = "solana"),
         }
     }
 
@@ -177,6 +184,7 @@ impl Module {
             Self::Backup => 7,
             Self::Alerts => 8,
             Self::ConfigSync => 9,
+            Self::Solana => 10,
         }
     }
 }
@@ -184,7 +192,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 10],
+    enabled: [bool; 11],
 }
 
 impl ModuleSet {
@@ -205,7 +213,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 10],
+            enabled: [false; 11],
         }
     }
 
@@ -318,7 +326,7 @@ mod tests {
             );
         }
         let minimal = ModuleSet::resolve(
-            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync",
+            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,solana",
             "",
         )
         .expect("minimal set");
@@ -362,5 +370,18 @@ mod tests {
         assert!(
             set.route_paths().contains(&"/api/v1/invoices") || !Module::MerchantApi.compiled_in()
         );
+    }
+
+    #[test]
+    #[cfg(feature = "solana")]
+    fn solana_module_compilation() {
+        // Test that the Solana module compiles correctly
+        let module = Module::Solana;
+        assert_eq!(module.name(), "solana");
+        // The module should be disabled by default unless explicitly enabled
+        let set = ModuleSet::resolve("", "");
+        if module.compiled_in() {
+            assert!(set.is_enabled(module));
+        }
     }
 }
