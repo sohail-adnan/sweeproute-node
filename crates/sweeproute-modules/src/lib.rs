@@ -32,10 +32,11 @@ pub enum Module {
     Alerts,
     ConfigSync,
     Jobs,
+    Analytics,
 }
 
 impl Module {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -47,6 +48,7 @@ impl Module {
         Self::Alerts,
         Self::ConfigSync,
         Self::Jobs,
+        Self::Analytics,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -72,6 +74,7 @@ impl Module {
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
             Self::Jobs => "jobs",
+            Self::Analytics => "analytics",
         }
     }
 
@@ -98,6 +101,7 @@ impl Module {
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
             Self::Jobs => cfg!(feature = "jobs"),
+            Self::Analytics => cfg!(feature = "analytics"),
         }
     }
 
@@ -136,6 +140,7 @@ impl Module {
             ],
             // Worker only: jobs mounts no HTTP routes.
             Self::Jobs => &[],
+            Self::Analytics => &["/api/analytics/funnel"],
         }
     }
 
@@ -186,6 +191,7 @@ impl Module {
             Self::Alerts => 8,
             Self::ConfigSync => 9,
             Self::Jobs => 10,
+            Self::Analytics => 11,
         }
     }
 }
@@ -193,7 +199,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 11],
+    enabled: [bool; 12],
 }
 
 impl ModuleSet {
@@ -201,7 +207,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 11],
+            enabled: [false; 12],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -214,7 +220,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 11],
+            enabled: [false; 12],
         }
     }
 

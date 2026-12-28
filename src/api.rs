@@ -186,6 +186,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::Alerts) {
         router = router.route("/api/alerts", get(health_routes::alerts));
     }
+    #[cfg(feature = "analytics")]
+    if modules.is_enabled(Module::Analytics) {
+        router = router.route("/api/analytics/funnel", get(crate::analytics::get_funnel));
+    }
     if modules.is_enabled(Module::MerchantApi) {
         router = router.route(
             "/api/v1/invoices",

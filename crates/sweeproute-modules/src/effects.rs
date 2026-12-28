@@ -279,6 +279,15 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::Analytics => ModuleManifest {
+                module: self,
+                // Read-only funnel aggregates over the operator
+                // database; the clock only bounds the period.
+                needs: &[Db, Clock],
+                indirect: &[],
+                failures: &[DbUnavailable, ClockUnavailable],
+                adapters: &["src/analytics.rs"],
+            },
             Self::Jobs => ModuleManifest {
                 module: self,
                 // Apalis queue storage and the job body both use the
@@ -332,6 +341,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/observability/metrics.rs",
     "src/api/metrics_routes.rs",
     "src/openbao.rs",
+    "src/analytics.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -412,6 +422,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // OpenBao provider (default-off feature): config from env,
         // worker thread is a process effect, SDK client is network.
         ("src/openbao.rs", &[Env, Network, Process]),
+        ("src/analytics.rs", &[Db, Clock]),
     ]
 }
 

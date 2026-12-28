@@ -60,6 +60,8 @@ sentry = ["dep:sentry"]
 secret-openbao = ["dep:openbao-sdk"]
 # log-rotation: tracing-appender daily rolling file writer, default-off
 log-rotation = ["dep:tracing-appender"]
+# analytics: tenant-scoped payment funnel, off by default (not in `default`).
+analytics = ["sweeproute-modules/analytics"]
 # websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
 websocket = ["axum/ws"]
 # search: tantivy embedded index, merchant-domain scoped, default-off
