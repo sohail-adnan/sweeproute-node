@@ -1,9 +1,13 @@
-use std::sync::Arc;
-use axum::{extract::{Path, State}, http::{HeaderMap, StatusCode}, Json};
-use serde_json::{json, Value};
-use uuid::Uuid;
 use super::session::{err, require_auth};
 use super::{random_hex, sha256_hex, NodeState};
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use uuid::Uuid;
 
 /// Rotate the merchant API key. The new key is shown once; only its
 /// hash is stored and the old key stops working immediately.
@@ -51,4 +55,3 @@ pub(super) async fn rotate_project_api_key(
         "message": "New API key created. Save it now; it is shown once. The old key no longer works."
     })))
 }
-
