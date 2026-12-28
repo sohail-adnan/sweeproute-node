@@ -48,6 +48,8 @@ ratelimit = ["dep:tower_governor", "dep:tower"]
 chains-alloy = ["dep:alloy-provider", "dep:url"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
+# card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
+card-onramp = []
 # fiat: MVP2 operator fiat boundary (sandbox provider only), off by default (not in `default`).
 fiat = []
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
