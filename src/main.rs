@@ -19,6 +19,8 @@ mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
 mod jobs;
+#[cfg(feature = "log-rotation")]
+mod log_rotation;
 #[cfg(feature = "invoice")]
 mod qr;
 #[cfg(feature = "ratelimit")]
