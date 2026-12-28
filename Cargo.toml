@@ -48,6 +48,14 @@ ratelimit = ["dep:tower_governor", "dep:tower"]
 chains-alloy = ["dep:alloy-provider", "dep:url"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
+# observability: correlation ids, redacted defect fingerprints, sysinfo
+# gauges. Off by default (not in `default`).
+observability = ["dep:metrics", "dep:sysinfo"]
+# telemetry-export: Prometheus recorder + authenticated /metrics route.
+# Off by default; remote OTLP export is not implemented (fails closed).
+telemetry-export = ["observability", "dep:metrics-exporter-prometheus"]
+# sentry: panic defect reporting to a Sentry-compatible DSN. Off by default.
+sentry = ["dep:sentry"]
 # log-rotation: tracing-appender daily rolling file writer, default-off
 log-rotation = ["dep:tracing-appender"]
 # websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
@@ -108,6 +116,10 @@ age = { version = "=0.11.5", default-features = false, optional = true }
 # the ci_no_hand_rolled_evm gate forbids the primitive crates here.
 alloy-provider = { version = "=1.0.42", default-features = false, features = ["reqwest", "reqwest-rustls-tls"], optional = true }
 url = { version = "2", optional = true }
+metrics = { version = "0.24", optional = true }
+metrics-exporter-prometheus = { version = "0.16", optional = true }
+sysinfo = { version = "0.34", optional = true }
+sentry = { version = "0.39", optional = true }
 garde = { version = "=0.23.0", default-features = false, optional = true, features = ["derive", "email", "url", "regex"] }
 axum-login = { version = "=0.18.0", optional = true }
 # tracing-appender 0.2.6 (MIT OR Apache-2.0): daily rolling file

@@ -1,5 +1,4 @@
-//! Hardened HTTP API + embedded SPA for `sweeproute-node` (setup token, RBAC,
-//! TOTP replay prevention, tenant isolation, webhook SSRF guard, CSP/CORS).
+//! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -49,6 +48,7 @@ mod account;
 mod health_routes;
 #[cfg(feature = "sessions")]
 mod library_session;
+mod metrics_routes;
 #[cfg(feature = "websocket")]
 mod websocket;
 use health_routes::health;
@@ -110,15 +110,12 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     };
     let modules = state.modules;
 
-    // Core routes always mount: health, authentication and projects.
-    // Every optional module mounts its routes only while it is enabled
-    // (CONTRACTS.md C28); a disabled module answers 404, never a stub.
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh_session));
     router = account::mount_account_routes(router);
-    router = merchant::mount_project_routes(router);
+    router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }
@@ -208,7 +205,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     router
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))
-        .layer(TraceLayer::new_for_http())
+        .layer((
+            TraceLayer::new_for_http(),
+            axum::middleware::from_fn(metrics_routes::metrics_middleware),
+        ))
         .with_state(state)
 }
 async fn add_security_headers(mut resp: Response) -> Response {

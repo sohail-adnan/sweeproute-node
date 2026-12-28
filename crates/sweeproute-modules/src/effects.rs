@@ -397,6 +397,13 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/library_session.rs", &[Clock, Db]),
         // Governor eviction tick (clock); peer SocketAddr in tests.
         ("src/ratelimit.rs", &[Clock, Network]),
+        // Observability (default-off feature): config reads env once at
+        // startup; the collector tick is a clock effect. Exporters and
+        // metrics touch no effect directly (in-memory registry only).
+        ("src/observability/mod.rs", &[Env, Clock]),
+        ("src/observability/exporters.rs", &[]),
+        ("src/observability/metrics.rs", &[]),
+        ("src/api/metrics_routes.rs", &[Clock]),
     ]
 }
 
