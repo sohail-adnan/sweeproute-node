@@ -679,3 +679,5 @@ fn run_age_secret_tool(provider: &secrets::FileSecretProvider, command: &str, pa
         }
     }
 }
+
+// Source-only change used to measure the Docker dependency-layer cache.
