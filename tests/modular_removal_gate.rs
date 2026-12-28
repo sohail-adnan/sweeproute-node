@@ -14,7 +14,7 @@ fn read(rel: &str) -> String {
 #[test]
 fn modular_watcher_sweeper_webhook_code_is_feature_gated() {
     let main = read("src/main.rs");
-    for module in ["watcher", "sweeper", "webhooks", "backup", "alerts"] {
+    for module in ["watcher", "sweeper", "webhooks", "backup", "alerts", "jobs"] {
         let feature = if module == "webhooks" {
             "webhook"
         } else {

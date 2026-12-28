@@ -279,6 +279,15 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::Jobs => ModuleManifest {
+                module: self,
+                // Apalis queue storage and the job body both use the
+                // operator Postgres database; nothing else.
+                needs: &[Db],
+                indirect: &[],
+                failures: &[DbUnavailable],
+                adapters: &["src/jobs.rs"],
+            },
         }
     }
 
@@ -360,6 +369,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db.rs", &[Clock, Db, Webhook]),
         ("src/escrow.rs", &[Network, Chain]),
         ("src/integrity.rs", &[Clock, Network, Chain]),
+        ("src/jobs.rs", &[Db]),
         ("src/main.rs", &[Env, Network, Process, Fs]),
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain, Env]),

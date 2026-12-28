@@ -18,6 +18,8 @@ escrow = []
 backup = []
 alerts = []
 config-sync = []
+# Not in `default`: jobs is opt-in only.
+jobs = []
 
 [lints]
 workspace = true

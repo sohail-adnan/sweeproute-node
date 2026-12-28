@@ -14,6 +14,8 @@ pub mod db;
 mod escrow;
 mod health;
 mod integrity;
+#[cfg(feature = "jobs")]
+mod jobs;
 #[cfg(feature = "invoice")]
 mod qr;
 mod rbac;
@@ -311,6 +313,13 @@ async fn main() {
     if modules.is_enabled(sweeproute_modules::Module::Alerts) {
         worker_handles.push(tokio::spawn(alerts::run_alerts_loop(
             Arc::clone(&chain_integrity),
+            shutdown_rx.clone(),
+        )));
+    }
+    #[cfg(feature = "jobs")]
+    if modules.is_enabled(sweeproute_modules::Module::Jobs) {
+        worker_handles.push(tokio::spawn(jobs::run_jobs_loop(
+            db.clone(),
             shutdown_rx.clone(),
         )));
     }

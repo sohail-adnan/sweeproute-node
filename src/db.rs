@@ -48,6 +48,12 @@ impl NodeDb {
         Ok(Self { pool })
     }
 
+    /// Pool clone for the apalis Postgres storage (jobs feature only).
+    #[cfg(feature = "jobs")]
+    pub(crate) fn pool(&self) -> PgPool {
+        self.pool.clone()
+    }
+
     /// Raw pool for DB-backed clause tests (C9 reorg proof) only.
     #[cfg(test)]
     pub(crate) fn test_pool(&self) -> &PgPool {
