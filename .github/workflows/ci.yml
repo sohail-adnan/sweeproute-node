@@ -699,8 +699,16 @@ jobs:
           context: .
           load: true
           tags: sweeproute-node:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Read the stable main cache first: with many PR branches
+          # exporting their own ref-scoped caches, a PR's own scope is
+          # often evicted before its next run, which cost 5m39s-5m56s
+          # cold docker builds while every other job finished in ~2m.
+          # Only main pushes write the shared scope, so it stays warm
+          # and complete; PRs still write their own ref scope as today.
+          cache-from: |
+            type=gha,scope=sweeproute-main
+            type=gha
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=sweeproute-main' || 'type=gha,mode=max' }}
 
       - name: Run live hardened smoke probes (auth, RBAC, tenant isolation, exact-once sweep, reorg ledger, backup, SIGTERM)
         run: python3 scripts/smoke_test.py
