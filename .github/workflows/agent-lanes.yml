@@ -23,7 +23,7 @@ permissions:
   models: read
 
 concurrency:
-  group: agent-lane-${{ inputs.packet }}-${{ github.ref }}
+  group: agent-lane-${{ inputs.packet }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
