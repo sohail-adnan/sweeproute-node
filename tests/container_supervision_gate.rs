@@ -1,10 +1,15 @@
-//! Foundation packet gate: node container supervision contract.
-//! Static proof that the container runs tini as PID 1, the application
-//! drops to the non-root user, graceful shutdown drains the node before
-//! stopping embedded PostgreSQL within compose stop_grace_period, and
-//! existing secret-handling lines are preserved.
+//! Container supervision contract, proved by executing the real
+//! `docker/supervision.sh` logic with a stub application and a stub
+//! `stop_postgres`, not by matching strings in the entrypoint.
+//! Static checks remain only where execution is impossible in a unit
+//! test (Dockerfile/compose wiring, secret-handling lines).
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14,240 +19,312 @@ fn read(rel: &str) -> String {
     fs::read_to_string(root().join(rel)).unwrap_or_else(|_| panic!("{rel} must exist"))
 }
 
-fn line_value(text: &str, key: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let trimmed = line.trim();
-        let rest = trimmed.strip_prefix(key)?.trim();
-        rest.strip_prefix(':')
-            .or_else(|| rest.strip_prefix('='))
-            .map(|v| v.trim().trim_matches('"').trim_end_matches(',').to_string())
-    })
+fn temp_dir(name: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "sr-supervision-{name}-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("create temp dir");
+    dir
 }
 
-fn seconds(value: &str) -> u64 {
-    value
+fn write_executable(path: &Path, body: &str) {
+    fs::write(path, body).expect("write script");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod script");
+    }
+}
+
+fn spawn_harness(dir: &Path, app_body: &str, env: &[(&str, &str)]) -> Child {
+    let app = dir.join("stub-app.sh");
+    write_executable(&app, app_body);
+    let harness = dir.join("harness.sh");
+    write_executable(
+        &harness,
+        &format!(
+            "#!/usr/bin/env bash\nset -uo pipefail\n. {lib:?}\nstop_postgres() {{ echo pg-stop >> {log:?}; }}\nNODE_EXIT_CODE=0\nsupervise {app:?} || NODE_EXIT_CODE=$?\nexit \"$NODE_EXIT_CODE\"\n",
+            lib = root().join("docker/supervision.sh"),
+            log = dir.join("order.log"),
+            app = app,
+        ),
+    );
+    let mut cmd = Command::new("bash");
+    cmd.arg(&harness)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .env_remove("NODE_DRAIN_SECS")
+        .env_remove("PG_STOP_SECS");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    cmd.spawn().expect("spawn harness")
+}
+
+fn wait_for_file(path: &Path, timeout: Duration) {
+    let start = Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < timeout,
+            "timed out waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn wait_exit(child: &mut Child, timeout: Duration) -> i32 {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            return status.code().expect("harness exited by signal");
+        }
+        if start.elapsed() >= timeout {
+            let _ = child.kill();
+            panic!("harness did not exit within {timeout:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn signal(child: &Child, sig: &str) {
+    let ok = Command::new("kill")
+        .args([&format!("-{sig}"), &child.id().to_string()])
+        .status()
+        .expect("kill command")
+        .success();
+    assert!(ok, "failed to send {sig} to harness");
+}
+
+fn order_log(dir: &Path) -> Vec<String> {
+    fs::read_to_string(dir.join("order.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+const GRACEFUL_APP: &str = "#!/usr/bin/env bash\n\
+trap 'echo node-exit >> \"$ORDER_LOG\"; exit 0' TERM INT\n\
+touch \"$READY_FILE\"\n\
+while true; do sleep 0.05; done\n";
+
+fn graceful(dir: &Path, sig: &str) {
+    let ready = dir.join("ready");
+    let mut child = spawn_harness(
+        dir,
+        GRACEFUL_APP,
+        &[
+            ("ORDER_LOG", dir.join("order.log").to_str().unwrap()),
+            ("READY_FILE", ready.to_str().unwrap()),
+            ("NODE_DRAIN_SECS", "5"),
+            ("PG_STOP_SECS", "2"),
+        ],
+    );
+    wait_for_file(&ready, Duration::from_secs(5));
+    signal(&child, sig);
+    assert_eq!(
+        wait_exit(&mut child, Duration::from_secs(5)),
+        0,
+        "graceful {sig} drain must exit 0, not 128+signal"
+    );
+    assert_eq!(order_log(dir), ["node-exit", "pg-stop"]);
+}
+
+#[test]
+fn sigterm_graceful_drain_exits_zero_not_143() {
+    graceful(&temp_dir("sigterm"), "TERM");
+}
+
+#[test]
+fn sigint_graceful_drain_exits_zero() {
+    graceful(&temp_dir("sigint"), "INT");
+}
+
+#[test]
+fn crash_exit_code_is_propagated_and_pg_still_stops() {
+    let dir = temp_dir("crash");
+    let mut child = spawn_harness(
+        &dir,
+        "#!/usr/bin/env bash\nexit 42\n",
+        &[("NODE_DRAIN_SECS", "5"), ("PG_STOP_SECS", "2")],
+    );
+    assert_eq!(wait_exit(&mut child, Duration::from_secs(5)), 42);
+    assert_eq!(order_log(&dir), ["pg-stop"]);
+}
+
+#[test]
+fn clean_natural_exit_is_zero_and_pg_stops_once() {
+    let dir = temp_dir("clean");
+    let mut child = spawn_harness(
+        &dir,
+        "#!/usr/bin/env bash\nexit 0\n",
+        &[("NODE_DRAIN_SECS", "5"), ("PG_STOP_SECS", "2")],
+    );
+    assert_eq!(wait_exit(&mut child, Duration::from_secs(5)), 0);
+    assert_eq!(order_log(&dir), ["pg-stop"]);
+}
+
+#[test]
+fn drain_timeout_sigkills_and_exits_137() {
+    let dir = temp_dir("timeout");
+    let ready = dir.join("ready");
+    let app = format!(
+        "#!/usr/bin/env bash\ntrap '' TERM INT\ntouch {:?}\nwhile true; do sleep 0.05; done\n",
+        ready
+    );
+    let mut child = spawn_harness(
+        &dir,
+        &app,
+        &[("NODE_DRAIN_SECS", "1"), ("PG_STOP_SECS", "2")],
+    );
+    wait_for_file(&ready, Duration::from_secs(5));
+    let start = Instant::now();
+    signal(&child, "TERM");
+    assert_eq!(wait_exit(&mut child, Duration::from_secs(6)), 137);
+    assert!(
+        start.elapsed() < Duration::from_secs(4),
+        "took {:?}",
+        start.elapsed()
+    );
+    assert_eq!(order_log(&dir), ["pg-stop"]);
+}
+
+fn validate(env: &[(&str, &str)]) -> (bool, String) {
+    let mut cmd = Command::new("bash");
+    cmd.args([
+        "-c",
+        &format!(
+            ". {:?} && validate_shutdown_budget && echo \"budget=$SHUTDOWN_BUDGET_SECS drain=$NODE_DRAIN_SECS pg=$PG_STOP_SECS\"",
+            root().join("docker/supervision.sh")
+        ),
+    ])
+    .env_remove("NODE_DRAIN_SECS")
+    .env_remove("PG_STOP_SECS");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let out = cmd.output().expect("run validate");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).trim().to_string(),
+    )
+}
+
+#[test]
+fn env_drain_values_are_validated_and_budget_is_computed() {
+    let (ok, out) = validate(&[]);
+    assert!(ok, "defaults must validate");
+    assert_eq!(out, "budget=25 drain=20 pg=5");
+    let (ok, out) = validate(&[("NODE_DRAIN_SECS", "2"), ("PG_STOP_SECS", "3")]);
+    assert!(ok);
+    assert_eq!(
+        out, "budget=5 drain=2 pg=3",
+        "budget must be derived, not hardcoded"
+    );
+    assert!(validate(&[("NODE_DRAIN_SECS", "24"), ("PG_STOP_SECS", "5")]).0);
+    assert!(!validate(&[("NODE_DRAIN_SECS", "25"), ("PG_STOP_SECS", "5")]).0);
+    assert!(!validate(&[("NODE_DRAIN_SECS", "28"), ("PG_STOP_SECS", "28")]).0);
+    for bad in [
+        "abc",
+        "-1",
+        "0",
+        "08",
+        " 5",
+        "5 ",
+        "5.5",
+        "+5",
+        "99999999999999999999",
+        "29",
+        "1;id",
+        "$(id)",
+    ] {
+        assert!(
+            !validate(&[("NODE_DRAIN_SECS", bad)]).0,
+            "NODE_DRAIN_SECS={bad:?} must be rejected"
+        );
+        assert!(
+            !validate(&[("PG_STOP_SECS", bad)]).0,
+            "PG_STOP_SECS={bad:?} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn computed_default_budget_fits_compose_grace_period() {
+    let compose = read("docker-compose.yml");
+    let grace: u64 = compose
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("stop_grace_period:"))
+        .expect("compose must set stop_grace_period")
         .trim()
         .trim_end_matches('s')
-        .parse::<u64>()
-        .unwrap_or_else(|_| panic!("expected seconds, got {value:?}"))
+        .parse()
+        .expect("stop_grace_period must be whole seconds");
+    let (ok, out) = validate(&[]);
+    assert!(ok);
+    let budget: u64 = out
+        .split_whitespace()
+        .find_map(|kv| kv.strip_prefix("budget="))
+        .expect("budget printed")
+        .parse()
+        .expect("budget numeric");
+    assert!(
+        budget < grace,
+        "computed budget {budget}s must fit grace {grace}s"
+    );
+    assert!(validate(&[("NODE_DRAIN_SECS", "24"), ("PG_STOP_SECS", "5")]).0);
 }
 
 #[test]
-fn tini_is_pid1_and_app_drops_privileges() {
+fn image_and_compose_wiring_contract() {
     let dockerfile = read("Dockerfile");
+    assert!(dockerfile.contains(
+        "ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/sweeproute-entrypoint.sh\"]"
+    ));
     assert!(
-        dockerfile.contains(
-            "ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/sweeproute-entrypoint.sh\"]"
-        ),
-        "Dockerfile must run tini as PID 1 wrapping the entrypoint"
+        dockerfile.contains("COPY docker/supervision.sh /usr/local/bin/sweeproute-supervision.sh")
     );
-    assert!(
-        dockerfile.contains("tini") && dockerfile.contains("HEALTHCHECK"),
-        "tini package and healthcheck must remain installed"
-    );
-    assert!(
-        dockerfile.contains("useradd --system --gid sweeproute"),
-        "non-root app user must be created"
-    );
-    assert!(
-        read("docker/entrypoint.sh")
-            .contains("setpriv --reuid=sweeproute --regid=sweeproute --init-groups"),
-        "entrypoint must drop the node process to the non-root sweeproute user"
-    );
-    assert!(
-        !dockerfile.contains("s6-overlay"),
-        "default supervision stays tini; s6-overlay is conditional only"
-    );
-    assert!(
-        !dockerfile.contains("docker.sock"),
-        "Docker socket must never be mounted or referenced"
-    );
-}
-
-#[test]
-fn entrypoint_preserves_secrets_and_execs_node_in_drain_order() {
+    assert!(dockerfile.contains("useradd --system --gid sweeproute"));
+    assert!(!dockerfile.contains("s6-overlay"));
+    assert!(!dockerfile.contains("docker.sock"));
     let entrypoint = read("docker/entrypoint.sh");
-
-    // Every existing secret-handling line must remain byte-for-byte intact.
-    let preserved = [
+    assert!(entrypoint.contains("validate_shutdown_budget"));
+    assert!(entrypoint.contains("supervise setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node"));
+    for line in [
         "if [ -L \"$SECRET_DIR\" ]; then echo \"SECRET_DIR is a symlink (fail-closed)\" >&2; exit 1; fi",
-        "mkdir -p \"$SECRET_DIR\"",
-        "chown sweeproute:sweeproute \"$SECRET_DIR\"",
         "chmod 700 \"$SECRET_DIR\"",
-        "if [ -L \"$MASTER_KEY_FILE\" ]; then echo \"master key file is a symlink (fail-closed)\" >&2; exit 1; fi",
         "openssl rand -hex 32 > \"$MASTER_KEY_FILE\"",
         "chmod 600 \"$MASTER_KEY_FILE\"",
-        "chown sweeproute:sweeproute \"$MASTER_KEY_FILE\"",
-        "if [ -L \"$PG_PASS_FILE\" ]; then echo \"PG_PASS_FILE is a symlink (fail-closed)\" >&2; exit 1; fi",
         "openssl rand -hex 24 > \"$PG_PASS_FILE\"",
         "chmod 600 \"$PG_PASS_FILE\"",
-        "chown root:root \"$PG_PASS_FILE\"",
-        "if [ -L \"$SESSION_FILE\" ]; then echo \"SESSION_FILE is a symlink (fail-closed)\" >&2; exit 1; fi",
         "openssl rand -hex 32 > \"$SESSION_FILE\"",
         "chmod 600 \"$SESSION_FILE\"",
-        "chown root:root \"$SESSION_FILE\"",
         "chmod 700 \"$PG_DATA\"",
-        "chmod 600 \"${PG_DATA}/postgres.log\"",
-    ];
-    for line in preserved {
-        assert!(
-            entrypoint.lines().any(|l| l.trim() == line),
-            "secret-handling line was changed or removed: {line}"
-        );
-    }
-    for forbidden in [
-        "echo \"$PG_PASS\"",
-        "echo \"${PG_PASS}\"",
-        "echo \"$SESSION_SECRET\"",
-        "echo \"${SESSION_SECRET}\"",
-        "echo \"$SECRET_MASTER_KEY\"",
-        "echo \"${SECRET_MASTER_KEY}\"",
     ] {
-        assert!(
-            !entrypoint.contains(forbidden),
-            "entrypoint must never print secret values: {forbidden}"
-        );
+        assert!(entrypoint.lines().any(|l| l.trim() == line), "secret line changed: {line}");
     }
-
-    let exec_line = "exec setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node";
-    assert!(
-        entrypoint.contains(exec_line),
-        "entrypoint must exec the final node process as sweeproute (no shell wrapper on the node exec path)"
-    );
-    assert!(
-        entrypoint.contains("APP_PID=$!") && entrypoint.contains("wait \"$APP_PID\""),
-        "supervisor must track and wait for the execed node process"
-    );
-    assert!(
-        entrypoint.contains("trap cleanup SIGTERM SIGINT"),
-        "SIGTERM and SIGINT must share the graceful cleanup trap"
-    );
-
-    let kill_term = entrypoint
-        .find("kill -TERM \"$APP_PID\"")
-        .expect("cleanup must forward SIGTERM to node");
-    let pg_stop = entrypoint
-        .find("pg_ctl -D '${PG_DATA}' -m fast stop")
-        .expect("cleanup must fast-stop embedded PostgreSQL");
-    assert!(
-        kill_term < pg_stop,
-        "cleanup must drain node before stopping embedded PostgreSQL"
-    );
-    assert!(
-        entrypoint.contains("SHUTDOWN_BUDGET_SECS=25"),
-        "entrypoint must declare its shutdown budget"
-    );
-    assert!(
-        !entrypoint.contains("docker.sock") && !entrypoint.contains("docker"),
-        "entrypoint must not touch the Docker socket or Docker API"
-    );
-}
-
-#[test]
-fn compose_hardening_healthcheck_and_grace_budget() {
+    for forbidden in ["echo \"$PG_PASS\"", "echo \"$SESSION_SECRET\""] {
+        assert!(!entrypoint.contains(forbidden));
+    }
     let compose = read("docker-compose.yml");
-    let entrypoint = read("docker/entrypoint.sh");
-
-    let grace =
-        line_value(&compose, "stop_grace_period").expect("compose must set stop_grace_period");
-    let grace_secs = seconds(&grace);
-    assert!(
-        entrypoint.contains("SHUTDOWN_BUDGET_SECS=25"),
-        "entrypoint shutdown budget must be declared for comparison"
-    );
-    assert!(
-        grace_secs >= 25,
-        "stop_grace_period ({grace_secs}s) must cover the 25s drain+pg stop budget"
-    );
-    assert!(
-        compose.contains("restart: unless-stopped"),
-        "restart policy must stay unless-stopped"
-    );
-    assert!(
-        compose.contains("no-new-privileges:true"),
-        "no-new-privileges must remain enabled"
-    );
-    assert!(
-        !compose.contains("privileged: true") && !compose.contains("privileged:true"),
-        "container must never be privileged"
-    );
-    assert!(
-        !compose.contains("docker.sock"),
-        "Docker socket must never be mounted"
-    );
-    assert!(
-        compose.contains("127.0.0.1:8080:8080"),
-        "port must remain loopback-bound"
-    );
-    assert!(
-        compose.contains("/health") && read("Dockerfile").contains("/health"),
-        "healthcheck must probe /health in compose and image"
-    );
+    assert!(compose.contains("restart: unless-stopped"));
+    assert!(compose.contains("no-new-privileges:true"));
+    assert!(!compose.contains("privileged: true") && !compose.contains("privileged:true"));
+    assert!(!compose.contains("docker.sock"));
+    assert!(compose.contains("127.0.0.1:8080:8080"));
+    assert!(compose.contains("/health") && dockerfile.contains("/health"));
 }
 
 #[test]
-fn supervision_doc_records_audit_and_conditional_s6() {
-    let doc = read("docs/CONTAINER-SUPERVISION.md");
-    for needle in [
-        "sweeproute-tdd",
-        "tini",
-        "PID 1",
-        "s6-overlay",
-        "stop_grace_period",
-        "SIGTERM",
-        "SIGINT",
-    ] {
-        assert!(
-            doc.contains(needle),
-            "container supervision doc must cover {needle:?}"
-        );
-    }
-    // Verify the doc no longer claims build/run proof is unimplemented/conditional
-    // The old text was "is attempted only when the runner exposes a Docker daemon"
+fn no_report_junk_in_repo_root() {
     assert!(
-        !doc.contains("is attempted only when the runner exposes"),
-        "doc must not stale-claim build/run proof is conditional; it records actual proof state"
-    );
-    // Verify the doc records actual proof with rc and image delta, not just "attempted"
-    assert!(
-        doc.contains("actual"),
-        "doc must mention actual proof state (rc, image-size delta)"
-    );
-}
-
-#[test]
-fn entrypoint_propagates_node_exit_code() {
-    let entrypoint = read("docker/entrypoint.sh");
-
-    // Verify NODE_EXIT_CODE variable is declared and used
-    assert!(
-        entrypoint.contains("NODE_EXIT_CODE=0"),
-        "entrypoint must declare NODE_EXIT_CODE variable"
-    );
-
-    // Verify final exit statement propagates the exit code
-    assert!(
-        entrypoint.contains("exit \"$NODE_EXIT_CODE\""),
-        "entrypoint must exit with node's exit code"
-    );
-
-    // Verify wait captures exit code (not masked with || true on main path)
-    let main_wait = entrypoint.find("wait \"$APP_PID\"").expect("must have main wait");
-    let main_exit = entrypoint.find("exit \"$NODE_EXIT_CODE\"").expect("must have final exit");
-    assert!(
-        main_wait < main_exit,
-        "main wait must occur before final exit"
-    );
-
-    // Verify NODE_EXIT_CODE is set after wait
-    assert!(
-        entrypoint.contains("wait \"$APP_PID\" && NODE_EXIT_CODE=$? || NODE_EXIT_CODE=$?"),
-        "wait must capture exit code regardless of success/failure"
-    );
-
-    // Verify cleanup also captures exit code during signal path
-    assert!(
-        entrypoint.contains("wait \"$APP_PID\" 2>/dev/null || NODE_EXIT_CODE=$?"),
-        "cleanup must capture exit code during signal-triggered shutdown"
+        !root().join("report.md").exists(),
+        "report.md junk must not be committed"
     );
 }

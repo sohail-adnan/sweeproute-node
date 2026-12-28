@@ -1,19 +1,20 @@
 # Container supervision (tini PID 1, graceful drain)
 
-Packet: foundation lane `node container supervision`, audited 2026-12-28 on
-base `main` (`81e0574`). Test-driven proof lives in
-`tests/container_supervision_gate.rs` (sweeproute-tdd: red gates first, then
-minimal fixes, then green gates).
+Shutdown logic lives in `docker/supervision.sh`, sourced by
+`docker/entrypoint.sh`. Proof lives in `tests/container_supervision_gate.rs`,
+which executes that logic with a stub application and stub PostgreSQL stop:
+graceful SIGTERM/SIGINT exit, crash-code propagation, drain timeout, and
+env validation are behavioural tests, not string matches.
 
 ## Audit result
 
 | Requirement | State | Evidence |
 | --- | --- | --- |
 | tini is PID 1 | Present | `Dockerfile` installs `tini` and sets `ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/sweeproute-entrypoint.sh"]`. tini forwards signals to its child and reaps orphaned zombies. |
-| Entrypoint launches node without a wrapper shell on the node exec path | Fixed | `docker/entrypoint.sh` runs `( exec setpriv ... sweeproute-node ) &`; the subshell image is replaced by `setpriv` → node. |
-| SIGTERM drains node, then stops embedded PostgreSQL | Fixed | `docker/entrypoint.sh` trap `cleanup SIGTERM SIGINT`; `cleanup` sends `kill -TERM "$APP_PID"`, waits up to `NODE_DRAIN_SECS=20`, then runs `pg_ctl -m fast stop` with a 5s `timeout`. |
-| SIGINT uses the same path | Present | Same `trap cleanup SIGTERM SIGINT` as SIGTERM. |
-| Shutdown fits `stop_grace_period` | Verified | Budget `SHUTDOWN_BUDGET_SECS=25` < compose `stop_grace_period: 30s`; no grace increase was needed. |
+| Entrypoint launches node without a wrapper shell on the node exec path | Fixed | `supervise` in `docker/supervision.sh` backgrounds `setpriv ... sweeproute-node` directly; no shell sits between supervisor and node. |
+| SIGTERM drains node, then stops embedded PostgreSQL | Fixed | `supervise` traps SIGTERM/SIGINT, forwards TERM to the node, drains up to `NODE_DRAIN_SECS` (default 20), then `stop_postgres` runs `pg_ctl -m fast stop` under `timeout $PG_STOP_SECS` (default 5). |
+| SIGINT uses the same path | Present | Same trap as SIGTERM; behavioural test covers both. |
+| Shutdown fits `stop_grace_period` | Verified | `SHUTDOWN_BUDGET_SECS` is computed as `NODE_DRAIN_SECS + PG_STOP_SECS` (default 25) and validated at startup to stay below compose `stop_grace_period: 30s`. |
 | Healthcheck | Unchanged | Dockerfile and compose probe `/health` on loopback. |
 | Restart policy | Unchanged | `restart: unless-stopped`. |
 | Non-root app user | Preserved | `sweeproute` system user; node started via `setpriv --reuid=sweeproute --regid=sweeproute --init-groups`. PostgreSQL runs as `postgres`. |
@@ -27,15 +28,29 @@ entrypoint shell is still required after node startup to execute two
 sequential actions that tini alone cannot order: wait for the drained node
 process to exit, then issue `pg_ctl -m fast stop` for the embedded
 PostgreSQL cluster. Without that supervisor, exiting the container would
-hard-kill PostgreSQL. Node itself is launched through `exec` inside a
-subshell so there is no wrapper shell between the entrypoint and the node
-process image.
+hard-kill PostgreSQL. Node itself is backgrounded directly by `supervise`
+so there is no wrapper shell between the entrypoint and the node process
+image.
 
 On `SIGTERM` or `SIGINT`, tini forwards the signal to the entrypoint shell,
 the trap sends `TERM` to node (node's `tokio::signal` handler drains HTTP
-and workers), waits up to 20s, then stops PostgreSQL fast within the
-remaining 5s. The whole sequence fits inside the 30s compose
+and workers), waits up to `NODE_DRAIN_SECS`, then stops PostgreSQL fast
+within `PG_STOP_SECS`. The whole sequence fits inside the 30s compose
 `stop_grace_period`.
+
+## Exit codes and env validation
+
+- Graceful drain: entrypoint exits with the node's real code (0). The
+  interrupted supervisor `wait` returns 143 (128+SIGTERM); that value must
+  never overwrite the code captured during cleanup.
+- Crash: the node's crash code propagates unchanged.
+- Drain timeout: node is SIGKILLed after `NODE_DRAIN_SECS`; exit 137.
+- `NODE_DRAIN_SECS` and `PG_STOP_SECS` are validated before any side
+  effect: decimal integers 1-28, sum strictly below the 30s grace period.
+  Anything else (text, sign, fraction, leading zero, huge value, over
+  budget) fails startup closed with a named error. Operators who lower
+  the orchestrator grace period below the computed budget must lower
+  these values to match.
 
 ## s6-overlay decision
 
@@ -49,9 +64,8 @@ socket/Bollard-based supervision is rejected and not present.
 
 ## Verification limits
 
-Static gates and Rust checks prove file contracts. Container build/run
-proof with Docker is recorded in `report.md` with actual `rc` and image-size
-delta (or an explicit gap when the runner cannot expose a Docker daemon).
-The audit does not claim build/run success from static gates alone; successful
-`docker build`, healthcheck probe, and graceful `docker stop` are asserted only
-when confirmed in the runner environment.
+Behavioural tests execute the supervision library; Dockerfile/compose
+wiring and secret-handling lines remain static contract checks because a
+unit test cannot build the image. A full `docker build` plus graceful
+`docker stop` run is still the end-to-end proof and is not claimed from
+unit tests alone.
