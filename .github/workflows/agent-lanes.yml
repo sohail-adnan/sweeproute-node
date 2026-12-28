@@ -149,8 +149,12 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
+      - name: Python 3.12 for Aider
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install Aider coding agent
-        run: pipx install aider-chat || pip install --user aider-chat; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: pipx install --python python3.12 aider-chat; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run coding agent (one packet, disjoint files)
         timeout-minutes: 30
