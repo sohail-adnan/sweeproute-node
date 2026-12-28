@@ -2,6 +2,11 @@ name: Agent lanes (coding+compile on GitHub runners)
 
 # Trusted-branch only: workflow_dispatch requires write access.
 # No pull_request trigger, so forks can never reach secrets.
+# Next wave 2026-12-28: 8 node foundation packets (openbao, age-backup,
+# container-supervision, tls-acme, log-rotation, websocket,
+# validation-openapi, test-infra), cheap multi-models, shared cache PREFIX,
+# no token cap on agent run. Parked second-fail, no-edit: apalis/config/governor.
+# Local agents stopped; GitHub lanes only. Secrets from GitHub vault only.
 # Provider order: (1) OPENROUTER_API_KEY GitHub secret vault (Sohail added
 # 2026-12-28), (2) relay proxy secrets, (3) GitHub Models probe.
 on:
@@ -10,8 +15,8 @@ on:
       packet:
         description: Packet to run (all = 8 parallel matrix lanes)
         type: choice
-        default: governor
-        options: [all, governor, sessions, alloy, apalis, config, cache, secret, search]
+        default: openbao
+        options: [all, openbao, age-backup, container-supervision, tls-acme, log-rotation, websocket, validation-openapi, test-infra]
       base_ref:
         description: Base ref each packet branch starts from
         type: string
@@ -34,7 +39,7 @@ jobs:
     steps:
       - id: pick
         run: |
-          ALL='[{"packet":"governor","model":"deepseek/deepseek-v4.1-flash-1214"},{"packet":"sessions","model":"qwen/qwen3-coder-next"},{"packet":"alloy","model":"z-ai/glm-5.3-flash"},{"packet":"apalis","model":"tencent/hy4-flash"},{"packet":"config","model":"thinkingmachines/inkling-2-mini"},{"packet":"cache","model":"nvidia/nemotron-3.5-lightning"},{"packet":"secret","model":"openai/gpt-oss-120b"},{"packet":"search","model":"minimax/minimax-m3.1-flash"}]'
+          ALL='[{"packet":"openbao","model":"openai/gpt-oss-120b"},{"packet":"age-backup","model":"nvidia/nemotron-3.5-lightning"},{"packet":"container-supervision","model":"deepseek/deepseek-v4.1-flash-1214"},{"packet":"tls-acme","model":"qwen/qwen3-coder-next"},{"packet":"log-rotation","model":"tencent/hy4-flash"},{"packet":"websocket","model":"z-ai/glm-5.3-flash"},{"packet":"validation-openapi","model":"minimax/minimax-m3.1-flash"},{"packet":"test-infra","model":"thinkingmachines/inkling-2-mini"}]'
           if [ "${{ inputs.packet }}" = "all" ]; then
             echo "packets=$ALL" >> "$GITHUB_OUTPUT"
           else
@@ -105,7 +110,7 @@ jobs:
             CODE=$(curl -s -o /tmp/models-probe.json -w '%{http_code}' -X POST \
               https://models.github.ai/inference/chat/completions \
               -H "Authorization: Bearer $GH_MODELS_TOKEN" -H 'Content-Type: application/json' \
-              -d '{"model":"openai/gpt-4o","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":8}')
+              -d '{"model":"openai/gpt-4o","messages":[{"role":"user","content":"Reply OK"}]}')
             echo "github-models probe http=$CODE"
             head -c 300 /tmp/models-probe.json; echo
             if [ "$CODE" != "200" ]; then
@@ -167,7 +172,7 @@ jobs:
             curl -sf http://127.0.0.1:8899/v1/models
             echo "shim up mode=$SHIM_MODE"
             curl -s -X POST http://127.0.0.1:8899/v1/chat/completions -H 'Content-Type: application/json' \
-              -d '{"model":"'"$LANE_MODEL_ID"'","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":64}' | head -c 300; echo
+              -d '{"model":"'"$LANE_MODEL_ID"'","messages":[{"role":"user","content":"Reply OK"}]}' | head -c 300; echo
             echo "shim probe done"
           fi
           PREFIX="SWEEPROUTE FOUNDATION LANE v1. Library first, compose library calls, custom glue last. Rust 1.101.0 edition 2024. Feature-flag module, default-features=false, unused features disabled. Utilization, glue/deleted/net lines, package delta in report.md. Fail twice park. No secrets printed/committed. Testnet only. No blind merge."
