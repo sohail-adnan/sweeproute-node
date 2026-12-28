@@ -1,6 +1,7 @@
 # All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL)
-FROM rust:1.101.0-alpine AS builder
-RUN apk add --no-cache musl-dev git ca-certificates
+FROM rust:alpine AS builder
+RUN apk add --no-cache musl-dev git ca-certificates curl
+RUN rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add x86_64-unknown-linux-musl
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY migrations ./migrations
