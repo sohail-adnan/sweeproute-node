@@ -177,6 +177,13 @@ jobs:
           cargo test --locked --features secret-backup-age age_backup
           # Jobs is default-off: prove its tests actually run.
           cargo test --locked --features jobs --bin sweeproute-node jobs::
+          # Sessions are default-off: prove login/expiry/logout tests run,
+          # and the library stack stays out of the default tree.
+          cargo test --locked --features sessions library_session
+          if cargo tree --locked -e normal | grep -E "axum-login|tower-sessions"; then
+            echo "FAIL: sessions dependency present in default build (sessions is default-off)"
+            exit 1
+          fi
           for module in merchant-api invoice watcher sweeper webhook dashboard escrow backup alerts config-sync jobs; do
             cargo check --locked --no-default-features --features "$module"
           done

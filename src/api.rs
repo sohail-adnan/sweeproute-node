@@ -47,6 +47,8 @@ use crate::escrow::fetch_pending_escrow;
 
 mod account;
 mod health_routes;
+#[cfg(feature = "sessions")]
+mod library_session;
 use health_routes::health;
 mod dashboard;
 mod merchant;
@@ -195,6 +197,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::Dashboard) {
         router = router.fallback(dashboard::serve_spa);
     }
+    #[cfg(feature = "sessions")]
+    let router = library_session::apply(router, &state);
     router
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))

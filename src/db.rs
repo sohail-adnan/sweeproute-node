@@ -54,6 +54,13 @@ impl NodeDb {
         self.pool.clone()
     }
 
+    /// Pool clone for the Postgres session store (`sessions` feature).
+    /// The database is the session authority, never a cache.
+    #[cfg(feature = "sessions")]
+    pub(crate) fn session_pool(&self) -> PgPool {
+        self.pool.clone()
+    }
+
     /// Raw pool for DB-backed clause tests (C9 reorg proof) only.
     #[cfg(test)]
     pub(crate) fn test_pool(&self) -> &PgPool {
