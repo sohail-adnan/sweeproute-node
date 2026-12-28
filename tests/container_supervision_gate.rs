@@ -18,12 +18,9 @@ fn line_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|line| {
         let trimmed = line.trim();
         let rest = trimmed.strip_prefix(key)?.trim();
-        rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')).map(|v| {
-            v.trim()
-                .trim_matches('"')
-                .trim_end_matches(',')
-                .to_string()
-        })
+        rest.strip_prefix(':')
+            .or_else(|| rest.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').trim_end_matches(',').to_string())
     })
 }
 
@@ -39,7 +36,9 @@ fn seconds(value: &str) -> u64 {
 fn tini_is_pid1_and_app_drops_privileges() {
     let dockerfile = read("Dockerfile");
     assert!(
-        dockerfile.contains("ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/sweeproute-entrypoint.sh\"]"),
+        dockerfile.contains(
+            "ENTRYPOINT [\"/usr/bin/tini\", \"--\", \"/usr/local/bin/sweeproute-entrypoint.sh\"]"
+        ),
         "Dockerfile must run tini as PID 1 wrapping the entrypoint"
     );
     assert!(
@@ -51,7 +50,8 @@ fn tini_is_pid1_and_app_drops_privileges() {
         "non-root app user must be created"
     );
     assert!(
-        read("docker/entrypoint.sh").contains("setpriv --reuid=sweeproute --regid=sweeproute --init-groups"),
+        read("docker/entrypoint.sh")
+            .contains("setpriv --reuid=sweeproute --regid=sweeproute --init-groups"),
         "entrypoint must drop the node process to the non-root sweeproute user"
     );
     assert!(
@@ -148,8 +148,8 @@ fn compose_hardening_healthcheck_and_grace_budget() {
     let compose = read("docker-compose.yml");
     let entrypoint = read("docker/entrypoint.sh");
 
-    let grace = line_value(&compose, "stop_grace_period")
-        .expect("compose must set stop_grace_period");
+    let grace =
+        line_value(&compose, "stop_grace_period").expect("compose must set stop_grace_period");
     let grace_secs = seconds(&grace);
     assert!(
         entrypoint.contains("SHUTDOWN_BUDGET_SECS=25"),
