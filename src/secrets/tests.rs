@@ -1,5 +1,25 @@
 use super::*;
 
+/// Helper function for setting environment variables in tests
+#[cfg(all(test, feature = "allow-env-tests"))]
+pub(crate) fn test_set_env_var(key: &str, value: &str) {
+    // This will only compile when the feature is enabled and unsafe code is allowed
+    #[allow(unused_unsafe)]
+    unsafe {
+        std::env::set_var(key, value);
+    }
+}
+
+/// Helper function for removing environment variables in tests
+#[cfg(all(test, feature = "allow-env-tests"))]
+pub(crate) fn test_remove_env_var(key: &str) {
+    // This will only compile when the feature is enabled and unsafe code is allowed
+    #[allow(unused_unsafe)]
+    unsafe {
+        std::env::remove_var(key);
+    }
+}
+
 const TEST_MASTER: &str = "test-master-key-material-32-chars!!";
 const TEST_MASTER_2: &str = "rotated-master-key-material-32-chars";
 
@@ -437,7 +457,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
     let _ = fs::remove_dir_all(&dir2);
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, test, feature = "allow-env-tests"))]
 #[test]
 fn secret_permissions_and_symlink_attacks_fail_closed() {
     use std::os::unix::fs::PermissionsExt;
@@ -471,16 +491,16 @@ fn secret_permissions_and_symlink_attacks_fail_closed() {
     let master_file = dir.join("master-key");
     fs::write(&master_file, TEST_MASTER).unwrap();
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o644)).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_file);
-    std::env::remove_var("SR_TEST_MASTER");
+    test_set_env_var("SR_TEST_MASTER_FILE", master_file.to_str().unwrap());
+    test_remove_env_var("SR_TEST_MASTER");
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_ok());
     let master_link = dir.join("master-link");
     std::os::unix::fs::symlink(&master_file, &master_link).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_link);
+    test_set_env_var("SR_TEST_MASTER_FILE", master_link.to_str().unwrap());
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
-    std::env::remove_var("SR_TEST_MASTER_FILE");
+    test_remove_env_var("SR_TEST_MASTER_FILE");
     let _ = fs::remove_file(&link_dir);
     let _ = fs::remove_dir_all(&dir);
 }

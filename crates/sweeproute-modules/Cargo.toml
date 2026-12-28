@@ -7,7 +7,7 @@ license = "LicenseRef-Proprietary"
 rust-version = "1.101"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "bitcoin"]
+default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]
 merchant-api = []
 invoice = []
 watcher = []
@@ -18,7 +18,6 @@ escrow = []
 backup = []
 alerts = []
 config-sync = []
-bitcoin = []
 
 [lints]
 workspace = true

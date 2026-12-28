@@ -30,11 +30,10 @@ pub enum Module {
     Backup,
     Alerts,
     ConfigSync,
-    Bitcoin,
 }
 
 impl Module {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -45,7 +44,6 @@ impl Module {
         Self::Backup,
         Self::Alerts,
         Self::ConfigSync,
-        Self::Bitcoin,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -70,7 +68,6 @@ impl Module {
             Self::Backup => "backup",
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
-            Self::Bitcoin => "bitcoin",
         }
     }
 
@@ -96,7 +93,6 @@ impl Module {
             Self::Backup => cfg!(feature = "backup"),
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
-            Self::Bitcoin => cfg!(feature = "bitcoin"),
         }
     }
 
@@ -133,7 +129,6 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
-            Self::Bitcoin => &["/api/bitcoin/address", "/api/bitcoin/confirmations"],
         }
     }
 
@@ -146,7 +141,6 @@ impl Module {
             Self::Webhook => Some("webhook"),
             Self::Backup => Some("backup"),
             Self::Alerts => Some("alerts"),
-            Self::Bitcoin => Some("bitcoin"),
             _ => None,
         }
     }
@@ -183,7 +177,6 @@ impl Module {
             Self::Backup => 7,
             Self::Alerts => 8,
             Self::ConfigSync => 9,
-            Self::Bitcoin => 10,
         }
     }
 }
@@ -191,7 +184,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 11],
+    enabled: [bool; 10],
 }
 
 impl ModuleSet {
@@ -199,7 +192,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 11],
+            enabled: [false; 10],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -212,7 +205,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 11],
+            enabled: [false; 10],
         }
     }
 
@@ -325,7 +318,7 @@ mod tests {
             );
         }
         let minimal = ModuleSet::resolve(
-            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,bitcoin",
+            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync",
             "",
         )
         .expect("minimal set");

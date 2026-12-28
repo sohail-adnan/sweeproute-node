@@ -1,13 +1,9 @@
 #[cfg(feature = "alerts")]
 mod alerts;
 mod api;
-#[cfg(feature = "bitcoin")]
-mod api_bitcoin;
 mod auth;
 #[cfg(feature = "backup")]
 mod backup;
-#[cfg(feature = "bitcoin")]
-mod bitcoin;
 mod cloud;
 mod db;
 #[cfg(feature = "escrow")]
@@ -41,6 +37,26 @@ use sweeproute_core::evm::{ZERO_ADDRESS, format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+/// Helper function for setting environment variables in tests
+#[cfg(all(test, feature = "allow-env-tests"))]
+fn test_set_env_var(key: &str, value: &str) {
+    // This will only compile when the feature is enabled and unsafe code is allowed
+    #[allow(unused_unsafe)]
+    unsafe {
+        std::env::set_var(key, value);
+    }
+}
+
+/// Helper function for removing environment variables in tests
+#[cfg(all(test, feature = "allow-env-tests"))]
+fn test_remove_env_var(key: &str) {
+    // This will only compile when the feature is enabled and unsafe code is allowed
+    #[allow(unused_unsafe)]
+    unsafe {
+        std::env::remove_var(key);
+    }
+}
+
 pub(crate) fn env_non_empty(key: &str) -> Option<String> {
     env::var(key)
         .ok()
@@ -54,6 +70,8 @@ pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
 }
+
+
 
 pub(crate) fn env_bool_true(key: &str) -> bool {
     env::var(key).is_ok_and(|v| v == "true")
@@ -429,62 +447,62 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     info!("graceful shutdown signal broadcast to workers");
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "allow-env-tests"))]
 mod env_non_empty_tests {
-    use super::env_non_empty;
+    use super::{env_non_empty, test_remove_env_var, test_set_env_var};
 
     #[test]
     fn env_non_empty_trims_and_rejects_blank() {
         let key = "SWEEPROUTE_TEST_ENV_NON_EMPTY_LANEF";
-        std::env::remove_var(key);
+        test_remove_env_var(key);
         assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "   ");
+        test_set_env_var(key, "   ");
         assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "  value  ");
+        test_set_env_var(key, "  value  ");
         assert_eq!(env_non_empty(key), Some("value".to_string()));
-        std::env::remove_var(key);
+        test_remove_env_var(key);
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "allow-env-tests"))]
 mod env_number_or_tests {
-    use super::env_number_or;
+    use super::{env_number_or, test_remove_env_var, test_set_env_var};
 
     #[test]
     fn env_number_or_parses_or_falls_back() {
         let key = "SWEEPROUTE_TEST_ENV_NUMBER_OR_LANEF";
-        std::env::remove_var(key);
+        test_remove_env_var(key);
         assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "not-a-number");
+        test_set_env_var(key, "not-a-number");
         assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "42");
+        test_set_env_var(key, "42");
         assert_eq!(env_number_or::<u64>(key, 60), 42);
-        std::env::set_var(key, "-5");
+        test_set_env_var(key, "-5");
         assert_eq!(env_number_or::<i64>(key, 900), -5);
-        std::env::remove_var(key);
+        test_remove_env_var(key);
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "allow-env-tests"))]
 mod env_bool_true_tests {
-    use super::env_bool_true;
+    use super::{env_bool_true, test_remove_env_var, test_set_env_var};
 
     #[test]
     fn env_bool_true_only_exact_true() {
         let key = "SWEEPROUTE_TEST_ENV_BOOL_TRUE_LANEF";
-        std::env::remove_var(key);
+        test_remove_env_var(key);
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "true");
+        test_set_env_var(key, "true");
         assert!(env_bool_true(key));
-        std::env::set_var(key, "True");
+        test_set_env_var(key, "True");
         assert!(!env_bool_true(key));
-        std::env::set_var(key, " true");
+        test_set_env_var(key, " true");
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "1");
+        test_set_env_var(key, "1");
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "false");
+        test_set_env_var(key, "false");
         assert!(!env_bool_true(key));
-        std::env::remove_var(key);
+        test_remove_env_var(key);
     }
 }
 

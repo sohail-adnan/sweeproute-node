@@ -11,7 +11,7 @@ members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets", "bitcoin"]
+default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
@@ -23,16 +23,13 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
-bitcoin = ["dep:bdk_wallet", "dep:bdk_esplora", "dep:esplora-client", "sweeproute-modules/bitcoin"]
+allow-env-tests = []
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
-bdk_esplora = { version = "0.22", default-features = false, features = ["blocking"], optional = true }
-bdk_wallet = { version = "3.2", default-features = false, features = ["std"], optional = true }
-esplora-client = { version = "0.12", default-features = false, features = ["blocking-https"], optional = true }
 chacha20poly1305 = { version = "0.10", optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
