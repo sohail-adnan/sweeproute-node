@@ -2,7 +2,7 @@
 
 ## Verdict: FIXED
 
-All tests pass with the `secret-backup-age` feature enabled. The module is fully functional with fail-closed boundary guarantees.
+All tests pass with the `secret-backup-age` feature enabled. The module is fully functional with fail-closed boundary guarantees. Module-effects CI gate now passes after declaring adapter effects (Clock, Fs, Env).
 
 ## Base vs Head
 
@@ -14,6 +14,7 @@ All tests pass with the `secret-backup-age` feature enabled. The module is fully
 | Suite | Tests | Red | Green |
 |-------|-------|-----|-------|
 | `age_backup` | 8 | 0 | 8 |
+| `module_effects_gate` | 6 | 0 | 6 |
 
 ### Individual Test Results
 
@@ -27,10 +28,12 @@ All tests pass with the `secret-backup-age` feature enabled. The module is fully
 | `test_output_path_validation_symlink_refused` | GREEN |
 | `test_identity_file_world_readable_refused` | GREEN |
 | `test_decrypt_wrong_identity_fails` | GREEN |
+| `module_effects_gate` (all) | GREEN |
 
 ## Utilization
 
 - **Module**: `src/age_backup.rs` - library-first composition of `age` crate calls
+- **Integration**: Registered as Backup module adapter with declared effects (Clock, Fs, Env)
 - **Glue lines**: Minimal - only wrapper functions for age encrypt/decrypt, path validation, and manifest creation
 - **Boundary guarantees**: All fail-closed (symlinks refused, world-readable refused, tampered ciphertext refused, wrong identity refused)
 - **Plaintext zeroization**: `Zeroizing::new(data.to_vec())` after encryption and after decryption
@@ -62,3 +65,14 @@ The `age` dependency is optional and only compiled when `secret-backup-age` feat
 
 - **Feature off** (default): `src/age_backup.rs` module is compiled out, `age` dependency is excluded from `Cargo.toml`
 - **Feature on**: Module is active, `age` crate v0.12.1 provides all encryption/decryption functionality
+
+## Module-Effects Gate Fix
+
+Fixed CI gate failure by declaring `src/age_backup.rs` as a Backup module adapter with declared effects:
+- **Clock** (via `time::OffsetDateTime::now_utc()`)
+- **Fs** (via `std::fs` for file operations)
+- **Env** (via `env!("CARGO_PKG_VERSION")`)
+
+Added to:
+- `crates/sweeproute-modules/src/effects.rs`: Backup module manifest adapters
+- `crates/sweeproute-modules/src/effects.rs`: declared_adapters() table

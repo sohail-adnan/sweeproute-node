@@ -51,7 +51,10 @@ pay.example.com {
 # DB-backed clause tests (C9 reorg proof) need a scratch PostgreSQL;
 # they fail closed without it. CI provides a Postgres service.
 export SWEEPROUTE_TEST_DATABASE_URL=postgres://postgres@localhost:5432/sweeproute_test
-cargo test
+cargo test --features encrypted-file-secrets
 cargo deny check licenses
 python3 scripts/verify_contracts.py
 ```
+
+Note: Some security-related tests require the `encrypted-file-secrets` feature to be enabled.
+To run all tests, including those that require this feature, use the `--features encrypted-file-secrets` flag.

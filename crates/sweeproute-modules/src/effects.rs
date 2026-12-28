@@ -246,6 +246,7 @@ impl Module {
                     "src/secrets.rs",
                     "src/secrets/backup.rs",
                     "src/secrets/bulk.rs",
+                    "src/age_backup.rs",
                 ],
             },
             Self::Alerts => ModuleManifest {
@@ -343,6 +344,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/webhook_config.rs", &[Webhook]),
         ("src/alerts.rs", &[Clock, Env]),
         ("src/api.rs", &[Webhook]),
+        ("src/age_backup.rs", &[Clock, Fs, Env]),
         ("src/auth.rs", &[Clock]),
         ("src/backup.rs", &[Fs, Clock, Env]),
         ("src/cloud.rs", &[Network]),

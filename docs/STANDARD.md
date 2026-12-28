@@ -169,7 +169,7 @@ Testnet only; nothing here authorises live money or mainnet deployment.
   -D clippy::expect_used -D clippy::panic -D clippy::todo
   -D clippy::unimplemented` (any allow-list is explicit, minimal, and
   identical in intent across repos — blanket `-A` for unwrap/expect/
-  panic is non-conforming); `cargo test --locked`; pinned
+  panic is non-conforming); `cargo test --locked --features encrypted-file-secrets`; pinned
   `cargo-deny` (licenses, advisories, bans, sources — not licenses
   only); pinned `cargo-audit --deny warnings`; duplication/file-size
   ratchet (STD-7); clause verifier (STD-8); golden vector (STD-3).

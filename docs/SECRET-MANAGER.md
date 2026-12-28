@@ -106,12 +106,15 @@ atomic (unpredictable temp file, `0600`, rename, directory sync).
 ## Provider flag
 
 The encrypted-file provider is the Cargo feature
-`encrypted-file-secrets` (on by default; its XChaCha20-Poly1305
+`encrypted-file-secrets` (not on by default; its XChaCha20-Poly1305
 dependency leaves the build when off). `SECRET_PROVIDER` may only name
 `encrypted-file`; naming plaintext, vault, kms, any unknown provider,
 or the encrypted provider in a build without the feature fails
 startup closed. Runtime configuration can never enable an absent
 provider.
+
+Note: To run tests that require the encrypted-file secrets provider,
+use `cargo test --features encrypted-file-secrets`.
 
 ## Encrypted backup and restore
 
