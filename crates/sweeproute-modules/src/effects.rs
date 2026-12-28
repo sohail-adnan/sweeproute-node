@@ -278,6 +278,20 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::Bitcoin => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Chain, Clock],
+                indirect: &[Db, Network],
+                failures: &[
+                    InvalidInput,
+                    Conflict,
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["src/bitcoin.rs", "src/api/bitcoin.rs"],
+            },
         }
     }
 
@@ -371,6 +385,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
+        ("src/bitcoin.rs", &[Chain, Clock, Network]),
+        ("src/api/bitcoin.rs", &[Network]),
     ]
 }
 

@@ -1,7 +1,7 @@
 //! Sweep-confirmation request validation (split from `api.rs` for the
 //! Rust quality-gate file-size ratchet; behaviour unchanged).
 
-use axum::{http::StatusCode, Json};
+use axum::{Json, http::StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
 use sweeproute_core::evm::parse_bytes32;
@@ -16,7 +16,7 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{can_manage_projects, format_eip55, require_auth, NodeState};
+use super::{NodeState, can_manage_projects, format_eip55, require_auth};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -13,7 +13,7 @@ use sweeproute_core::evm::parse_bytes32;
 use crate::db::NodeDb;
 use crate::rpc::{self, ChainRpcConfig, RpcError};
 
-pub use crate::rpc::{address_to_topic, parse_hex_u128, parse_hex_u64};
+pub use crate::rpc::{address_to_topic, parse_hex_u64, parse_hex_u128};
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";

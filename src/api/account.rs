@@ -5,13 +5,13 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
-    Json,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
 use super::session::{
@@ -20,13 +20,13 @@ use super::session::{
     resolve_totp_secret,
 };
 use super::{
-    hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
-    verify_totp_hex_step, NodeState,
+    NodeState, hash_password, random_hex, totp_enrollment, verify_password, verify_totp_disable,
+    verify_totp_hex_step,
 };
 use secrecy::ExposeSecret;
-use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+use sweeproute_core::evm::{ZERO_ADDRESS, format_eip55, parse_address};
 
-use crate::secrets::{resolve_config_secret, SecretProvider, SecretRef};
+use crate::secrets::{SecretProvider, SecretRef, resolve_config_secret};
 
 /// The setup token may be a `secret://` reference (SETUP_TOKEN_REF, or a
 /// reference value in SETUP_TOKEN) resolved through the encrypted

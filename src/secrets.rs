@@ -19,8 +19,8 @@ use std::{
 
 #[cfg(feature = "encrypted-file-secrets")]
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
     Key, XChaCha20Poly1305, XNonce,
+    aead::{Aead, KeyInit, Payload},
 };
 #[cfg(feature = "encrypted-file-secrets")]
 use hmac::{Hmac, Mac};

@@ -6,8 +6,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::{
-    NodeDb, RetryWebhookOutcome, WebhookDeliveryRecord, WebhookJob, CLAIM_DUE_WEBHOOKS_SQL,
-    MARK_WEBHOOK_RESULT_SQL, RETRY_WEBHOOK_SQL,
+    CLAIM_DUE_WEBHOOKS_SQL, MARK_WEBHOOK_RESULT_SQL, NodeDb, RETRY_WEBHOOK_SQL,
+    RetryWebhookOutcome, WebhookDeliveryRecord, WebhookJob,
 };
 
 impl NodeDb {
@@ -50,7 +50,7 @@ impl NodeDb {
         error_msg: Option<&str>,
     ) -> Result<bool, sqlx::Error> {
         use sweeproute_core::webhook::{
-            classify_delivery_outcome, next_retry_delay_secs, DeliveryOutcome,
+            DeliveryOutcome, classify_delivery_outcome, next_retry_delay_secs,
         };
         let outcome = classify_delivery_outcome(prior_attempts, http_status, permanent);
         let (status, delay_secs) = match outcome {

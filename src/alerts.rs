@@ -10,7 +10,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::integrity::{read_chain_integrity, ChainIntegrityMap, ChainIntegrityStatus};
+use crate::integrity::{ChainIntegrityMap, ChainIntegrityStatus, read_chain_integrity};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
