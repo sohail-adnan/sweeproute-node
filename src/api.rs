@@ -203,8 +203,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let router = websocket::mount(router);
     #[cfg(feature = "sessions")]
     let router = library_session::apply(router, &state);
-    // Per-IP governor layer (feature `ratelimit`, off by default) sits
-    // inside the security-headers/CORS layers so 429s carry them too.
     #[cfg(feature = "ratelimit")]
     let router = crate::ratelimit::attach(router);
     router
@@ -213,7 +211,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
-
 async fn add_security_headers(mut resp: Response) -> Response {
     let h = resp.headers_mut();
     h.insert(
@@ -231,6 +228,5 @@ async fn add_security_headers(mut resp: Response) -> Response {
     );
     resp
 }
-
 #[cfg(test)]
 mod tests;
