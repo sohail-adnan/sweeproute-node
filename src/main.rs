@@ -1,3 +1,5 @@
+// SweepRoute node binary entry point. Module wiring is feature-gated;
+// see Cargo.toml for the feature map and docs/LIBRARY-UTILIZATION.md.
 #[cfg(feature = "secret-backup-age")]
 mod age_backup;
 #[cfg(feature = "alerts")]
