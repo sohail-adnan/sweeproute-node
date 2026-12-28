@@ -46,6 +46,8 @@ sessions = ["dep:axum-login", "dep:tower-sessions", "dep:tower-sessions-sqlx-sto
 ratelimit = ["dep:tower_governor", "dep:tower"]
 # chains-alloy: Alloy EVM provider boundary, off by default (not in `default`).
 chains-alloy = ["dep:alloy-provider", "dep:url"]
+# validation: garde invoice-input validation, off by default (not in `default`).
+validation = ["dep:garde"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -100,6 +102,7 @@ age = { version = "=0.11.5", default-features = false, optional = true }
 # the ci_no_hand_rolled_evm gate forbids the primitive crates here.
 alloy-provider = { version = "=1.0.42", default-features = false, features = ["reqwest", "reqwest-rustls-tls"], optional = true }
 url = { version = "2", optional = true }
+garde = { version = "=0.23.0", default-features = false, optional = true, features = ["derive", "email", "url", "regex"] }
 axum-login = { version = "=0.18.0", optional = true }
 tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core"], optional = true }
 tower-sessions-sqlx-store = { version = "=0.15.0", default-features = false, features = ["postgres"], optional = true }
