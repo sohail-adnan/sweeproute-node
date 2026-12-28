@@ -73,6 +73,9 @@ x402 = []
 # onboarding: merchant signup flow only (garde, shared with the
 # validation feature), off by default. No DB, email or route.
 onboarding = ["dep:garde"]
+# export: invoice PDF (printpdf) + CSV (csv) export boundary,
+# off by default. Bytes in memory only; no file or route wiring.
+export = ["dep:printpdf", "dep:csv"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -143,6 +146,12 @@ tower-sessions = { version = "=0.14.0", default-features = false, features = ["a
 tower-sessions-sqlx-store = { version = "=0.15.0", default-features = false, features = ["postgres"], optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 tower_governor = { version = "=0.8.0", default-features = false, features = ["axum"], optional = true }
+# printpdf 0.14.0 (MIT AND BSD-3-Clause): ops-based PDF document,
+# builtin Helvetica font, save to in-memory bytes. Exact pin.
+printpdf = { version = "=0.14.0", optional = true }
+# csv 1.4.0 (MIT OR Unlicense): Writer over an in-memory Vec<u8>,
+# serde row serialisation with the library's own escaping. Exact pin.
+csv = { version = "=1.4.0", optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

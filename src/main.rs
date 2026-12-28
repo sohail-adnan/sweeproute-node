@@ -19,6 +19,8 @@ mod config;
 pub mod db;
 #[cfg(feature = "escrow")]
 mod escrow;
+#[cfg(feature = "export")]
+mod export;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
