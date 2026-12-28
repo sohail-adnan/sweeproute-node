@@ -4389,6 +4389,7 @@ dependencies = [
  "subtle",
  "sweeproute-core",
  "sweeproute-modules",
+ "thiserror 2.0.24",
  "time",
  "tokio",
  "totp-rs",

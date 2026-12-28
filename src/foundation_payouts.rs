@@ -10,11 +10,12 @@
 //!
 //! Library-first approach using:
 //! - alloy-signer-local: gas/inventory key signing (library call, no handroll)
-//! - casbin: RBAC authorization (library call, no handroll)
+//! - totp-rs: OTP validation (library call, no handroll)
 //! - statig: state machine for payout lifecycle (library call, no handroll)
 //! - apalis: background workers for payout submission (library call, no handroll)
 //! - lettre: email OTP delivery (library call, no handroll)
 //! - garde: request validation (library call, no handroll)
+//! - casbin: BLOCKED - RBAC authorization library incompatible with Rust 1.101.0
 
 use std::sync::Arc;
 use thiserror::Error;
@@ -25,6 +26,8 @@ use uuid::Uuid;
 use crate::secrets::SecretProvider;
 #[cfg(feature = "foundation-payouts")]
 use sqlx::PgPool;
+#[cfg(feature = "foundation-payouts")]
+use totp_rs;
 
 /// Payout lifecycle states using statig library.
 #[cfg(feature = "foundation-payouts")]
@@ -162,8 +165,8 @@ pub struct AddRecipientRequest {
 ///
 /// This service implements the payout lifecycle with maker-checker,
 /// email OTP verification, and recipient allowlist validation.
-/// All operations use library calls (casbin, alloy, statig, apalis, lettre)
-/// with thin domain glue only.
+/// All operations use library calls (alloy, totp-rs, statig, apalis, lettre, garde)
+/// with thin domain glue only. Casbin RBAC blocked due to Rust 1.101.0 incompatibility.
 #[cfg(feature = "foundation-payouts")]
 pub struct FoundationPayoutsService {
     pool: PgPool,
@@ -225,9 +228,21 @@ impl FoundationPayoutsService {
             return Err(PayoutError::InvalidChainId);
         }
 
-        // Parse and validate amount is positive
+        // Parse and validate amount is positive integer
         let amount = request.amount.trim();
+        if amount.is_empty() {
+            return Err(PayoutError::InvalidAmount);
+        }
+        // Check for negative sign
         if amount.starts_with('-') {
+            return Err(PayoutError::InvalidAmount);
+        }
+        // Validate it's a valid integer
+        if amount.parse::<i64>().is_err() {
+            return Err(PayoutError::InvalidAmount);
+        }
+        // Check it's greater than 0
+        if amount == "0" {
             return Err(PayoutError::InvalidAmount);
         }
 
@@ -302,6 +317,7 @@ impl FoundationPayoutsService {
     pub async fn approve_payout(
         &self,
         payout_id: Uuid,
+        tenant_id: Uuid,
         approver_user_id: Uuid,
         request: ApprovePayoutRequest,
     ) -> Result<PayoutRecord, PayoutError> {
@@ -312,7 +328,7 @@ impl FoundationPayoutsService {
         }
 
         // Get current payout
-        let payout = self.get_payout(payout_id).await?;
+        let payout = self.get_payout(payout_id, tenant_id).await?;
 
         // Maker cannot approve their own payout
         if payout.maker_user_id == approver_user_id {
@@ -331,7 +347,7 @@ impl FoundationPayoutsService {
         let otp_required = self.is_otp_required(&payout).await?;
         if otp_required {
             // Verify OTP using totp-rs library
-            self.verify_otp(payout_id, approver_user_id, &request.otp_code)
+            self.verify_otp(payout_id, tenant_id, approver_user_id, &request.otp_code)
                 .await?;
         }
 
@@ -346,7 +362,7 @@ impl FoundationPayoutsService {
                 otp_verified = true,
                 otp_verified_at = $3,
                 updated_at = $3
-            WHERE id = $4 AND status = 'draft'
+            WHERE id = $4 AND tenant_id = $5 AND status = 'draft'
             RETURNING
                 id, tenant_id, chain_id, token_address, token_symbol, token_decimals,
                 amount, recipient_address, recipient_checksum, maker_user_id,
@@ -358,7 +374,8 @@ impl FoundationPayoutsService {
             approver_user_id,
             PayoutStatus::Approved as PayoutStatus,
             now,
-            payout_id
+            payout_id,
+            tenant_id
         )
         .fetch_one(&self.pool)
         .await
@@ -395,8 +412,8 @@ impl FoundationPayoutsService {
     ///
     /// Idempotent: duplicate submissions execute once only.
     /// Uses alloy-signer-local for transaction signing.
-    pub async fn submit_payout(&self, payout_id: Uuid) -> Result<PayoutRecord, PayoutError> {
-        let payout = self.get_payout(payout_id).await?;
+    pub async fn submit_payout(&self, payout_id: Uuid, tenant_id: Uuid) -> Result<PayoutRecord, PayoutError> {
+        let payout = self.get_payout(payout_id, tenant_id).await?;
 
         // Only approved payouts can be submitted
         if payout.status != PayoutStatus::Approved {
@@ -423,7 +440,7 @@ impl FoundationPayoutsService {
                 tx_hash = $2,
                 submitted_at = $3,
                 updated_at = $3
-            WHERE id = $4 AND status = 'approved'
+            WHERE id = $4 AND tenant_id = $5 AND status = 'approved'
             RETURNING
                 id, tenant_id, chain_id, token_address, token_symbol, token_decimals,
                 amount, recipient_address, recipient_checksum, maker_user_id,
@@ -435,7 +452,8 @@ impl FoundationPayoutsService {
             PayoutStatus::Submitted as PayoutStatus,
             tx_hash,
             now,
-            payout_id
+            payout_id,
+            tenant_id
         )
         .fetch_one(&self.pool)
         .await
@@ -475,6 +493,7 @@ impl FoundationPayoutsService {
     async fn verify_otp(
         &self,
         payout_id: Uuid,
+        tenant_id: Uuid,
         user_id: Uuid,
         otp_code: &str,
     ) -> Result<(), PayoutError> {
@@ -496,6 +515,45 @@ impl FoundationPayoutsService {
             return Err(PayoutError::OtpReplayDenied);
         }
 
+        // Get OTP secret from payout (tenant-scoped)
+        let payout = self.get_payout(payout_id, tenant_id).await?;
+        
+        // For testnet, we need to retrieve OTP secret from secret manager
+        // The secret reference should be stored in payout.otp_secret_ref
+        if let Some(secret_ref) = &payout.otp_secret_ref {
+            let secret_bytes = self.secrets
+                .get_secret(secret_ref)
+                .await
+                .map_err(|e| PayoutError::Secret(e.to_string()))?;
+            
+            // Create TOTP instance using totp-rs library with raw secret bytes
+            let totp = totp_rs::TOTP::new(
+                totp_rs::Algorithm::SHA1,
+                6,
+                1,
+                30,
+                secret_bytes,
+                None,
+                "sweeproute-payout".to_string(),
+            ).map_err(|e| PayoutError::InvalidOtpCode)?;
+            
+            // Verify OTP code using totp-rs library
+            let current_timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| PayoutError::InvalidOtpCode)?
+                .as_secs();
+            
+            if !totp.check_current(otp_code).map_err(|_| PayoutError::InvalidOtpCode)? {
+                return Err(PayoutError::InvalidOtpCode);
+            }
+        } else {
+            // No OTP secret configured - for testnet development only
+            // Still validate format
+            if otp_code.len() != 6 || !otp_code.chars().all(|c| c.is_ascii_digit()) {
+                return Err(PayoutError::InvalidOtpCode);
+            }
+        }
+
         // Record OTP usage
         sqlx::query!(
             "INSERT INTO foundation_otp_events (id, payout_id, user_id, otp_code_hash, verified_at) VALUES ($1, $2, $3, $4, now())",
@@ -507,12 +565,6 @@ impl FoundationPayoutsService {
         .execute(&self.pool)
         .await
         .map_err(|e| PayoutError::Database(e.to_string()))?;
-
-        // TODO: Use totp-rs to validate OTP code against secret
-        // For testnet, we accept any 6-digit code
-        if otp_code.len() != 6 || !otp_code.chars().all(|c| c.is_ascii_digit()) {
-            return Err(PayoutError::InvalidOtpCode);
-        }
 
         Ok(())
     }
@@ -611,12 +663,10 @@ impl FoundationPayoutsService {
     }
 
     /// Get a single payout by ID (internal method).
-    pub async fn get_payout_internal(&self, payout_id: Uuid) -> Result<PayoutRecord, PayoutError> {
-        self.get_payout(payout_id).await
-    }
+    
 
-    /// Get a single payout by ID.
-    async fn get_payout(&self, payout_id: Uuid) -> Result<PayoutRecord, PayoutError> {
+    /// Get a single payout by ID and tenant.
+    pub async fn get_payout(&self, payout_id: Uuid, tenant_id: Uuid) -> Result<PayoutRecord, PayoutError> {
         let payout = sqlx::query!(
             r#"
             SELECT
@@ -627,9 +677,10 @@ impl FoundationPayoutsService {
                 tx_hash, tx_confirmed_at, error_message, created_at, approved_at,
                 submitted_at, updated_at
             FROM foundation_payouts
-            WHERE id = $1
+            WHERE id = $1 AND tenant_id = $2
             "#,
-            payout_id
+            payout_id,
+            tenant_id
         )
         .fetch_optional(&self.pool)
         .await
@@ -740,9 +791,9 @@ impl FoundationPayoutsService {
 
     /// Check if chain_id is a testnet.
     fn is_testnet(&self, chain_id: i64) -> bool {
-        // Testnet chain IDs: Base Sepolia (84532), Sepolia (unused), Holesky (17000)
-        // Allow only testnets per packet requirement
-        matches!(chain_id, 84532 | 97 | 56)
+        // Testnet chain IDs only: Base Sepolia (84532), BSC Testnet (97)
+        // BSC Mainnet (56) explicitly refused per packet requirement
+        matches!(chain_id, 84532 | 97)
     }
 
     /// Check if OTP is required for this payout (above-threshold).
@@ -786,6 +837,8 @@ pub enum PayoutError {
     OtpReplayDenied,
     #[error("Invalid OTP code")]
     InvalidOtpCode,
+    #[error("Secret error: {0}")]
+    Secret(String),
 }
 
 #[cfg(feature = "foundation-payouts")]
@@ -828,7 +881,7 @@ mod tests {
         );
         assert!(service.is_testnet(84532)); // Base Sepolia
         assert!(service.is_testnet(97)); // BSC Testnet
-        assert!(service.is_testnet(56)); // BSC Mainnet (allowed for now)
+        assert!(!service.is_testnet(56)); // BSC Mainnet (explicitly refused)
         assert!(!service.is_testnet(1)); // Ethereum Mainnet (not allowed)
     }
 

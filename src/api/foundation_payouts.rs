@@ -1,7 +1,7 @@
 //! Foundation Payouts API handlers - Crypto payouts with maker-checker, email OTP, recipient allowlist.
 //!
-//! Library-first approach: all crypto/RBAC/validation uses established libraries (alloy, casbin,
-//! garde, totp-rs, lettre, apalis) with thin domain glue only.
+//! Library-first approach: all crypto/RBAC/validation uses established libraries (alloy,
+//! garde, totp-rs, lettre, apalis) with thin domain glue only. Casbin RBAC blocked (incompatible with Rust 1.101.0).
 
 use axum::{Json, extract::Path, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -205,16 +205,8 @@ pub(super) async fn get_payout(
 
     let service = FoundationPayoutsService::new(state.db.pool().clone(), state.secrets.clone());
 
-    match service.get_payout_internal(id).await {
-        Ok(payout) => {
-            if payout.tenant_id != tenant_id {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Payout belongs to different tenant",
-                ));
-            }
-            Ok(Json(json!(payout_to_response(&payout))))
-        }
+    match service.get_payout(id, tenant_id).await {
+        Ok(payout) => Ok(Json(json!(payout_to_response(&payout)))),
         Err(PayoutError::NotFound) => Err(err(StatusCode::NOT_FOUND, "Payout not found")),
         Err(e) => Err(err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
@@ -238,16 +230,8 @@ pub(super) async fn approve_payout(
         otp_code: req.otp_code,
     };
 
-    match service.approve_payout(id, user_id, approve_req).await {
-        Ok(payout) => {
-            if payout.tenant_id != tenant_id {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Payout belongs to different tenant",
-                ));
-            }
-            Ok(Json(json!(payout_to_response(&payout))))
-        }
+    match service.approve_payout(id, tenant_id, user_id, approve_req).await {
+        Ok(payout) => Ok(Json(json!(payout_to_response(&payout)))),
         Err(PayoutError::SelfApprovalDenied) => Err(err(
             StatusCode::FORBIDDEN,
             "Self-approval denied: maker cannot approve their own payout",
@@ -286,16 +270,8 @@ pub(super) async fn submit_payout(
 
     let service = FoundationPayoutsService::new(state.db.pool().clone(), state.secrets.clone());
 
-    match service.submit_payout(id).await {
-        Ok(payout) => {
-            if payout.tenant_id != tenant_id {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Payout belongs to different tenant",
-                ));
-            }
-            Ok(Json(json!(payout_to_response(&payout))))
-        }
+    match service.submit_payout(id, tenant_id).await {
+        Ok(payout) => Ok(Json(json!(payout_to_response(&payout)))),
         Err(PayoutError::NotFound) => Err(err(StatusCode::NOT_FOUND, "Payout not found")),
         Err(PayoutError::InvalidTransition { from, to }) => Err(err(
             StatusCode::BAD_REQUEST,

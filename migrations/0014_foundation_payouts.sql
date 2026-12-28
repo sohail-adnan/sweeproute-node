@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS foundation_recipients (
 CREATE TABLE IF NOT EXISTS foundation_payouts (
     id                      UUID PRIMARY KEY,
     tenant_id               UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    chain_id                BIGINT NOT NULL CHECK (chain_id IN (84532, 56, 97)), -- Testnets only
+    chain_id                BIGINT NOT NULL CHECK (chain_id IN (84532, 97)), -- Testnets only (Base Sepolia, BSC Testnet)
     token_address           TEXT NOT NULL,
     token_symbol            TEXT NOT NULL,
     token_decimals          SMALLINT NOT NULL CHECK (token_decimals BETWEEN 0 AND 36),
