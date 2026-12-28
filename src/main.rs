@@ -14,6 +14,7 @@ mod integrity;
 mod qr;
 mod rpc;
 mod secrets;
+mod session_boundary;
 mod signed_config;
 mod ssrf;
 #[cfg(feature = "sweeper")]
@@ -25,15 +26,15 @@ mod webhooks;
 
 use std::{collections::HashMap, env, sync::Arc};
 
-use api::{build_router, NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
+use api::{NodeState, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS, build_router};
 use auth::random_hex;
 use cloud::CloudFailoverClient;
 use db::NodeDb;
 use integrity::{
-    dev_mode_integrity_status, expected_token_decimals, load_init_code_hash_strict,
-    run_chain_proof_refresh_loop, verify_chain_factory_on_rpc, ChainIntegrityStatus,
+    ChainIntegrityStatus, dev_mode_integrity_status, expected_token_decimals,
+    load_init_code_hash_strict, run_chain_proof_refresh_loop, verify_chain_factory_on_rpc,
 };
-use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+use sweeproute_core::evm::{ZERO_ADDRESS, format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
