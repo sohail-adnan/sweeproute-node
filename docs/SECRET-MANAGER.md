@@ -42,6 +42,8 @@ without being classified here and put behind a reference.
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
 | `SECRET_PROVIDER` | provider selection; only compiled-in `encrypted-file` may be named |
 | `SECRET_BACKUP_PASSPHRASE_FILE` | owner-only passphrase file for the encrypted backup tool |
+| `SECRET_BACKUP_AGE_RECIPIENT` | age public key (`age1...`), not a secret; age backup tool only |
+| `SECRET_BACKUP_AGE_IDENTITY_FILE` | owner-only age identity file; age restore tool only |
 | `SECRET_ROTATION_MAX_AGE_DAYS` | rotation-due warning age (default 90), names only in logs |
 | `SECRET_DIR` | directory path only, holds no value itself |
 | `OPERATOR_API_KEY`, `OPERATOR_BEARER` | tool-only testnet proof credentials (`scripts/cloud_outage_proof.py`); supplied in the operator shell, never read by the node |

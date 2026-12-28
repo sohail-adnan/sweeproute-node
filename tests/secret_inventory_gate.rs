@@ -51,6 +51,8 @@ const INVENTORY: &[(&str, &str)] = &[
     ("OPERATOR_KEY_SECRET_REF", "ref"), // cloud config-read key, reference only
     ("SECRET_PROVIDER", "config"),      // provider selection, compiled-in only
     ("SECRET_BACKUP_PASSPHRASE_FILE", "bootstrap"), // owner-only passphrase file
+    ("SECRET_BACKUP_AGE_RECIPIENT", "public"), // age public key, not a secret
+    ("SECRET_BACKUP_AGE_IDENTITY_FILE", "bootstrap"), // owner-only age identity file
     ("SECRET_ROTATION_MAX_AGE_DAYS", "config"), // rotation-due warning age
     ("OPERATOR_API_KEY", "tool"),       // cloud-outage proof tool only, never node config
     ("OPERATOR_BEARER", "tool"),        // cloud-outage proof tool only, never node config
