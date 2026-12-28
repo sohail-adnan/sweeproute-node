@@ -1,5 +1,17 @@
 name: CI
 
+# Speed layout 3 (2026-12-28): feature matrix checks and tests were the
+# long pole at ~3m35s each on main (run 52369755358: matrix-tests 3m36s,
+# matrix-checks 3m33s of a 4m32s wall). The checks job is now a base job
+# (default/all/minimal builds + dependency-tree proofs, keeping the exact
+# contract-cited step name `ci_feature_matrix`) plus three parallel
+# per-module shards; the tests job is now three parallel jobs split by
+# feature set. Every original command still runs exactly once across the
+# split jobs (loop-expanded parity checked), and `verify` needs all of
+# them, so no gate is weakened. First split run also showed the age+jobs
+# test job (2m58s) and the checks base job (2m54s) as the next poles, so
+# age and jobs tests split into separate jobs and the base checks split
+# into minimal-build and default/all-features jobs in the same layout.
 # Speed layout 2 (2026-12-28): the `cargo test + feature matrix` job was
 # the long pole at ~4m30s (feature matrix step alone 2m44s). It is now
 # three parallel jobs: workspace tests under cargo-nextest split into
@@ -279,7 +291,7 @@ jobs:
         run: cargo nextest run --locked --workspace --partition count:${{ matrix.partition }}/2
 
   matrix-tests:
-    name: feature matrix tests
+    name: feature matrix tests (core)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -324,18 +336,155 @@ jobs:
         run: |
           cargo test --locked -p sweeproute-modules
           cargo test --locked --no-default-features --bin sweeproute-node provider_flag_runtime_cannot_enable_absent_or_plaintext
+
+
+  matrix-tests-age:
+    name: feature matrix tests (age)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sweeproute_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: ci_feature_matrix_tests_age
+        run: |
           # Age backup is default-off: prove its tests actually run.
           cargo test --locked --features secret-backup-age age_backup
+
+  matrix-tests-jobs:
+    name: feature matrix tests (jobs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sweeproute_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: ci_feature_matrix_tests_jobs
+        run: |
           # Jobs is default-off: prove its tests actually run.
           cargo test --locked --features jobs --bin sweeproute-node jobs::
+
+  matrix-tests-sessions-cache:
+    name: feature matrix tests (sessions + cache)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sweeproute_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: ci_feature_matrix_tests_sessions
+        run: |
           # Sessions are default-off: prove login/expiry/logout tests run.
           cargo test --locked --features sessions library_session
 
       - name: ci_cache_feature_tests
         run: cargo test --locked --features cache cache::tests
 
+
   matrix-checks:
-    name: feature matrix checks
+    name: feature matrix checks (base)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -364,7 +513,6 @@ jobs:
       - name: ci_feature_matrix
         run: |
           cargo check --locked --no-default-features
-          cargo check --locked --all-features
           # Secret provider boundary, both ways: compiled in alone, and
           # absent (runtime selection must fail closed, never fall back).
           cargo check --locked --no-default-features --features encrypted-file-secrets
@@ -376,9 +524,6 @@ jobs:
             echo "FAIL: sessions dependency present in default build (sessions is default-off)"
             exit 1
           fi
-          for module in merchant-api invoice watcher sweeper webhook dashboard escrow backup alerts config-sync jobs; do
-            cargo check --locked --no-default-features --features "$module"
-          done
           # Dashboard/invoice dependencies must leave the minimal tree.
           # Age backup is opt-in: absent from the default tree.
           if cargo tree --locked -e normal | grep -E "age v0\."; then
@@ -389,7 +534,83 @@ jobs:
             echo "FAIL: dashboard/invoice/jobs dependency present in minimal build (C28.E5)"
             exit 1
           fi
-          echo "OK: feature matrix default/all/minimal/each-module (C28)"
+          echo "OK: feature matrix minimal build + dependency trees (C28); default/all builds in matrix-checks-all, per-module checks in the matrix-checks-modules shards"
+
+  matrix-checks-all:
+    name: feature matrix checks (all features)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: ci_feature_matrix_all
+        run: |
+          cargo check --locked --all-features
+          echo "OK: feature matrix all-features build (C28)"
+
+  matrix-checks-modules:
+    name: feature matrix checks (modules ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            modules: "merchant-api invoice watcher sweeper"
+          - shard: web
+            modules: "webhook dashboard escrow backup"
+          - shard: ops
+            modules: "alerts config-sync jobs"
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: ci_feature_matrix_modules_${{ matrix.shard }}
+        run: |
+          for module in ${{ matrix.modules }}; do
+            cargo check --locked --no-default-features --features "$module"
+          done
+          echo "OK: feature matrix single-module checks for ${{ matrix.modules }} (C28)"
 
   clippy:
     name: fmt + clippy
@@ -488,7 +709,7 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [static, deny, audit, test, matrix-tests, matrix-checks, clippy, coverage, docker]
+    needs: [static, deny, audit, test, matrix-tests, matrix-tests-age, matrix-tests-jobs, matrix-tests-sessions-cache, matrix-checks, matrix-checks-all, matrix-checks-modules, clippy, coverage, docker]
     steps:
       - name: All gate jobs green
-        run: 'echo "OK: static, deny, audit, test, matrix-tests, matrix-checks, clippy, coverage and docker jobs all passed"'
+        run: 'echo "OK: static, deny, audit, test, matrix-tests (x4), matrix-checks (minimal + all + module shards), clippy, coverage and docker jobs all passed"'
