@@ -82,39 +82,39 @@ impl ChainRegistry {
     /// Create a new chain registry
     pub fn new() -> Self {
         let mut registry = HashMap::new();
-        
+
         // Only register chains that are enabled by features
         #[cfg(feature = "ethereum")]
         {
             let chain = Chain::Ethereum;
             registry.insert(chain.clone(), chain.info());
         }
-        
+
         #[cfg(feature = "polygon")]
         {
             let chain = Chain::Polygon;
             registry.insert(chain.clone(), chain.info());
         }
-        
+
         #[cfg(feature = "bnb")]
         {
             let chain = Chain::Bnb;
             registry.insert(chain.clone(), chain.info());
         }
-        
+
         Self { chains: registry }
     }
-    
+
     /// Get chain information by chain enum
     pub fn get_chain_info(&self, chain: &Chain) -> Option<&ChainInfo> {
         self.chains.get(chain)
     }
-    
+
     /// Check if a chain is supported
     pub fn is_supported(&self, chain: &Chain) -> bool {
         self.chains.contains_key(chain)
     }
-    
+
     /// Get all supported chains
     pub fn supported_chains(&self) -> Vec<&Chain> {
         self.chains.keys().collect()
@@ -138,53 +138,53 @@ mod tests {
         assert_eq!(info.chain_id, 1);
         assert_eq!(info.name, "Ethereum");
         assert!(!info.rpc_endpoints.is_empty());
-        
+
         let polygon = Chain::Polygon;
         let info = polygon.info();
         assert_eq!(info.chain_id, 137);
         assert_eq!(info.name, "Polygon");
         assert!(!info.rpc_endpoints.is_empty());
-        
+
         let bnb = Chain::Bnb;
         let info = bnb.info();
         assert_eq!(info.chain_id, 56);
         assert_eq!(info.name, "BNB Smart Chain");
         assert!(!info.rpc_endpoints.is_empty());
     }
-    
+
     #[test]
     fn test_chain_id_validation() {
         let ethereum = Chain::Ethereum;
         assert!(ethereum.validate_chain_id(1).is_ok());
         assert!(ethereum.validate_chain_id(2).is_err());
-        
+
         let polygon = Chain::Polygon;
         assert!(polygon.validate_chain_id(137).is_ok());
         assert!(polygon.validate_chain_id(1).is_err());
-        
+
         let bnb = Chain::Bnb;
         assert!(bnb.validate_chain_id(56).is_ok());
         assert!(bnb.validate_chain_id(1).is_err());
     }
-    
+
     #[test]
     fn test_chain_registry() {
         let registry = ChainRegistry::new();
-        
+
         #[cfg(feature = "ethereum")]
         {
             assert!(registry.is_supported(&Chain::Ethereum));
             let info = registry.get_chain_info(&Chain::Ethereum).unwrap();
             assert_eq!(info.chain_id, 1);
         }
-        
+
         #[cfg(feature = "polygon")]
         {
             assert!(registry.is_supported(&Chain::Polygon));
             let info = registry.get_chain_info(&Chain::Polygon).unwrap();
             assert_eq!(info.chain_id, 137);
         }
-        
+
         #[cfg(feature = "bnb")]
         {
             assert!(registry.is_supported(&Chain::Bnb));

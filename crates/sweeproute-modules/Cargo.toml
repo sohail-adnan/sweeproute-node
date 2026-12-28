@@ -18,6 +18,23 @@ escrow = []
 backup = []
 alerts = []
 config-sync = []
+ethereum = ["dep:alloy-consensus", "dep:alloy-eips", "dep:alloy-network", "dep:alloy-provider", "dep:alloy-rpc-client", "dep:alloy-signer", "dep:alloy-transport", "dep:alloy-transport-http", "dep:reqwest"]
+polygon = ["dep:alloy-consensus", "dep:alloy-eips", "dep:alloy-network", "dep:alloy-provider", "dep:alloy-rpc-client", "dep:alloy-signer", "dep:alloy-transport", "dep:alloy-transport-http", "dep:reqwest"]
+bnb = ["dep:alloy-consensus", "dep:alloy-eips", "dep:alloy-network", "dep:alloy-provider", "dep:alloy-rpc-client", "dep:alloy-signer", "dep:alloy-transport", "dep:alloy-transport-http", "dep:reqwest"]
+
+[dependencies]
+rand = "0.8"
+thiserror = "2.0"
+hex = "0.4"
+alloy-consensus = { version = "0.8.3", features = ["k256"], optional = true }
+alloy-eips = { version = "0.8.3", optional = true }
+alloy-network = { version = "0.8.3", optional = true }
+alloy-provider = { version = "0.8.3", optional = true }
+alloy-rpc-client = { version = "0.8.3", optional = true }
+alloy-signer = { version = "0.8.3", optional = true }
+alloy-transport = { version = "0.8.3", optional = true }
+alloy-transport-http = { version = "0.8.3", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 
 [lints]
 workspace = true

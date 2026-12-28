@@ -6,7 +6,7 @@
 //! only, and supplied-but-invalid credentials are rejected rather than
 //! silently downgraded to the public body.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// What a health request is entitled to see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub fn detailed_health_body(db_ok: bool, chains: &[u64]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{detailed_health_body, health_access, public_health_body, HealthAccess};
+    use super::{HealthAccess, detailed_health_body, health_access, public_health_body};
     use serde_json::json;
 
     #[test]

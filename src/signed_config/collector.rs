@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sweeproute_core::evm::{format_eip55, parse_address};
 use sweeproute_core::signedconfig::collector::{
-    verify_collector_change, CollectorAuditEntry, CollectorAuditKind, CollectorError,
-    CollectorPolicy, CollectorTarget, LockedCollector, OperatorCollectorLimits,
+    CollectorAuditEntry, CollectorAuditKind, CollectorError, CollectorPolicy, CollectorTarget,
+    LockedCollector, OperatorCollectorLimits, verify_collector_change,
 };
 use sweeproute_core::signedconfig::wire::WireCollectorChange;
 

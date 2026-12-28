@@ -8,11 +8,11 @@
 
 use sweeproute_core::constants::{BASE_MAINNET_USDC, VERIFIED_INIT_CODE_HASH};
 use sweeproute_core::evm::{
-    derive_deposit_address, derive_invoice_order_id, encode_sweep_many_calldata, format_bytes32,
-    format_eip55, normalize_order_id, parse_address, parse_bytes32, validate_sweep_batch,
-    DepositTerms, SweepItem, ZERO_ADDRESS,
+    DepositTerms, SweepItem, ZERO_ADDRESS, derive_deposit_address, derive_invoice_order_id,
+    encode_sweep_many_calldata, format_bytes32, format_eip55, normalize_order_id, parse_address,
+    parse_bytes32, validate_sweep_batch,
 };
-use sweeproute_core::fees::{ceil_bps_fee, quote_split, SplitRequest};
+use sweeproute_core::fees::{SplitRequest, ceil_bps_fee, quote_split};
 
 fn golden_terms() -> DepositTerms {
     DepositTerms {
@@ -178,16 +178,18 @@ fn c_core_fee_ceil_and_zero_fee_unsweepable() {
     .unwrap();
     assert!(!operator_present_zero_bps.sweepable);
     // Exact at u128::MAX instead of the pre-core overflow error.
-    assert!(quote_split(&SplitRequest {
-        amount: u128::MAX,
-        token_decimals: 6,
-        flat_fee_usd_micros: 0,
-        platform_fee_bps: 100,
-        operator_fee_bps: 200,
-        has_operator: true,
-        customer_pays: false,
-    })
-    .is_ok());
+    assert!(
+        quote_split(&SplitRequest {
+            amount: u128::MAX,
+            token_decimals: 6,
+            flat_fee_usd_micros: 0,
+            platform_fee_bps: 100,
+            operator_fee_bps: 200,
+            has_operator: true,
+            customer_pays: false,
+        })
+        .is_ok()
+    );
 }
 
 #[test]

@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use sweeproute_modules::{
-    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
-    FakeClock, Module, ModuleSet, RecordingWebhook, WebhookSink,
+    ChainReader, Clock, Effect, FailureKind, FakeChain, FakeClock, Module, ModuleSet,
+    RecordingWebhook, WebhookSink, declared_adapters, validate_manifests,
 };
 
 #[test]

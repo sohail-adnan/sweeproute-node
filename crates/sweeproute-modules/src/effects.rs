@@ -278,6 +278,45 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Chain, Clock],
+                indirect: &[],
+                failures: &[
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["crates/sweeproute-modules/src/evm/ethereum.rs"],
+            },
+            #[cfg(feature = "polygon")]
+            Self::Polygon => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Chain, Clock],
+                indirect: &[],
+                failures: &[
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["crates/sweeproute-modules/src/evm/polygon.rs"],
+            },
+            #[cfg(feature = "bnb")]
+            Self::Bnb => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Chain, Clock],
+                indirect: &[],
+                failures: &[
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ChainUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["crates/sweeproute-modules/src/evm/bnb.rs"],
+            },
         }
     }
 

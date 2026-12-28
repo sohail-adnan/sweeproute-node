@@ -4,8 +4,8 @@
 //! It includes support for Ethereum, Polygon, and BNB chains with feature flags.
 
 pub mod chain_registry;
-pub mod token_registry;
 pub mod payment_processor;
+pub mod token_registry;
 
 #[cfg(feature = "ethereum")]
 pub mod ethereum;

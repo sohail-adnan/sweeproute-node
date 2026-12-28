@@ -244,11 +244,13 @@ fn missing_secret_fails_closed_naming_ref_not_value() {
     );
     assert!(err.contains("fail-closed"), "got: {err}");
     // Short master keys are refused.
-    assert!(EncryptedFileSecretProvider::with_master_key(
-        &dir,
-        &SecretString::from("short".to_string())
-    )
-    .is_err());
+    assert!(
+        EncryptedFileSecretProvider::with_master_key(
+            &dir,
+            &SecretString::from("short".to_string())
+        )
+        .is_err()
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -420,9 +422,11 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
     // archived master decrypts entries, which are re-encrypted locally.
     let (restored, dir2) = temp_provider("backup-restore");
     let wrong = SecretString::from("wrong passphrase value".to_string());
-    assert!(restored
-        .import_encrypted_backup(&backup.archive, &wrong)
-        .is_err());
+    assert!(
+        restored
+            .import_encrypted_backup(&backup.archive, &wrong)
+            .is_err()
+    );
     let outcome = restored
         .import_encrypted_backup(&backup.archive, &pass)
         .unwrap();
@@ -434,6 +438,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
 }
 
 #[cfg(unix)]
+#[allow(unsafe_code)]
 #[test]
 fn secret_permissions_and_symlink_attacks_fail_closed() {
     use std::os::unix::fs::PermissionsExt;
@@ -456,25 +461,27 @@ fn secret_permissions_and_symlink_attacks_fail_closed() {
     let link_dir = dir.with_extension("linkdir");
     let _ = fs::remove_file(&link_dir);
     std::os::unix::fs::symlink(&dir, &link_dir).unwrap();
-    assert!(EncryptedFileSecretProvider::with_master_key(
-        &link_dir,
-        &SecretString::from(TEST_MASTER.to_string())
-    )
-    .is_err());
+    assert!(
+        EncryptedFileSecretProvider::with_master_key(
+            &link_dir,
+            &SecretString::from(TEST_MASTER.to_string())
+        )
+        .is_err()
+    );
     // Master key file: symlink and world-readable both refused.
     let master_file = dir.join("master-key");
     fs::write(&master_file, TEST_MASTER).unwrap();
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o644)).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_file);
-    std::env::remove_var("SR_TEST_MASTER");
+    unsafe { std::env::set_var("SR_TEST_MASTER_FILE", &master_file) };
+    unsafe { std::env::remove_var("SR_TEST_MASTER") };
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_ok());
     let master_link = dir.join("master-link");
     std::os::unix::fs::symlink(&master_file, &master_link).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_link);
+    unsafe { std::env::set_var("SR_TEST_MASTER_FILE", &master_link) };
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
-    std::env::remove_var("SR_TEST_MASTER_FILE");
+    unsafe { std::env::remove_var("SR_TEST_MASTER_FILE") };
     let _ = fs::remove_file(&link_dir);
     let _ = fs::remove_dir_all(&dir);
 }

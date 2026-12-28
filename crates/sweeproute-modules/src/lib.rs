@@ -13,8 +13,8 @@
 mod effects;
 
 pub use effects::{
-    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
-    FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
+    CORE_ADAPTERS, ChainReader, Clock, Effect, FailureKind, FakeChain, FakeClock, ModuleManifest,
+    RecordingWebhook, WebhookSink, declared_adapters, validate_manifests,
 };
 
 #[cfg(any(feature = "ethereum", feature = "polygon", feature = "bnb"))]
@@ -57,10 +57,10 @@ impl Module {
 
     #[cfg(feature = "ethereum")]
     pub const ETHEREUM: Self = Self::Ethereum;
-    
+
     #[cfg(feature = "polygon")]
     pub const POLYGON: Self = Self::Polygon;
-    
+
     #[cfg(feature = "bnb")]
     pub const BNB: Self = Self::Bnb;
 
@@ -159,6 +159,12 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => &[],
+            #[cfg(feature = "polygon")]
+            Self::Polygon => &[],
+            #[cfg(feature = "bnb")]
+            Self::Bnb => &[],
         }
     }
 
@@ -191,6 +197,12 @@ impl Module {
                 "0012_external_sweep_reconcile.sql",
             ],
             Self::Webhook => &["0006_webhook_lease.sql", "0007_secret_refs.sql"],
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => &[],
+            #[cfg(feature = "polygon")]
+            Self::Polygon => &[],
+            #[cfg(feature = "bnb")]
+            Self::Bnb => &[],
             _ => &[],
         }
     }

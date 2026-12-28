@@ -3,8 +3,8 @@
 //! tenant/user names frozen).
 
 use super::{
-    Duration, NodeDb, OffsetDateTime, RefreshRotate, RefreshSession, Row, TenantRecord, UserRow,
-    UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
+    Duration, NodeDb, OffsetDateTime, PROMOTE_TOTP_PENDING_SQL, RefreshRotate, RefreshSession, Row,
+    TenantRecord, UserRow, UserSummary, Uuid,
 };
 
 impl NodeDb {

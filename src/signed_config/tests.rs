@@ -296,31 +296,41 @@ fn c29_wrong_operator_and_unknown_key_rejected() {
 
 #[test]
 fn c29_partial_env_config_error() {
-    assert!(parse_pin_inputs(None, None, None)
-        .expect("all absent is disabled")
-        .is_none());
-    assert!(parse_pin_inputs(Some("  ".to_string()), None, None)
-        .expect("blank is absent")
-        .is_none());
+    assert!(
+        parse_pin_inputs(None, None, None)
+            .expect("all absent is disabled")
+            .is_none()
+    );
+    assert!(
+        parse_pin_inputs(Some("  ".to_string()), None, None)
+            .expect("blank is absent")
+            .is_none()
+    );
     assert!(parse_pin_inputs(Some(OPERATOR_ID.to_string()), None, None).is_err());
-    assert!(parse_pin_inputs(
-        Some(OPERATOR_ID.to_string()),
-        Some(KEY_ID.to_string()),
-        None
-    )
-    .is_err());
-    assert!(parse_pin_inputs(
-        Some(OPERATOR_ID.to_string()),
-        Some(KEY_ID.to_string()),
-        Some("not-hex".to_string())
-    )
-    .is_err());
-    assert!(parse_pin_inputs(
-        Some(OPERATOR_ID.to_string()),
-        Some(KEY_ID.to_string()),
-        Some("00".to_string())
-    )
-    .is_err());
+    assert!(
+        parse_pin_inputs(
+            Some(OPERATOR_ID.to_string()),
+            Some(KEY_ID.to_string()),
+            None
+        )
+        .is_err()
+    );
+    assert!(
+        parse_pin_inputs(
+            Some(OPERATOR_ID.to_string()),
+            Some(KEY_ID.to_string()),
+            Some("not-hex".to_string())
+        )
+        .is_err()
+    );
+    assert!(
+        parse_pin_inputs(
+            Some(OPERATOR_ID.to_string()),
+            Some(KEY_ID.to_string()),
+            Some("00".to_string())
+        )
+        .is_err()
+    );
     let pin = parse_pin_inputs(
         Some(OPERATOR_ID.to_string()),
         Some(KEY_ID.to_string()),
@@ -569,9 +579,11 @@ fn c29_operator_key_must_be_secret_manager_reference() {
         parse_operator_key_inputs(None, Some("secret://file/operator-cloud-key".to_string()))
             .is_err()
     );
-    assert!(parse_operator_key_inputs(None, None)
-        .expect("both absent")
-        .is_none());
+    assert!(
+        parse_operator_key_inputs(None, None)
+            .expect("both absent")
+            .is_none()
+    );
     let (key_id, reference) = parse_operator_key_inputs(
         Some("op-key-1".to_string()),
         Some("secret://file/operator-cloud-key".to_string()),
@@ -626,16 +638,20 @@ fn c29_sync_endpoint_and_key_id_hardening() {
     assert!(validate_sync_endpoint("https://").is_err());
     assert!(validate_sync_endpoint("cloud.example.test").is_err());
     // Header-unsafe key ids are refused before any sync.
-    assert!(parse_operator_key_inputs(
-        Some("op key 1".to_string()),
-        Some("secret://file/operator-cloud-key".to_string())
-    )
-    .is_err());
-    assert!(parse_operator_key_inputs(
-        Some("op-key-1\r\nx-injected: 1".to_string()),
-        Some("secret://file/operator-cloud-key".to_string())
-    )
-    .is_err());
+    assert!(
+        parse_operator_key_inputs(
+            Some("op key 1".to_string()),
+            Some("secret://file/operator-cloud-key".to_string())
+        )
+        .is_err()
+    );
+    assert!(
+        parse_operator_key_inputs(
+            Some("op-key-1\r\nx-injected: 1".to_string()),
+            Some("secret://file/operator-cloud-key".to_string())
+        )
+        .is_err()
+    );
 }
 
 // --- shared cloud/node golden vector (exact shadow wire JSON) ---
@@ -710,9 +726,11 @@ fn c29_signed_fee_terms_locked_from_cached_config() {
     assert_eq!(locked.terms.flat_micros, 1_000_000);
     assert_eq!(locked.terms.platform_bps, 100);
     assert_eq!(locked.terms.operator_markup_bps, 0);
-    assert!(SignedConfigGate::disabled()
-        .locked_fee_terms(None, 0)
-        .is_none());
+    assert!(
+        SignedConfigGate::disabled()
+            .locked_fee_terms(None, 0)
+            .is_none()
+    );
 }
 
 mod c30;
