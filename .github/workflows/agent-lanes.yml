@@ -34,7 +34,7 @@ jobs:
     steps:
       - id: pick
         run: |
-          ALL='[{"packet":"governor","model":"deepseek/deepseek-v4.1-flash-1214"},{"packet":"sessions","model":"qwen/qwen3-coder"},{"packet":"alloy","model":"z-ai/glm-5.3-flash"},{"packet":"apalis","model":"moonshotai/kimi-k3.2-flash"},{"packet":"config","model":"qwen/qwen3-coder-flash"},{"packet":"cache","model":"deepseek/deepseek-v3.2"},{"packet":"secret","model":"z-ai/glm-4.7"},{"packet":"search","model":"minimax/minimax-m3"}]'
+          ALL='[{"packet":"governor","model":"deepseek/deepseek-v4.1-flash-1214"},{"packet":"sessions","model":"qwen/qwen3-coder-next"},{"packet":"alloy","model":"z-ai/glm-5.3-flash"},{"packet":"apalis","model":"tencent/hy4-flash"},{"packet":"config","model":"thinkingmachines/inkling-2-mini"},{"packet":"cache","model":"nvidia/nemotron-3.5-lightning"},{"packet":"secret","model":"openai/gpt-oss-120b"},{"packet":"search","model":"minimax/minimax-m3.1-flash"}]'
           if [ "${{ inputs.packet }}" = "all" ]; then
             echo "packets=$ALL" >> "$GITHUB_OUTPUT"
           else
@@ -175,9 +175,8 @@ jobs:
               -d '{"model":"'"$LANE_MODEL_ID"'","messages":[{"role":"user","content":"Reply OK"}],"max_tokens":64}' | head -c 300; echo
             echo "shim probe done"
           fi
-          PROMPT="$(cat /tmp/agent-packets/${{ matrix.packet }}.md)
-
-          GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
+          PREFIX="SWEEPROUTE FOUNDATION LANE v1. Library first, compose library calls, custom glue last. Rust 1.101.0 edition 2024. Feature-flag module, default-features=false, unused features disabled. Utilization, glue/deleted/net lines, package delta in report.md. Fail twice park. No secrets printed/committed. Testnet only. No blind merge."
+          PROMPT="$PREFIX $(cat /tmp/agent-packets/${{ matrix.packet }}.md) GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
           aider --version || true
           if [ -n "$SHIM_MODE" ]; then
             export OPENAI_API_BASE="http://127.0.0.1:8899/v1"
@@ -186,8 +185,9 @@ jobs:
             export OPENAI_API_BASE="https://openrouter.ai/api/v1"
             export OPENAI_API_KEY="$OPENROUTER_API_KEY"
           fi
+          printf -- "- name: openai/%s\n  extra_params:\n    provider: {sort: price, data_collection: deny}\n" "$LANE_MODEL_ID" > .aider.model.settings.yml
           timeout 180 aider --model "openai/$LANE_MODEL_ID" --message "Reply OK" --yes-always --no-auto-commits --no-gitignore || echo "probe aider exit=$?"
-          aider --model "openai/$LANE_MODEL_ID" --message "$PROMPT" --yes-always --no-auto-commits --no-gitignore --map-tokens 2048
+          aider --model "openai/$LANE_MODEL_ID" --message "$PROMPT" --yes-always --no-auto-commits --no-gitignore --map-tokens 1024 --cache-prompts --max-chat-history-tokens 8000 2>&1 | tee /tmp/aider-lane.log; grep -Ei "tokens|cost|cache" /tmp/aider-lane.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Compile and test on GitHub runner
         run: |
