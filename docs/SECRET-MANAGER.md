@@ -156,7 +156,7 @@ The identity file must be a regular owner-only (`0600`) file and is
 opened without following symlinks; a symlinked or group/world-readable
 identity is refused. The age file is written `0600` and never
 overwritten. Both the passphrase and the age identity are required to
-restore. The `age` crate is pinned exactly (`=0.11.1`, MIT OR
+restore. The `age` crate is pinned exactly (`=0.11.5`, MIT OR
 Apache-2.0, default features off) because the 0.12 line adds 63 lock
 packages for post-quantum support this X25519-only use does not need;
 0.11.1 adds 42 (its i18n dependencies are unconditional) and older

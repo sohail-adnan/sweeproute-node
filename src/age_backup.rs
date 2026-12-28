@@ -2,7 +2,7 @@
 //! Feature-flagged behind `secret-backup-age` (default off); wired to
 //! the `secret-backup-age` / `secret-restore-age` operator tools in
 //! `main.rs`. No hand-rolled encryption/KDF/armor parsing: the `age`
-//! crate (pinned `=0.11.1`, default features off) does the format.
+//! crate (pinned `=0.11.5`, default features off) does the format.
 //!
 //! Boundary guarantees (fail-closed):
 //!   - Identity file opened `O_NOFOLLOW` and checked on the open file
