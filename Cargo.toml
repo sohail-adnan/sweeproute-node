@@ -43,7 +43,7 @@ sweeproute-modules = { path = "crates/sweeproute-modules", default-features = fa
 
 # moka cache: optional, async-only, default-features off
 # When cache feature is disabled, moka is not compiled in
-moka = { version = "0.12.16", default-features = true, optional = true, features = ["sync"] }
+moka = { version = "0.12.16", default-features = false, optional = true, features = ["sync"] }
 
 argon2 = "0.5"
 axum = "0.8"

@@ -178,12 +178,9 @@ pub fn record_size(ns: Namespace, size: usize) {
 }
 
 pub fn get(ns: Namespace, key: &str) -> Option<Vec<u8>> {
-    let g = CACHE
-        .get()
-        .expect("cache not initialised")
-        .lock()
-        .expect("cache lock");
-    let c = g.caches.get(&ns)?;
+    let cache = CACHE.get()?;
+    let guard = cache.lock().ok()?;
+    let c = guard.caches.get(&ns)?;
     let v = c.get(key);
     if v.is_some() {
         record_hit(ns);
@@ -194,43 +191,41 @@ pub fn get(ns: Namespace, key: &str) -> Option<Vec<u8>> {
 }
 
 pub async fn insert(ns: Namespace, key: &str, value: Vec<u8>) {
-    let mut g = CACHE
-        .get()
-        .expect("cache not initialised")
-        .lock()
-        .expect("cache lock");
-    let c = g.caches.get_mut(&ns).expect("namespace cache");
-    c.insert(key.to_string(), value);
-    record_hit(ns);
+    if let Some(cache) = CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            if let Some(c) = guard.caches.get_mut(&ns) {
+                c.insert(key.to_string(), value);
+                record_hit(ns);
+            }
+        }
+    }
 }
 
 pub fn invalidate_ns(ns: Namespace) {
-    let g = CACHE
-        .get()
-        .expect("cache not initialised")
-        .lock()
-        .expect("cache lock");
-    if g.caches.get(&ns).is_some() {
-        record_eviction(ns);
+    if let Some(cache) = CACHE.get() {
+        if let Ok(guard) = cache.lock() {
+            if guard.caches.get(&ns).is_some() {
+                record_eviction(ns);
+            }
+        }
     }
     record_size(ns, 0);
 }
 
 pub fn set_config(ns: Namespace, cap: usize, ttl: Duration, tti: Duration) {
-    let mut g = CACHE
-        .get()
-        .expect("cache not initialised")
-        .lock()
-        .expect("cache lock");
-    g.caches.insert(ns, Cache::new(cap as u64));
-    g.configs.insert(
-        ns,
-        NsConfig {
-            capacity: cap,
-            ttl,
-            tti,
-        },
-    );
+    if let Some(cache) = CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.caches.insert(ns, Cache::new(cap as u64));
+            guard.configs.insert(
+                ns,
+                NsConfig {
+                    capacity: cap,
+                    ttl,
+                    tti,
+                },
+            );
+        }
+    }
 }
 
 // Tests
