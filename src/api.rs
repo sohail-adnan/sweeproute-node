@@ -49,6 +49,8 @@ mod account;
 mod health_routes;
 #[cfg(feature = "sessions")]
 mod library_session;
+#[cfg(feature = "websocket")]
+mod websocket;
 use health_routes::health;
 mod dashboard;
 mod merchant;
@@ -196,6 +198,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     #[cfg(feature = "dashboard")]
     if modules.is_enabled(Module::Dashboard) {
         router = router.fallback(dashboard::serve_spa);
+    }
+    #[cfg(feature = "websocket")]
+    {
+        router = websocket::mount(router);
     }
     #[cfg(feature = "sessions")]
     let router = library_session::apply(router, &state);
