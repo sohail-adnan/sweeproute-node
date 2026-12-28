@@ -37,6 +37,8 @@ mod log_rotation;
 mod observability;
 #[cfg(feature = "onboarding")]
 mod onboarding;
+#[cfg(feature = "onboarding-referral")]
+mod onboarding_referral;
 #[cfg(feature = "secret-openbao")]
 mod openbao;
 #[cfg(feature = "invoice")]
