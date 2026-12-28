@@ -1,17 +1,17 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+default = ["merchant-api", "invoice", "watcher", "sweeproute-modules/sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
@@ -23,6 +23,7 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+tls-acme = ["dep:instant-acme", "dep:rustls", "dep:rustls-pemfile"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -33,11 +34,14 @@ chacha20poly1305 = { version = "0.10", optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
+instant-acme = { version = "0.7", optional = true }
 mime_guess = { version = "2", optional = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
 rand_core = { version = "0.6", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rust-embed = { version = "8", optional = true }
+rustls = { version = "0.23", features = ["std", "logging", "ring"], optional = true }
+rustls-pemfile = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 secrecy = "0.10"
 serde_json = "1"

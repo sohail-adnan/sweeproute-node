@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::rpc;
 
-use sweeproute_core::evm::{format_eip55, keccak256, Address};
+use sweeproute_core::evm::{Address, format_eip55, keccak256};
 
 fn selector(sig: &str) -> [u8; 4] {
     let h = keccak256(sig.as_bytes());

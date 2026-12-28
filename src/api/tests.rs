@@ -1,9 +1,9 @@
-use axum::{http::HeaderMap, Json};
-use serde_json::{json, Value};
+use axum::{Json, http::HeaderMap};
+use serde_json::{Value, json};
 
 use super::session::{
-    new_refresh_token, presented_refresh_token, refresh_cookie_header, session_cookie_header,
-    RefreshReq,
+    RefreshReq, new_refresh_token, presented_refresh_token, refresh_cookie_header,
+    session_cookie_header,
 };
 use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
@@ -11,7 +11,7 @@ use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MIC
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::auth::{issue_session_token, SessionClaims};
+use crate::auth::{SessionClaims, issue_session_token};
 
 fn test_state(
     rate_limiter: RateLimiter,
@@ -109,10 +109,12 @@ async fn unproven_invoice_chain_returns_503_before_database_access() {
     .await;
     let (status, Json(body)) = result.unwrap_err();
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(body["error"]
-        .as_str()
-        .unwrap()
-        .contains("integrity unproven"));
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("integrity unproven")
+    );
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
@@ -358,9 +360,11 @@ fn auth_response_keeps_refresh_token_cookie_only() {
         .collect();
     assert_eq!(cookies.len(), 2);
     assert!(cookies.iter().any(|c| c.starts_with("sr_session=access1;")));
-    assert!(cookies
-        .iter()
-        .any(|c| c.starts_with("sr_refresh=refresh1;")));
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("sr_refresh=refresh1;"))
+    );
 }
 
 #[test]

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use time::OffsetDateTime;
 
-use super::ledger::{canonical_tx_hash, CLAIM_DUE_SWEEP_PAYMENTS_SQL};
+use super::ledger::{CLAIM_DUE_SWEEP_PAYMENTS_SQL, canonical_tx_hash};
 use super::{NodeDb, SweepBatchRecord, SweepCandidate, SweepDepositRow};
 
 fn sweep_batch_record(r: &sqlx::postgres::PgRow) -> SweepBatchRecord {
