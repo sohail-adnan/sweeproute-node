@@ -93,9 +93,7 @@ jobs:
           MODEL_ID="deepseek/deepseek-v4.1-flash-1214"
           if [ -n "$AGENT_PROXY_URL" ] && [ -n "$AGENT_PROXY_TOKEN" ]; then
             echo "provider=relay-proxy (vault secrets present)"
-            nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
-            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
-            curl -sf http://127.0.0.1:8899/v1/models > /dev/null
+            echo "SHIM_MODE=relay" >> "$GITHUB_ENV"
             BASE_URL="http://127.0.0.1:8899/v1"
             API_KEY="relay-local"
           elif [ -n "$OPENROUTER_API_KEY" ]; then
@@ -115,8 +113,7 @@ jobs:
               exit 1
             fi
             curl -s https://models.github.ai/catalog/models -H "Authorization: Bearer $GH_MODELS_TOKEN" | head -c 2000; echo
-            DIRECT_CHAT_URL="https://models.github.ai/inference/chat/completions" DIRECT_CHAT_TOKEN="$GH_MODELS_TOKEN" nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
-            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
+            echo "SHIM_MODE=models" >> "$GITHUB_ENV"
             BASE_URL="http://127.0.0.1:8899/v1"
             API_KEY="shim-local"
             MODEL_ID="openai/gpt-4o"
@@ -155,6 +152,16 @@ jobs:
       - name: Run coding agent (one packet, disjoint files)
         timeout-minutes: 30
         run: |
+          if [ "$SHIM_MODE" = "relay" ]; then
+            nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+          elif [ "$SHIM_MODE" = "models" ]; then
+            DIRECT_CHAT_URL="https://models.github.ai/inference/chat/completions" DIRECT_CHAT_TOKEN="$GH_MODELS_TOKEN" nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+          fi
+          if [ -n "$SHIM_MODE" ]; then
+            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
+            curl -sf http://127.0.0.1:8899/v1/models
+            echo "shim up mode=$SHIM_MODE"
+          fi
           PROMPT="$(cat /tmp/agent-packets/${{ matrix.packet }}.md)
 
           GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
