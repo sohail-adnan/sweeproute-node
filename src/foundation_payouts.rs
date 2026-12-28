@@ -11,9 +11,9 @@
 //! submission in this packet: [`PayoutBook::submit`] always
 //! refuses with [`PayoutError::NotSubmitted`] and never
 //! invents a transaction hash, because this node has no
-//! payout signer wired. A payout can only reach
-//! [`PayoutStatus::Submitted`] if a future packet wires a
-//! real chain submitter that returns a real hash.
+//! payout signer wired. A submitted state can only be
+//! added by a future packet that wires a real chain
+//! submitter returning a real hash.
 //!
 //! Rules enforced here, each with a test:
 //! - Testnet chains only: Base Sepolia (84532) and BSC
@@ -72,16 +72,13 @@ pub struct PayoutActor {
     pub project: Uuid,
 }
 
-/// Payout lifecycle. `Submitted` exists for the future real
-/// chain submitter; nothing in this packet sets it.
+/// Payout lifecycle in this packet. A submitted state is
+/// deliberately absent: only a future real chain submitter
+/// may add it, together with a real transaction hash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayoutStatus {
     Draft,
     Approved,
-    // Never set in this packet: only a future real chain
-    // submitter may set it, with a real hash.
-    #[allow(dead_code)]
-    Submitted,
 }
 
 impl PayoutStatus {
@@ -90,7 +87,6 @@ impl PayoutStatus {
         match self {
             Self::Draft => "draft",
             Self::Approved => "approved",
-            Self::Submitted => "submitted",
         }
     }
 }
