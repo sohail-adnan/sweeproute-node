@@ -28,10 +28,6 @@ use std::path::PathBuf;
 use tracing_appender::non_blocking::{NonBlocking, WorkerGuard};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 
-/// Default file-name prefix for rotated log files. The library
-/// appends the daily date and the `.log` suffix to it.
-pub const DEFAULT_LOG_PREFIX: &str = "sweeproute-node";
-
 /// Configuration for the rolling file appender: the directory log
 /// files live in, and the file-name prefix inside that directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,11 +55,6 @@ impl LogRotationConfig {
             return Err(LogRotationError::InvalidPrefix(prefix));
         }
         Ok(Self { directory, prefix })
-    }
-
-    /// Config with the default prefix in the given directory.
-    pub fn with_default_prefix(directory: impl Into<PathBuf>) -> Result<Self, LogRotationError> {
-        Self::new(directory, DEFAULT_LOG_PREFIX)
     }
 
     /// Directory the rotated log files are written to.
