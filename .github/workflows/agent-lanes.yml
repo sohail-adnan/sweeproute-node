@@ -121,7 +121,9 @@ jobs:
           python3 - "$BASE_URL" "$API_KEY" "$MODEL_ID" <<'PY'
           import json, sys
           base, key, model = sys.argv[1], sys.argv[2], sys.argv[3]
-          cfg = {"$schema": "https://opencode.ai/config.json",
+          cfg = {"$schema": "https://opencode.ai/config.json", "model": f"lane/{model}",
+                 "small_model": f"lane/{model}",
+                 "agents": {"title": {"model": f"lane/{model}"}},
                  "providers": {"lane": {"name": "Agent lane provider",
                    "package": "@opencode/ai/providers/openai-compatible",
                    "settings": {"baseURL": base, "apiKey": key},
@@ -172,6 +174,7 @@ jobs:
 
           GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
           opencode --version || true
+          timeout 120 opencode run --model "$LANE_MODEL" "Reply OK" || echo "probe opencode exit=$?"
           opencode run --model "$LANE_MODEL" "$PROMPT"
 
       - name: Compile and test on GitHub runner
