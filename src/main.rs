@@ -46,7 +46,6 @@ mod secrets;
 mod shopify;
 mod signed_config;
 #[cfg(feature = "smart-bridge")]
-#[allow(dead_code)] // Boundary module: provider adapters wire in later; unit-tested now.
 mod smart_bridge;
 mod ssrf;
 #[cfg(feature = "sweeper")]
