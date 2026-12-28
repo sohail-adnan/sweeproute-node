@@ -4,6 +4,8 @@ mod api;
 mod auth;
 #[cfg(feature = "backup")]
 mod backup;
+#[cfg(feature = "cache")]
+mod cache;
 mod cloud;
 mod db;
 #[cfg(feature = "escrow")]
