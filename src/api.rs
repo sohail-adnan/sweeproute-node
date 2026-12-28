@@ -50,6 +50,7 @@ mod health_routes;
 use health_routes::health;
 mod dashboard;
 mod merchant;
+mod merchant_keys;
 mod session;
 mod terms;
 #[cfg(feature = "webhook")]

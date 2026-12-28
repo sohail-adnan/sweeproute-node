@@ -9,6 +9,7 @@ use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
+#[path = "rbac_tests/tests.rs"]
 mod rbac_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};
