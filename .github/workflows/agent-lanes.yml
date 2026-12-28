@@ -114,8 +114,11 @@ jobs:
               echo "::error::No provider: relay secrets missing, OPENROUTER_API_KEY missing, GitHub Models probe http=$CODE"
               exit 1
             fi
-            BASE_URL="https://models.github.ai/inference"
-            API_KEY="$GH_MODELS_TOKEN"
+            curl -s https://models.github.ai/catalog/models -H "Authorization: Bearer $GH_MODELS_TOKEN" | head -c 2000; echo
+            DIRECT_CHAT_URL="https://models.github.ai/inference/chat/completions" DIRECT_CHAT_TOKEN="$GH_MODELS_TOKEN" nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
+            BASE_URL="http://127.0.0.1:8899/v1"
+            API_KEY="shim-local"
             MODEL_ID="openai/gpt-4o"
           fi
           python3 - "$BASE_URL" "$API_KEY" "$MODEL_ID" <<'PY'

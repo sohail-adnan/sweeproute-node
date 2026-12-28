@@ -6,8 +6,10 @@ never written to disk or printed."""
 import json, os, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-RELAY = os.environ["AGENT_PROXY_URL"].rstrip("/")
-TOKEN = os.environ["AGENT_PROXY_TOKEN"]
+RELAY = os.environ.get("AGENT_PROXY_URL", "").rstrip("/")
+TOKEN = os.environ.get("AGENT_PROXY_TOKEN", "")
+DIRECT_URL = os.environ.get("DIRECT_CHAT_URL", "")
+DIRECT_TOKEN = os.environ.get("DIRECT_CHAT_TOKEN", "")
 MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
 def call(method, path, payload=None, timeout=30):
@@ -25,6 +27,25 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
+    def emit(self, out, stream):
+        if not stream:
+            return self.send_json(200, out)
+        choice = (out.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        delta = {"role": "assistant", "content": msg.get("content") or ""}
+        if msg.get("tool_calls"):
+            delta["tool_calls"] = [{"index": i, "id": tc.get("id"), "type": "function",
+                "function": tc.get("function") or {}} for i, tc in enumerate(msg["tool_calls"])]
+        chunk = {"id": out.get("id", "chatcmpl-shim"), "object": "chat.completion.chunk",
+                 "created": out.get("created", int(time.time())), "model": out.get("model", MODEL),
+                 "choices": [{"index": 0, "delta": delta,
+                              "finish_reason": choice.get("finish_reason") or "stop"}],
+                 "usage": out.get("usage")}
+        body = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if self.path.endswith("/models"):
             return self.send_json(200, {"object": "list", "data": [{"id": MODEL, "object": "model"}]})
@@ -33,6 +54,17 @@ class H(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         stream = bool(payload.get("stream"))
         payload["stream"] = False
+        if DIRECT_URL:
+            try:
+                req = urllib.request.Request(DIRECT_URL, data=json.dumps(payload).encode(),
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {DIRECT_TOKEN}"})
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    out = json.loads(r.read().decode())
+                return self.emit(out, stream)
+            except urllib.error.HTTPError as e:
+                return self.send_json(e.code, {"error": {"message": e.read().decode("utf-8","replace")[:500]}})
+            except Exception as e:
+                return self.send_json(502, {"error": {"message": str(e)[:500]}})
         try:
             job = call("POST", "/jobs", {"payload": payload})
             jid = job["id"]
@@ -41,6 +73,7 @@ class H(BaseHTTPRequestHandler):
                 res = call("GET", f"/jobs/{jid}")
                 if res.get("status") == "done":
                     out = res["result"]
+                    return self.emit(out, stream)
                     if not stream:
                         return self.send_json(200, out)
                     # Emit one SSE chunk carrying the full message + usage.
