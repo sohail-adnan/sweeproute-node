@@ -1,3 +1,5 @@
+#[cfg(feature = "secret-backup-age")]
+mod age_backup;
 #[cfg(feature = "alerts")]
 mod alerts;
 mod api;
@@ -92,12 +94,21 @@ async fn main() {
     // Operator secret tools (never print values):
     //   sweeproute-node secret-backup <archive-path>
     //   sweeproute-node secret-restore <archive-path>
+    //   sweeproute-node secret-backup-age <archive-path>   (feature)
+    //   sweeproute-node secret-restore-age <archive-path>  (feature)
     // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only. Tools
     // run before plaintext migration so a bad entry is isolated and
     // reported by the tool instead of blocking backup/restore.
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
         std::process::exit(run_secret_tool(&secret_provider, &args[1], &args[2]));
+    }
+    // Age envelope tools exist only in secret-backup-age builds; in
+    // other builds the commands fall through to unknown-argument
+    // failure, so runtime config can never enable an absent module.
+    #[cfg(feature = "secret-backup-age")]
+    if args.len() == 3 && (args[1] == "secret-backup-age" || args[1] == "secret-restore-age") {
+        std::process::exit(run_age_secret_tool(&secret_provider, &args[1], &args[2]));
     }
     if args.len() > 1 {
         fatal(format!("unknown argument: {}", args[1]));
@@ -544,6 +555,97 @@ fn run_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: 
         } else {
             eprintln!("FATAL: backup archive unreadable or symlinked (fail-closed)");
             1
+        }
+    }
+}
+
+/// Age-envelope secret backup/restore tool (feature
+/// `secret-backup-age`, default off). Wraps the same passphrase-sealed
+/// archive as `run_secret_tool` in an age X25519 envelope; restore
+/// needs both the passphrase file and the age identity file. Values
+/// are never printed; the manifest line carries ciphertext hash only.
+#[cfg(feature = "secret-backup-age")]
+fn run_age_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: &str) -> i32 {
+    let passphrase = match secrets::backup_passphrase_from_env() {
+        Ok(passphrase) => passphrase,
+        Err(e) => {
+            eprintln!("FATAL: {e}");
+            return 1;
+        }
+    };
+    if command == "secret-backup-age" {
+        let recipient = match age_backup::recipient_from_env() {
+            Ok(recipient) => recipient,
+            Err(e) => {
+                eprintln!("FATAL: {e}");
+                return 1;
+            }
+        };
+        match provider.export_encrypted_backup(&passphrase) {
+            Ok(backup) => {
+                let archive = zeroize::Zeroizing::new(backup.archive);
+                let sealed =
+                    age_backup::encrypt_backup(&archive, &recipient).and_then(|ciphertext| {
+                        age_backup::write_encrypted_backup(std::path::Path::new(path), &ciphertext)
+                            .map(|()| ciphertext)
+                    });
+                match sealed {
+                    Ok(ciphertext) => {
+                        let manifest = age_backup::BackupManifest::new(
+                            env!("CARGO_PKG_VERSION"),
+                            archive.len(),
+                            &ciphertext,
+                        );
+                        println!(
+                            "age secret backup written (created: {}, node: {}, bytes: {}, ciphertext sha256: {}, isolated bad entries: {})",
+                            manifest.created_at,
+                            manifest.node_version,
+                            manifest.byte_count,
+                            manifest.ciphertext_sha256,
+                            backup.failed.join(",")
+                        );
+                        i32::from(!backup.failed.is_empty())
+                    }
+                    Err(e) => {
+                        eprintln!("FATAL: {e}");
+                        1
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("FATAL: {e}");
+                1
+            }
+        }
+    } else {
+        let identity = match age_backup::identity_from_env_file() {
+            Ok(identity) => identity,
+            Err(e) => {
+                eprintln!("FATAL: {e}");
+                return 1;
+            }
+        };
+        let archive = age_backup::read_encrypted_backup(std::path::Path::new(path))
+            .and_then(|ciphertext| age_backup::decrypt_backup(&ciphertext, &identity));
+        match archive {
+            Ok(archive) => match provider.import_encrypted_backup(&archive, &passphrase) {
+                Ok(outcome) => {
+                    println!(
+                        "age secret restore imported {} (isolated bad entries: {})",
+                        outcome.imported,
+                        outcome.failed.join(",")
+                    );
+                    i32::from(!outcome.failed.is_empty())
+                }
+                Err(e) => {
+                    eprintln!("FATAL: {e}");
+                    1
+                }
+            },
+            Err(e) => {
+                eprintln!("FATAL: {e}");
+                1
+            }
         }
     }
 }

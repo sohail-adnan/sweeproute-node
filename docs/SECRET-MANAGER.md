@@ -42,6 +42,8 @@ without being classified here and put behind a reference.
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
 | `SECRET_PROVIDER` | provider selection; only compiled-in `encrypted-file` may be named |
 | `SECRET_BACKUP_PASSPHRASE_FILE` | owner-only passphrase file for the encrypted backup tool |
+| `SECRET_BACKUP_AGE_RECIPIENT` | age public key (`age1...`), not a secret; age backup tool only |
+| `SECRET_BACKUP_AGE_IDENTITY_FILE` | owner-only age identity file; age restore tool only |
 | `SECRET_ROTATION_MAX_AGE_DAYS` | rotation-due warning age (default 90), names only in logs |
 | `SECRET_DIR` | directory path only, holds no value itself |
 | `OPERATOR_API_KEY`, `OPERATOR_BEARER` | tool-only testnet proof credentials (`scripts/cloud_outage_proof.py`); supplied in the operator shell, never read by the node |
@@ -113,6 +115,7 @@ or the encrypted provider in a build without the feature fails
 startup closed. Runtime configuration can never enable an absent
 provider.
 
+
 ## Encrypted backup and restore
 
 Database backups (`docker/backup.sh`) contain references and
@@ -132,3 +135,29 @@ archived master and re-encrypts them under the current master,
 preserving expiry metadata and isolating bad entries by name. Run
 the canary (normal startup) after any restore. Losing both the master
 key and every backup archive loses every stored secret.
+
+## Age-encrypted backup (opt-in feature)
+
+Builds with `--features secret-backup-age` (default off; runtime
+configuration can never enable an absent module) add two operator
+tools that wrap the passphrase archive above in an age X25519
+envelope, so the backup can be stored where only the identity
+holder can open it:
+
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+    SECRET_BACKUP_AGE_RECIPIENT=age1... \
+      sweeproute-node secret-backup-age /path/to/secrets.srbk.age
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+    SECRET_BACKUP_AGE_IDENTITY_FILE=/path/to/0600-identity \
+      sweeproute-node secret-restore-age /path/to/secrets.srbk.age
+
+The recipient is a public key and may be a plain environment value.
+The identity file must be a regular owner-only (`0600`) file and is
+opened without following symlinks; a symlinked or group/world-readable
+identity is refused. The age file is written `0600` and never
+overwritten. Both the passphrase and the age identity are required to
+restore. The `age` crate is pinned exactly (`=0.11.5`, MIT OR
+Apache-2.0, default features off) because the 0.12 line adds 63 lock
+packages for post-quantum support this X25519-only use does not need;
+0.11.1 adds 42 (its i18n dependencies are unconditional) and older
+releases are yanked. The crate is absent from default builds.
