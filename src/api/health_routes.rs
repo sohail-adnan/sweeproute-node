@@ -6,14 +6,14 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
-    Json,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{err, extract_cookie, require_auth, NodeState};
-use crate::health::{detailed_health_body, health_access, public_health_body, HealthAccess};
+use super::{NodeState, err, extract_cookie, require_auth};
+use crate::health::{HealthAccess, detailed_health_body, health_access, public_health_body};
 
 /// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
 /// the database is down). Component detail requires a valid session;

@@ -13,8 +13,8 @@
 mod effects;
 
 pub use effects::{
-    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
-    FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
+    CORE_ADAPTERS, ChainReader, Clock, Effect, FailureKind, FakeChain, FakeClock, ModuleManifest,
+    RecordingWebhook, WebhookSink, declared_adapters, validate_manifests,
 };
 
 /// Every optional module of the operator node.
@@ -30,10 +30,11 @@ pub enum Module {
     Backup,
     Alerts,
     ConfigSync,
+    FoundationPayouts,
 }
 
 impl Module {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -44,6 +45,7 @@ impl Module {
         Self::Backup,
         Self::Alerts,
         Self::ConfigSync,
+        Self::FoundationPayouts,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -68,6 +70,7 @@ impl Module {
             Self::Backup => "backup",
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
+            Self::FoundationPayouts => "foundation-payouts",
         }
     }
 
@@ -93,6 +96,7 @@ impl Module {
             Self::Backup => cfg!(feature = "backup"),
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
+            Self::FoundationPayouts => cfg!(feature = "foundation-payouts"),
         }
     }
 
@@ -129,6 +133,15 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
+            Self::FoundationPayouts => &[
+                "/api/foundation/payouts",
+                "/api/foundation/payouts/{id}",
+                "/api/foundation/payouts/{id}/approve",
+                "/api/foundation/payouts/{id}/submit",
+                "/api/foundation/payouts/{id}/otp/verify",
+                "/api/foundation/recipients",
+                "/api/foundation/recipients/allowlist",
+            ],
         }
     }
 
@@ -141,6 +154,7 @@ impl Module {
             Self::Webhook => Some("webhook"),
             Self::Backup => Some("backup"),
             Self::Alerts => Some("alerts"),
+            Self::FoundationPayouts => Some("foundation-payouts"),
             _ => None,
         }
     }
@@ -161,6 +175,7 @@ impl Module {
                 "0012_external_sweep_reconcile.sql",
             ],
             Self::Webhook => &["0006_webhook_lease.sql", "0007_secret_refs.sql"],
+            Self::FoundationPayouts => &["0014_foundation_payouts.sql"],
             _ => &[],
         }
     }
@@ -177,6 +192,7 @@ impl Module {
             Self::Backup => 7,
             Self::Alerts => 8,
             Self::ConfigSync => 9,
+            Self::FoundationPayouts => 10,
         }
     }
 }
@@ -184,7 +200,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 10],
+    enabled: [bool; 11],
 }
 
 impl ModuleSet {
@@ -192,7 +208,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 10],
+            enabled: [false; 11],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -205,7 +221,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 10],
+            enabled: [false; 11],
         }
     }
 
@@ -318,7 +334,7 @@ mod tests {
             );
         }
         let minimal = ModuleSet::resolve(
-            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync",
+            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,foundation-payouts",
             "",
         )
         .expect("minimal set");

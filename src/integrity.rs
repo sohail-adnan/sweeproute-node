@@ -26,8 +26,8 @@ use sweeproute_core::constants::{
 };
 use sweeproute_core::evm::Address;
 use sweeproute_core::evm::{
-    derive_deposit_address, format_bytes32, format_eip55, normalize_order_id, parse_address,
-    parse_bytes32, Bytes32, DepositTerms,
+    Bytes32, DepositTerms, derive_deposit_address, format_bytes32, format_eip55,
+    normalize_order_id, parse_address, parse_bytes32,
 };
 
 const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()

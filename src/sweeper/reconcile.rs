@@ -17,7 +17,7 @@
 //! Anything else (pending tx, partial balance, zero without event,
 //! unreadable RPC) keeps payments locked exactly as before.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sweeproute_core::evm::{keccak256, parse_address};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -569,14 +569,16 @@ mod tests {
 
         // External sweep confirm: once only, swept_at set, one webhook.
         let ext = vec![format!("0x{}", "ef".repeat(32))];
-        assert!(db
-            .confirm_external_sweep(tenant, batches[0].0, &ext)
-            .await
-            .expect("confirm external"));
-        assert!(!db
-            .confirm_external_sweep(tenant, batches[0].0, &ext)
-            .await
-            .expect("confirm again"));
+        assert!(
+            db.confirm_external_sweep(tenant, batches[0].0, &ext)
+                .await
+                .expect("confirm external")
+        );
+        assert!(
+            !db.confirm_external_sweep(tenant, batches[0].0, &ext)
+                .await
+                .expect("confirm again")
+        );
         let row = sqlx::query(
             "SELECT b.status, b.external_tx_hash, p.swept_at IS NOT NULL AS swept \
              FROM sweep_batches b JOIN payments p ON p.sweep_batch_id = b.id WHERE b.id = $1",
@@ -600,14 +602,16 @@ mod tests {
         assert_eq!(hooks, 1, "exactly one sweep.confirmed webhook");
 
         // Unlanded requeue: once only, payment unlocked.
-        assert!(db
-            .requeue_unlanded_batch(tenant, batches[1].0, "proof")
-            .await
-            .expect("requeue"));
-        assert!(!db
-            .requeue_unlanded_batch(tenant, batches[1].0, "proof")
-            .await
-            .expect("requeue again"));
+        assert!(
+            db.requeue_unlanded_batch(tenant, batches[1].0, "proof")
+                .await
+                .expect("requeue")
+        );
+        assert!(
+            !db.requeue_unlanded_batch(tenant, batches[1].0, "proof")
+                .await
+                .expect("requeue again")
+        );
         let unlocked: bool =
             sqlx::query_scalar("SELECT sweep_batch_id IS NULL FROM payments WHERE id = $1")
                 .bind(batches[1].1)

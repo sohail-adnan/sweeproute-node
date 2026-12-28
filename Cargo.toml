@@ -1,17 +1,17 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets", "foundation-payouts"]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
@@ -23,6 +23,7 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+foundation-payouts = ["dep:alloy-signer-local", "dep:statig", "dep:apalis", "dep:lettre", "dep:garde", "sweeproute-modules/foundation-payouts"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -52,6 +53,17 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
+strum = { version = "0.26", features = ["derive"] }
+
+# Foundation payouts dependencies (library-first, pinned exact versions)
+# BLOCK: casbin removed - casbin v3.0.0 fails on Rust 1.101.0 with ioPath/ioBufReader compile errors
+#   No maintained compatible alternative found
+#   Requires maintainer to add Rust 1.101.0 support to casbin
+alloy-signer-local = { version = "0.7", optional = true, default-features = false, features = ["keystore"] }
+statig = { version = "0.3", optional = true, default-features = false }
+apalis = { version = "0.6", optional = true }
+lettre = { version = "0.11", optional = true, default-features = false, features = ["tokio1-native-tls"] }
+garde = { version = "0.20", optional = true, features = ["derive"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

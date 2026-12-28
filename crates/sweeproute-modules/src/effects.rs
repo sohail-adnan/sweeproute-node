@@ -278,6 +278,20 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::FoundationPayouts => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock, Network, Env],
+                indirect: &[Db],
+                failures: &[
+                    InvalidInput,
+                    Conflict,
+                    DbUnavailable,
+                    ClockUnavailable,
+                    NetworkUnavailable,
+                    Unauthorized,
+                ],
+                adapters: &["src/foundation_payouts.rs", "src/api/foundation_payouts.rs"],
+            },
         }
     }
 

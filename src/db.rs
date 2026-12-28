@@ -1,5 +1,5 @@
 //! Hardened PostgreSQL repository for unified Merchant & Operator `sweeproute-node`.
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -17,10 +17,10 @@ mod webhooks;
 
 #[cfg(test)]
 use ledger::{
-    canonical_tx_hash, is_reorg_downgrade, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL,
-    WRITE_AUDIT_TX_SQL,
+    CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL, WRITE_AUDIT_TX_SQL, canonical_tx_hash,
+    is_reorg_downgrade,
 };
-use ledger::{payment_webhook_payload, RECONCILE_CONFIRMATIONS_SQL};
+use ledger::{RECONCILE_CONFIRMATIONS_SQL, payment_webhook_payload};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,
                               totp_secret_fingerprint = totp_pending_secret_fingerprint,
@@ -49,6 +49,12 @@ impl NodeDb {
     /// Raw pool for DB-backed clause tests (C9 reorg proof) only.
     #[cfg(test)]
     pub(crate) fn test_pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Get reference to the underlying pool (used by foundation-payouts module).
+    #[allow(dead_code)]
+    pub(crate) fn pool(&self) -> &PgPool {
         &self.pool
     }
 

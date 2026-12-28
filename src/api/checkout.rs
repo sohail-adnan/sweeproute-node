@@ -3,16 +3,16 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
-    http::{header, StatusCode},
-    response::Response,
     Json,
+    extract::{Path, State},
+    http::{StatusCode, header},
+    response::Response,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{err, require_auth, resolve_chain_token, NodeState};
+use super::{NodeState, err, require_auth, resolve_chain_token};
 
 pub(super) async fn list_payments(
     State(state): State<Arc<NodeState>>,
