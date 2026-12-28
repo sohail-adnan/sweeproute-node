@@ -9,33 +9,23 @@
 //! No secret/PII in the response beyond the caller's own project
 //! names; access is the caller's session tenant, nothing wider.
 
-use std::sync::Arc;
-
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    Json,
-};
 use serde::{Deserialize, Serialize};
 use sqlx::{types::Uuid, Row};
 use time::OffsetDateTime;
 
-use crate::{
-    api::{err, require_auth, NodeState},
-    db::NodeDb,
-};
+use crate::db::NodeDb;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunnelQuery {
     #[serde(default)]
-    project_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
     #[serde(default)]
-    chain_id: Option<i64>,
+    pub chain_id: Option<i64>,
     #[serde(default)]
-    token_address: Option<String>,
+    pub token_address: Option<String>,
     #[serde(default)]
-    days: Option<i64>,
+    pub days: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -74,37 +64,7 @@ fn rates(created: i64, paid: i64, swept: i64) -> (f64, f64, f64) {
     (pct(paid, created), pct(swept, paid), pct(swept, created))
 }
 
-/// Funnel for the caller's tenant only (`claims.tenant_id`); there is
-/// no parameter that can widen it to another tenant.
-pub async fn get_funnel(
-    State(state): State<Arc<NodeState>>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<FunnelQuery>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    let days = query.days.unwrap_or(30).clamp(1, 365);
-    let period_end = OffsetDateTime::now_utc();
-    let period_start = period_end - time::Duration::days(days);
-    let funnel_data = query_funnel_data(
-        &state.db,
-        claims.tenant_id,
-        query.project_id,
-        query.chain_id,
-        query.token_address.as_deref(),
-        period_start,
-        period_end,
-    )
-    .await
-    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
-    Ok(Json(serde_json::json!({
-        "funnel": funnel_data,
-        "periodStart": period_start,
-        "periodEnd": period_end,
-        "days": days
-    })))
-}
-
-async fn query_funnel_data(
+pub async fn query_funnel_data(
     db: &NodeDb,
     tenant_id: Uuid,
     project_id: Option<Uuid>,

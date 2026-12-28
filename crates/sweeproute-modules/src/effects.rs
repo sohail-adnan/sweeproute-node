@@ -360,7 +360,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // list is the declaration, and the gate enforces it.
         ("src/api/merchant.rs", &[]),
         // Health handlers touch no effect directly either.
-        ("src/api/health_routes.rs", &[]),
+        ("src/api/health_routes.rs", &[Clock]),
         ("src/api/session.rs", &[Env, Clock]),
         ("src/api/sweep.rs", &[Network]),
         (

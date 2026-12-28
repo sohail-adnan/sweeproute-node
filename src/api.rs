@@ -75,8 +75,7 @@ use sweeproute_core::evm::parse_bytes32;
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
-use session::{delete_secret_ref, extract_cookie, logout, refresh_session};
-pub(crate) use session::{err, require_auth};
+use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
 pub struct NodeState {
@@ -110,11 +109,12 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         None => CorsLayer::new(), // No wildcard CORS `*`
     };
     let modules = state.modules;
+
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh_session));
-    router = account::mount_account_routes(router);
+    router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
@@ -185,10 +185,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     #[cfg(feature = "alerts")]
     if modules.is_enabled(Module::Alerts) {
         router = router.route("/api/alerts", get(health_routes::alerts));
-    }
-    #[cfg(feature = "analytics")]
-    if modules.is_enabled(Module::Analytics) {
-        router = router.route("/api/analytics/funnel", get(crate::analytics::get_funnel));
     }
     if modules.is_enabled(Module::MerchantApi) {
         router = router.route(
