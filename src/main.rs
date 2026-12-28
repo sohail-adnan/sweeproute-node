@@ -8,6 +8,8 @@ mod auth;
 mod backup;
 #[cfg(feature = "cache")]
 mod cache;
+#[cfg(feature = "chains-alloy")]
+mod chains_alloy;
 mod cloud;
 mod config;
 pub mod db;
