@@ -90,7 +90,7 @@ claim that the library is in the tree.
 | fluent | `i18n` | bundles, fallback, plural/selectors, RTL strings | foundation-node-i18n-fluent |
 | utoipa + schemars (garde chosen for validation — see merged row above) | `validation-openapi` | OpenAPI derive, JSON schema | foundation-node-validation-openapi |
 | wiremock + testcontainers + proptest + insta | dev only | mock HTTP, containers, property tests, snapshots | foundation-node-test-infra |
-| cargo-deny/audit/vet + cosign + Syft + Trivy-or-Grype | CI only | licence/advisory/vet gates, signing, SBOM, image scan | foundation-node-supply-chain |
+| cargo-deny/audit/vet + cosign + Syft + Trivy-or-Grype | CI only | licence/advisory/vet gates, signing, SBOM, image scan | foundation-node-supply-chain (partially merged: cargo-deny + cargo-audit run in CI and `docs/SUPPLY-CHAIN.md` + `scripts/supply-chain-check.sh` record/run them locally; cargo-vet, Cosign signing, Syft SBOM, and Trivy/Grype image scan are NOT BUILT — see `docs/SUPPLY-CHAIN.md`) |
 | qrcode + url + uuid + askama/leptos | `checkout` | QR encode, URL parse, IDs, templates/UI | foundation-node-checkout-links (partially merged: url + uuid hosted payment link only — see the merged `url` row; QR encode already lives in the invoice feature; askama/leptos templates/UI still planned) |
 | lettre | `email` | SMTP, templates, OTP mail, notifications | foundation-node-analytics-email-fx |
 | rust_decimal + backoff + reqwest | `fx` | decimal money display, retry, provider HTTP | foundation-node-mvp2-fiat |
