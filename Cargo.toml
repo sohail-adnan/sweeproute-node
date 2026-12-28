@@ -70,6 +70,9 @@ checkout = ["dep:url"]
 # x402: protocol wire boundary only (serde/base64, both already in
 # the tree), off by default. No route, settlement or signing.
 x402 = []
+# onboarding: merchant signup flow only (garde, shared with the
+# validation feature), off by default. No DB, email or route.
+onboarding = ["dep:garde"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
