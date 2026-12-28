@@ -48,6 +48,8 @@ ratelimit = ["dep:tower_governor", "dep:tower"]
 chains-alloy = ["dep:alloy-provider", "dep:url"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
+# log-rotation: tracing-appender daily rolling file writer, default-off
+log-rotation = ["dep:tracing-appender"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -104,6 +106,10 @@ alloy-provider = { version = "=1.0.42", default-features = false, features = ["r
 url = { version = "2", optional = true }
 garde = { version = "=0.23.0", default-features = false, optional = true, features = ["derive", "email", "url", "regex"] }
 axum-login = { version = "=0.18.0", optional = true }
+# tracing-appender 0.2.6 (MIT OR Apache-2.0): daily rolling file
+# appender + non-blocking writer for the tracing stack already in
+# the tree (tracing-subscriber 0.3.24 in Cargo.lock). Exact pin.
+tracing-appender = { version = "=0.2.6", optional = true }
 tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core"], optional = true }
 tower-sessions-sqlx-store = { version = "=0.15.0", default-features = false, features = ["postgres"], optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
