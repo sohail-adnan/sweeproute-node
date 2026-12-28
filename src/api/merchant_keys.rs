@@ -1,7 +1,9 @@
-//! Merchant handlers: projects (stored wire name), sweep settings,
-//! invoice creation and watcher status (split from `api.rs` for
-//! SR-QUAL-04; behaviour unchanged, routes and wire shapes identical).
-use super::merchant::*;
+use std::sync::Arc;
+use axum::{extract::{Path, State}, http::{HeaderMap, StatusCode}, Json};
+use serde_json::{json, Value};
+use uuid::Uuid;
+use super::session::{err, require_auth};
+use super::{random_hex, sha256_hex, NodeState};
 
 /// Rotate the merchant API key. The new key is shown once; only its
 /// hash is stored and the old key stops working immediately.
