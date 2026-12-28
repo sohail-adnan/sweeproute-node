@@ -199,6 +199,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     }
     #[cfg(feature = "sessions")]
     let router = library_session::apply(router, &state);
+    // Per-IP governor layer (feature `ratelimit`, off by default) sits
+    // inside the security-headers/CORS layers so 429s carry them too.
+    #[cfg(feature = "ratelimit")]
+    let router = crate::ratelimit::attach(router);
     router
         .layer(cors)
         .layer(axum::middleware::map_response(add_security_headers))

@@ -326,6 +326,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/ssrf.rs",
     "src/cache.rs",
     "src/api/library_session.rs",
+    "src/ratelimit.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -394,6 +395,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
         ("src/cache.rs", &[Effect::Fs]),
         ("src/api/library_session.rs", &[Clock, Db]),
+        // Governor eviction tick (clock); peer SocketAddr in tests.
+        ("src/ratelimit.rs", &[Clock, Network]),
     ]
 }
 
