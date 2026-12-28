@@ -187,20 +187,25 @@ jobs:
           fi
           printf -- "- name: openai/%s\n  extra_params:\n    provider: {sort: price, data_collection: deny}\n" "$LANE_MODEL_ID" > .aider.model.settings.yml
           timeout 180 aider --model "openai/$LANE_MODEL_ID" --message "Reply OK" --yes-always --no-auto-commits --no-gitignore || echo "probe aider exit=$?"
-          aider --model "openai/$LANE_MODEL_ID" --message "$PROMPT" --yes-always --no-auto-commits --no-gitignore --map-tokens 1024 --cache-prompts --max-chat-history-tokens 8000 2>&1 | tee /tmp/aider-lane.log; grep -Ei "tokens|cost|cache" /tmp/aider-lane.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          aider --model "openai/$LANE_MODEL_ID" --message "$PROMPT" --yes-always --no-auto-commits --no-gitignore --cache-prompts 2>&1 | tee /tmp/aider-lane.log; grep -Ei "tokens|cost|cache" /tmp/aider-lane.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
 
-      - name: Compile and test on GitHub runner
+      - name: Compile and test on GitHub runner (one agent fix loop)
         run: |
-          cargo fmt --all -- --check || cargo fmt --all
-          cargo check --workspace
-          cargo test --workspace
+          compile() { cargo fmt --all; cargo check --workspace && cargo test --workspace; }
+          if ! compile 2>&1 | tee /tmp/compile.log; then
+            echo "compile/test failed; feeding errors back to agent once"
+            tail -c 12000 /tmp/compile.log > /tmp/errors.txt
+            if [ -n "$SHIM_MODE" ]; then export OPENAI_API_BASE="http://127.0.0.1:8899/v1"; export OPENAI_API_KEY=dummy; else export OPENAI_API_BASE="https://openrouter.ai/api/v1"; export OPENAI_API_KEY="$OPENROUTER_API_KEY"; fi
+            aider --model "openai/$LANE_MODEL_ID" --message "Fix ONLY these compile/test errors in your packet files, then stop. Errors: $(cat /tmp/errors.txt)" --yes-always --no-auto-commits --no-gitignore --cache-prompts 2>&1 | tee /tmp/aider-fix.log || true
+            compile 2>&1 | tee /tmp/compile2.log
+          fi
           cargo clippy --workspace --all-targets -- -D warnings || true
 
       - name: Commit, push branch, open PR (Muse audits, no blind merge)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git add -A -- ':!opencode.json'
+          git add -A -- ':!opencode.json' ':!.aider*' ':!.aider/**'
           if git diff --cached --quiet; then
             echo "::error::Agent produced no changes for ${{ matrix.packet }}; verdict UNKNOWN, park after second failure."
             exit 1
@@ -209,7 +214,8 @@ jobs:
           git push origin "$BRANCH"
           gh pr create --base "${{ inputs.base_ref }}" --head "$BRANCH" \
             --title "Foundation ${{ matrix.packet }} (agent lane, audit required)" \
-            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park."
+            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park." \
+            || echo "PR create not permitted for Actions token; branch $BRANCH pushed, Muse opens PR with gh. Lane verdict stands on compile/test result."
 
       - name: Upload report
         if: always()

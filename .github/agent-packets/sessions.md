@@ -10,3 +10,5 @@ TOOLCHAIN CLAUSE (Sohail 2026-12-28, applies to this packet): Rust 1.101.0 stabl
 - Unused dependency = defect (cargo machete/udeps). Duplicate capability across libraries = pick one, delete other. Feature off removes routes/workers/deps (cargo tree proof).
 - Rust 1.101.0 edition 2024 proof per library: exact version, licence, MSRV, check/test/clippy counts. Incompatible = BLOCK evidence, maintained alternative, no hand-roll, no old toolchain.
 - Coding agents write, Muse audits exact head, no blind merge/push/deploy.
+
+NOTE 2026-12-28: tower-sessions 0.12 has NO sqlx feature (features: memory-store, signed, axum-core). Do not enable sqlx feature; pick version/features that resolve, prove cargo check.
