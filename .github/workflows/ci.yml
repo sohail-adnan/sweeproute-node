@@ -336,6 +336,8 @@ jobs:
         run: |
           cargo test --locked -p sweeproute-modules
           cargo test --locked --no-default-features --bin sweeproute-node provider_flag_runtime_cannot_enable_absent_or_plaintext
+          # Card-onramp is default-off: prove its fail-closed config tests run.
+          cargo test --locked --features card-onramp card_onramp::
           # Fiat is default-off: prove its webhook/sandbox tests run.
           cargo test --locked --features fiat fiat::
           # Smart Bridge is default-off: prove its quote-validation tests run.

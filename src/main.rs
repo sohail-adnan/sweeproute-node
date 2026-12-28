@@ -12,6 +12,8 @@ mod auth;
 mod backup;
 #[cfg(feature = "cache")]
 mod cache;
+#[cfg(feature = "card-onramp")]
+mod card_onramp;
 #[cfg(feature = "chains-alloy")]
 mod chains_alloy;
 #[cfg(feature = "checkout-hosted")]
