@@ -9,6 +9,9 @@ use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
+#[cfg(feature = "sweeper")]
+use super::sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::auth::{issue_session_token, SessionClaims};
@@ -61,6 +64,7 @@ async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinH
     (format!("http://{addr}"), server)
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn unproven_invoice_chain_returns_503_before_database_access() {
     let (mut state, secrets_dir) = test_state(
@@ -116,6 +120,7 @@ async fn unproven_invoice_chain_returns_503_before_database_access() {
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
+#[cfg(feature = "merchant-api")]
 #[tokio::test]
 async fn c10_auth_route_rate_limits_are_enforced_over_http() {
     let user_id = Uuid::new_v4();
@@ -219,6 +224,7 @@ fn c10_sensitive_auth_rate_limit_is_five_attempts_per_identity_per_minute() {
     ));
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
     let (state, secrets_dir) = test_state(
@@ -241,6 +247,7 @@ async fn c10_totp_secret_cleanup_removes_pending_secret_from_provider() {
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
 
+#[cfg(feature = "config-sync")]
 #[tokio::test]
 async fn c20_session_signature_is_checked_on_the_http_auth_path() {
     let session_secret = b"test-session-secret-with-at-least-32-bytes".to_vec();
@@ -387,6 +394,7 @@ fn c_core_zero_operator_bps_zeroes_collector() {
     );
 }
 
+#[cfg(feature = "sweeper")]
 #[test]
 fn c8_empty_ui_confirmation_payload_is_rejected_before_database_access() {
     let request: ConfirmSweepReq = serde_json::from_value(json!({})).unwrap();
@@ -476,6 +484,7 @@ fn invoice_expiry_defaults_to_thirty_minutes() {
     assert_eq!(request.expires_minutes, 30);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c28_disabled_modules_answer_404_and_core_stays_mounted() {
     let (mut state, secrets_dir) = test_state(
@@ -521,6 +530,7 @@ async fn c28_disabled_modules_answer_404_and_core_stays_mounted() {
     let _ = std::fs::remove_dir_all(secrets_dir);
 }
 
+#[cfg(all(feature = "merchant-api", feature = "invoice"))]
 #[tokio::test]
 async fn keyless_invoice_creation_returns_401_before_body_validation() {
     let (state, secrets_dir) = test_state(

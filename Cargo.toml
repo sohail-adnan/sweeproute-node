@@ -11,10 +11,10 @@ members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+default = ["merchant-api", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
-invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
 watcher = ["sweeproute-modules/watcher"]
 sweeper = ["sweeproute-modules/sweeper"]
 webhook = ["sweeproute-modules/webhook"]

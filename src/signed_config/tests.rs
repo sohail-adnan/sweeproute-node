@@ -165,6 +165,7 @@ fn c29_grace_revocation_allows_until_effective() {
     assert!(gate.may_settle_existing(effective + 100));
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c29_outage_keeps_cached_policy_and_settle_always_true() {
     let gate = test_gate_with_operator_key(
@@ -333,6 +334,7 @@ fn c29_partial_env_config_error() {
     assert_eq!(pin.public_key, public_key());
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c29_outage_after_revocation_keeps_revoked_and_settle_always_true() {
     let gate = test_gate_with_operator_key(
@@ -468,6 +470,7 @@ fn envelope(wire: &WireConfig) -> String {
     .to_string()
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c29_sync_uses_operator_config_path_and_config_read_key() {
     let secret_dir = temp_cache_path("sync-secret")
@@ -521,6 +524,7 @@ async fn c29_sync_uses_operator_config_path_and_config_read_key() {
     assert!(gate.may_settle_existing(2_000));
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c29_sync_revocation_arrival_pauses_new_old_deposits_settle() {
     let secret_dir = temp_cache_path("sync-revoke-secret")
@@ -582,6 +586,7 @@ fn c29_operator_key_must_be_secret_manager_reference() {
     assert_eq!(reference.as_str(), "secret://file/operator-cloud-key");
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[tokio::test]
 async fn c29_sync_refuses_plain_http_public_endpoint() {
     let secret_dir = temp_cache_path("sync-http-secret")

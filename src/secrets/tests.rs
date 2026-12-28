@@ -1,8 +1,11 @@
 use super::*;
 
+#[cfg(feature = "encrypted-file-secrets")]
 const TEST_MASTER: &str = "test-master-key-material-32-chars!!";
+#[cfg(feature = "encrypted-file-secrets")]
 const TEST_MASTER_2: &str = "rotated-master-key-material-32-chars";
 
+#[cfg(feature = "encrypted-file-secrets")]
 fn temp_provider(tag: &str) -> (EncryptedFileSecretProvider, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "sweeproute-secrets-test-{}-{}-{}",
@@ -19,6 +22,7 @@ fn temp_provider(tag: &str) -> (EncryptedFileSecretProvider, PathBuf) {
     (provider, dir)
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn secret_ref_file_provider_roundtrip_owner_only() {
     let (provider, dir) = temp_provider("roundtrip");
@@ -59,6 +63,7 @@ fn secret_ref_file_provider_roundtrip_owner_only() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn encrypted_provider_wrong_master_tamper_and_swap_fail_closed() {
     let (provider, dir) = temp_provider("tamper");
@@ -98,6 +103,7 @@ fn encrypted_provider_wrong_master_tamper_and_swap_fail_closed() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn master_key_rotation_and_canary_proof() {
     let (provider, dir) = temp_provider("rotation");
@@ -130,6 +136,7 @@ fn master_key_rotation_and_canary_proof() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn plaintext_files_migrate_to_encrypted_and_value_rotation() {
     let (provider, dir) = temp_provider("plaintext");
@@ -163,6 +170,7 @@ fn plaintext_files_migrate_to_encrypted_and_value_rotation() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn config_secret_reference_resolution() {
     let (provider, dir) = temp_provider("configref");
@@ -186,6 +194,7 @@ fn config_secret_reference_resolution() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn provider_rejects_fingerprint_mismatch_without_echoing_value() {
     let (provider, dir) = temp_provider("fingerprint");
@@ -210,6 +219,7 @@ fn provider_rejects_fingerprint_mismatch_without_echoing_value() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn db_stores_secret_ref_and_fingerprint_only() {
     let migration = include_str!("../../migrations/0007_secret_refs.sql");
@@ -233,6 +243,7 @@ fn db_stores_secret_ref_and_fingerprint_only() {
     assert!(!fingerprint_of(canary).contains(canary));
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn missing_secret_fails_closed_naming_ref_not_value() {
     let (provider, dir) = temp_provider("missing");
@@ -252,6 +263,7 @@ fn missing_secret_fails_closed_naming_ref_not_value() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn secret_ref_rejects_traversal() {
     for bad in [
@@ -272,6 +284,7 @@ fn secret_ref_rejects_traversal() {
     assert!(SecretRef::parse("secret://file/totp-550e8400-e29b-41d4-a716-446655440000").is_ok());
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn invalid_secret_reference_error_does_not_echo_input() {
     for candidate in [
@@ -284,6 +297,8 @@ fn invalid_secret_reference_error_does_not_echo_input() {
     }
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
     // The sealed-in-database era is over: migration 0010 verify-then-drops
@@ -308,6 +323,7 @@ fn legacy_sealed_secret_migrates_to_provider_and_wipes() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn secret_expiry_metadata_enforced_and_rotation_due() {
     let (provider, dir) = temp_provider("expiry");
@@ -339,6 +355,7 @@ fn secret_expiry_metadata_enforced_and_rotation_due() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn bad_secret_isolated_in_rotate_migrate_and_backup() {
     let (provider, dir) = temp_provider("isolation");
@@ -401,6 +418,7 @@ fn bad_secret_isolated_in_rotate_migrate_and_backup() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn encrypted_backup_roundtrip_includes_master_never_plain() {
     let (provider, dir) = temp_provider("backup");
@@ -434,6 +452,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
 }
 
 #[cfg(unix)]
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn secret_permissions_and_symlink_attacks_fail_closed() {
     use std::os::unix::fs::PermissionsExt;
@@ -479,6 +498,7 @@ fn secret_permissions_and_symlink_attacks_fail_closed() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "encrypted-file-secrets")]
 #[test]
 fn provider_flag_runtime_cannot_enable_absent_or_plaintext() {
     assert!(validate_provider_selection(None).is_ok());
