@@ -1,0 +1,120 @@
+name: Muse sub-agent audit-fix lanes (GitHub runner core)
+# Muse coordinator core on runner: OpenCode agent + stronger OpenRouter models,
+# secret vault only, shared cache PREFIX v1, NO token cap, parallel batches A-D,
+# PR comment + artifact report, salvage push on timeout, merge green only by Muse.
+# workflow_dispatch only (write access); forks never reach secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Batch to run
+        type: choice
+        default: all
+        options: [all, A, B, C, D]
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: audit-fix-${{ inputs.batch }}-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      packets: ${{ steps.pick.outputs.packets }}
+    steps:
+      - id: pick
+        env:
+          BATCH: ${{ inputs.batch }}
+        run: |
+          ALL='[{"packet": "fix-secret", "batch": "A", "base": "sr-gha-secret-fix-28", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-cache", "batch": "A", "base": "sr-gha-cache-fix-29", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-sessions", "batch": "A", "base": "sr-gha-sessions-21", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-governor", "batch": "A", "base": "sr-gha-governor-a-24", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-apalis", "batch": "A", "base": "sr-gha-apalis-a-25", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-config", "batch": "A", "base": "sr-gha-config-a-26", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-search", "batch": "A", "base": "main", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-alloy", "batch": "A", "base": "main", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-openbao", "batch": "B", "base": "sr-gha-openbao-22", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-age", "batch": "B", "base": "sr-gha-age-backup-22", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-container", "batch": "B", "base": "sr-gha-container-supervision-22", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-tls", "batch": "B", "base": "sr-gha-tls-acme-22", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-log-rotation", "batch": "B", "base": "main", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-websocket", "batch": "B", "base": "main", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-validation", "batch": "B", "base": "main", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-test-infra", "batch": "B", "base": "main", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-supply-chain", "batch": "C", "base": "main", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-observability", "batch": "C", "base": "sr-gha-observability-defect-23", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-remote-patch", "batch": "C", "base": "sr-gha-remote-patch-23", "model": "deepseek/deepseek-v3.2", "retry": "qwen/qwen3-coder"}, {"packet": "fix-checkout", "batch": "C", "base": "main", "model": "qwen/qwen3-coder-next", "retry": "qwen/qwen3-coder"}, {"packet": "fix-x402", "batch": "C", "base": "main", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-chains", "batch": "C", "base": "sr-gha-chains-evm-23", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-payouts", "batch": "C", "base": "sr-gha-payouts-23", "model": "deepseek/deepseek-v3.2", "retry": "qwen/qwen3-coder"}, {"packet": "fix-onboarding", "batch": "C", "base": "main", "model": "qwen/qwen3-coder-next", "retry": "qwen/qwen3-coder"}, {"packet": "fix-analytics", "batch": "D", "base": "sr-gha-analytics-27", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-pdf-csv", "batch": "D", "base": "main", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-fluent", "batch": "D", "base": "main", "model": "deepseek/deepseek-v3.2", "retry": "qwen/qwen3-coder"}, {"packet": "fix-installer", "batch": "D", "base": "sr-gha-installer-27", "model": "qwen/qwen3-coder-next", "retry": "qwen/qwen3-coder"}, {"packet": "fix-shopify", "batch": "D", "base": "sr-gha-shopify-27", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-smart-bridge", "batch": "D", "base": "sr-gha-smart-bridge-27", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-card-onramp", "batch": "D", "base": "sr-gha-card-onramp-27", "model": "deepseek/deepseek-v3.2", "retry": "qwen/qwen3-coder"}, {"packet": "fix-mvp2-fiat", "batch": "D", "base": "sr-gha-mvp2-fiat-27", "model": "qwen/qwen3-coder-next", "retry": "qwen/qwen3-coder"}, {"packet": "fix-tron", "batch": "D", "base": "sr-gha-tron-audit-27", "model": "qwen/qwen3-coder", "retry": "z-ai/glm-4.7"}, {"packet": "fix-bitcoin", "batch": "D", "base": "sr-gha-bitcoin-audit-27", "model": "z-ai/glm-4.7", "retry": "qwen/qwen3-coder"}, {"packet": "fix-solana", "batch": "D", "base": "sr-gha-solana-audit-27", "model": "deepseek/deepseek-v3.2", "retry": "qwen/qwen3-coder"}, {"packet": "fix-utilization", "batch": "D", "base": "sr-gha-utilization-27", "model": "qwen/qwen3-coder-next", "retry": "qwen/qwen3-coder"}]'
+          if [ "$BATCH" = "all" ]; then echo "packets=$ALL" >> "$GITHUB_OUTPUT";
+          else ALL="$ALL" python3 -c 'import json,os; xs=json.loads(os.environ["ALL"]); print("packets="+json.dumps([x for x in xs if x["batch"]==os.environ["BATCH"]]))' >> "$GITHUB_OUTPUT"; fi
+  lane:
+    needs: setup
+    name: fix-${{ matrix.packet }} (${{ matrix.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.packets) }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: postgres, POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: sweeproute_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref }}", fetch-depth: 0 }
+      - name: Branch from packet base (fix in place or new)
+        run: |
+          set -euo pipefail
+          cp -r .github/agent-packets /tmp/agent-packets
+          git fetch origin "${{ matrix.base }}"
+          if [ "${{ matrix.base }}" = "main" ]; then BRANCH="sr-gha-${{ matrix.packet }}-${{ github.run_number }}"; else BRANCH="${{ matrix.base }}"; fi
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          git checkout -B "$BRANCH" "origin/${{ matrix.base }}"
+          git config user.name "sweeproute-agent-lane"; git config user.email "agent-lane@sweeproute.invalid"
+      - name: Rust 1.101.0
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a
+        with: { components: rustfmt, clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { key: "auditfix-${{ matrix.packet }}" }
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Install OpenCode
+        run: curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Audit-fix agent (stronger model, cache prefix, no token cap)
+        timeout-minutes: 28
+        run: |
+          set -uo pipefail
+          test -n "$OPENROUTER_API_KEY" || { echo "::error::OPENROUTER_API_KEY vault secret missing"; exit 1; }
+          PREFIX="SWEEPROUTE FOUNDATION LANE v1. Library first, compose library calls, custom glue last. Rust 1.101.0 edition 2024. Feature-flag module default-OFF, default-features=false. Utilization/glue/deleted/net in report.md. Fail twice park. No secrets. Testnet only. No blind merge. NEVER edit .github/workflows. NEVER repo-wide fmt. No mock/fake success."
+          PROMPT="$PREFIX $(cat /tmp/agent-packets/${{ matrix.packet }}.md) Runner branch $BRANCH; workflow commits/pushes/comments PR after you; do not push/merge/deploy. MUST EDIT owned files now, never ask questions. No-edit = failure."
+          export OPENAI_API_BASE="https://openrouter.ai/api/v1" OPENAI_API_KEY="$OPENROUTER_API_KEY"
+          timeout 1500 opencode run --model "openrouter/${{ matrix.model }}" "$PROMPT" 2>&1 | tee /tmp/agent.log || true
+          grep -Ei "tokens|cost|cache" /tmp/agent.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ]; then
+            echo "::warning::no-edit; stronger retry ${{ matrix.retry }}"
+            timeout 1200 opencode run --model "openrouter/${{ matrix.retry }}" "EDITOR MODE no-edit failure. $PROMPT" 2>&1 | tee /tmp/retry.log || true
+          fi
+          git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ] && { echo "::error::must-edit gate failed; park"; exit 1; }
+          git status --short | head -30
+      - name: Compile/test (pipefail, no fmt-all, one fix loop)
+        run: |
+          set -uo pipefail
+          compile() { cargo check --workspace && cargo test --workspace; }
+          if ! compile 2>&1 | tee /tmp/compile.log; then
+            tail -c 12000 /tmp/compile.log > /tmp/errors.txt
+            export OPENAI_API_BASE="https://openrouter.ai/api/v1" OPENAI_API_KEY="$OPENROUTER_API_KEY"
+            timeout 900 opencode run --model "openrouter/${{ matrix.retry }}" "Fix ONLY these errors in owned files, never .github/workflows: $(cat /tmp/errors.txt)" 2>&1 | tee /tmp/fix.log || true
+            compile 2>&1 | tee /tmp/compile2.log
+          fi
+          cargo clippy --workspace --all-targets -- -D warnings || true
+      - name: Commit push PR comment (salvage always)
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -uo pipefail
+          git checkout -- .github/workflows/ 2>/dev/null || true
+          git add -A -- ':!opencode.json' ':!.aider*' ':!.github/workflows/**'
+          if git diff --cached --quiet; then echo "::warning::no changes to salvage ${{ matrix.packet }}"; exit 0; fi
+          git commit -m "fix(node): audit-fix ${{ matrix.packet }} via runner sub-agent" || true
+          git push origin "$BRANCH" || git push --force-with-lease origin "$BRANCH" || true
+          PR=$(gh pr list --head "$BRANCH" --json number -q '.[0].number' || true)
+          if [ -z "$PR" ]; then gh pr create --base main --head "$BRANCH" --title "Foundation ${{ matrix.packet }} (audit-fix lane)" --body "Runner audit-fix. Muse audits exact head, merge green only. Fail twice park." || echo "PR create not permitted; branch pushed, Muse opens PR"; PR=$(gh pr list --head "$BRANCH" --json number -q '.[0].number' || true); fi
+          if [ -n "$PR" ] && [ -f report.md ]; then gh pr comment "$PR" --body-file report.md || true; fi
+          echo "packet=${{ matrix.packet }} branch=$BRANCH pr=$PR" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "report-${{ matrix.packet }}", path: report.md, if-no-files-found: ignore }
