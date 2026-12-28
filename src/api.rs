@@ -49,6 +49,8 @@ mod account;
 mod health_routes;
 #[cfg(feature = "sessions")]
 mod library_session;
+#[cfg(feature = "websocket")]
+mod websocket;
 use health_routes::health;
 mod dashboard;
 mod merchant;
@@ -197,10 +199,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::Dashboard) {
         router = router.fallback(dashboard::serve_spa);
     }
+    #[cfg(feature = "websocket")]
+    let router = websocket::mount(router);
     #[cfg(feature = "sessions")]
     let router = library_session::apply(router, &state);
-    // Per-IP governor layer (feature `ratelimit`, off by default) sits
-    // inside the security-headers/CORS layers so 429s carry them too.
     #[cfg(feature = "ratelimit")]
     let router = crate::ratelimit::attach(router);
     router
@@ -209,7 +211,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
-
 async fn add_security_headers(mut resp: Response) -> Response {
     let h = resp.headers_mut();
     h.insert(
@@ -227,6 +228,5 @@ async fn add_security_headers(mut resp: Response) -> Response {
     );
     resp
 }
-
 #[cfg(test)]
 mod tests;

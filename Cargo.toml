@@ -50,6 +50,8 @@ chains-alloy = ["dep:alloy-provider", "dep:url"]
 validation = ["dep:garde"]
 # log-rotation: tracing-appender daily rolling file writer, default-off
 log-rotation = ["dep:tracing-appender"]
+# websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
+websocket = ["axum/ws"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
