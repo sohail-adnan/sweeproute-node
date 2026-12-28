@@ -6,25 +6,25 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Json},
+    response::Json,
 };
-use serde::{Deserialize, Serialize};
+use secrecy::ExposeSecret;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::{NodeState, err, require_auth};
 use crate::auth::SessionClaims;
-use crate::remote_patch::{PatchAuditRecord, PatchSeverity, PatchStatus};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ApprovePatchRequest {
+pub(super) struct ApprovePatchRequest {
     totp_code: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RejectPatchRequest {
+pub(super) struct RejectPatchRequest {
     reason: String,
     totp_code: String,
 }
@@ -39,17 +39,17 @@ pub(super) async fn list_pending_patches(
 
     // Check operator_admin role
     if !matches!(_claims.role.as_str(), "root" | "operator_admin") {
-        return err(
+        return Err(err(
             StatusCode::FORBIDDEN,
             "remote patch approval requires operator_admin role",
-        );
+        ));
     }
 
     let Some(patch_gate) = &state.remote_patch_gate else {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "remote patch gate not configured",
-        );
+        ));
     };
 
     let patches = patch_gate.list_pending_patches().await.map_err(|e| {
@@ -74,20 +74,20 @@ pub(super) async fn approve_patch(
 
     // Check operator_admin role
     if !matches!(claims.role.as_str(), "root" | "operator_admin") {
-        return err(
+        return Err(err(
             StatusCode::FORBIDDEN,
             "remote patch approval requires operator_admin role",
-        );
+        ));
     }
 
     // Verify TOTP
     verify_totp_for_patch(&state, &claims, &req.totp_code).await?;
 
     let Some(patch_gate) = &state.remote_patch_gate else {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "remote patch gate not configured",
-        );
+        ));
     };
 
     patch_gate
@@ -110,20 +110,20 @@ pub(super) async fn reject_patch(
 
     // Check operator_admin role
     if !matches!(claims.role.as_str(), "root" | "operator_admin") {
-        return err(
+        return Err(err(
             StatusCode::FORBIDDEN,
             "remote patch rejection requires operator_admin role",
-        );
+        ));
     }
 
     // Verify TOTP
     verify_totp_for_patch(&state, &claims, &req.totp_code).await?;
 
     let Some(patch_gate) = &state.remote_patch_gate else {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "remote patch gate not configured",
-        );
+        ));
     };
 
     patch_gate
@@ -145,17 +145,17 @@ pub(super) async fn apply_patch(
 
     // Check operator_admin role
     if !matches!(_claims.role.as_str(), "root" | "operator_admin") {
-        return err(
+        return Err(err(
             StatusCode::FORBIDDEN,
             "remote patch apply requires operator_admin role",
-        );
+        ));
     }
 
     let Some(patch_gate) = &state.remote_patch_gate else {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "remote patch gate not configured",
-        );
+        ));
     };
 
     patch_gate
@@ -175,10 +175,10 @@ pub(super) async fn list_patches(
     let _claims = require_auth(&state, &headers).await?;
 
     let Some(patch_gate) = &state.remote_patch_gate else {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "remote patch gate not configured",
-        );
+        ));
     };
 
     // For now, just return pending patches. In production, would support status filtering
@@ -208,10 +208,10 @@ async fn verify_totp_for_patch(
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "user not found"))?;
 
     if !user.totp_enabled {
-        return err(
+        return Err(err(
             StatusCode::FORBIDDEN,
             "TOTP must be enabled for patch operations",
-        );
+        ));
     }
 
     let secret = crate::api::session::resolve_totp_secret(state, &user).map_err(|_| {
@@ -221,7 +221,7 @@ async fn verify_totp_for_patch(
         )
     })?;
 
-    let step = verify_totp_hex_step(&secret, totp_code, user.last_totp_step)
+    let step = verify_totp_hex_step(secret.expose_secret(), totp_code, user.last_totp_step)
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid TOTP code"))?;
 
     state

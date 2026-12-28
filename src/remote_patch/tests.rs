@@ -11,6 +11,7 @@
 use crate::remote_patch::{PatchSeverity, RemotePatchGate};
 use sqlx::PgPool;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[cfg(test)]
 mod foundation_lane_tests {
