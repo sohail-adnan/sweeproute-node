@@ -4,9 +4,11 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub(crate) mod ledger;
+mod memberships;
 mod projects;
 mod records;
 mod users;
+pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "sweeper")]
 mod sweeps;

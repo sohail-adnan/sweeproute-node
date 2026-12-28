@@ -37,7 +37,7 @@ fn secret_ref_file_provider_roundtrip_owner_only() {
     assert!(!raw.contains(canary));
 
     let got = provider.get(&reference).unwrap();
-    assert!(got.expose_secret() == canary);
+    assert_eq!(got.expose_secret(), canary);
     assert!(!format!("{got:?}").contains(canary));
     assert!(!format!("{provider:?}").contains(TEST_MASTER));
 
@@ -412,7 +412,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
         .unwrap();
     let pass = SecretString::from("correct horse battery staple".to_string());
     let backup = provider.export_encrypted_backup(&pass).unwrap();
-    assert!(backup.failed.is_empty());
+    assert_eq!(backup.failed.len(), 0);
     let text = String::from_utf8_lossy(&backup.archive);
     assert!(!text.contains("backup-canary-value"));
     assert!(!text.contains(TEST_MASTER));
@@ -465,16 +465,25 @@ fn secret_permissions_and_symlink_attacks_fail_closed() {
     let master_file = dir.join("master-key");
     fs::write(&master_file, TEST_MASTER).unwrap();
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o644)).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_file);
-    std::env::remove_var("SR_TEST_MASTER");
-    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
+    let file_value = || Some(master_file.to_string_lossy().into_owned());
+    assert!(
+        master_from_named_values("SR_TEST_MASTER_FILE", "SR_TEST_MASTER", file_value(), None)
+            .is_err()
+    );
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_ok());
+    assert!(
+        master_from_named_values("SR_TEST_MASTER_FILE", "SR_TEST_MASTER", file_value(), None)
+            .is_ok()
+    );
     let master_link = dir.join("master-link");
     std::os::unix::fs::symlink(&master_file, &master_link).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_link);
-    assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
-    std::env::remove_var("SR_TEST_MASTER_FILE");
+    assert!(master_from_named_values(
+        "SR_TEST_MASTER_FILE",
+        "SR_TEST_MASTER",
+        Some(master_link.to_string_lossy().into_owned()),
+        None
+    )
+    .is_err());
     let _ = fs::remove_file(&link_dir);
     let _ = fs::remove_dir_all(&dir);
 }

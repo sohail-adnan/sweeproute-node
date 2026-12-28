@@ -281,7 +281,21 @@ fn master_from_env() -> Result<SecretString, String> {
 }
 
 fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString, String> {
-    if let Ok(path) = std::env::var(file_var) {
+    master_from_named_values(
+        file_var,
+        value_var,
+        std::env::var(file_var).ok(),
+        std::env::var(value_var).ok(),
+    )
+}
+
+fn master_from_named_values(
+    file_var: &str,
+    value_var: &str,
+    file_path: Option<String>,
+    direct_value: Option<String>,
+) -> Result<SecretString, String> {
+    if let Some(path) = file_path {
         let path = path.trim();
         if !path.is_empty() {
             let value = read_owner_only_file(Path::new(path)).map_err(|_| {
@@ -291,8 +305,8 @@ fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString
             return Ok(SecretString::from(value.trim().to_string()));
         }
     }
-    match std::env::var(value_var) {
-        Ok(value) if !value.trim().is_empty() => Ok(SecretString::from(value)),
+    match direct_value {
+        Some(value) if !value.trim().is_empty() => Ok(SecretString::from(value)),
         _ => Err(format!(
             "no secret master key: set {file_var} or {value_var} (fail-closed)"
         )),
@@ -302,15 +316,15 @@ fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString
 /// Default secret directory: `$SECRET_DIR`, else `$DATA_DIR/secrets`,
 /// else `./secrets`. One definition for every caller.
 pub fn default_secret_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SECRET_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir.trim());
-        }
+    if let Ok(dir) = std::env::var("SECRET_DIR")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir.trim());
     }
-    if let Ok(data) = std::env::var("DATA_DIR") {
-        if !data.trim().is_empty() {
-            return PathBuf::from(data.trim()).join("secrets");
-        }
+    if let Ok(data) = std::env::var("DATA_DIR")
+        && !data.trim().is_empty()
+    {
+        return PathBuf::from(data.trim()).join("secrets");
     }
     PathBuf::from("secrets")
 }
@@ -694,12 +708,12 @@ pub fn env_secret(
     provider: &dyn SecretProvider,
     var: &str,
 ) -> Result<Option<SecretString>, String> {
-    if let Ok(raw) = std::env::var(format!("{var}_REF")) {
-        if !raw.trim().is_empty() {
-            let reference = SecretRef::parse(raw.trim())
-                .map_err(|_| format!("{var}_REF is not a valid secret reference"))?;
-            return provider.get(&reference).map(Some);
-        }
+    if let Ok(raw) = std::env::var(format!("{var}_REF"))
+        && !raw.trim().is_empty()
+    {
+        let reference = SecretRef::parse(raw.trim())
+            .map_err(|_| format!("{var}_REF is not a valid secret reference"))?;
+        return provider.get(&reference).map(Some);
     }
     match std::env::var(var) {
         Ok(raw) if !raw.trim().is_empty() => resolve_config_secret(provider, &raw).map(Some),

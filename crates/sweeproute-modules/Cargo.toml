@@ -1,10 +1,10 @@
 [package]
 name = "sweeproute-modules"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [features]
 default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]

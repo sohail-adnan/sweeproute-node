@@ -123,7 +123,7 @@ mod tests {
     fn alerts_evaluate_integrity_gas_stuck_and_backup() {
         let mut integrity = HashMap::new();
         integrity.insert(8453, status(8453, true));
-        assert!(evaluate_alerts(&integrity).is_empty());
+        assert_eq!(evaluate_alerts(&integrity).len(), 0);
         integrity.insert(56, status(56, false));
         let alerts = evaluate_alerts(&integrity);
         assert_eq!(alerts.len(), 1);

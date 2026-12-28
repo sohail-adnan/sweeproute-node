@@ -100,10 +100,10 @@ pub fn get_or_build_pinned_client(
     let mut sorted = pinned_addrs.to_vec();
     sorted.sort();
     let key = (normalize_webhook_host(host), sorted.clone());
-    if let Ok(cache) = pinned_client_cache().lock() {
-        if let Some(existing) = cache.get(&key) {
-            return Ok(existing.clone());
-        }
+    if let Ok(cache) = pinned_client_cache().lock()
+        && let Some(existing) = cache.get(&key)
+    {
+        return Ok(existing.clone());
     }
     let client = build_pinned_client(&key.0, &sorted)?;
     if let Ok(mut cache) = pinned_client_cache().lock() {

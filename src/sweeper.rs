@@ -205,12 +205,12 @@ pub fn validate_sweep_tx_match(
         ));
     }
     // sweepMany is non-payable; a value-bearing tx is not our submission.
-    if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str()) {
-        if crate::rpc::parse_hex_u64(value).unwrap_or(u64::MAX) != 0 {
-            return Err(SweepVerificationError::Other(
-                "sweep tx carries native value; refusing to confirm".to_string(),
-            ));
-        }
+    if let Some(value) = tx_obj.get("value").and_then(|v| v.as_str())
+        && crate::rpc::parse_hex_u64(value).unwrap_or(u64::MAX) != 0
+    {
+        return Err(SweepVerificationError::Other(
+            "sweep tx carries native value; refusing to confirm".to_string(),
+        ));
     }
 
     let tx_to = tx_obj

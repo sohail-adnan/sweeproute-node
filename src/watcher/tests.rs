@@ -184,7 +184,7 @@ async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
         let (ok_chunks, errs) =
             fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs[..1], 1)
                 .await;
-        assert!(ok_chunks.is_empty());
+        assert_eq!(ok_chunks.len(), 0);
         assert_eq!(errs.len(), 1);
         assert!(errs[0].message.contains(expected_error));
     }

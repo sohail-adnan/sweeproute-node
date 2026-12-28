@@ -411,20 +411,20 @@ impl SignedConfigGate {
         // Persist the trusted-time ratchet at most every 300s; a
         // restart with a rolled-back clock can extend grace by at
         // most that bound.
-        if state.cache.config().is_some() && now >= state.last_persisted_trusted.saturating_add(300)
+        if state.cache.config().is_some()
+            && now >= state.last_persisted_trusted.saturating_add(300)
+            && let Some(wire) = state.last_wire.clone()
         {
-            if let Some(wire) = state.last_wire.clone() {
-                let file = PersistedFile {
-                    config: wire,
-                    last_trusted_time: now,
-                };
-                match write_atomic(&inner.cache_path, &file) {
-                    Ok(()) => state.last_persisted_trusted = now,
-                    Err(e) => warn!(
-                        error = %e,
-                        "failed to persist signed config trusted time; continuing with in-memory ratchet"
-                    ),
-                }
+            let file = PersistedFile {
+                config: wire,
+                last_trusted_time: now,
+            };
+            match write_atomic(&inner.cache_path, &file) {
+                Ok(()) => state.last_persisted_trusted = now,
+                Err(e) => warn!(
+                    error = %e,
+                    "failed to persist signed config trusted time; continuing with in-memory ratchet"
+                ),
             }
         }
         let licence = state.cache.state(now);

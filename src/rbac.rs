@@ -1,0 +1,605 @@
+//! Typed Casbin RBAC with tenant and project domains.
+//!
+//! Claims carry `tenant_id` + `role` but no project binding. Operator roles
+//! are grouped in `tenant:{tenant_id}` from claims; merchant-scoped roles
+//! only get a grouping in `tenant:{tenant_id}:project:{project_id}` from a
+//! `user_project_memberships` row. No row means no grouping means deny.
+
+use std::str::FromStr;
+
+use casbin::{CoreApi, DefaultModel, Enforcer, StringAdapter};
+use uuid::Uuid;
+
+use crate::auth::SessionClaims;
+use crate::db::NodeDb;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownRbacValue;
+
+impl std::fmt::Display for UnknownRbacValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unknown RBAC value")
+    }
+}
+
+impl std::error::Error for UnknownRbacValue {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Root,
+    OperatorAdmin,
+    MerchantAdmin,
+    ProjectLead,
+    Viewer,
+}
+
+impl Role {
+    #[cfg(test)]
+    pub const ALL: [Role; 5] = [
+        Role::Root,
+        Role::OperatorAdmin,
+        Role::MerchantAdmin,
+        Role::ProjectLead,
+        Role::Viewer,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Role::Root => "root",
+            Role::OperatorAdmin => "operator_admin",
+            Role::MerchantAdmin => "merchant_admin",
+            Role::ProjectLead => "project_lead",
+            Role::Viewer => "viewer",
+        }
+    }
+
+    pub const fn is_tenant_scoped(self) -> bool {
+        matches!(self, Role::Root | Role::OperatorAdmin)
+    }
+
+    pub const fn is_project_scoped(self) -> bool {
+        matches!(self, Role::MerchantAdmin | Role::ProjectLead | Role::Viewer)
+    }
+}
+
+impl FromStr for Role {
+    type Err = UnknownRbacValue;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "root" => Ok(Role::Root),
+            "operator_admin" => Ok(Role::OperatorAdmin),
+            "merchant_admin" => Ok(Role::MerchantAdmin),
+            "project_lead" => Ok(Role::ProjectLead),
+            "viewer" => Ok(Role::Viewer),
+            _ => Err(UnknownRbacValue),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resource {
+    Merchant,
+    Project,
+    Invoice,
+    User,
+    ApiKey,
+    Sweep,
+    SecretRotation,
+    Collector,
+}
+
+impl Resource {
+    pub const ALL: [Resource; 8] = [
+        Resource::Merchant,
+        Resource::Project,
+        Resource::Invoice,
+        Resource::User,
+        Resource::ApiKey,
+        Resource::Sweep,
+        Resource::SecretRotation,
+        Resource::Collector,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Resource::Merchant => "merchant",
+            Resource::Project => "project",
+            Resource::Invoice => "invoice",
+            Resource::User => "user",
+            Resource::ApiKey => "api_key",
+            Resource::Sweep => "sweep",
+            Resource::SecretRotation => "secret_rotation",
+            Resource::Collector => "collector",
+        }
+    }
+}
+
+impl FromStr for Resource {
+    type Err = UnknownRbacValue;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "merchant" => Ok(Resource::Merchant),
+            "project" => Ok(Resource::Project),
+            "invoice" => Ok(Resource::Invoice),
+            "user" => Ok(Resource::User),
+            "api_key" => Ok(Resource::ApiKey),
+            "sweep" => Ok(Resource::Sweep),
+            "secret_rotation" => Ok(Resource::SecretRotation),
+            "collector" => Ok(Resource::Collector),
+            _ => Err(UnknownRbacValue),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Read,
+    Create,
+    Update,
+    Disable,
+    Enable,
+    Rotate,
+    Invite,
+    Approve,
+}
+
+impl Action {
+    pub const ALL: [Action; 8] = [
+        Action::Read,
+        Action::Create,
+        Action::Update,
+        Action::Disable,
+        Action::Enable,
+        Action::Rotate,
+        Action::Invite,
+        Action::Approve,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Action::Read => "read",
+            Action::Create => "create",
+            Action::Update => "update",
+            Action::Disable => "disable",
+            Action::Enable => "enable",
+            Action::Rotate => "rotate",
+            Action::Invite => "invite",
+            Action::Approve => "approve",
+        }
+    }
+}
+
+impl FromStr for Action {
+    type Err = UnknownRbacValue;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "read" => Ok(Action::Read),
+            "create" => Ok(Action::Create),
+            "update" => Ok(Action::Update),
+            "disable" => Ok(Action::Disable),
+            "enable" => Ok(Action::Enable),
+            "rotate" => Ok(Action::Rotate),
+            "invite" => Ok(Action::Invite),
+            "approve" => Ok(Action::Approve),
+            _ => Err(UnknownRbacValue),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Tenant,
+    Project,
+}
+
+const MODEL: &str = r"
+[request_definition]
+r = sub, dom, obj, act
+
+[policy_definition]
+p = sub, dom, obj, act
+
+[role_definition]
+g = _, _, _
+
+[policy_effect]
+e = some(where (p.eft == allow))
+
+[matchers]
+m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
+";
+
+pub fn tenant_domain(tenant_id: Uuid) -> String {
+    format!("tenant:{tenant_id}")
+}
+
+pub fn project_domain(tenant_id: Uuid, project_id: Uuid) -> String {
+    format!("tenant:{tenant_id}:project:{project_id}")
+}
+
+fn project_id_from_domain(domain: &str, tenant_id: Uuid) -> Option<Uuid> {
+    let prefix = format!("tenant:{tenant_id}:project:");
+    let project_id = domain.strip_prefix(&prefix)?.parse::<Uuid>().ok()?;
+    (domain == project_domain(tenant_id, project_id)).then_some(project_id)
+}
+
+/// Chooses the domain scope for a project-aware request: operators use the
+/// tenant domain, merchant-scoped roles require a project domain (and then
+/// a membership row inside `authorize`). Unknown roles fail closed.
+pub fn domain_for_project(claims: &SessionClaims, project_id: Uuid) -> Option<String> {
+    let role = claims.role.parse::<Role>().ok()?;
+    if role.is_tenant_scoped() {
+        Some(tenant_domain(claims.tenant_id))
+    } else if role.is_project_scoped() {
+        Some(project_domain(claims.tenant_id, project_id))
+    } else {
+        None
+    }
+}
+
+fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String {
+    use std::fmt::Write;
+
+    let mut text = String::new();
+    let mut push_policy = |policy_role: Role, resource: Resource, action: Action| {
+        let _ = writeln!(
+            text,
+            "p, {}, {}, {}, {}",
+            policy_role.as_str(),
+            domain,
+            resource.as_str(),
+            action.as_str()
+        );
+    };
+    match scope {
+        Scope::Tenant => {
+            for policy_role in [Role::Root, Role::OperatorAdmin] {
+                for resource in Resource::ALL {
+                    for action in Action::ALL {
+                        push_policy(policy_role, resource, action);
+                    }
+                }
+            }
+        }
+        Scope::Project => {
+            for resource in [
+                Resource::Merchant,
+                Resource::Project,
+                Resource::Invoice,
+                Resource::ApiKey,
+            ] {
+                for action in [
+                    Action::Read,
+                    Action::Create,
+                    Action::Update,
+                    Action::Disable,
+                    Action::Enable,
+                    Action::Rotate,
+                ] {
+                    push_policy(Role::MerchantAdmin, resource, action);
+                }
+            }
+            for (resource, action) in [
+                (Resource::Invoice, Action::Create),
+                (Resource::Invoice, Action::Read),
+                (Resource::Project, Action::Read),
+            ] {
+                push_policy(Role::ProjectLead, resource, action);
+            }
+            for resource in Resource::ALL {
+                push_policy(Role::Viewer, resource, Action::Read);
+            }
+        }
+    }
+    let _ = writeln!(text, "g, {subject}, {}, {domain}", role.as_str());
+    text
+}
+
+async fn enforce_role(
+    role: Role,
+    subject: &str,
+    domain: &str,
+    scope: Scope,
+    resource: Resource,
+    action: Action,
+) -> bool {
+    let policy = policy_lines(role, subject, domain, scope);
+    let Ok(model) = DefaultModel::from_str(MODEL).await else {
+        return false;
+    };
+    let adapter = StringAdapter::new(policy);
+    let Ok(enforcer) = Enforcer::new(model, adapter).await else {
+        return false;
+    };
+    enforcer
+        .enforce((
+            subject.to_string(),
+            domain.to_string(),
+            resource.as_str().to_string(),
+            action.as_str().to_string(),
+        ))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+async fn decide_strings(role: &str, resource: &str, action: &str, scope: Scope) -> bool {
+    let Ok(role) = role.parse::<Role>() else {
+        return false;
+    };
+    let Ok(resource) = resource.parse::<Resource>() else {
+        return false;
+    };
+    let Ok(action) = action.parse::<Action>() else {
+        return false;
+    };
+    let domain = match scope {
+        Scope::Tenant => "tenant:00000000-0000-0000-0000-000000000000",
+        Scope::Project => {
+            "tenant:00000000-0000-0000-0000-000000000000:project:00000000-0000-0000-0000-000000000001"
+        }
+    };
+    enforce_role(role, "unit-user", domain, scope, resource, action).await
+}
+
+/// Authorizes one request. Per-authorize enforcer construction is used
+/// instead of a shared enforcer because casbin 3.0.0's grouping-policy API
+/// is async/mutating; rebuilding from static model/policy strings guarantees
+/// no grouping is ever cached across users or requests.
+pub async fn authorize(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+    domain: &str,
+) -> bool {
+    let Ok(role) = claims.role.parse::<Role>() else {
+        return false;
+    };
+    let subject = claims.user_id.to_string();
+    if role.is_tenant_scoped() {
+        if domain != tenant_domain(claims.tenant_id) {
+            return false;
+        }
+        return enforce_role(role, &subject, domain, Scope::Tenant, resource, action).await;
+    }
+    if !role.is_project_scoped() {
+        return false;
+    }
+    let Some(project_id) = project_id_from_domain(domain, claims.tenant_id) else {
+        return false;
+    };
+    let membership: crate::db::ProjectMembership = match db
+        .get_membership(claims.tenant_id, claims.user_id, project_id)
+        .await
+    {
+        Ok(Some(membership)) => membership,
+        _ => return false,
+    };
+    let Ok(membership_role) = membership.role.parse::<Role>() else {
+        return false;
+    };
+    if !membership_role.is_project_scoped() {
+        return false;
+    }
+    enforce_role(
+        membership_role,
+        &subject,
+        domain,
+        Scope::Project,
+        resource,
+        action,
+    )
+    .await
+}
+
+/// Authorizes an operator action in the caller's tenant domain.
+pub async fn authorize_tenant(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+) -> bool {
+    let domain = tenant_domain(claims.tenant_id);
+    authorize(db, claims, resource, action, &domain).await
+}
+
+/// Authorizes a project-aware action: operators use their tenant domain,
+/// merchant-scoped roles only through a membership in that project domain.
+pub async fn authorize_project(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+    project_id: Uuid,
+) -> bool {
+    let Some(domain) = domain_for_project(claims, project_id) else {
+        return false;
+    };
+    authorize(db, claims, resource, action, &domain).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_from_str_is_strict_and_fails_closed() {
+        for role in Role::ALL {
+            assert_eq!(role.as_str().parse::<Role>(), Ok(role));
+        }
+        for resource in Resource::ALL {
+            assert_eq!(resource.as_str().parse::<Resource>(), Ok(resource));
+        }
+        for action in Action::ALL {
+            assert_eq!(action.as_str().parse::<Action>(), Ok(action));
+        }
+        assert!("superadmin".parse::<Role>().is_err());
+        assert!("ROOT".parse::<Role>().is_err());
+        assert!("projects".parse::<Resource>().is_err());
+        assert!("delete".parse::<Action>().is_err());
+        assert!("approve-everything".parse::<Action>().is_err());
+    }
+
+    #[tokio::test]
+    async fn root_and_operator_admin_are_full_in_tenant_domain_only() {
+        for role in [Role::Root, Role::OperatorAdmin] {
+            for resource in Resource::ALL {
+                for action in Action::ALL {
+                    assert!(
+                        decide_strings(
+                            role.as_str(),
+                            resource.as_str(),
+                            action.as_str(),
+                            Scope::Tenant
+                        )
+                        .await,
+                        "{} should allow {}:{} in tenant domain",
+                        role.as_str(),
+                        resource.as_str(),
+                        action.as_str()
+                    );
+                    assert!(
+                        !decide_strings(
+                            role.as_str(),
+                            resource.as_str(),
+                            action.as_str(),
+                            Scope::Project
+                        )
+                        .await,
+                        "{} must not get a project-domain policy",
+                        role.as_str()
+                    );
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn merchant_admin_matrix_is_own_project_subset_only() {
+        let allowed_resources = [
+            Resource::Merchant,
+            Resource::Project,
+            Resource::Invoice,
+            Resource::ApiKey,
+        ];
+        let allowed_actions = [
+            Action::Read,
+            Action::Create,
+            Action::Update,
+            Action::Disable,
+            Action::Enable,
+            Action::Rotate,
+        ];
+        for resource in Resource::ALL {
+            for action in Action::ALL {
+                let expected =
+                    allowed_resources.contains(&resource) && allowed_actions.contains(&action);
+                assert_eq!(
+                    decide_strings(
+                        "merchant_admin",
+                        resource.as_str(),
+                        action.as_str(),
+                        Scope::Project
+                    )
+                    .await,
+                    expected,
+                    "merchant_admin {}:{}",
+                    resource.as_str(),
+                    action.as_str()
+                );
+                assert!(
+                    !decide_strings(
+                        "merchant_admin",
+                        resource.as_str(),
+                        action.as_str(),
+                        Scope::Tenant
+                    )
+                    .await,
+                    "merchant_admin must not have tenant-domain policy"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn project_lead_matrix_and_viewer_matrix() {
+        for resource in Resource::ALL {
+            for action in Action::ALL {
+                let lead_expected = matches!(
+                    (resource, action),
+                    (Resource::Invoice, Action::Create | Action::Read)
+                        | (Resource::Project, Action::Read)
+                );
+                assert_eq!(
+                    decide_strings(
+                        "project_lead",
+                        resource.as_str(),
+                        action.as_str(),
+                        Scope::Project
+                    )
+                    .await,
+                    lead_expected,
+                    "project_lead {}:{}",
+                    resource.as_str(),
+                    action.as_str()
+                );
+                let viewer_expected = action == Action::Read;
+                assert_eq!(
+                    decide_strings("viewer", resource.as_str(), action.as_str(), Scope::Project)
+                        .await,
+                    viewer_expected,
+                    "viewer {}:{}",
+                    resource.as_str(),
+                    action.as_str()
+                );
+                assert!(
+                    !decide_strings("viewer", resource.as_str(), action.as_str(), Scope::Tenant)
+                        .await,
+                    "viewer must not have tenant-domain policy"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_role_resource_or_action_is_denied() {
+        assert!(!decide_strings("superadmin", "project", "read", Scope::Project).await);
+        assert!(!decide_strings("viewer", "project", "delete", Scope::Project).await);
+        assert!(!decide_strings("viewer", "bogus", "read", Scope::Project).await);
+        assert!(!decide_strings("", "", "", Scope::Project).await);
+    }
+
+    #[test]
+    fn domains_are_scoped_to_tenant_and_project() {
+        let tenant = Uuid::new_v4();
+        let project = Uuid::new_v4();
+        let tenant_d = tenant_domain(tenant);
+        let project_d = project_domain(tenant, project);
+        assert_eq!(tenant_d, format!("tenant:{tenant}"));
+        assert_eq!(project_d, format!("tenant:{tenant}:project:{project}"));
+        assert_eq!(project_id_from_domain(&project_d, tenant), Some(project));
+        assert_eq!(project_id_from_domain(&tenant_d, tenant), None);
+        let other_tenant = Uuid::new_v4();
+        assert_eq!(project_id_from_domain(&project_d, other_tenant), None);
+        let claims = SessionClaims {
+            user_id: Uuid::new_v4(),
+            tenant_id: tenant,
+            email: "test@example.com".to_string(),
+            role: "operator_admin".to_string(),
+            exp: 0,
+            family_id: None,
+        };
+        assert_eq!(domain_for_project(&claims, project), Some(tenant_d));
+        let mut merchant_claims = claims;
+        merchant_claims.role = "merchant_admin".to_string();
+        assert_eq!(
+            domain_for_project(&merchant_claims, project),
+            Some(project_d)
+        );
+        merchant_claims.role = "unknown".to_string();
+        assert_eq!(domain_for_project(&merchant_claims, project), None);
+    }
+}
