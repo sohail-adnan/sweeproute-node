@@ -13,10 +13,10 @@ on:
   workflow_dispatch:
     inputs:
       packet:
-        description: Packet to run (all = 8 parallel matrix lanes)
+        description: Packet to run (all = 12 parallel matrix lanes)
         type: choice
-        default: supply-chain
-        options: [all, supply-chain, observability-defect, remote-patch, checkout-links, x402, chains-evm, payouts, onboarding, governor-a, apalis-a, config-a, governor-b, apalis-b, config-b]
+        default: all
+        options: [all, analytics, pdf-csv, fluent, installer, shopify, smart-bridge, card-onramp, mvp2-fiat, tron-audit, bitcoin-audit, solana-audit, utilization, governor-a, apalis-a, config-a]
       base_ref:
         description: Base ref each packet branch starts from
         type: string
@@ -39,7 +39,7 @@ jobs:
     steps:
       - id: pick
         run: |
-          ALL='[{"packet":"supply-chain","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"observability-defect","model":"qwen/qwen3-coder-next","retry":"deepseek/deepseek-v3.2"},{"packet":"remote-patch","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"checkout-links","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"},{"packet":"x402","model":"z-ai/glm-5.3-flash","retry":"qwen/qwen3-coder"},{"packet":"chains-evm","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"payouts","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"onboarding","model":"minimax/minimax-m3.1-flash","retry":"qwen/qwen3-coder-next"}]'
+          ALL='[{"packet":"analytics","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"pdf-csv","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"},{"packet":"fluent","model":"z-ai/glm-5.3-flash","retry":"qwen/qwen3-coder-next"},{"packet":"installer","model":"qwen/qwen3-coder-next","retry":"qwen/qwen3-coder"},{"packet":"shopify","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"smart-bridge","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"card-onramp","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"mvp2-fiat","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"tron-audit","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"bitcoin-audit","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"solana-audit","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"utilization","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"}]'
           SPLITS='[{"packet":"governor-a","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"apalis-a","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"config-a","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
           if [ "${{ inputs.packet }}" = "all" ]; then
             echo "packets=$ALL" >> "$GITHUB_OUTPUT"
@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 55
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 12
       matrix:
         include: ${{ fromJSON(needs.setup.outputs.packets) }}
     services:
