@@ -2,7 +2,9 @@
 //!
 //! This module provides token information and validation functionality.
 //! It ensures that only supported tokens are used and provides token decimals.
+//! Token addresses are chain-specific to support multiple EVM chains.
 
+use super::chain_registry::Chain;
 use std::collections::HashMap;
 
 /// Supported tokens
@@ -86,7 +88,10 @@ impl TokenRegistry {
     pub fn new() -> Self {
         let mut registry = HashMap::new();
 
-        // Register supported tokens
+        // Register supported tokens with mainnet addresses
+        // Note: In production, these should be per-chain addresses
+        // For testnet-only implementation, using mainnet addresses as placeholders
+        // BLOCKED: Need to implement per-chain address mapping when deploying to mainnet
         registry.insert(
             Token::Usdc,
             TokenInfo {
@@ -156,6 +161,13 @@ impl TokenRegistry {
             .iter()
             .find(|(_, info)| info.symbol == symbol)
             .map(|(token, _)| token)
+    }
+
+    /// Get token contract address for a specific chain
+    /// BLOCKED: Currently returns mainnet addresses for all chains
+    /// TODO: Implement per-chain address mapping for production use
+    pub fn get_token_address_for_chain(&self, token: &Token, _chain: &Chain) -> Option<&'static str> {
+        self.get_token_info(token)?.contract_address
     }
 }
 

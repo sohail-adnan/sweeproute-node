@@ -5,7 +5,6 @@
 
 use super::chain_registry::{Chain, ChainRegistry};
 use super::token_registry::{Token, TokenDecimalsError, TokenRegistry};
-use std::collections::HashMap;
 
 /// Payment request
 #[derive(Debug, Clone)]
@@ -52,13 +51,14 @@ pub enum PaymentError {
     RpcDisagreement,
     #[error("Insufficient funds")]
     InsufficientFunds,
+    #[error("Payment processing not yet implemented - BLOCKED: requires full transaction signing and gas estimation")]
+    PaymentNotImplemented,
 }
 
 /// Payment processor that handles payment operations
 pub struct PaymentProcessor {
     chain_registry: ChainRegistry,
     token_registry: TokenRegistry,
-    rpc_results: HashMap<String, Vec<bool>>,
 }
 
 impl PaymentProcessor {
@@ -67,7 +67,6 @@ impl PaymentProcessor {
         Self {
             chain_registry: ChainRegistry::new(),
             token_registry: TokenRegistry::new(),
-            rpc_results: HashMap::new(),
         }
     }
 
@@ -107,43 +106,14 @@ impl PaymentProcessor {
         // Validate token decimals
         request.token.validate_decimals(&request.amount)?;
 
-        // Simulate RPC agreement check (in a real implementation, this would call actual RPC endpoints)
-        let rpc_agreement = self.check_rpc_agreement(&request.chain);
-        if !rpc_agreement {
-            return Err(PaymentError::RpcDisagreement);
-        }
-
-        // Simulate payment processing
-        let transaction_hash = format!("0x{}", hex::encode(rand::random::<[u8; 32]>()));
-
-        Ok(PaymentResult {
-            transaction_hash,
-            status: PaymentStatus::Success,
-            confirmation_required: true,
-        })
-    }
-
-    /// Check RPC agreement between multiple endpoints
-    fn check_rpc_agreement(&mut self, chain: &Chain) -> bool {
-        // In a real implementation, this would call multiple RPC endpoints and compare results
-        // For now, we'll simulate this behavior
-        let chain_name = format!("{:?}", chain);
-        let results = self.rpc_results.entry(chain_name).or_insert_with(|| vec![]);
-
-        // Add a new "result" (true = agreement, false = disagreement)
-        results.push(true);
-
-        // For demonstration, we'll always return true
-        // In a real implementation, this would depend on actual RPC calls
-        true
-    }
-
-    /// Record RPC result for testing purposes
-    #[cfg(test)]
-    pub fn record_rpc_result(&mut self, chain: &Chain, result: bool) {
-        let chain_name = format!("{:?}", chain);
-        let results = self.rpc_results.entry(chain_name).or_insert_with(|| vec![]);
-        results.push(result);
+        // BLOCKED: Payment processing not yet implemented
+        // Real payment processing requires:
+        // - Transaction signing with private key
+        // - Gas estimation from RPC
+        // - Nonce management
+        // - Transaction submission to blockchain
+        // - Transaction confirmation monitoring
+        return Err(PaymentError::PaymentNotImplemented);
     }
 }
 
@@ -156,10 +126,9 @@ impl Default for PaymentProcessor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::Rng;
 
     #[test]
-    fn test_payment_processing() {
+    fn test_payment_blocked_not_implemented() {
         let mut processor = PaymentProcessor::new();
 
         let request = PaymentRequest {
@@ -171,12 +140,8 @@ mod tests {
         };
 
         let result = processor.process_payment(request);
-        assert!(result.is_ok());
-
-        let result = result.unwrap();
-        assert_eq!(result.status, PaymentStatus::Success);
-        assert!(result.transaction_hash.starts_with("0x"));
-        assert_eq!(result.confirmation_required, true);
+        assert!(result.is_err());
+        assert!(matches!(result, Err(PaymentError::PaymentNotImplemented)));
     }
 
     #[test]
