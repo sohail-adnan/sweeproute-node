@@ -56,6 +56,13 @@
 | printpdf | `=0.14.0` (lock `0.14.0`), optional, `default-features = false`; licence MIT AND BSD-3-Clause (crate metadata). Default features off is load-bearing: the default `html` feature pulls azul-layout → hyphenation → bincode 1.3.3 (unmaintained, RUSTSEC-2025-0141), which fails the audit gate; the core ops API used here needs no default feature | `export`, off by default (not in `default`); the dependency is optional, so a build without the flag does not compile it | `PdfDocument::new`, `PdfPage::new(Mm(210.0), Mm(297.0), ops)`, `Op::StartTextSection`/`SetTextCursor`/`SetFont` with `PdfFontHandle::Builtin(BuiltinFont::Helvetica)`/`ShowText`/`AddLineBreak`/`EndTextSection`, `save(&PdfSaveOptions::default(), ..)` to in-memory bytes in `src/export.rs`. No hand-rolled PDF code. CSV read import and multi-page layout are not used | `src/export.rs` 185 (132 glue + 53 tests, shared with the csv row) | UNKNOWN | UNKNOWN |
 | csv | `=1.4.0` (lock `1.4.0`), optional; licence MIT OR Unlicense (crate metadata) | `export`, off by default (not in `default`) | `csv::Writer::from_writer(Vec::new())`, `serialize` of the serde `InvoiceExportRow`, `into_inner` flush in `src/export.rs`; quoting/escaping is the library's. CSV reading is not used yet | shared, see above | UNKNOWN | UNKNOWN |
 
+## Dev-only test infrastructure (never in the shipped binary)
+
+| Library | Exact version | Where it is used | Glue file lines |
+|---|---|---|---:|
+| wiremock | `=0.6.5` (dev-dependency; licence MIT OR Apache-2.0, crate metadata) | `MockServer::start`, `Mock::given` with `method`/`path` matchers, `ResponseTemplate`, `expect(1)` + `verify()` in `tests/test_infra.rs`: a canned `/health` reply is served and counted, and an unmatched path gets the library 404. No hand-rolled stub server | `tests/test_infra.rs` 70 (shared with the testcontainers row) |
+| testcontainers | `=0.29.2` (dev-dependency; licence MIT OR Apache-2.0, crate metadata) | `GenericImage::new("postgres", "16-alpine")` with `WaitFor::message_on_stderr`, `with_env_var`, `AsyncRunner::start`, `get_host_port_ipv4` in `tests/test_infra.rs`. The container test is `#[ignore]`d because it needs a Docker daemon; it runs on demand, not in CI | shared, see above |
+
 ## Protocol boundaries (no new library)
 
 | Boundary | Feature flag | What is proven | Glue file lines (incl. tests) |
@@ -94,7 +101,7 @@ claim that the library is in the tree.
 | printpdf + csv | `export` | PDF layout/text, CSV write/escape, CSV read import | foundation-node-invoice-pdf-csv (merged: PDF write and CSV write/escape — see the merged rows; CSV read import still planned) |
 | fluent | `i18n` | bundles, fallback, plural/selectors, RTL strings | foundation-node-i18n-fluent |
 | utoipa + schemars (garde chosen for validation — see merged row above) | `validation-openapi` | OpenAPI derive, JSON schema | foundation-node-validation-openapi |
-| wiremock + testcontainers + proptest + insta | dev only | mock HTTP, containers, property tests, snapshots | foundation-node-test-infra |
+| wiremock + testcontainers + proptest + insta | dev only | mock HTTP, containers, property tests, snapshots | foundation-node-test-infra (partially merged: wiremock + testcontainers — see below; proptest + insta still planned) |
 | cargo-deny/audit/vet + cosign + Syft + Trivy-or-Grype | CI only | licence/advisory/vet gates, signing, SBOM, image scan | foundation-node-supply-chain (partially merged: cargo-deny + cargo-audit run in CI and `docs/SUPPLY-CHAIN.md` + `scripts/supply-chain-check.sh` record/run them locally; cargo-vet, Cosign signing, Syft SBOM, and Trivy/Grype image scan are NOT BUILT — see `docs/SUPPLY-CHAIN.md`) |
 | qrcode + url + uuid + askama/leptos | `checkout` | QR encode, URL parse, IDs, templates/UI | foundation-node-checkout-links (partially merged: url + uuid hosted payment link only — see the merged `url` row; QR encode already lives in the invoice feature; askama/leptos templates/UI still planned) |
 | lettre | `email` | SMTP, templates, OTP mail, notifications | foundation-node-analytics-email-fx |
