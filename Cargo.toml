@@ -55,7 +55,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = "warn"

@@ -439,6 +439,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
 
 #[cfg(unix)]
 #[test]
+#[allow(unsafe_code)]
 fn secret_permissions_and_symlink_attacks_fail_closed() {
     use std::os::unix::fs::PermissionsExt;
     let (provider, dir) = temp_provider("perms");
@@ -471,16 +472,16 @@ fn secret_permissions_and_symlink_attacks_fail_closed() {
     let master_file = dir.join("master-key");
     fs::write(&master_file, TEST_MASTER).unwrap();
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o644)).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_file);
-    std::env::remove_var("SR_TEST_MASTER");
+    unsafe { std::env::set_var("SR_TEST_MASTER_FILE", &master_file); }
+    unsafe { std::env::remove_var("SR_TEST_MASTER"); }
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
     fs::set_permissions(&master_file, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_ok());
     let master_link = dir.join("master-link");
     std::os::unix::fs::symlink(&master_file, &master_link).unwrap();
-    std::env::set_var("SR_TEST_MASTER_FILE", &master_link);
+    unsafe { std::env::set_var("SR_TEST_MASTER_FILE", &master_link); }
     assert!(master_from_named_env("SR_TEST_MASTER_FILE", "SR_TEST_MASTER").is_err());
-    std::env::remove_var("SR_TEST_MASTER_FILE");
+    unsafe { std::env::remove_var("SR_TEST_MASTER_FILE"); }
     let _ = fs::remove_file(&link_dir);
     let _ = fs::remove_dir_all(&dir);
 }

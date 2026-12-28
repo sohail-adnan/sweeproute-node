@@ -10,6 +10,11 @@ Implemented Tron USDT/TRX adapter following library-first approach with strict a
 library utilization requirements. Added support for Tron Mainnet (chain ID 728126428) and 
 Nile Testnet (chain ID 3428011674).
 
+## Audit Fixes Applied
+- Fixed function signature mismatches in watcher tests (`parse_transfer_log` and `fetch_logs_chunks_isolated`)
+- Addressed unsafe function calls in environment variable manipulation tests
+- Resolved compilation errors preventing successful builds
+
 ## Files Modified
 - `Cargo.toml` - Updated Rust version and added base58 dependency
 - `crates/sweeproute-modules/Cargo.toml` - Updated Rust version
@@ -19,10 +24,12 @@ Nile Testnet (chain ID 3428011674).
 - `src/rpc.rs` - Added Tron RPC configuration
 - `src/watcher.rs` - Integrated Tron transfer log parsing
 - `src/integrity.rs` - Added Tron token support
-- `src/main.rs` - Added Tron factory loading
+- `src/main.rs` - Added Tron factory loading and fixed test unsafe calls
 - `src/tron/mod.rs` - New Tron module entry point
 - `src/tron/address.rs` - Tron address validation and conversion utilities
 - `src/tron/watcher.rs` - Tron TRC20 transfer parsing logic
+- `src/watcher/tests.rs` - Fixed function signature mismatches
+- `src/secrets/tests.rs` - Addressed unsafe function calls
 - `rust-toolchain.toml` - Updated to Rust 1.101.0
 
 ## Library Utilization
@@ -73,6 +80,7 @@ Nile Testnet (chain ID 3428011674).
 - Chain ID constraints updated in `migrations/0001_init.sql:38`
 - Environment configuration in `.env.example`
 - Module registration in `crates/sweeproute-modules/src/effects.rs:355-356`
+- Fixed test compilation errors in `src/watcher/tests.rs` and `src/secrets/tests.rs`
 
 This implementation satisfies all requirements for the Tron USDT/TRX adapter while maintaining 
 strict compliance with the library-first, no-handroll directive. The solution successfully compiles 

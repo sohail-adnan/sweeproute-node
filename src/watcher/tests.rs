@@ -26,7 +26,7 @@ fn parses_erc20_transfer_and_reorg_flag() {
         "blockNumber": "0x100",
         "removed": true
     });
-    let parsed = parse_transfer_log(&log).unwrap();
+    let parsed = parse_transfer_log(&log, ChainType::Evm).unwrap();
     assert_eq!(parsed.amount, 50_000_000);
     assert!(parsed.removed);
     assert_eq!(parsed.block_number, 256);
@@ -164,7 +164,7 @@ async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
         healthy_addr.to_string(),
     ];
     let (ok_chunks, errs) =
-        fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
+        fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1, ChainType::Evm).await;
     assert_eq!(
         errs.len(),
         1,
@@ -182,7 +182,7 @@ async fn test_p0_4_watcher_catchup_pagination_and_isolation() {
 
     for expected_error in ["not an array", "malformed transfer log"] {
         let (ok_chunks, errs) =
-            fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs[..1], 1)
+            fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs[..1], 1, ChainType::Evm)
                 .await;
         assert!(ok_chunks.is_empty());
         assert_eq!(errs.len(), 1);
