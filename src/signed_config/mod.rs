@@ -197,7 +197,7 @@ impl SignedConfigGate {
 
     #[cfg(test)]
     fn enabled(
-        operator_id: String,
+        operator_id: &str,
         key_id: String,
         public_key: [u8; 32],
         cache_path: PathBuf,
@@ -206,14 +206,14 @@ impl SignedConfigGate {
     }
 
     fn enabled_with_operator_key(
-        operator_id: String,
+        operator_id: &str,
         key_id: String,
         public_key: [u8; 32],
         cache_path: PathBuf,
         operator_key: Option<OperatorKeyAuth>,
     ) -> Self {
         let inner = GateInner {
-            operator_id: operator_id.clone(),
+            operator_id: operator_id.to_string(),
             key_id,
             public_key,
             state: Mutex::new(GateState {
@@ -288,7 +288,7 @@ impl SignedConfigGate {
             })
             .unwrap_or_else(|| PathBuf::from("signed-config.json"));
         Ok(Self::enabled_with_operator_key(
-            pin.operator_id,
+            &pin.operator_id,
             pin.key_id,
             pin.public_key,
             cache_path,

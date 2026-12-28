@@ -117,9 +117,6 @@ impl InnerCache {
     fn new() -> Self {
         let mut c = HashMap::new();
         let cfg = default_configs();
-        for (_, conf) in cfg.iter() {
-            c.insert(Namespace::Config, Cache::new(conf.capacity as u64));
-        }
         for ns in &[
             Namespace::Config,
             Namespace::Policy,
@@ -190,6 +187,7 @@ pub fn get(ns: Namespace, key: &str) -> Option<Vec<u8>> {
     v
 }
 
+#[allow(clippy::unused_async)]
 pub async fn insert(ns: Namespace, key: &str, value: Vec<u8>) {
     if let Some(cache) = CACHE.get() {
         if let Ok(mut guard) = cache.lock() {

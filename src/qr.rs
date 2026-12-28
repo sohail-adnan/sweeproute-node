@@ -68,7 +68,9 @@ pub fn is_payment_payable(payment: &PaymentRecord, now: OffsetDateTime) -> bool 
 /// Builds the canonical EIP-681 ERC-20 transfer URI for the **remaining** amount due.
 #[cfg(test)]
 pub fn build_eip681_uri(payment: &PaymentRecord) -> Result<String, String> {
-    let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
+    // Chain IDs are always positive, cast from i64 to u64 is safe
+    let chain_id = u64::try_from(payment.chain_id).map_err(|_| "invalid chain id".to_string())?;
+    let Some((allowed_token, _, _)) = pinned_token_for_chain(chain_id) else {
         return Err("payment chain or token is not allowlisted".to_string());
     };
     build_eip681_uri_for_allowed_token(payment, allowed_token)
@@ -126,7 +128,9 @@ fn validate_default_qr_chain_token(payment: &PaymentRecord) -> Result<(), String
     if payment.chain_id <= 0 {
         return Err("invalid payment chain id".to_string());
     }
-    let Some((allowed_token, _, _)) = pinned_token_for_chain(payment.chain_id as u64) else {
+    // Chain IDs are always positive, cast from i64 to u64 is safe
+    let chain_id = u64::try_from(payment.chain_id).map_err(|_| "invalid chain id".to_string())?;
+    let Some((allowed_token, _, _)) = pinned_token_for_chain(chain_id) else {
         return Err("payment chain or token is not allowlisted".to_string());
     };
     validate_qr_chain_token(payment, allowed_token)
