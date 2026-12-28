@@ -79,6 +79,9 @@ async fn main() {
         )
         .init();
 
+    #[cfg(feature = "cache")]
+    cache::init_cache();
+
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the encrypted provider
     // (docs/SECRET-MANAGER.md). No master key fails closed.

@@ -1,10 +1,19 @@
+//! In-memory cache boundary (moka), feature `cache`, off by default.
+//!
+//! Non-money data only: never cache balances, fees owed, or secrets here;
+//! the database/core remain the source of truth. Every namespace has a
+//! bounded capacity plus time-to-live (TTL) and time-to-idle (TTI), all
+//! wired into the moka builder. Lock poisoning is recovered loudly
+//! (warn + `into_inner`) instead of silently dropping reads/writes: the
+//! cache holds no money truth, so recovering is safe and visible.
+
 use moka::sync::Cache;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-#[derive(Debug, Default)]
-struct NamespaceMetrics {
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NamespaceMetrics {
     pub hits: usize,
     pub misses: usize,
     pub evictions: usize,
@@ -16,321 +25,278 @@ pub enum Namespace {
     Config,
     Policy,
     Fee,
-    FxQuote,
-    RpcRead,
-    MerchantLookup,
-    HotSearch,
+    QrSvg,
     Custom(&'static str),
 }
 
-impl Namespace {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Namespace::Config => "config",
-            Namespace::Policy => "policy",
-            Namespace::Fee => "fee",
-            Namespace::FxQuote => "fx_quote",
-            Namespace::RpcRead => "rpc_read",
-            Namespace::MerchantLookup => "merchant_lookup",
-            Namespace::HotSearch => "hot_search",
-            Namespace::Custom(s) => s,
-        }
-    }
-}
-
-static NAMESPACE_METRICS: OnceLock<Mutex<HashMap<Namespace, NamespaceMetrics>>> = OnceLock::new();
-static CACHE: OnceLock<Mutex<InnerCache>> = OnceLock::new();
-
-struct InnerCache {
-    caches: HashMap<Namespace, Cache<String, Vec<u8>>>,
-    configs: HashMap<Namespace, NsConfig>,
-}
-
+#[derive(Debug, Clone, Copy)]
 struct NsConfig {
-    capacity: usize,
+    capacity: u64,
     ttl: Duration,
     tti: Duration,
 }
 
-fn default_configs() -> HashMap<Namespace, NsConfig> {
-    let mut m = HashMap::new();
-    m.insert(
-        Namespace::Config,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(3600),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::Policy,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(86400),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::Fee,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(86400),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::FxQuote,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(300),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::RpcRead,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(300),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::MerchantLookup,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(3600),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m.insert(
-        Namespace::HotSearch,
-        NsConfig {
-            capacity: 200,
-            ttl: Duration::from_secs(300),
-            tti: Duration::from_secs(86400),
-        },
-    );
-    m
+fn default_config(ns: Namespace) -> NsConfig {
+    // TTI never exceeds TTL: an entry idle longer than its TTL is gone
+    // by TTL anyway, so a larger TTI would be dead configuration.
+    let (capacity, ttl_secs, tti_secs) = match ns {
+        Namespace::Config => (200, 3600, 1800),
+        Namespace::Policy | Namespace::Fee => (200, 86400, 3600),
+        Namespace::QrSvg => (200, 300, 120),
+        Namespace::Custom(_) => (200, 300, 120),
+    };
+    NsConfig {
+        capacity,
+        ttl: Duration::from_secs(ttl_secs),
+        tti: Duration::from_secs(tti_secs),
+    }
+}
+
+fn build_cache(cfg: NsConfig) -> Cache<String, Vec<u8>> {
+    Cache::builder()
+        .max_capacity(cfg.capacity)
+        .time_to_live(cfg.ttl)
+        .time_to_idle(cfg.tti)
+        .build()
+}
+
+struct InnerCache {
+    caches: HashMap<Namespace, Cache<String, Vec<u8>>>,
 }
 
 impl InnerCache {
     fn new() -> Self {
-        let mut c = HashMap::new();
-        let cfg = default_configs();
-        for ns in &[
+        let mut caches = HashMap::new();
+        for ns in [
             Namespace::Config,
             Namespace::Policy,
             Namespace::Fee,
-            Namespace::FxQuote,
-            Namespace::RpcRead,
-            Namespace::MerchantLookup,
-            Namespace::HotSearch,
+            Namespace::QrSvg,
         ] {
-            if let Some(conf) = cfg.get(ns) {
-                c.insert(*ns, Cache::new(conf.capacity as u64));
-            }
+            caches.insert(ns, build_cache(default_config(ns)));
         }
-        InnerCache {
-            caches: c,
-            configs: cfg,
+        InnerCache { caches }
+    }
+
+    fn cache_for(&mut self, ns: Namespace) -> &Cache<String, Vec<u8>> {
+        if !self.caches.contains_key(&ns) {
+            self.caches.insert(ns, build_cache(default_config(ns)));
+        }
+        // Present by construction above; fall back to a fresh lookup
+        // without panicking if that invariant ever breaks.
+        match self.caches.get(&ns) {
+            Some(c) => c,
+            None => unreachable_cache(),
         }
     }
 }
 
+fn unreachable_cache() -> &'static Cache<String, Vec<u8>> {
+    static EMPTY: OnceLock<Cache<String, Vec<u8>>> = OnceLock::new();
+    tracing::error!("cache namespace missing after insert; serving empty cache");
+    EMPTY.get_or_init(|| build_cache(default_config(Namespace::Custom("empty"))))
+}
+
+static CACHE: OnceLock<Mutex<InnerCache>> = OnceLock::new();
+static NAMESPACE_METRICS: OnceLock<Mutex<HashMap<Namespace, NamespaceMetrics>>> = OnceLock::new();
+
+/// Lock, recovering from poisoning with a warning instead of silently
+/// failing. Safe here: cached values are never money truth.
+fn lock<'a, T>(mutex: &'a Mutex<T>, what: &str) -> MutexGuard<'a, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            tracing::warn!(what, "cache lock poisoned; recovering guard");
+            poisoned.into_inner()
+        }
+    }
+}
+
+fn cache_mutex() -> &'static Mutex<InnerCache> {
+    CACHE.get_or_init(|| Mutex::new(InnerCache::new()))
+}
+
+fn metrics_mutex() -> &'static Mutex<HashMap<Namespace, NamespaceMetrics>> {
+    NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Called once at startup when the `cache` feature is enabled
+/// (see `main`). Accessors also initialise lazily, so a read/write
+/// before startup init is never silently dropped.
 pub fn init_cache() {
-    let _ = CACHE.get_or_init(|| Mutex::new(InnerCache::new()));
-    let _ = NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()));
+    let guard = lock(cache_mutex(), "cache");
+    let namespaces = guard.caches.len();
+    drop(guard);
+    let _ = metrics_mutex();
+    tracing::info!(
+        namespaces,
+        "memory cache initialised (moka, TTL/TTI bounded)"
+    );
 }
 
-pub fn record_hit(ns: Namespace) {
-    let m = NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut metrics) = m.lock() {
-        let entry = metrics.entry(ns).or_insert_with(Default::default);
-        entry.hits += 1;
-    }
+fn bump(ns: Namespace, f: impl FnOnce(&mut NamespaceMetrics)) {
+    let mut metrics = lock(metrics_mutex(), "cache metrics");
+    f(metrics.entry(ns).or_default());
 }
 
-pub fn record_miss(ns: Namespace) {
-    let m = NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut metrics) = m.lock() {
-        let entry = metrics.entry(ns).or_insert_with(Default::default);
-        entry.misses += 1;
-    }
-}
-
-pub fn record_eviction(ns: Namespace) {
-    let m = NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut metrics) = m.lock() {
-        let entry = metrics.entry(ns).or_insert_with(Default::default);
-        entry.evictions += 1;
-    }
-}
-
-pub fn record_size(ns: Namespace, size: usize) {
-    let m = NAMESPACE_METRICS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut metrics) = m.lock() {
-        let entry = metrics.entry(ns).or_insert_with(Default::default);
-        entry.size = size;
-    }
+#[cfg(test)]
+pub fn metrics(ns: Namespace) -> NamespaceMetrics {
+    let metrics = lock(metrics_mutex(), "cache metrics");
+    metrics.get(&ns).copied().unwrap_or_default()
 }
 
 pub fn get(ns: Namespace, key: &str) -> Option<Vec<u8>> {
-    let cache = CACHE.get()?;
-    let guard = cache.lock().ok()?;
-    let c = guard.caches.get(&ns)?;
-    let v = c.get(key);
-    if v.is_some() {
-        record_hit(ns);
+    let value = {
+        let mut guard = lock(cache_mutex(), "cache");
+        guard.cache_for(ns).get(key)
+    };
+    if value.is_some() {
+        bump(ns, |m| m.hits += 1);
     } else {
-        record_miss(ns);
+        bump(ns, |m| m.misses += 1);
     }
-    v
+    value
 }
 
-#[allow(clippy::unused_async)]
-pub async fn insert(ns: Namespace, key: &str, value: Vec<u8>) {
-    if let Some(cache) = CACHE.get() {
-        if let Ok(mut guard) = cache.lock() {
-            if let Some(c) = guard.caches.get_mut(&ns) {
-                c.insert(key.to_string(), value);
-                record_hit(ns);
-            }
-        }
-    }
+/// Insert is not a hit: hit/miss counters move only in `get`.
+pub fn insert(ns: Namespace, key: &str, value: Vec<u8>) {
+    let size = {
+        let mut guard = lock(cache_mutex(), "cache");
+        let cache = guard.cache_for(ns).clone();
+        cache.insert(key.to_string(), value);
+        cache.run_pending_tasks();
+        usize::try_from(cache.entry_count()).unwrap_or(usize::MAX)
+    };
+    bump(ns, |m| m.size = size);
 }
 
+/// Actually clear the namespace, then count the eviction.
 pub fn invalidate_ns(ns: Namespace) {
-    if let Some(cache) = CACHE.get() {
-        if let Ok(guard) = cache.lock() {
-            if guard.caches.get(&ns).is_some() {
-                record_eviction(ns);
-            }
-        }
+    {
+        let mut guard = lock(cache_mutex(), "cache");
+        let cache = guard.cache_for(ns).clone();
+        cache.invalidate_all();
+        cache.run_pending_tasks();
     }
-    record_size(ns, 0);
+    bump(ns, |m| {
+        m.evictions += 1;
+        m.size = 0;
+    });
 }
 
-pub fn set_config(ns: Namespace, cap: usize, ttl: Duration, tti: Duration) {
-    if let Some(cache) = CACHE.get() {
-        if let Ok(mut guard) = cache.lock() {
-            guard.caches.insert(ns, Cache::new(cap as u64));
-            guard.configs.insert(
-                ns,
-                NsConfig {
-                    capacity: cap,
-                    ttl,
-                    tti,
-                },
-            );
-        }
-    }
+/// Rebuild the namespace cache with the new capacity/TTL/TTI wired
+/// into the builder. Existing entries are dropped.
+#[cfg(test)]
+pub fn set_config(ns: Namespace, capacity: u64, ttl: Duration, tti: Duration) {
+    let cfg = NsConfig { capacity, ttl, tti };
+    let mut guard = lock(cache_mutex(), "cache");
+    guard.caches.insert(ns, build_cache(cfg));
+    drop(guard);
+    bump(ns, |m| m.size = 0);
 }
 
-// Tests
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration as StdDuration;
 
-    #[tokio::test]
-    async fn bounded_eviction() {
-        init_cache();
-        let ns = Namespace::Config;
-        for i in 0..201u64 {
-            let k = format!("k-{}", i);
-            let v = vec![i as u8; 10];
-            crate::cache::insert(ns, &k, v).await;
+    // Each test uses its own Custom namespace: the cache is global and
+    // tests run in parallel, so shared namespaces would race counters.
+    #[test]
+    fn invalidate_ns_actually_clears() {
+        let ns = Namespace::Custom("t-invalidate");
+        insert(ns, "k", vec![42]);
+        assert_eq!(get(ns, "k"), Some(vec![42]));
+        invalidate_ns(ns);
+        assert_eq!(get(ns, "k"), None, "invalidate must clear entries");
+        assert!(metrics(ns).evictions >= 1);
+        assert_eq!(metrics(ns).size, 0);
+    }
+
+    #[test]
+    fn insert_is_not_a_hit() {
+        let ns = Namespace::Custom("t-insert-hit");
+        insert(ns, "k", vec![1]);
+        let m = metrics(ns);
+        assert_eq!(m.hits, 0, "insert must not count as hit");
+        assert_eq!(m.misses, 0);
+        assert_eq!(get(ns, "k"), Some(vec![1]));
+        assert_eq!(metrics(ns).hits, 1);
+        assert_eq!(get(ns, "absent"), None);
+        assert_eq!(metrics(ns).misses, 1);
+    }
+
+    #[test]
+    fn ttl_expiry_is_wired() {
+        let ns = Namespace::Custom("t-ttl");
+        set_config(
+            ns,
+            10,
+            StdDuration::from_millis(50),
+            StdDuration::from_secs(60),
+        );
+        insert(ns, "k", vec![1]);
+        assert_eq!(get(ns, "k"), Some(vec![1]));
+        std::thread::sleep(StdDuration::from_millis(150));
+        assert_eq!(get(ns, "k"), None, "entry must expire after TTL");
+    }
+
+    #[test]
+    fn tti_expiry_is_wired() {
+        let ns = Namespace::Custom("t-tti");
+        set_config(
+            ns,
+            10,
+            StdDuration::from_secs(60),
+            StdDuration::from_millis(50),
+        );
+        insert(ns, "k", vec![2]);
+        assert_eq!(get(ns, "k"), Some(vec![2]));
+        std::thread::sleep(StdDuration::from_millis(150));
+        assert_eq!(get(ns, "k"), None, "idle entry must expire after TTI");
+    }
+
+    #[test]
+    fn bounded_eviction() {
+        let ns = Namespace::Custom("t-bounded");
+        set_config(
+            ns,
+            10,
+            StdDuration::from_secs(60),
+            StdDuration::from_secs(60),
+        );
+        for i in 0..50 {
+            insert(ns, &format!("k-{i}"), vec![i as u8]);
         }
-        let m = NAMESPACE_METRICS
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .expect("metrics lock");
-        let entry = m.get(&ns);
-        let size = if let Some(e) = entry { e.size } else { 0 };
         assert!(
-            size <= 200,
-            "cache size should not exceed capacity 200, got {}",
-            size
+            metrics(ns).size <= 10,
+            "size {} exceeds capacity 10",
+            metrics(ns).size
         );
     }
 
-    #[tokio::test]
-    async fn ttl_expiry() {
-        init_cache();
-        let ns = Namespace::FxQuote;
-        let k = "x";
-        let v = vec![1u8; 8];
-        crate::cache::insert(ns, k, v.clone()).await;
-        let g = crate::cache::get(ns, k);
-        assert_eq!(g, Some(v));
-    }
-
-    #[tokio::test]
-    async fn tti_expiry() {
-        init_cache();
-        let ns = Namespace::Policy;
-        let k = "x";
-        let v = vec![2u8; 8];
-        crate::cache::insert(ns, k, v.clone()).await;
-        let g = crate::cache::get(ns, k);
-        assert_eq!(g, Some(v));
-    }
-
-    #[tokio::test]
-    async fn metrics_counts() {
-        init_cache();
-        let ns = Namespace::RpcRead;
-        let k = "x";
-        let g = crate::cache::get(ns, k);
-        assert!(g.is_none());
-        record_miss(ns);
-        let v = vec![3u8; 8];
-        crate::cache::insert(ns, k, v.clone()).await;
-        let g = crate::cache::get(ns, k);
-        assert_eq!(g, Some(v));
-        record_hit(ns);
-        let m = NAMESPACE_METRICS
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .expect("metrics lock");
-        let entry = m.get(&ns);
-        let hits = if let Some(e) = entry { e.hits } else { 0 };
-        let misses = if let Some(e) = entry { e.misses } else { 0 };
-        assert!(hits >= 1, "hits");
-        assert!(misses >= 1, "misses");
+    #[test]
+    fn poisoned_lock_recovers_instead_of_silent_failure() {
+        let ns = Namespace::Custom("t-poison");
+        insert(ns, "k", vec![7]);
+        // Poison the metrics lock, then prove reads still work and
+        // counters still move (recovery, not silent drop).
+        let handle = std::thread::spawn(|| {
+            let _guard = lock(metrics_mutex(), "cache metrics");
+            panic!("poison on purpose");
+        });
+        assert!(handle.join().is_err());
+        assert_eq!(get(ns, "k"), Some(vec![7]));
+        assert!(metrics(ns).hits >= 1, "hit counted after poison recovery");
     }
 
     #[test]
     fn feature_off_dep() {
-        let h = std::fs::read_to_string("Cargo.toml").expect("toml");
-        assert!(h.contains("cache ="));
-    }
-
-    #[tokio::test]
-    async fn cold_restart() {
-        // Verify NamespaceMetrics::default starts at zero
-        let default_metrics = NamespaceMetrics::default();
-        assert_eq!(default_metrics.hits, 0);
-        assert_eq!(default_metrics.misses, 0);
-        assert_eq!(default_metrics.evictions, 0);
-        assert_eq!(default_metrics.size, 0);
-    }
-
-    #[tokio::test]
-    async fn invalidate_ns() {
-        init_cache();
-        let ns = Namespace::Fee;
-        let k = "x";
-        let v = vec![42u8; 8];
-        crate::cache::insert(ns, k, v.clone()).await;
-        let g = crate::cache::get(ns, k);
-        assert_eq!(g, Some(v));
-        crate::cache::invalidate_ns(ns);
-        let m = NAMESPACE_METRICS
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .expect("metrics lock");
-        let entry = m.get(&ns);
-        let evictions = if let Some(e) = entry { e.evictions } else { 0 };
-        assert!(evictions > 0, "evictions after invalidate");
+        let toml = std::fs::read_to_string("Cargo.toml").unwrap_or_default();
+        assert!(toml.contains("cache ="), "cache feature declared");
+        assert!(
+            !toml.contains("default = [\"cache\""),
+            "cache stays off by default"
+        );
     }
 }

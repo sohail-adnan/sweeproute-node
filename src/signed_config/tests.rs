@@ -63,12 +63,7 @@ fn temp_cache_path(tag: &str) -> PathBuf {
 }
 
 fn test_gate(path: PathBuf) -> SignedConfigGate {
-    SignedConfigGate::enabled(
-        OPERATOR_ID,
-        KEY_ID.to_string(),
-        public_key(),
-        path,
-    )
+    SignedConfigGate::enabled(OPERATOR_ID, KEY_ID.to_string(), public_key(), path)
 }
 
 #[test]
@@ -171,10 +166,7 @@ async fn c29_outage_keeps_cached_policy_and_settle_always_true() {
         .parent()
         .unwrap()
         .join("secrets");
-    let gate = test_gate_with_operator_key(
-        temp_cache_path("outage"),
-        &secret_dir,
-    );
+    let gate = test_gate_with_operator_key(temp_cache_path("outage"), &secret_dir);
     gate.apply_wire(&wire_for(&base_config(5), SIG_BASE_EPOCH5), 1_000)
         .expect("active config");
     let http = reqwest::Client::builder()
@@ -340,10 +332,7 @@ async fn c29_outage_after_revocation_keeps_revoked_and_settle_always_true() {
         .parent()
         .unwrap()
         .join("secrets");
-    let gate = test_gate_with_operator_key(
-        temp_cache_path("outage-revoked"),
-        &secret_dir,
-    );
+    let gate = test_gate_with_operator_key(temp_cache_path("outage-revoked"), &secret_dir);
     let mut cfg = base_config(3);
     cfg.revoked_at = 5_000;
     cfg.revocation_mode = RevocationMode::Immediate;
@@ -393,7 +382,7 @@ fn c29_cached_grace_and_expiry_enforced_after_restart() {
 fn test_gate_with_operator_key(path: PathBuf, secret_dir: &PathBuf) -> SignedConfigGate {
     let provider = std::sync::Arc::new(
         crate::secrets::FileSecretProvider::with_master_key(
-            &secret_dir,
+            secret_dir,
             &secrecy::SecretString::from("signed-config-test-master-key-32-chars".to_string()),
         )
         .expect("secret provider"),

@@ -217,7 +217,7 @@ impl SignedConfigGate {
             key_id,
             public_key,
             state: Mutex::new(GateState {
-                cache: CachedConfig::new(&operator_id),
+                cache: CachedConfig::new(operator_id),
                 collector: None,
                 last_wire: None,
                 last_persisted_trusted: 0,
@@ -362,6 +362,16 @@ impl SignedConfigGate {
             .apply(cfg, &sig, &pin, now)
             .map_err(config_error_name)?;
         state.last_wire = Some(wire.clone());
+        // A newly applied signed config must not serve stale cached
+        // config/policy/fee values.
+        #[cfg(feature = "cache")]
+        for ns in [
+            crate::cache::Namespace::Config,
+            crate::cache::Namespace::Policy,
+            crate::cache::Namespace::Fee,
+        ] {
+            crate::cache::invalidate_ns(ns);
+        }
         let trusted = state.last_persisted_trusted.max(now);
         let file = PersistedFile {
             config: wire.clone(),

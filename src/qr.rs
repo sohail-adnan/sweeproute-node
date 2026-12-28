@@ -152,6 +152,15 @@ fn validate_qr_payability(
 }
 
 fn render_payload(payload: &str) -> Result<String, (QrRenderError, String)> {
+    // Deterministic render: serve repeats from the memory cache when
+    // the cache feature is on. Payload is the public checkout URI /
+    // deposit address, never a secret.
+    #[cfg(feature = "cache")]
+    if let Some(svg) = crate::cache::get(crate::cache::Namespace::QrSvg, payload) {
+        if let Ok(svg) = String::from_utf8(svg) {
+            return Ok(svg);
+        }
+    }
     let code =
         QrCode::with_error_correction_level(payload.as_bytes(), EcLevel::M).map_err(|e| {
             (
@@ -159,13 +168,20 @@ fn render_payload(payload: &str) -> Result<String, (QrRenderError, String)> {
                 format!("QR encode failed: {e}"),
             )
         })?;
-    Ok(code
+    let svg = code
         .render::<svg::Color>()
         .min_dimensions(220, 220)
         .quiet_zone(true)
         .dark_color(svg::Color("#000000"))
         .light_color(svg::Color("#ffffff"))
-        .build())
+        .build();
+    #[cfg(feature = "cache")]
+    crate::cache::insert(
+        crate::cache::Namespace::QrSvg,
+        payload,
+        svg.as_bytes().to_vec(),
+    );
+    Ok(svg)
 }
 
 /// Renders an SVG QR code for a payable checkout invoice (default: EIP-681 Pay URI).
