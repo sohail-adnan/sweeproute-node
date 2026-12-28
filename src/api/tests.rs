@@ -6,6 +6,8 @@ use super::session::{
     RefreshReq,
 };
 use super::terms::{effective_operator_collector, resolve_invoice_fees};
+#[cfg(feature = "sweeper")]
+use super::sweep::{ConfirmSweepReq, required_confirm_tx_hash};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
@@ -387,6 +389,7 @@ fn c_core_zero_operator_bps_zeroes_collector() {
     );
 }
 
+#[cfg(feature = "sweeper")]
 #[test]
 fn c8_empty_ui_confirmation_payload_is_rejected_before_database_access() {
     let request: ConfirmSweepReq = serde_json::from_value(json!({})).unwrap();

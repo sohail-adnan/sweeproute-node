@@ -60,6 +60,7 @@ pub struct UserSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub struct SweepSettingRecord {
     pub id: Uuid,
     pub project_id: Uuid,
@@ -105,11 +106,13 @@ pub struct PaymentRecord {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct WatchedAddress {
     pub deposit_address: String,
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct SweepCandidate {
     pub payment_id: Uuid,
     pub deposit_address_id: Uuid,
@@ -128,6 +131,7 @@ pub struct SweepCandidate {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub struct SweepBatchRecord {
     pub id: Uuid,
     pub tenant_id: Option<Uuid>,
@@ -147,6 +151,7 @@ pub struct SweepBatchRecord {
 
 /// One batch item's deposit, for on-chain reconciliation proof (C8.E4).
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct SweepDepositRow {
     pub deposit_address: String,
     pub token_address: String,
@@ -154,6 +159,7 @@ pub struct SweepDepositRow {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct WebhookJob {
     pub id: Uuid,
     pub event_type: String,
@@ -169,6 +175,7 @@ pub struct WebhookJob {
 /// Claim due deliveries under a fresh lease. Rows under an unexpired lease,
 /// not yet due, delivered, or dead-lettered are never claimed, so one stuck
 /// or permanently failing delivery cannot block the others.
+#[allow(dead_code)]
 pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
     SELECT w.id FROM webhook_deliveries w \
     WHERE w.status = 'pending' AND w.next_retry_at <= now() \
@@ -185,6 +192,7 @@ pub const CLAIM_DUE_WEBHOOKS_SQL: &str = "WITH due AS ( \
 /// Record one attempt outcome. Guarded by the lease token and `pending`
 /// status, and increments `attempts` atomically, so a stale worker whose
 /// lease expired (and was reclaimed) affects zero rows.
+#[allow(dead_code)]
 pub const MARK_WEBHOOK_RESULT_SQL: &str = "UPDATE webhook_deliveries SET \
     attempts = attempts + 1, status = $3, last_http_status = $4, last_error = $5, \
     delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END, \
@@ -196,6 +204,7 @@ pub const MARK_WEBHOOK_RESULT_SQL: &str = "UPDATE webhook_deliveries SET \
 
 /// Manual retry: only a dead-lettered delivery may be requeued, with its
 /// attempts and lease reset. Delivered/pending rows are never resurrected.
+#[allow(dead_code)]
 pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
     SET status = 'pending', attempts = 0, next_retry_at = now(), \
         lease_token = NULL, lease_expires_at = NULL, dead_lettered_at = NULL, \
@@ -204,6 +213,7 @@ pub const RETRY_WEBHOOK_SQL: &str = "UPDATE webhook_deliveries w \
     WHERE w.id = $1 AND w.project_id = p.id AND p.tenant_id = $2 \
       AND w.status = 'failed'";
 
+#[allow(dead_code)]
 pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
     SELECT id, webhook_secret_ref AS previous_webhook_secret_ref FROM projects \
     WHERE id = $1 AND tenant_id = $2 FOR UPDATE), \
@@ -220,6 +230,7 @@ pub const UPDATE_PROJECT_WEBHOOK_SQL: &str = "WITH target AS ( \
     SELECT * FROM updated";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum RetryWebhookOutcome {
     Requeued,
     NotFound,
@@ -228,6 +239,7 @@ pub enum RetryWebhookOutcome {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub struct WebhookDeliveryRecord {
     pub id: Uuid,
     pub project_id: Uuid,

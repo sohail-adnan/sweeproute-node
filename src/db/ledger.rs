@@ -158,6 +158,7 @@ impl NodeDb {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub async fn expire_stale_payments(&self) -> Result<u64, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         let rows = sqlx::query(
@@ -214,6 +215,7 @@ impl NodeDb {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub async fn apply_deposit_event(
         &self,
         chain_id: i64,
@@ -408,6 +410,7 @@ impl NodeDb {
 
 /// Payment status from received amount and confirmations. Ledger
 /// logic (shared database layer), not watcher code.
+#[allow(dead_code)]
 pub(crate) fn next_payment_status(
     received: u128,
     expected: u128,

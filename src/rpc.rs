@@ -30,9 +30,12 @@ pub const MAX_RPC_ENDPOINTS: usize = 4;
 /// watcher module is compiled out.
 #[derive(Debug, Clone)]
 pub struct ChainRpcConfig {
+    #[allow(dead_code)]
     pub chain_id: u64,
     pub rpc_urls: Vec<String>,
+    #[allow(dead_code)]
     pub confirmations: u64,
+    #[allow(dead_code)]
     pub max_block_span: u64,
 }
 
@@ -90,6 +93,7 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RpcError {
     /// No endpoint was configured for the call.
+    #[allow(dead_code)]
     NoEndpoints { method: String },
     /// The request never produced an HTTP response (connect, timeout, TLS).
     Transport { method: String, message: String },
@@ -106,6 +110,7 @@ pub enum RpcError {
     /// The response had no `result` key at all.
     MissingResult { method: String },
     /// A failover endpoint proved a different chain than expected.
+    #[allow(dead_code)]
     ChainMismatch { expected: u64, got: u64 },
 }
 
@@ -202,6 +207,7 @@ pub fn parse_hex_u64(s: &str) -> Result<u64, String> {
 
 /// Parses a `0x`-prefixed hex quantity into `u128`, refusing values that
 /// overflow `u128` instead of truncating money amounts.
+#[allow(dead_code)]
 pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
     let h = strip_hex_prefix(s);
     let trimmed = h.trim_start_matches('0');
@@ -214,6 +220,7 @@ pub fn parse_hex_u128(s: &str) -> Result<u128, String> {
     u128::from_str_radix(trimmed, 16).map_err(|e| format!("invalid hex u128 '{s}': {e}"))
 }
 
+#[allow(dead_code)]
 pub fn address_to_topic(addr_hex: &str) -> String {
     let clean = addr_hex
         .trim()
@@ -275,6 +282,7 @@ pub async fn call_single(
 }
 
 /// Verifies that one endpoint serves the expected chain.
+#[allow(dead_code)]
 pub async fn verify_chain_id_single(
     http: &reqwest::Client,
     url: &str,
@@ -308,6 +316,7 @@ pub async fn verify_chain_id_single(
 /// pass `expected_chain_id`. Before any later endpoint serves a call
 /// other than `eth_chainId`, it must prove the expected chain, so a
 /// misconfigured backup can never silently serve another chain's data.
+#[allow(dead_code)]
 pub async fn call(
     http: &reqwest::Client,
     urls: &[String],

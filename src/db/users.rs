@@ -8,6 +8,7 @@ use super::{
 };
 
 impl NodeDb {
+    #[allow(dead_code)]
     pub async fn list_tenant_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
         let rows = sqlx::query("SELECT id FROM tenants ORDER BY created_at ASC")
             .fetch_all(&self.pool)

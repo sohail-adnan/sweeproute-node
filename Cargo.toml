@@ -1,17 +1,17 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+default = []
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
@@ -23,6 +23,8 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+# testcontainers integration: requires Docker, ignored by default
+testcontainers-integration = ["dep:testcontainers"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -45,6 +47,7 @@ sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "time", "uuid", "migrate", "macros"] }
 subtle = "2"
 sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "bf3ae91dcc56a7e398f45e8f833721ed43a81538", features = ["signedconfig-serde"] }
+testcontainers = { version = "0.23", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
@@ -63,7 +66,14 @@ expect_used = "warn"
 panic = "warn"
 
 [lints]
-workspace = true
+# Override workspace lints for this package
+[lints.rust]
+unsafe_code = "allow"  # Allow unsafe in tests for std::env::set_var/remove_var (Rust 1.101.0)
+[lints.clippy]
+pedantic = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
 
 [profile.release]
 opt-level = "s"
@@ -74,3 +84,6 @@ strip = true
 
 [dev-dependencies]
 rqrr = "0.9"
+wiremock = "0.6"
+proptest = "1.5"
+insta = { version = "1.42", features = ["json"] }
