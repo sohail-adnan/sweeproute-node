@@ -278,6 +278,19 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::Search => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock, Fs, Env],
+                indirect: &[Db],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    ClockUnavailable,
+                    FsUnavailable,
+                    InvalidInput,
+                ],
+                adapters: &["src/search.rs"],
+            },
         }
     }
 
@@ -371,6 +384,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
+        ("src/search.rs", &[Clock, Fs, Env]),
     ]
 }
 

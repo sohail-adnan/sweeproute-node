@@ -13,6 +13,8 @@ mod integrity;
 #[cfg(feature = "invoice")]
 mod qr;
 mod rpc;
+#[cfg(feature = "search")]
+mod search;
 mod secrets;
 mod signed_config;
 mod ssrf;

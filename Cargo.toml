@@ -23,6 +23,7 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+search = ["dep:tantivy", "sweeproute-modules/search"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -45,6 +46,8 @@ sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "time", "uuid", "migrate", "macros"] }
 subtle = "2"
 sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "bf3ae91dcc56a7e398f45e8f833721ed43a81538", features = ["signedconfig-serde"] }
+tantivy = { version = "0.22", default-features = false, optional = true }
+thiserror = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }

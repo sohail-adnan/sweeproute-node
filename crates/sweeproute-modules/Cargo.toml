@@ -18,6 +18,7 @@ escrow = []
 backup = []
 alerts = []
 config-sync = []
+search = []
 
 [lints]
 workspace = true
