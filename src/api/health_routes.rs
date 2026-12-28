@@ -207,10 +207,10 @@ pub(super) fn mount_config_sync_routes(
 /// the module is enabled (C28: a disabled module answers 404).
 pub(super) fn mount_analytics_routes(
     router: axum::Router<Arc<NodeState>>,
-    modules: sweeproute_modules::ModuleSet,
+    _modules: sweeproute_modules::ModuleSet,
 ) -> axum::Router<Arc<NodeState>> {
     #[cfg(feature = "analytics")]
-    if modules.is_enabled(sweeproute_modules::Module::Analytics) {
+    if _modules.is_enabled(sweeproute_modules::Module::Analytics) {
         return router.route(
             "/api/analytics/funnel",
             axum::routing::get(analytics_funnel),
