@@ -18,9 +18,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  SCCACHE_GHA_ENABLED: "true"
-  RUSTC_WRAPPER: sccache
+# NOTE: RUSTC_WRAPPER=sccache is set per-job, only in jobs that install
+# sccache. A workflow-level wrapper breaks cargo-deny, whose
+# `cargo metadata` call tries to run `sccache rustc -vV` before sccache
+# exists in that job.
 
 jobs:
   static:
@@ -219,6 +220,8 @@ jobs:
           --health-retries 10
     env:
       SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
     steps:
       - name: Fresh checkout
         uses: actions/checkout@v4
@@ -296,6 +299,9 @@ jobs:
     name: fmt + clippy
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
     steps:
       - name: Fresh checkout
         uses: actions/checkout@v4
@@ -338,6 +344,8 @@ jobs:
           --health-retries 10
     env:
       SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
     steps:
       - name: Fresh checkout
         uses: actions/checkout@v4
