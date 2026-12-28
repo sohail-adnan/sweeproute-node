@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Shutdown supervision (validation, drain, exit-code propagation) lives in
+# supervision.sh so tests execute the real logic. Validate the drain/stop
+# budget before any side effect: a bad env value fails closed at startup,
+# not halfway through a container stop.
+ENTRYPOINT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "${ENTRYPOINT_DIR}/supervision.sh" ]; then
+  # shellcheck source=docker/supervision.sh
+  . "${ENTRYPOINT_DIR}/supervision.sh"
+elif [ -f "${ENTRYPOINT_DIR}/sweeproute-supervision.sh" ]; then
+  # shellcheck source=/dev/null
+  . "${ENTRYPOINT_DIR}/sweeproute-supervision.sh"
+else
+  echo "[sweeproute] supervision.sh not found next to entrypoint (fail-closed)" >&2
+  exit 1
+fi
+validate_shutdown_budget
+
 DATA_DIR="${DATA_DIR:-/data}"
 PG_DATA="${DATA_DIR}/postgres"
 PG_PASS_FILE="${DATA_DIR}/.pg_password"
@@ -100,18 +117,23 @@ if [ -z "${DATABASE_URL:-}" ]; then
 fi
 unset PG_PASS
 
-# Graceful shutdown handler to prevent database corruption on container stop
-cleanup() {
-  echo "[sweeproute] shutting down gracefully..."
-  if [ -n "${APP_PID:-}" ]; then
-    kill -TERM "$APP_PID" 2>/dev/null || true
-    wait "$APP_PID" 2>/dev/null || true
-  fi
-  su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
+# Graceful shutdown: tini (PID 1) forwards SIGTERM/SIGINT to this script;
+# supervise (supervision.sh) drains the node first, then stop_postgres
+# fast-stops embedded PostgreSQL. The computed budget
+# (NODE_DRAIN_SECS + PG_STOP_SECS, default 20 + 5 = 25s) is validated
+# above to stay below the compose stop_grace_period of 30s, and the
+# entrypoint exit code is the node's real exit code: 0 after a graceful
+# drain, the crash code after a crash, 137 only if the drain timed out
+# and the node had to be SIGKILLed.
+stop_postgres() {
+  timeout "${PG_STOP_SECS}" su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
 }
-trap cleanup SIGTERM SIGINT
 
-# Drop privileges before launching the HTTP API & workers
-setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node &
-APP_PID=$!
-wait "$APP_PID"
+# Drop privileges before launching the HTTP API & workers. supervise runs
+# setpriv -> sweeproute-node directly in the background (no intermediate
+# shell on the node exec path); this entrypoint shell stays only as
+# shutdown supervisor so embedded PostgreSQL is fast-stopped after the
+# node drains.
+NODE_EXIT_CODE=0
+supervise setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node || NODE_EXIT_CODE=$?
+exit "$NODE_EXIT_CODE"

@@ -22,9 +22,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /sweeproute-node /usr/local/bin/sweeproute-node
 COPY docker/entrypoint.sh /usr/local/bin/sweeproute-entrypoint.sh
+COPY docker/supervision.sh /usr/local/bin/sweeproute-supervision.sh
 COPY docker/backup.sh /usr/local/bin/sweeproute-backup.sh
 COPY docker/restore.sh /usr/local/bin/sweeproute-restore.sh
-RUN chmod 755 /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoint.sh \
+RUN chmod 755 /usr/local/bin/sweeproute-node /usr/local/bin/sweeproute-entrypoint.sh /usr/local/bin/sweeproute-supervision.sh \
               /usr/local/bin/sweeproute-backup.sh /usr/local/bin/sweeproute-restore.sh
 
 ENV PORT=8080 \
