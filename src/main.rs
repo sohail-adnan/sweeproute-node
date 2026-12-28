@@ -29,6 +29,8 @@ mod qr;
 mod ratelimit;
 mod rbac;
 mod rpc;
+#[cfg(feature = "search")]
+mod search;
 mod secrets;
 mod signed_config;
 mod ssrf;
