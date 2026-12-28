@@ -30,6 +30,8 @@ mod signed_config;
 mod ssrf;
 #[cfg(feature = "sweeper")]
 mod sweeper;
+#[cfg(feature = "validation")]
+mod validation;
 #[cfg(feature = "watcher")]
 mod watcher;
 #[cfg(feature = "webhook")]
