@@ -42,6 +42,9 @@ mod rpc;
 #[cfg(feature = "search")]
 mod search;
 mod secrets;
+#[cfg(feature = "shopify")]
+#[allow(dead_code)] // Boundary module: wired to routes in a later packet; unit-tested now.
+mod shopify;
 mod signed_config;
 mod ssrf;
 #[cfg(feature = "sweeper")]
