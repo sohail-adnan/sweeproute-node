@@ -8,7 +8,10 @@ COPY migrations ./migrations
 COPY web ./web
 COPY src ./src
 COPY crates ./crates
-RUN RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node --target x86_64-unknown-linux-musl \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target \
+    RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node --target x86_64-unknown-linux-musl \
     && cp target/x86_64-unknown-linux-musl/release/sweeproute-node /sweeproute-node
 
 FROM debian:bookworm-slim
