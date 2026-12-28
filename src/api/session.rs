@@ -23,6 +23,8 @@ use crate::{
     db::RefreshRotate,
     secrets::{SecretProvider, SecretRef},
 };
+#[cfg(feature = "fluent-i18n")]
+use crate::i18n::t;
 
 use super::NodeState;
 
@@ -43,7 +45,11 @@ fn check_rate_limit_with(
         .as_secs();
     let ok = limiter.lock().is_ok_and(|mut rl| rl.allow(key, now));
     if !ok {
-        return Err(err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+        #[cfg(feature = "fluent-i18n")]
+        let msg = t("error_rate_limit_exceeded", None);
+        #[cfg(not(feature = "fluent-i18n"))]
+        let msg = "rate limit exceeded".to_string();
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, msg));
     }
     Ok(())
 }
@@ -73,13 +79,23 @@ pub(super) fn check_totp_rate_limit(
         .and_then(|s| s.strip_prefix("Bearer "))
         .or_else(|| extract_cookie(headers, "sr_session"))
         .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("error_missing_session_cookie", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "missing session cookie or bearer token".to_string();
             err(
                 StatusCode::UNAUTHORIZED,
-                "missing session cookie or bearer token",
+                msg,
             )
         })?;
     let claims = verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+        .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("error_invalid_expired_session_token", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "invalid or expired session token".to_string();
+            err(StatusCode::UNAUTHORIZED, msg)
+        })?;
     check_sensitive_auth_rate_limit(state, &format!("auth:totp:{action}:{}", claims.user_id))
 }
 
@@ -301,18 +317,34 @@ pub(super) async fn require_auth(
         .and_then(|s| s.strip_prefix("Bearer "))
         .or_else(|| extract_cookie(headers, "sr_session"))
         .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("error_missing_session_cookie", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "missing session cookie or bearer token".to_string();
             err(
                 StatusCode::UNAUTHORIZED,
-                "missing session cookie or bearer token",
+                msg,
             )
         })?;
     let claims = verify_session_token(&state.session_secret, raw)
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+        .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("error_invalid_expired_session_token", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "invalid or expired session token".to_string();
+            err(StatusCode::UNAUTHORIZED, msg)
+        })?;
     // Family must still be live: replay/logout revocation kills access
     // tokens too, and pre-#30 tokens without a family are not accepted.
     let family_id = claims
         .family_id
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid or expired session token"))?;
+        .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("error_invalid_expired_session_token", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "invalid or expired session token".to_string();
+            err(StatusCode::UNAUTHORIZED, msg)
+        })?;
     if !state
         .db
         .session_family_active(family_id, claims.user_id)

@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{err, require_auth, resolve_chain_token, NodeState};
+#[cfg(feature = "fluent-i18n")]
+use crate::i18n::t;
 
 pub(super) async fn list_payments(
     State(state): State<Arc<NodeState>>,
@@ -37,9 +39,19 @@ pub(super) async fn public_checkout(
         .get_public_checkout(payment_id)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+        .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("payment_not_found", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "payment not found".to_string();
+            err(StatusCode::NOT_FOUND, msg)
+        })?;
     if payment.chain_id <= 0 {
-        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
+        #[cfg(feature = "fluent-i18n")]
+        let msg = t("invalid_payment_chain_id", None);
+        #[cfg(not(feature = "fluent-i18n"))]
+        let msg = "invalid payment chain id".to_string();
+        return Err(err(StatusCode::BAD_REQUEST, msg));
     }
     let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
     crate::qr::validate_qr_chain_token(&payment, &allowed_token)
@@ -51,9 +63,13 @@ pub(super) async fn public_checkout(
     let mut payment = serde_json::to_value(payment)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let Some(fields) = payment.as_object_mut() else {
+        #[cfg(feature = "fluent-i18n")]
+        let msg = t("checkout_error_invalid_response", None);
+        #[cfg(not(feature = "fluent-i18n"))]
+        let msg = "invalid checkout response".to_string();
         return Err(err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "invalid checkout response",
+            msg,
         ));
     };
     fields.insert("remainingAmount".to_string(), json!(remaining.to_string()));
@@ -76,9 +92,19 @@ pub(super) async fn public_checkout_qr_svg(
         .get_public_checkout(payment_id)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+        .ok_or_else(|| {
+            #[cfg(feature = "fluent-i18n")]
+            let msg = t("payment_not_found", None);
+            #[cfg(not(feature = "fluent-i18n"))]
+            let msg = "payment not found".to_string();
+            err(StatusCode::NOT_FOUND, msg)
+        })?;
     if payment.chain_id <= 0 {
-        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
+        #[cfg(feature = "fluent-i18n")]
+        let msg = t("invalid_payment_chain_id", None);
+        #[cfg(not(feature = "fluent-i18n"))]
+        let msg = "invalid payment chain id".to_string();
+        return Err(err(StatusCode::BAD_REQUEST, msg));
     }
     let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
     let mode = crate::qr::QrMode::from_query(q.mode.as_deref());

@@ -22,6 +22,8 @@ mod sweeper;
 mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
+#[cfg(feature = "fluent-i18n")]
+mod i18n;
 
 use std::{collections::HashMap, env, sync::Arc};
 
