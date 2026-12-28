@@ -16,7 +16,7 @@ on:
         description: Packet to run (all = 12 parallel matrix lanes)
         type: choice
         default: all
-        options: [all, analytics, pdf-csv, fluent, installer, shopify, smart-bridge, card-onramp, mvp2-fiat, tron-audit, bitcoin-audit, solana-audit, utilization, governor-a, apalis-a, config-a]
+        options: [all, secret-fix, cache-fix, analytics, pdf-csv, fluent, installer, shopify, smart-bridge, card-onramp, mvp2-fiat, tron-audit, bitcoin-audit, solana-audit, utilization, governor-a, apalis-a, config-a]
       base_ref:
         description: Base ref each packet branch starts from
         type: string
@@ -41,10 +41,11 @@ jobs:
         run: |
           ALL='[{"packet":"analytics","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"pdf-csv","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"},{"packet":"fluent","model":"z-ai/glm-5.3-flash","retry":"qwen/qwen3-coder-next"},{"packet":"installer","model":"qwen/qwen3-coder-next","retry":"qwen/qwen3-coder"},{"packet":"shopify","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"smart-bridge","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"card-onramp","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"mvp2-fiat","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"tron-audit","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"bitcoin-audit","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"solana-audit","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"utilization","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"}]'
           SPLITS='[{"packet":"governor-a","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"apalis-a","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"config-a","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
+          FIXES='[{"packet":"secret-fix","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"cache-fix","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
           if [ "${{ inputs.packet }}" = "all" ]; then
             echo "packets=$ALL" >> "$GITHUB_OUTPUT"
           else
-            PACKET="${{ inputs.packet }}" ALL="$ALL" SPLITS="$SPLITS" python3 -c 'import json,os; xs=json.loads(os.environ["ALL"])+json.loads(os.environ["SPLITS"]); print("packets="+json.dumps([x for x in xs if x["packet"]==os.environ["PACKET"]]))' >> "$GITHUB_OUTPUT"
+            PACKET="${{ inputs.packet }}" ALL="$ALL" SPLITS="$SPLITS" FIXES="$FIXES" python3 -c 'import json,os; xs=json.loads(os.environ["ALL"])+json.loads(os.environ["SPLITS"])+json.loads(os.environ["FIXES"]); print("packets="+json.dumps([x for x in xs if x["packet"]==os.environ["PACKET"]]))' >> "$GITHUB_OUTPUT"
           fi
   lane:
     needs: setup
