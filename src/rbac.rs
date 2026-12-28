@@ -530,8 +530,7 @@ mod tests {
             for action in Action::ALL {
                 let lead_expected = matches!(
                     (resource, action),
-                    (Resource::Invoice, Action::Create)
-                        | (Resource::Invoice, Action::Read)
+                    (Resource::Invoice, Action::Create | Action::Read)
                         | (Resource::Project, Action::Read)
                 );
                 assert_eq!(

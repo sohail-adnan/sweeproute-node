@@ -37,7 +37,7 @@ fn secret_ref_file_provider_roundtrip_owner_only() {
     assert!(!raw.contains(canary));
 
     let got = provider.get(&reference).unwrap();
-    assert!(got.expose_secret() == canary);
+    assert_eq!(got.expose_secret(), canary);
     assert!(!format!("{got:?}").contains(canary));
     assert!(!format!("{provider:?}").contains(TEST_MASTER));
 
@@ -412,7 +412,7 @@ fn encrypted_backup_roundtrip_includes_master_never_plain() {
         .unwrap();
     let pass = SecretString::from("correct horse battery staple".to_string());
     let backup = provider.export_encrypted_backup(&pass).unwrap();
-    assert!(backup.failed.is_empty());
+    assert_eq!(backup.failed.len(), 0);
     let text = String::from_utf8_lossy(&backup.archive);
     assert!(!text.contains("backup-canary-value"));
     assert!(!text.contains(TEST_MASTER));

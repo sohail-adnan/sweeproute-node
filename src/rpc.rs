@@ -396,7 +396,7 @@ mod tests {
                 "https://b.example".to_string()
             ]
         );
-        assert!(parse_rpc_urls(" , ,").is_empty());
+        assert_eq!(parse_rpc_urls(" , ,").len(), 0);
         let many = (0..9)
             .map(|i| format!("https://rpc{i}.example"))
             .collect::<Vec<_>>()

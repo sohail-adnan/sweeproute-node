@@ -110,7 +110,7 @@ mod tests {
             client.endpoints,
             vec!["https://a.example", "https://b.example"]
         );
-        assert!(CloudFailoverClient::from_csv("").endpoints.is_empty());
+        assert_eq!(CloudFailoverClient::from_csv("").endpoints.len(), 0);
     }
 
     #[test]
