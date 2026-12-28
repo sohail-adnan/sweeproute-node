@@ -62,7 +62,7 @@ mod checkout;
 #[cfg(feature = "sweeper")]
 mod sweep;
 #[cfg(all(test, feature = "sweeper"))]
-use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+pub use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 #[cfg(test)]
 use sweeproute_core::evm::parse_bytes32;
 

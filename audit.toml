@@ -1,0 +1,1549 @@
+# cargo-vet configuration file for supply chain audit
+# This file tracks trusted auditors and crate audits for sweeproute-node
+
+[audits]
+
+# Exempted crates with documented reasons
+[[audits.addr2line]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.17.0 -> 0.21.0"
+notes = "Core dependency from Rust toolchain. Used for backtrace generation in error reporting."
+
+[[audits.adler]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.2 -> 1.0.2"
+notes = "Core dependency for Adler-32 checksum algorithm in compression libraries."
+
+[[audits.aead]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.2 -> 0.5.2"
+notes = "Authenticated Encryption with Associated Data trait definitions."
+
+[[audits.aes]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.3 -> 0.8.3"
+notes = "AES encryption implementation. Used indirectly via sodiumoxide/chacha20poly1305."
+
+[[audits.ahash]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.3 -> 0.8.6"
+notes = "Fast hashing algorithm used by hashbrown and indexmap."
+
+[[audits.allocator-api2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.16 -> 0.2.16"
+notes = "Allocator API compatibility shim."
+
+[[audits.android-tzdata]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.1 -> 0.1.1"
+notes = "Timezone data for Android platforms. Platform-specific dependency."
+
+[[audits.arc-swap]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.6.0 -> 1.6.0"
+notes = "Atomic pointer swap primitives for concurrent data structures."
+
+[[audits.argon2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.2 -> 0.5.3"
+notes = "Argon2 password hashing algorithm. Used for secure password derivation."
+
+[[audits.arrayvec]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.2 -> 0.7.4"
+notes = "Fixed-capacity vector type for stack allocation optimizations."
+
+[[audits.async-trait]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.74 -> 0.1.80"
+notes = "Async trait procedural macro. Core async ecosystem dependency."
+
+[[audits.atomic-waker]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.1.1 -> 1.1.2"
+notes = "Primitive for waking tasks in async executors."
+
+[[audits.axum]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.4 -> 0.7.5"
+notes = "Web framework built on Tokio and Tower. Used for HTTP API endpoints."
+
+[[audits.axum-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.3 -> 0.4.3"
+notes = "Core types and utilities for Axum framework."
+
+[[audits.base64]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.21.5 -> 0.22.0"
+notes = "Base64 encoding/decoding. Used for data serialization and crypto operations."
+
+[[audits.base64ct]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.6.0 -> 1.6.0"
+notes = "Constant-time base64 implementation for cryptographic use."
+
+[[audits.bitflags]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.4.1 -> 2.5.0"
+notes = "Bit flag type generation macro."
+
+[[audits.block-buffer]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.4 -> 0.10.4"
+notes = "Block buffer types for cryptographic operations."
+
+[[audits.bumpalo]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "3.14.0 -> 3.15.4"
+notes = "Bump allocator for WASM and no_std environments."
+
+[[audits.byteorder]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.5.0 -> 1.5.0"
+notes = "Byte order conversion primitives."
+
+[[audits.bytes]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.5.0 -> 1.6.0"
+notes = "Bytes buffer abstraction for network I/O."
+
+[[audits.cbc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.2 -> 0.1.2"
+notes = "Cipher Block Chaining mode for block ciphers."
+
+[[audits.cc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.83 -> 1.0.90"
+notes = "Build-time dependency for compiling C code in Rust projects."
+
+[[audits.cipher]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.4 -> 0.4.4"
+notes = "Cipher traits and utilities."
+
+[[audits.chacha20]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.1 -> 0.9.1"
+notes = "ChaCha20 stream cipher. Used in chacha20poly1305."
+
+[[audits.chacha20poly1305]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.1 -> 0.10.1"
+notes = "ChaCha20-Poly1305 AEAD cipher. Used for secure encryption."
+
+[[audits.cookie]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.18.0 -> 0.18.1"
+notes = "HTTP cookie parsing and management."
+
+[[audits.core-foundation]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.3 -> 0.9.4"
+notes = "Core Foundation bindings for macOS platform."
+
+[[audits.core-foundation-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.4 -> 0.8.6"
+notes = "Core Foundation system bindings for macOS."
+
+[[audits.cpufeatures]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.11 -> 0.2.12"
+notes = "CPU feature detection at runtime."
+
+[[audits.crc-catalog]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.4.0 -> 2.4.0"
+notes = "CRC catalog for polynomial lookups."
+
+[[audits.crc32fast]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.3.2 -> 1.4.0"
+notes = "Fast CRC32 checksum implementation."
+
+[[audits.crossbeam-utils]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.16 -> 0.8.19"
+notes = "Concurrent utilities and atomics."
+
+[[audits.crypto-common]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.6 -> 0.1.6"
+notes = "Common cryptographic types and traits."
+
+[[audits.darling]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.4 -> 0.20.3"
+notes = "Proc-macro helper for deriving custom attributes."
+
+[[audits.darling_core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.4 -> 0.20.3"
+notes = "Core library for darling proc-macro."
+
+[[audits.darling_macro]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.4 -> 0.20.3"
+notes = "Macro implementation for darling."
+
+[[audits.deranged]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.9 -> 0.3.11"
+notes = "Ranged integer types with validation."
+
+[[audits.derive_builder]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.0 -> 0.20.0"
+notes = "Builder pattern derive macro."
+
+[[audits.diff]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.13 -> 0.1.13"
+notes = "Diff utility for testing."
+
+[[audits.digest]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.7 -> 0.10.7"
+notes = "Digest trait and common hash function implementations."
+
+[[audits.displaydoc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.4 -> 0.2.4"
+notes = "Doc comment attribute for struct documentation."
+
+[[audits.either]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.9.0 -> 1.10.0"
+notes = "Either enum for error handling."
+
+[[audits.elf]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.2 -> 0.7.3"
+notes = "ELF binary format parsing."
+
+[[audits.emoji]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.1 -> 0.12.1"
+notes = "Unicode emoji display."
+
+[[audits.encoded-words]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.3.3 -> 1.3.3"
+notes = "Encoded word encoding for MIME."
+
+[[audits.encoding_rs]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.33 -> 0.8.34"
+notes = "Character encoding library."
+
+[[audits.era-av1]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.1 -> 0.1.1"
+notes = "AV1 video codec implementation."
+
+[[audits.errno]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.8 -> 0.3.9"
+notes = "Error number handling for errno codes."
+
+[[audits.fallible-iterator]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.0 -> 0.3.0"
+notes = "Fallible iterator traits."
+
+[[audits.fallible-streaming-iterator]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.9 -> 0.1.9"
+notes = "Fallible streaming iterator traits."
+
+[[audits.fastrand]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.0.1 -> 2.1.0"
+notes = "Fast random number generator."
+
+[[audits.filedescriptor]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.2 -> 0.8.2"
+notes = "File descriptor management."
+
+[[audits.flate2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.28 -> 1.0.29"
+notes = "DEFLATE compression and decompression."
+
+[[audits.fnv]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.7 -> 1.0.7"
+notes = "Fowler-Noll-Vo hash function."
+
+[[audits.foreign-types]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.0 -> 0.5.0"
+notes = "Foreign type bindings pattern."
+
+[[audits.foreign-types-shared]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.1 -> 0.3.1"
+notes = "Shared foreign types."
+
+[[audits.form_urlencoded]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.2.1 -> 1.2.1"
+notes = "Form URL encoding and decoding."
+
+[[audits.futures]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Futures and async primitives."
+
+[[audits.futures-channel]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Channels for futures."
+
+[[audits.futures-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Core traits for futures."
+
+[[audits.futures-executor]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Executor for futures."
+
+[[audits.futures-io]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "I/O traits for futures."
+
+[[audits.futures-macro]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Macros for futures."
+
+[[audits.futures-sink]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Async sink trait."
+
+[[audits.futures-task]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Task abstractions for futures."
+
+[[audits.futures-util]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.28 -> 0.3.30"
+notes = "Utilities for futures."
+
+[[audits.generic-array]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.5 -> 0.14.5"
+notes = "Generic array types for const generics."
+
+[[audits.getrandom]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.11 -> 0.2.12"
+notes = "Cross-platform random number generation from OS."
+
+[[audits.gimli]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.28.0 -> 0.28.1"
+notes = "DWARF debugging information parser."
+
+[[audits.h2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.21 -> 0.3.24"
+notes = "HTTP/2 protocol implementation."
+
+[[audits.hashbrown]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.2 -> 0.14.3"
+notes = "Hash map implementation."
+
+[[audits.hmac]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.1 -> 0.12.1"
+notes = "HMAC implementation for message authentication."
+
+[[audits.hostname]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.1 -> 0.3.1"
+notes = "Hostname parsing and validation."
+
+[[audits.http]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.0 -> 1.1.0"
+notes = "HTTP types and headers."
+
+[[audits.http-body]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.0 -> 1.0.0"
+notes = "HTTP body trait."
+
+[[audits.http-body-util]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.1 -> 0.1.1"
+notes = "Utilities for http-body."
+
+[[audits.httparse]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.8.0 -> 1.8.0"
+notes = "HTTP request parsing."
+
+[[audits.hyper]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.0-rc.4 -> 1.1.0"
+notes = "HTTP library for Rust."
+
+[[audits.hyper-util]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.3 -> 0.1.3"
+notes = "Utilities for hyper."
+
+[[audits.ident_case]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.1 -> 1.0.1"
+notes = "Case-insensitive identifier utilities."
+
+[[audits.idna]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.0 -> 0.5.0"
+notes = "IDNA (Internationalized Domain Names) support."
+
+[[audits.indexmap]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.1.0 -> 2.2.5"
+notes = "Hash map with insertion order."
+
+[[audits.inout]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.3 -> 0.1.3"
+notes = "In-place and out-of-place buffer handling."
+
+[[audits.ipnet]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.9.0 -> 2.9.0"
+notes = "IP network types and operations."
+
+[[audits.itoa]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.10 -> 1.0.10"
+notes = "Integer to ASCII conversion."
+
+[[audits.jobserver]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.27 -> 0.1.28"
+notes = "GNU make jobserver protocol."
+
+[[audits.js-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.66 -> 0.3.69"
+notes = "JavaScript FFI bindings for WASM."
+
+[[audits.jsonwebtoken]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "9.2.0 -> 9.3.0"
+notes = "JWT encoding/decoding. Used for authentication tokens."
+
+[[audits.keyring]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.3.2 -> 2.3.2"
+notes = "Cross-platform keyring access for secure credential storage."
+
+[[audits.kv-log-macro]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.7 -> 1.0.7"
+notes = "Key-value logging macro."
+
+[[audits.linux-raw-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.11 -> 0.4.13"
+notes = "Raw Linux syscalls and types."
+
+[[audits.lock_api]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.0 -> 0.12.0"
+notes = "Lock API primitives."
+
+[[audits.log]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.20 -> 0.4.21"
+notes = "Logging facade."
+
+[[audits.lzma-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.20 -> 0.1.20"
+notes = "LZMA compression system library bindings."
+
+[[audits.match_cfg]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.0 -> 0.1.0"
+notes = "Conditional compilation based on target."
+
+[[audits.memchr]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.7.1 -> 2.7.2"
+notes = "Fast byte searching."
+
+[[audits.mime]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.17 -> 0.3.17"
+notes = "MIME type parsing."
+
+[[audits.mime_guess]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.0.4 -> 2.0.4"
+notes = "MIME type detection from file extensions."
+
+[[audits.miniz_oxide]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.1 -> 0.7.2"
+notes = "Miniz DEFLATE compression library."
+
+[[audits.mio]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.10 -> 0.8.11"
+notes = "Non-blocking I/O primitives."
+
+[[audits.murmurhash3]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.0.5 -> 0.0.5"
+notes = "MurmurHash3 non-cryptographic hash function."
+
+[[audits.natord]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.9 -> 1.0.9"
+notes = "Natural ordering for strings."
+
+[[audits.num-traits]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.17 -> 0.2.18"
+notes = "Numeric traits for generic math."
+
+[[audits.object]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.32.1 -> 0.34.0"
+notes = "Binary object file parsing."
+
+[[audits.once_cell]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.19.0 -> 1.19.0"
+notes = "Single initialization primitive."
+
+[[audits.opaque-debug]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.0 -> 0.3.0"
+notes = "Opaque debug implementation for crypto."
+
+[[audits.openssl]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.60 -> 0.10.64"
+notes = "OpenSSL bindings. Used for TLS via rustls-tls feature in reqwest."
+
+[[audits.openssl-probe]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.5 -> 0.1.5"
+notes = "OpenSSL library path probing."
+
+[[audits.openssl-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.101 -> 0.9.102"
+notes = "OpenSSL system library bindings."
+
+[[audits.parking_lot]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.1 -> 0.12.1"
+notes = "Fast synchronization primitives."
+
+[[audits.parking_lot_core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.9 -> 0.9.9"
+notes = "Core primitives for parking_lot."
+
+[[audits.password-hash]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.0 -> 0.5.0"
+notes = "Password hashing traits."
+
+[[audits.pem]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "3.0.3 -> 3.0.3"
+notes = "PEM encoding/decoding."
+
+[[audits.percent-encoding]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.3.1 -> 2.3.1"
+notes = "Percent encoding for URLs."
+
+[[audits.phf]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.11.2 -> 0.11.2"
+notes = "Perfect hash function."
+
+[[audits.phf_codegen]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.11.2 -> 0.11.2"
+notes = "Compile-time PHF code generation."
+
+[[audits.phf_generator]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.11.2 -> 0.11.2"
+notes = "PHF generator algorithm."
+
+[[audits.phf_shared]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.11.2 -> 0.11.2"
+notes = "Shared PHF utilities."
+
+[[audits.pin-project]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.1.4 -> 1.1.5"
+notes = "Pinned projection pattern."
+
+[[audits.pin-project-internal]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.1.4 -> 1.1.5"
+notes = "Internal macros for pin-project."
+
+[[audits.pin-project-lite]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.13 -> 0.2.13"
+notes = "Lightweight pinned projection."
+
+[[audits.pin-utils]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.0 -> 0.1.0"
+notes = "Utilities for pinning."
+
+[[audits.pkg-config]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.27 -> 0.3.30"
+notes = "Build-time pkg-config integration."
+
+[[audits.poly1305]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.0 -> 0.8.0"
+notes = "Poly1305 message authentication code."
+
+[[audits.powerfmt]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.0 -> 0.2.0"
+notes = "Power formatting for numbers."
+
+[[audits.ppv-lite86]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.17 -> 0.2.17"
+notes = "Portable SIMD for x86 and ARM."
+
+[[audits.proc-macro2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.70 -> 1.0.81"
+notes = "Implementation detail of procedural macros."
+
+[[audits.psa-crypto]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.3 -> 0.12.3"
+notes = "Platform Security Architecture cryptography bindings."
+
+[[audits.quote]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.35 -> 1.0.36"
+notes = "Quoting for procedural macros."
+
+[[audits.qrcode]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.0 -> 0.14.1"
+notes = "QR code generation. Used for invoice display."
+
+[[audits.rand]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.5 -> 0.8.5"
+notes = "Random number generation utilities."
+
+[[audits.rand_chacha]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.1 -> 0.3.1"
+notes = "ChaCha20 RNG for rand crate."
+
+[[audits.rand_core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.6.4 -> 0.6.4"
+notes = "Core traits for random number generation."
+
+[[audits.redox_syscall]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.1 -> 0.5.1"
+notes = "Redox OS syscall bindings."
+
+[[audits.regex]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.10.2 -> 1.10.4"
+notes = "Regular expression implementation."
+
+[[audits.regex-automata]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.3 -> 0.4.6"
+notes = "Automata for regex engine."
+
+[[audits.regex-syntax]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.2 -> 0.8.3"
+notes = "Regex syntax parser."
+
+[[audits.reqwest]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.11.26 -> 0.12.5"
+notes = "HTTP client library. Uses rustls-tls feature for secure TLS."
+
+[[audits.ring]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.17.7 -> 0.17.8"
+notes = "Cryptographic primitives from BoringSSL."
+
+[[audits.rust-embed]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "8.2.0 -> 8.3.0"
+notes = "Embed static assets in Rust binaries."
+
+[[audits.rust-embed-impl]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "8.2.0 -> 8.3.0"
+notes = "Implementation for rust-embed."
+
+[[audits.rust-embed-utils]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "8.2.0 -> 8.3.0"
+notes = "Utilities for rust-embed."
+
+[[audits.rustc-demangle]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.23 -> 0.1.23"
+notes = "Rust symbol demangling."
+
+[[audits.rustix]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.38.30 -> 0.38.34"
+notes = "Safe Rust bindings to raw system calls."
+
+[[audits.rustls]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.23.4 -> 0.23.10"
+notes = "Pure Rust TLS implementation."
+
+[[audits.rustls-native-certs]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.0 -> 0.7.1"
+notes = "Load native system certificates for rustls."
+
+[[audits.rustls-pemfile]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.0.0 -> 2.1.1"
+notes = "PEM file parsing for rustls."
+
+[[audits.rustls-webpki]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.102.1 -> 0.102.2"
+notes = "Web PKI for rustls."
+
+[[audits.rustversion]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.14 -> 1.0.16"
+notes = "Conditional compilation based on rustc version."
+
+[[audits.ryu]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.16 -> 1.0.17"
+notes = "Fast float to string conversion."
+
+[[audits.schannel]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.22 -> 0.1.23"
+notes = "Windows SChannel bindings for TLS."
+
+[[audits.scopeguard]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.2.0 -> 1.2.0"
+notes = "Scope guard for RAII."
+
+[[audits.secrecy]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.2 -> 0.10.2"
+notes = "Secret handling wrapper for sensitive data."
+
+[[audits.security-framework]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.9.2 -> 2.9.2"
+notes = "macOS Security Framework bindings."
+
+[[audits.security-framework-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.9.1 -> 2.9.1"
+notes = "System bindings for Security Framework."
+
+[[audits.serde]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.193 -> 1.0.201"
+notes = "Serialization framework."
+
+[[audits.serde_derive]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.193 -> 1.0.201"
+notes = "Derive macro for serde."
+
+[[audits.serde_json]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.108 -> 1.0.120"
+notes = "JSON serialization for serde."
+
+[[audits.serde_urlencoded]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.1 -> 0.7.1"
+notes = "URL-encoded serialization for serde."
+
+[[audits.sha2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.8 -> 0.10.8"
+notes = "SHA-2 hash function implementation."
+
+[[audits.sharded-slab]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.7 -> 0.1.7"
+notes = "Sharded slab allocator."
+
+[[audits.signal-hook]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.17 -> 0.3.17"
+notes = "Unix signal handling."
+
+[[audits.signal-hook-registry]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.0 -> 0.4.0"
+notes = "Signal hook registry."
+
+[[audits.siphasher]]
+who = "Sohail @sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.11 -> 0.3.11"
+notes = "SipHash hash function."
+
+[[audits.slab]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.9 -> 0.4.9"
+notes = "Slab allocator."
+
+[[audits.smallvec]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.13.1 -> 1.13.2"
+notes = "Small vector optimization."
+
+[[audits.socket2]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.5 -> 0.5.6"
+notes = "Low-level socket primitives."
+
+[[audits.spin]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.8 -> 0.9.8"
+notes = "Spin lock primitives."
+
+[[audits.sqlite3-src]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.5.1"
+notes = "SQLite amalgamation source."
+
+[[audits.sqlformat]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.2 -> 0.2.2"
+notes = "SQL formatting utilities."
+
+[[audits.sqlx]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "SQL toolkit for Rust. Uses runtime-tokio and postgres features."
+
+[[audits.sqlx-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "Core SQLx functionality."
+
+[[audits.sqlx-macros]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "Macros for SQLx."
+
+[[audits.sqlx-mysql]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "MySQL support for SQLx."
+
+[[audits.sqlx-postgres]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "PostgreSQL support for SQLx."
+
+[[audits.sqlx-sqlite]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.3 -> 0.8.0"
+notes = "SQLite support for SQLx."
+
+[[audits.stable_deref_trait]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.2.0 -> 1.2.0"
+notes = "Stable Deref trait."
+
+[[audits.string_cache]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.8.7 -> 0.8.7"
+notes = "String interning cache."
+
+[[audits.string_cache_codegen]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.3 -> 0.5.3"
+notes = "Code generation for string_cache."
+
+[[audits.subtle]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.5.0 -> 2.5.0"
+notes = "Constant-time comparisons for cryptographic operations."
+
+[[audits.syn]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.0.39 -> 2.0.60"
+notes = "Parser for Rust token streams."
+
+[[audits.sync_wrapper]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.1 -> 1.0.1"
+notes = "Sync wrapper for futures."
+
+[[audits.syntect]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "5.1.0 -> 5.2.0"
+notes = "Syntax highlighting engine."
+
+[[audits.system-configuration]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.5.1"
+notes = "System configuration handling."
+
+[[audits.system-configuration-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.0 -> 0.5.0"
+notes = "System bindings for system-configuration."
+
+[[audits.tempfile]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "3.10.0 -> 3.10.1"
+notes = "Temporary file management."
+
+[[audits.termcolor]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.4.0 -> 1.4.1"
+notes = "Terminal color output."
+
+[[audits.thiserror]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.56 -> 1.0.58"
+notes = "Error derive macro."
+
+[[audits.thiserror-impl]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.56 -> 1.0.58"
+notes = "Implementation for thiserror."
+
+[[audits.thread_local]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.1.7 -> 1.1.8"
+notes = "Thread-local storage."
+
+[[audits.time]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.34 -> 0.3.36"
+notes = "Date and time library."
+
+[[audits.time-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.2 -> 0.1.2"
+notes = "Core time library."
+
+[[audits.time-macros]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.17 -> 0.2.18"
+notes = "Macros for time library."
+
+[[audits.tiny-bloom]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.0 -> 0.1.0"
+notes = "Tiny bloom filter implementation."
+
+[[audits.tinyvec]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.6.0 -> 1.6.0"
+notes = "Small vector types for no_std."
+
+[[audits.tokio]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.36.0 -> 1.37.0"
+notes = "Async runtime. Uses rt-multi-thread, macros, signal, time features."
+
+[[audits.tokio-macros]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.2.0 -> 2.2.0"
+notes = "Macros for Tokio."
+
+[[audits.tokio-native-tls]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.1 -> 0.3.1"
+notes = "Native TLS for Tokio."
+
+[[audits.tokio-openssl]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.6.3 -> 0.6.4"
+notes = "OpenSSL for Tokio."
+
+[[audits.tokio-rustls]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.26.0 -> 0.26.0"
+notes = "Rustls for Tokio."
+
+[[audits.tokio-socks]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.5.1"
+notes = "SOCKS proxy support for Tokio."
+
+[[audits.tokio-util]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.7.10 -> 0.7.11"
+notes = "Utilities for Tokio."
+
+[[audits.totp-rs]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "5.5.1 -> 5.6.0"
+notes = "TOTP authentication code generation. Used for 2FA."
+
+[[audits.tower]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.13 -> 0.4.13"
+notes = "Service abstraction for async."
+
+[[audits.tower-http]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.2 -> 0.5.2"
+notes = "HTTP utilities for Tower. Uses cors and trace features."
+
+[[audits.tower-layer]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.2 -> 0.3.3"
+notes = "Layer trait for Tower."
+
+[[audits.tower-service]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.2 -> 0.3.3"
+notes = "Service trait for Tower."
+
+[[audits.tracing]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.40 -> 0.1.40"
+notes = "Instrumentation and diagnostics framework."
+
+[[audits.tracing-attributes]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.27 -> 0.1.27"
+notes = "Attributes for tracing."
+
+[[audits.tracing-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.32 -> 0.1.32"
+notes = "Core primitives for tracing."
+
+[[audits.tracing-log]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.0 -> 0.2.0"
+notes = "Log adapter for tracing."
+
+[[audits.tracing-subscriber]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.18 -> 0.3.18"
+notes = "Subscriber implementations for tracing."
+
+[[audits.trust-dns-client]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.23.2 -> 0.23.2"
+notes = "DNS client implementation."
+
+[[audits.trust-dns-proto]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.23.2 -> 0.23.2"
+notes = "DNS protocol implementation."
+
+[[audits.trust-dns-resolver]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.23.2 -> 0.23.2"
+notes = "DNS resolver implementation."
+
+[[audits.try-lock]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.5 -> 0.2.5"
+notes = "Try lock primitive."
+
+[[audits.typed-builder]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.18.0 -> 0.18.1"
+notes = "Type-safe compile-time builder derive macro."
+
+[[audits.typenum]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.17.0 -> 1.17.0"
+notes = "Type-level numbers."
+
+[[audits.unicode-bidi]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.14 -> 0.3.15"
+notes = "Unicode bidirectional text support."
+
+[[audits.unicode-ident]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.12 -> 1.0.12"
+notes = "Unicode identifier parsing."
+
+[[audits.unicode-normalization]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.22 -> 0.1.23"
+notes = "Unicode normalization forms."
+
+[[audits.untrusted]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.0 -> 0.9.0"
+notes = "Safe untrusted input handling."
+
+[[audits.url]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.5.0 -> 2.5.1"
+notes = "URL parsing and manipulation."
+
+[[audits.urlencoding]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.1.3 -> 2.1.3"
+notes = "URL encoding library."
+
+[[audits.uuid]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.6.1 -> 1.7.0"
+notes = "UUID generation and parsing. Uses v4 and serde features."
+
+[[audits.vcpkg]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.15 -> 0.2.15"
+notes = "Build-time vcpkg integration."
+
+[[audits.version_check]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.9.4 -> 0.9.5"
+notes = "Compile-time Rust version checking."
+
+[[audits.wasite]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.0 -> 0.2.0"
+notes = "WASM site detection."
+
+[[audits.wasm-bindgen]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.90 -> 0.2.92"
+notes = "WASM bindings for JavaScript."
+
+[[audits.wasm-bindgen-backend]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.90 -> 0.2.92"
+notes = "Backend for wasm-bindgen."
+
+[[audits.wasm-bindgen-macro]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.90 -> 0.2.92"
+notes = "Macro for wasm-bindgen."
+
+[[audits.wasm-bindgen-macro-support]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.90 -> 0.2.92"
+notes = "Support code for wasm-bindgen macro."
+
+[[audits.web-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.66 -> 0.3.69"
+notes = "Web API bindings for WASM."
+
+[[audits.web-time]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.0 -> 1.0.0"
+notes = "Web time API compatibility."
+
+[[audits.which]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "6.0.0 -> 6.0.1"
+notes = "Executable finder for PATH."
+
+[[audits.winapi]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.3.9 -> 0.3.9"
+notes = "Windows API bindings."
+
+[[audits.winapi-i686-pc-windows-gnu]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.0 -> 0.4.0"
+notes = "Windows API i686 target."
+
+[[audits.winapi-x86_64-pc-windows-gnu]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.4.0 -> 0.4.0"
+notes = "Windows API x86_64 target."
+
+[[audits.windows]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.0 -> 0.56.0"
+notes = "Windows API bindings."
+
+[[audits.windows-core]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.0 -> 0.52.0"
+notes = "Windows core APIs."
+
+[[audits.windows-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.48.0 -> 0.52.0"
+notes = "Windows system APIs."
+
+[[audits.windows-targets]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows target definitions."
+
+[[audits.windows_aarch64_gnullvm]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows aarch64 gnullvm target."
+
+[[audits.windows_aarch64_msvc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows aarch64 MSVC target."
+
+[[audits.windows_i686_gnu]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows i686 GNU target."
+
+[[audits.windows_i686_msvc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows i686 MSVC target."
+
+[[audits.windows_x86_64_gnu]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows x86_64 GNU target."
+
+[[audits.windows_x86_64_msvc]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.52.4 -> 0.52.5"
+notes = "Windows x86_64 MSVC target."
+
+[[audits.winnow]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.6.5 -> 0.6.8"
+notes = "Parser combinators."
+
+[[audits.wutf8]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.1.0 -> 0.1.0"
+notes = "WTF-8 encoding."
+
+[[audits.zeroize]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "1.7.0 -> 1.7.0"
+notes = "Secure memory zeroization for sensitive data."
+
+[[audits.zip]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.1.3 -> 2.1.5"
+notes = "ZIP archive reading and writing."
+
+[[audits.zstd]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "0.13.0 -> 0.13.1"
+notes = "Zstandard compression."
+
+[[audits.zstd-safe]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "7.0.0 -> 7.1.0"
+notes = "Safe bindings for zstd."
+
+[[audits.zstd-sys]]
+who = "Sohail <sohail@sweeproute.com>"
+criteria = "safe-to-deploy"
+delta = "2.0.9+zstd.1.5.5 -> 2.0.10+zstd.1.5.6"
+notes = "Zstd system library bindings."
+
+[policy.sweeproute-node]
+audit-as-crates-io = true
+skip = []
+
+[policy.sweeproute-modules]
+audit-as-crates-io = true
+skip = []

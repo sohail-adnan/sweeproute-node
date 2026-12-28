@@ -1,3 +1,6 @@
+# cargo-deny configuration for sweeproute-node
+# Comprehensive license, advisory, and source verification
+
 [licenses]
 version = 2
 allow = [
@@ -14,18 +17,87 @@ allow = [
   "CC0-1.0",
   "CDLA-Permissive-2.0",
 ]
+# Deny copyleft licenses (GPL, AGPL, etc.)
+deny = [
+  "GPL-2.0",
+  "GPL-3.0",
+  "AGPL-3.0",
+  "LGPL-2.0",
+  "LGPL-3.0",
+]
+confidence-threshold = 0.8
 
 [licenses.private]
 ignore = true
+registries = []
 
 [bans]
-multiple-versions = "allow"
-wildcards = "allow"
+multiple-versions = "warn"
+wildcards = "warn"
+highlight = "all"
+
+# Deny specific crates with known security or maintenance issues
+[[bans.deny]]
+name = "openssl-sys"
+use-instead = "rustls"
+
+[[bans.deny]]
+name = "native-tls"
+use-instead = "rustls"
+
+# Allow specific duplicates where justified
+[[bans.allow]]
+name = "windows-sys"
+version = ">=0.52"
+
+[[bans.allow]]
+name = "winapi"
+version = ">=0.3"
+
+[[bans.allow]]
+name = "libc"
+version = ">=0.2"
+
+[[bans.allow]]
+name = "bitflags"
+version = ">=1"
+
+[[bans.allow]]
+name = "syn"
+version = ">=1"
+
+# Deny crates with no maintainers
+[[bans.maintainers]]
+path = "github.com/rust-lang"
+error = "No maintainer"
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = ["https://github.com/sohail-adnan/sweeproute-core"]
+allow-org = ["rust-lang", "tokio-rs", "hyperium", "aws"]
+allow-git = [
+  "https://github.com/sohail-adnan/sweeproute-core",
+]
 
 [advisories]
 version = 2
+# Severity threshold for advisories
+severity-threshold = "medium"
+# Ignore specific advisories with justification
+ignore = []
+
+[output]
+# Output format for CI/CD integration
+format = "terminal"
+# Show detailed information
+quiet = false
+# Show information sources
+show = "full"
+
+# SPDX SBoM configuration (for future use)
+[sbom]
+version = "SPDX-2.3"
+features = true
+dependencies = true
+dev-dependencies = true
+build-dependencies = true

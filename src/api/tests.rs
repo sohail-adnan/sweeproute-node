@@ -387,6 +387,7 @@ fn c_core_zero_operator_bps_zeroes_collector() {
     );
 }
 
+#[cfg(all(test, feature = "sweeper"))]
 #[test]
 fn c8_empty_ui_confirmation_payload_is_rejected_before_database_access() {
     let request: ConfirmSweepReq = serde_json::from_value(json!({})).unwrap();
