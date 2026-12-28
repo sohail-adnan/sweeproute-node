@@ -347,6 +347,94 @@ pub async fn call(
     }))
 }
 
+/// Two-RPC agreement: calls the same method on two endpoints and verifies
+/// they return identical results. Used for critical chain proofs where a
+/// single endpoint's answer cannot be trusted without cross-validation.
+/// Returns availability errors if either endpoint is unavailable; returns
+/// semantic errors if endpoints disagree or return malformed answers.
+pub async fn call_two_agree(
+    http: &reqwest::Client,
+    urls: &[String],
+    expected_chain_id: Option<u64>,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
+    if urls.len() < 2 {
+        return Err(RpcError::NoEndpoints {
+            method: format!("{method} requires at least 2 endpoints for agreement"),
+        });
+    }
+
+    // Call first endpoint and verify chain if needed
+    if let Some(expected) = expected_chain_id {
+        if method != "eth_chainId" {
+            match verify_chain_id_single(http, &urls[0], expected).await {
+                Ok(()) => {}
+                Err(error) if error.is_availability() => {
+                    return Err(RpcError::Transport {
+                        method: format!("{method} (first endpoint unavailable)"),
+                        message: error.to_string(),
+                    });
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    let first = match call_single(http, &urls[0], method, params.clone()).await {
+        Ok(result) => result,
+        Err(error) if error.is_availability() => {
+            return Err(RpcError::Transport {
+                method: format!("{method} (first endpoint unavailable)"),
+                message: error.to_string(),
+            });
+        }
+        Err(error) => return Err(error),
+    };
+
+    // Call second endpoint and verify chain if needed
+    if let Some(expected) = expected_chain_id {
+        if method != "eth_chainId" {
+            match verify_chain_id_single(http, &urls[1], expected).await {
+                Ok(()) => {}
+                Err(error) if error.is_availability() => {
+                    return Err(RpcError::Transport {
+                        method: format!("{method} (second endpoint unavailable)"),
+                        message: error.to_string(),
+                    });
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    let second = match call_single(http, &urls[1], method, params.clone()).await {
+        Ok(result) => result,
+        Err(error) if error.is_availability() => {
+            return Err(RpcError::Transport {
+                method: format!("{method} (second endpoint unavailable)"),
+                message: error.to_string(),
+            });
+        }
+        Err(error) => return Err(error),
+    };
+
+    // Verify agreement between the two endpoints
+    if first != second {
+        return Err(RpcError::Rpc {
+            method: method.to_string(),
+            error: json!({
+                "code": -32603,
+                "message": format!("RPC disagreement between {} and {}: endpoints returned different results", urls[0], urls[1]),
+                "first": first,
+                "second": second
+            }),
+        });
+    }
+
+    Ok(first)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,5 +689,107 @@ mod tests {
         assert_eq!(parse_hex_u128(" 0x10 "), Ok(16));
         assert_eq!(parse_hex_u128(" 0X10 "), Ok(16));
         assert_eq!(parse_hex_u128(" 10 "), Ok(16));
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_two_agree_requires_identical_results() {
+        let http = reqwest::Client::new();
+        // Both endpoints return the same result - should succeed
+        // First endpoint: chainId verification, then actual call
+        let (url1, _hits1) = spawn_mock(vec![
+            ok_result(json!("0x14a34")),  // eth_chainId
+            ok_result(json!("0x69")),    // eth_blockNumber
+        ])
+        .await;
+        let (url2, _hits2) = spawn_mock(vec![
+            ok_result(json!("0x14a34")),  // eth_chainId
+            ok_result(json!("0x69")),    // eth_blockNumber
+        ])
+        .await;
+
+        let result = call_two_agree(
+            &http,
+            &[url1.clone(), url2.clone()],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, json!("0x69"));
+
+        // Endpoints return different results - should fail with disagreement
+        let (url3, _hits3) = spawn_mock(vec![
+            ok_result(json!("0x14a34")),
+            ok_result(json!("0x69")),
+        ])
+        .await;
+        let (url4, _hits4) = spawn_mock(vec![
+            ok_result(json!("0x14a34")),
+            ok_result(json!("0x6a")),
+        ])
+        .await;
+
+        let error = call_two_agree(
+            &http,
+            &[url3, url4],
+            Some(84532),
+            "eth_blockNumber",
+            json!([]),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("disagreement"), "{error}");
+        assert!(!error.is_availability(), "{error}");
+
+        // First endpoint unavailable - should return availability error
+        let (down_a, _a) = spawn_mock(vec![(503, json!({}))]).await;
+        let (up_b, _b) = spawn_mock(vec![ok_result(json!("0x14a34")), ok_result(json!("0x69"))]).await;
+
+        let error = call_two_agree(&http, &[down_a, up_b], Some(84532), "eth_blockNumber", json!([]))
+            .await
+            .unwrap_err();
+        assert!(error.is_availability(), "{error}");
+        assert!(error.to_string().contains("unavailable"), "{error}");
+
+        // Second endpoint unavailable - should return availability error
+        let (up_c, _c) = spawn_mock(vec![ok_result(json!("0x14a34")), ok_result(json!("0x69"))]).await;
+        let (down_d, _d) = spawn_mock(vec![(503, json!({}))]).await;
+
+        let error = call_two_agree(&http, &[up_c, down_d], Some(84532), "eth_blockNumber", json!([]))
+            .await
+            .unwrap_err();
+        assert!(error.is_availability(), "{error}");
+        assert!(error.to_string().contains("unavailable"), "{error}");
+
+        // Less than 2 endpoints configured - should fail
+        let (single, _s) = spawn_mock(vec![ok_result(json!("0x14a34")), ok_result(json!("0x69"))]).await;
+
+        let error =
+            call_two_agree(&http, &[single], Some(84532), "eth_blockNumber", json!([]))
+                .await
+                .unwrap_err();
+        assert!(error.to_string().contains("at least 2 endpoints"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn c27_rpc_two_agree_chain_proof_before_call() {
+        let http = reqwest::Client::new();
+        // First endpoint serves wrong chain
+        let (wrong_chain, _w) = spawn_mock(vec![
+            ok_result(json!("0x1")),  // wrong chainId
+        ])
+        .await;
+        let (correct_chain, _c) = spawn_mock(vec![
+            ok_result(json!("0x14a34")),
+            ok_result(json!("0x69")),
+        ])
+        .await;
+
+        let error = call_two_agree(&http, &[wrong_chain, correct_chain], Some(84532), "eth_blockNumber", json!([]))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("mismatch"), "{error}");
+        assert!(!error.is_availability(), "{error}");
     }
 }
