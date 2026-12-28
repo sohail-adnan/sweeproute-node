@@ -114,7 +114,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/health", get(health))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh_session));
-    router = account::mount_account_routes(router);
+    router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);

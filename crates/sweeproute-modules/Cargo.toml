@@ -20,6 +20,8 @@ alerts = []
 config-sync = []
 # Not in `default`: jobs is opt-in only.
 jobs = []
+# Not in `default`: analytics is opt-in only.
+analytics = []
 
 [lints]
 workspace = true

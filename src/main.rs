@@ -4,6 +4,8 @@
 mod age_backup;
 #[cfg(feature = "alerts")]
 mod alerts;
+#[cfg(feature = "analytics")]
+mod analytics;
 mod api;
 mod auth;
 #[cfg(feature = "backup")]

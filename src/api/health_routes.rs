@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 
 use super::{err, extract_cookie, require_auth, NodeState};
 use crate::health::{detailed_health_body, health_access, public_health_body, HealthAccess};
+#[cfg(feature = "analytics")]
+use axum::extract::Query;
 
 /// C15: public health is exactly `{"status":"ok"}` (minimal 503 body when
 /// the database is down). Component detail requires a valid session;
@@ -199,4 +201,51 @@ pub(super) fn mount_config_sync_routes(
             "/api/platform-collector/audit",
             get(platform_collector_audit),
         )
+}
+
+/// Mount the analytics funnel route only in `analytics` builds while
+/// the module is enabled (C28: a disabled module answers 404).
+pub(super) fn mount_analytics_routes(
+    router: axum::Router<Arc<NodeState>>,
+    _modules: sweeproute_modules::ModuleSet,
+) -> axum::Router<Arc<NodeState>> {
+    #[cfg(feature = "analytics")]
+    if _modules.is_enabled(sweeproute_modules::Module::Analytics) {
+        return router.route(
+            "/api/analytics/funnel",
+            axum::routing::get(analytics_funnel),
+        );
+    }
+    router
+}
+
+/// Analytics funnel for the caller's tenant only (`claims.tenant_id`);
+/// there is no parameter that can widen it to another tenant.
+#[cfg(feature = "analytics")]
+async fn analytics_funnel(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Query(query): Query<crate::analytics::FunnelQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let days = query.days.unwrap_or(30).clamp(1, 365);
+    let period_end = time::OffsetDateTime::now_utc();
+    let period_start = period_end - time::Duration::days(days);
+    let funnel_data = crate::analytics::query_funnel_data(
+        &state.db,
+        claims.tenant_id,
+        query.project_id,
+        query.chain_id,
+        query.token_address.as_deref(),
+        period_start,
+        period_end,
+    )
+    .await
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    Ok(Json(json!({
+        "funnel": funnel_data,
+        "periodStart": period_start,
+        "periodEnd": period_end,
+        "days": days
+    })))
 }
