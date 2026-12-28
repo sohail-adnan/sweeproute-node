@@ -27,6 +27,8 @@ pub mod db;
 mod escrow;
 #[cfg(feature = "export")]
 mod export;
+#[cfg(feature = "fiat")]
+mod fiat;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
