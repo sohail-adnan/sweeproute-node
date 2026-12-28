@@ -52,6 +52,12 @@
 | tracing-appender | `=0.2.6` (lock `0.2.6`), optional | `log-rotation`, off by default (not in `default`); the dependency is optional, so a build without the flag does not compile it | `RollingFileAppender::builder` with `Rotation::DAILY`, `filename_prefix`, `filename_suffix`, built from validated config in `src/log_rotation.rs`; `tracing_appender::non_blocking` writer with its worker guard held inside the module's `LogRotationGuard`; construction fails closed when the directory is refused (tested with a regular file as the directory in `src/log_rotation/tests.rs`). No hand-rolled rotation code; existing stdout logging in `src/main.rs` is unchanged when the feature is off | `src/log_rotation.rs` 243 (139 glue + 104 tests) | UNKNOWN | UNKNOWN |
 | axum ws (tokio-tungstenite via axum) | axum `0.8` (lock `0.8.9`), `ws` feature pulls `tokio-tungstenite 0.29.0` / `tungstenite 0.29.0` (lock) — no direct tokio-tungstenite dependency | `websocket`, off by default (not in `default`); the dependency leaves the default tree because it is only enabled by this flag | `WebSocketUpgrade::on_upgrade`, `WebSocket` send/recv and protocol ping handling in `src/api/websocket.rs`; fan-out is `tokio::sync::broadcast` (bounded channel, lagged subscribers reported, not blocked) from the already-present `tokio` dependency; `WsEvent::Ping` is answered with `WsEvent::Heartbeat`; route `/api/events/ws` mounts in `build_router` only under the flag and runs the existing `require_auth` check before upgrade | `src/api/websocket.rs` 253 | UNKNOWN | UNKNOWN |
 
+## Protocol boundaries (no new library)
+
+| Boundary | Feature flag | What is proven | Glue file lines (incl. tests) |
+|---|---|---|---:|
+| x402 wire boundary | `x402`, off by default (not in `default`) | `PaymentRequiredChallenge` (402 body: `x402Version`, `accepts[]` with scheme/network/asset/payTo/maxAmountRequired/resource/maxTimeoutSeconds) and `PaymentPayload` header decode/encode in `src/x402.rs`, using only `serde`/`serde_json`/`base64`, which the tree already always compiles. Fail-closed validation: only version 1 and scheme `exact`, positive decimal amounts, EVM text-shape addresses, non-empty fields, payment window opens before it closes. No route, no settlement, no signature verification, no money logic (that stays in `sweeproute-core`) | `src/x402.rs` 423 (312 glue + 111 tests) |
+
 ## Known gaps in the rows above
 
 - casbin, argon2, secrecy, zeroize, subtle, and sha2 have no feature flag, so

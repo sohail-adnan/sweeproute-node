@@ -46,6 +46,8 @@ mod validation;
 mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
+#[cfg(feature = "x402")]
+mod x402;
 
 use std::{collections::HashMap, env, sync::Arc};
 
