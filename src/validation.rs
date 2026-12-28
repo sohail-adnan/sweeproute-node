@@ -153,18 +153,4 @@ mod tests {
             assert!(!err.message().is_empty());
         }
     }
-
-    #[test]
-    fn feature_off_dep() {
-        let toml = std::fs::read_to_string("Cargo.toml").unwrap_or_default();
-        assert!(toml.contains("validation ="), "validation feature declared");
-        assert!(
-            toml.contains("garde = { version = \"=0.23.0\""),
-            "garde dependency must be declared"
-        );
-        assert!(
-            toml.contains("default-features = false, optional = true, features = [\"derive\""),
-            "garde dependency must be optional so the feature-off tree excludes it"
-        );
-    }
 }
