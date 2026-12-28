@@ -22,8 +22,7 @@ use uuid::Uuid;
 use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{
-    can_create_invoices, can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex,
-    NodeState, SecretProvider,
+    can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex, NodeState, SecretProvider,
 };
 
 /// Parse a JSON body only after authentication has passed, so a
@@ -73,7 +72,16 @@ pub(super) async fn create_project(
     Json(body): Json<CreateProjectReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    let domain = crate::rbac::tenant_domain(claims.tenant_id);
+    if !crate::rbac::authorize(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Project,
+        crate::rbac::Action::Create,
+        &domain,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     if !matches!(
@@ -179,12 +187,85 @@ pub(super) async fn list_projects(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let list = state
-        .db
-        .list_projects(claims.tenant_id)
+    let Ok(role) = claims.role.parse::<crate::rbac::Role>() else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    let list = if role.is_tenant_scoped() {
+        let domain = crate::rbac::tenant_domain(claims.tenant_id);
+        if !crate::rbac::authorize(
+            &state.db,
+            &claims,
+            crate::rbac::Resource::Project,
+            crate::rbac::Action::Read,
+            &domain,
+        )
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        {
+            return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+        }
+        state
+            .db
+            .list_projects(claims.tenant_id)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    } else {
+        let all = state
+            .db
+            .list_projects(claims.tenant_id)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut visible = Vec::new();
+        for project in all {
+            let Some(domain) = crate::rbac::domain_for_project(&claims, project.id) else {
+                continue;
+            };
+            if crate::rbac::authorize(
+                &state.db,
+                &claims,
+                crate::rbac::Resource::Project,
+                crate::rbac::Action::Read,
+                &domain,
+            )
+            .await
+            {
+                visible.push(project);
+            }
+        }
+        if visible.is_empty() {
+            return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+        }
+        visible
+    };
     Ok(Json(json!({ "projects": list })))
+}
+
+pub(super) async fn get_project(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    let Some(domain) = crate::rbac::domain_for_project(&claims, project_id) else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    if !crate::rbac::authorize(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Project,
+        crate::rbac::Action::Read,
+        &domain,
+    )
+    .await
+    {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let project = state
+        .db
+        .get_project(claims.tenant_id, project_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
+    Ok(Json(json!({ "project": project })))
 }
 
 #[cfg(feature = "sweeper")]
@@ -484,13 +565,21 @@ pub(super) async fn create_payment(
     bytes: Bytes,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_create_invoices(&claims.role) {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "viewer role cannot create invoices",
-        ));
-    }
     let body: CreatePaymentReq = parse_body(&headers, &bytes)?;
+    let Some(domain) = crate::rbac::domain_for_project(&claims, body.project_id) else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    if !crate::rbac::authorize(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Invoice,
+        crate::rbac::Action::Create,
+        &domain,
+    )
+    .await
+    {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
     let proj = state
         .db
         .get_project(claims.tenant_id, body.project_id)
@@ -600,7 +689,23 @@ async fn set_project_disabled(
     disabled: bool,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    let Some(domain) = crate::rbac::domain_for_project(&claims, project_id) else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    let action = if disabled {
+        crate::rbac::Action::Disable
+    } else {
+        crate::rbac::Action::Enable
+    };
+    if !crate::rbac::authorize(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Merchant,
+        action,
+        &domain,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let (project, open_deposits, paid_deposits) = state
@@ -656,7 +761,18 @@ pub(super) async fn rotate_project_api_key(
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    let Some(domain) = crate::rbac::domain_for_project(&claims, project_id) else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    if !crate::rbac::authorize(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::ApiKey,
+        crate::rbac::Action::Rotate,
+        &domain,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let api_key = format!("sr_live_{}", random_hex(24));
@@ -691,6 +807,7 @@ pub(super) fn mount_project_routes(
 ) -> axum::Router<Arc<NodeState>> {
     use axum::routing::{get, post};
     router
+        .route("/api/projects/{id}", get(get_project))
         .route("/api/projects/{id}/disable", post(disable_project))
         .route("/api/projects/{id}/enable", post(enable_project))
         .route(

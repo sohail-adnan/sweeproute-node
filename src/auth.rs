@@ -113,13 +113,6 @@ pub fn can_manage_projects(role: &str) -> bool {
     matches!(role, "root" | "operator_admin" | "merchant_admin")
 }
 
-pub fn can_create_invoices(role: &str) -> bool {
-    matches!(
-        role,
-        "root" | "operator_admin" | "merchant_admin" | "project_lead"
-    )
-}
-
 /// Verifies a 6-digit TOTP code via `totp-rs` and returns the matched 30s time step
 /// strictly greater than `last_step` for DB replay prevention.
 pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Option<i64> {

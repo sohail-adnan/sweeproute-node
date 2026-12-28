@@ -5,13 +5,14 @@ mod auth;
 #[cfg(feature = "backup")]
 mod backup;
 mod cloud;
-mod db;
+pub mod db;
 #[cfg(feature = "escrow")]
 mod escrow;
 mod health;
 mod integrity;
 #[cfg(feature = "invoice")]
 mod qr;
+mod rbac;
 mod rpc;
 mod secrets;
 mod signed_config;
