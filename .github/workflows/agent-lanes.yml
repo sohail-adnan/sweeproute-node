@@ -15,8 +15,8 @@ on:
       packet:
         description: Packet to run (all = 8 parallel matrix lanes)
         type: choice
-        default: openbao
-        options: [all, openbao, age-backup, container-supervision, tls-acme, log-rotation, websocket, validation-openapi, test-infra]
+        default: supply-chain
+        options: [all, supply-chain, observability-defect, remote-patch, checkout-links, x402, chains-evm, payouts, onboarding, governor-a, apalis-a, config-a, governor-b, apalis-b, config-b]
       base_ref:
         description: Base ref each packet branch starts from
         type: string
@@ -39,11 +39,12 @@ jobs:
     steps:
       - id: pick
         run: |
-          ALL='[{"packet":"openbao","model":"openai/gpt-oss-120b"},{"packet":"age-backup","model":"nvidia/nemotron-3.5-lightning"},{"packet":"container-supervision","model":"deepseek/deepseek-v4.1-flash-1214"},{"packet":"tls-acme","model":"qwen/qwen3-coder-next"},{"packet":"log-rotation","model":"tencent/hy4-flash"},{"packet":"websocket","model":"z-ai/glm-5.3-flash"},{"packet":"validation-openapi","model":"minimax/minimax-m3.1-flash"},{"packet":"test-infra","model":"thinkingmachines/inkling-2-mini"}]'
+          ALL='[{"packet":"supply-chain","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"observability-defect","model":"qwen/qwen3-coder-next","retry":"deepseek/deepseek-v3.2"},{"packet":"remote-patch","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"checkout-links","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"},{"packet":"x402","model":"z-ai/glm-5.3-flash","retry":"qwen/qwen3-coder"},{"packet":"chains-evm","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"payouts","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"onboarding","model":"minimax/minimax-m3.1-flash","retry":"qwen/qwen3-coder-next"}]'
+          SPLITS='[{"packet":"governor-a","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"apalis-a","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"config-a","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
           if [ "${{ inputs.packet }}" = "all" ]; then
             echo "packets=$ALL" >> "$GITHUB_OUTPUT"
           else
-            echo "$ALL" | python3 -c 'import json,sys; print("packets="+json.dumps([x for x in json.load(sys.stdin) if x["packet"]=="${{ inputs.packet }}"]))' >> "$GITHUB_OUTPUT"
+            PACKET="${{ inputs.packet }}" ALL="$ALL" SPLITS="$SPLITS" python3 -c 'import json,os; xs=json.loads(os.environ["ALL"])+json.loads(os.environ["SPLITS"]); print("packets="+json.dumps([x for x in xs if x["packet"]==os.environ["PACKET"]]))' >> "$GITHUB_OUTPUT"
           fi
   lane:
     needs: setup
@@ -188,6 +189,15 @@ jobs:
           fi
           timeout 180 opencode run --model "openrouter/$LANE_MODEL_ID" "Reply OK" || echo "probe opencode exit=$?"
           timeout 2400 opencode run --model "openrouter/$LANE_MODEL_ID" "$PROMPT" 2>&1 | tee /tmp/agent-lane.log; grep -Ei "tokens|cost|cache" /tmp/agent-lane.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          # MUST-EDIT GATE EARLY: no diff = stronger editor retry once, explicit files
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ]; then
+            echo "::warning::no-edit lane; stronger editor retry ${{ matrix.retry }}"
+            timeout 1800 opencode run --model "openrouter/${{ matrix.retry }}" "EDITOR MODE. Previous agent edited nothing: failure. $PROMPT Edit the packet owned files NOW, stub test first, smallest compiling slice, write report.md. Never ask questions." 2>&1 | tee /tmp/agent-retry.log || true
+          fi
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ]; then
+            echo "::error::must-edit gate: still no edits after stronger retry; park packet, do not compile base code as false green"; exit 1
+          fi
+          echo "must-edit gate passed:"; git status --short | head -30
 
       - name: Compile and test on GitHub runner (one agent fix loop)
         run: |
