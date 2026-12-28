@@ -200,9 +200,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         router = router.fallback(dashboard::serve_spa);
     }
     #[cfg(feature = "websocket")]
-    {
-        router = websocket::mount(router);
-    }
+    let router = websocket::mount(router);
     #[cfg(feature = "sessions")]
     let router = library_session::apply(router, &state);
     // Per-IP governor layer (feature `ratelimit`, off by default) sits
