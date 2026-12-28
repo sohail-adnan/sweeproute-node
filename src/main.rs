@@ -42,6 +42,8 @@ mod rpc;
 #[cfg(feature = "search")]
 mod search;
 mod secrets;
+#[cfg(feature = "shopify")]
+mod shopify;
 mod signed_config;
 mod ssrf;
 #[cfg(feature = "sweeper")]

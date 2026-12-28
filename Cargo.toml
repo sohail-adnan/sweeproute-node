@@ -48,6 +48,8 @@ ratelimit = ["dep:tower_governor", "dep:tower"]
 chains-alloy = ["dep:alloy-provider", "dep:url"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
+# shopify: Shopify webhook/OAuth HMAC boundary, off by default (not in `default`).
+shopify = []
 # observability: correlation ids, redacted defect fingerprints, sysinfo
 # gauges. Off by default (not in `default`).
 observability = ["dep:metrics", "dep:sysinfo"]
