@@ -126,3 +126,23 @@ claim that the library is in the tree.
 - A row moves from planned to merged only with call-site evidence in the tree.
 - Utilization percent, deleted-line counts, and licences are filled only from
   measured evidence, never estimated. `UNKNOWN` is a valid, honest value.
+
+## Chain audit decisions — Train C (2026-12-28)
+
+Audited at `main` `04a452b93b3f5c8473670d1a2b8613e280da1ea0`. All four packets
+were closed as audit evidence, not merged. Every packet was `CONFLICTING`
+against current `main`, reported no CI checks, re-added the banned lane
+`report.md`, and carried large unrelated toolchain/edition churn across
+`src/api`, `src/db`, `src/secrets`, and signed-config files. No fake-success
+code was merged.
+
+| Packet | Decision | Library decision and exact reason |
+|---|---|---|
+| PR #212 `sr-gha-chains-evm-23` (EVM) | Closed, not merged | EVM stays on the already-merged boundary: `alloy-provider =1.0.42`, feature `chains-alloy` (off by default), `src/chains_alloy.rs` (`RootProvider::new_http`, `get_chain_id`, `get_block_number`, fail-closed RPC URL validation, no signer, no transaction sending). PR #212 added a second, older Alloy stack (`0.8.3`, incl. signer/consensus/network crates) in `crates/sweeproute-modules`, duplicating that capability. Its own head did fix the original defects — `process_payment` returns `PaymentError::PaymentNotImplemented`, no invented/random transaction hash, no always-true two-RPC agreement, and chain clients call a real Alloy provider for `get_chain_id` — so that evidence is recorded here instead of merging the duplicate stack. Any future EVM sending work must extend `chains_alloy`, not revive this packet. |
+| PR #210 `sr-gha-bitcoin-audit-27` (Bitcoin) | Closed, not merged | No Bitcoin feature on `main`, and none added. Evidence in the packet: `bdk_wallet 3.2.1` / `bdk_esplora 0.22.3` / `esplora-client 0.12.3` hit an unresolvable dependency conflict (rusqlite/libsqlite3-sys via BDK versus the node's sqlx tree) and BDK API incompatibility on Rust 1.101.0; Litecoin has no maintained BDK/library support found. Decision: Bitcoin/Litecoin stay absent (stronger than default-off) until a maintained BDK release resolves cleanly against the node's tree; never hand-roll wallet, Esplora, or chain code. |
+| PR #227 `sr-gha-tron-audit-27` (Tron) | Closed, not merged | No Tron feature on `main`, and none added. The packet hand-rolled Tron address conversion and TRC20 watcher parsing on only `base58 0.2` + `sha2` — no maintained Tron library — and weakened `unsafe_code` from `forbid` to `deny`. Decision: Tron stays parked; a future packet must use a maintained Tron library behind a default-off feature and must not weaken the unsafe lint or hand-roll address/checksum/watcher logic. |
+| PR #225 `sr-gha-solana-audit-27` (Solana) | Closed, not merged | No Solana feature on `main`, and none added. The packet is a stub only: its processor returns an error (no fake success — recorded as good evidence), its Solana dependencies are commented out, and it documents the blocker: `solana-sdk/client 1.14` via `curve25519-dalek 3.2.1` requires `zeroize <1.4`, conflicting with `zeroize ^1.5` required elsewhere; a beta upgrade introduced further conflicts. Decision: Solana stays absent until a Solana client version resolves against the node's `zeroize`/core tree; do not merge stub modules that register routes/modules with no library behind them. |
+
+- Rule restated from these audits: no invented transaction hashes, no mock
+  or stub payment success, no always-true multi-RPC agreement, and no chain
+  module without a real, maintained library behind a default-off feature.
