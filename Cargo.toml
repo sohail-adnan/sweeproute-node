@@ -92,6 +92,10 @@ export = ["dep:printpdf", "dep:csv"]
 # integer arithmetic, no new dependency), off by default.
 # No DB, no route, no money movement.
 checkout-partial = []
+# onboarding-referral: referral codes + top-up intent records only
+# (sha2/uuid, both already always compiled), off by default.
+# No DB, no provider call, no money movement.
+onboarding-referral = []
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
