@@ -20,6 +20,8 @@ mod checkout_hosted;
 mod checkout_link;
 #[cfg(feature = "checkout-partial")]
 mod checkout_partial;
+#[cfg(feature = "checkout-popup")]
+mod checkout_popup;
 mod cloud;
 mod config;
 pub mod db;
