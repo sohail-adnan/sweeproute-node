@@ -301,7 +301,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/account.rs",
     "src/api/health_routes.rs",
     "src/api/session.rs",
-    "src/api/tests/rbac_tests.rs",
+    "src/api/rbac_tests/tests.rs",
     "src/auth.rs",
     "src/db.rs",
     "src/db/ledger.rs",
@@ -336,7 +336,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/session.rs", &[Env, Clock]),
         ("src/api/sweep.rs", &[Network]),
         (
-            "src/api/tests/rbac_tests.rs",
+            "src/api/rbac_tests/tests.rs",
             &[Clock, Db, Env, Fs, Network],
         ),
         ("src/api/webhook_config.rs", &[Webhook]),
