@@ -26,22 +26,19 @@ impl SolanaClient {
         // Connect to devnet (testnet only)
         let rpc_url = "https://api.devnet.solana.com".to_string();
         let rpc_client = RpcClient::new_with_commitment(rpc_url, CommitmentConfig::confirmed());
-        
+
         // In a real implementation, we would load the payer keypair from secure storage
         // For now, we'll generate a new keypair for testing purposes
         let payer = Keypair::new();
-        
-        Ok(Self {
-            rpc_client,
-            payer,
-        })
+
+        Ok(Self { rpc_client, payer })
     }
-    
+
     /// Get the client's wallet address.
     pub fn get_wallet_address(&self) -> String {
         self.payer.pubkey().to_string()
     }
-    
+
     /// Check if a mint is valid for SweepRoute (SOL, USDC, or USDT).
     pub fn is_valid_mint(&self, mint: &str) -> bool {
         // These are the devnet addresses for USDC and USDT
@@ -53,15 +50,21 @@ impl SolanaClient {
             _ => false,
         }
     }
-    
+
     /// Submit a transaction to the Solana network.
-    pub async fn submit_transaction(&self, transaction: &Transaction) -> Result<Signature, Box<dyn std::error::Error>> {
+    pub async fn submit_transaction(
+        &self,
+        transaction: &Transaction,
+    ) -> Result<Signature, Box<dyn std::error::Error>> {
         let signature = self.rpc_client.send_transaction(transaction).await?;
         Ok(signature)
     }
-    
+
     /// Confirm a transaction by signature.
-    pub async fn confirm_transaction(&self, signature: &Signature) -> Result<bool, Box<dyn std::error::Error>> {
+    pub async fn confirm_transaction(
+        &self,
+        signature: &Signature,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         let result = self.rpc_client.confirm_transaction(signature).await?;
         Ok(result)
     }

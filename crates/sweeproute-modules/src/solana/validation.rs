@@ -16,18 +16,18 @@ pub fn validate_transaction(transaction: &SolanaTransaction) -> Result<(), Valid
     if transaction.invoice_id.is_empty() {
         return Err(ValidationError::MissingInvoiceReference);
     }
-    
+
     // Check that the mint is supported
     match transaction.token_type.as_str() {
-        "SOL" | "USDC" | "USDT" => {},
+        "SOL" | "USDC" | "USDT" => {}
         _ => return Err(ValidationError::UnsupportedTokenType),
     }
-    
+
     // In a real implementation, we would also check:
     // - Transaction hasn't been replayed (signature uniqueness)
     // - Cross-merchant denial (sender/recipient belong to same merchant)
     // - Amount matches invoice exactly
-    
+
     Ok(())
 }
 
@@ -36,16 +36,16 @@ pub fn validate_transaction(transaction: &SolanaTransaction) -> Result<(), Valid
 pub enum ValidationError {
     /// The transaction doesn't reference an invoice
     MissingInvoiceReference,
-    
+
     /// The token type is not supported
     UnsupportedTokenType,
-    
+
     /// The transaction appears to be a replay
     ReplayDetected,
-    
+
     /// Cross-merchant transaction detected
     CrossMerchantDenied,
-    
+
     /// Amount doesn't match invoice exactly
     AmountMismatch,
 }

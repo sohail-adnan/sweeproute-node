@@ -34,10 +34,10 @@ pub use validation::validate_transaction;
 pub fn init() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize the Solana client
     let _client = SolanaClient::new()?;
-    
+
     // Verify connectivity to devnet
     // This will be implemented with proper error handling
-    
+
     Ok(())
 }
 
@@ -60,15 +60,15 @@ pub fn process_payment(
     if invoice_id.is_empty() || recipient.is_empty() || token_type.is_empty() {
         return Err("Invalid payment parameters".into());
     }
-    
+
     // Validate token type (only SOL, USDC, USDT allowed)
     match token_type {
-        "SOL" | "USDC" | "USDT" => {},
+        "SOL" | "USDC" | "USDT" => {}
         _ => return Err("Unsupported token type".into()),
     }
-    
+
     // Process the payment
     let tx_signature = SolanaProcessor::process_payment(invoice_id, amount, recipient, token_type)?;
-    
+
     Ok(tx_signature)
 }

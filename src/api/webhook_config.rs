@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    Json,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    can_manage_projects, delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth,
-    NodeState, SecretProvider,
+    NodeState, SecretProvider, can_manage_projects, delete_secret_ref, err, is_safe_webhook_url,
+    random_hex, require_auth,
 };
 
 #[derive(Deserialize)]

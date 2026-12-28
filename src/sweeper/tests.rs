@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sweeproute_core::constants::MAX_BATCH_SIZE;
 use sweeproute_core::evm::{keccak256, normalize_order_id};
 
@@ -99,7 +99,11 @@ async fn test_sweep_submitted_by_relayer() {
         let mut buf = [0u8; 4096];
         let _ = sock.read(&mut buf).await;
         let body = format!(r#"{{"txHash":"{tx_clone}"}}"#);
-        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
         let _ = sock.write_all(resp.as_bytes()).await;
     });
     let http = reqwest::Client::new();
@@ -155,48 +159,56 @@ async fn test_p0_1_confirm_verifies_exact_submitted_tx() {
         "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64",
         "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 0, 0, 0, 1) }]
     });
-    assert!(validate_sweep_tx_match(
-        &tx,
-        84532,
-        84532,
-        factory,
-        calldata,
-        105,
-        2,
-        &good_tx,
-        &failed_items_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx,
+            84532,
+            84532,
+            factory,
+            calldata,
+            105,
+            2,
+            &good_tx,
+            &failed_items_rc
+        )
+        .is_err()
+    );
     let skipped_items_rc = serde_json::json!({
         "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64",
         "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 0, 1, 0, 0) }]
     });
-    assert!(validate_sweep_tx_match(
-        &tx,
-        84532,
-        84532,
-        factory,
-        calldata,
-        105,
-        2,
-        &good_tx,
-        &skipped_items_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx,
+            84532,
+            84532,
+            factory,
+            calldata,
+            105,
+            2,
+            &good_tx,
+            &skipped_items_rc
+        )
+        .is_err()
+    );
     // RPC returning a different tx/receipt must not confirm this batch.
     let other_tx = serde_json::json!({ "hash": format!("0x{}", "bb".repeat(32)), "to": factory, "input": calldata });
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 105, 2, &other_tx, &good_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 105, 2, &other_tx, &good_rc
+        )
+        .is_err()
+    );
     let other_rc = serde_json::json!({
         "status": "0x1", "to": factory, "transactionHash": format!("0x{}", "bb".repeat(32)), "blockNumber": "0x64",
         "logs": [{ "address": factory, "topics": [BATCH_SWEEP_COMPLETED_TOPIC], "data": counts(1, 1, 0, 0, 0) }]
     });
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &other_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &other_rc
+        )
+        .is_err()
+    );
 
     // Negative cases on exact production validator
     assert!(
@@ -204,39 +216,49 @@ async fn test_p0_1_confirm_verifies_exact_submitted_tx() {
             .is_err()
     );
     let bad_to_tx = serde_json::json!({ "hash": tx, "to": wrong_factory, "input": calldata });
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 105, 2, &bad_to_tx, &good_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 105, 2, &bad_to_tx, &good_rc
+        )
+        .is_err()
+    );
     let bad_data_tx = serde_json::json!({ "hash": tx, "to": factory, "input": "0xdeadbeef" });
-    assert!(validate_sweep_tx_match(
-        &tx,
-        84532,
-        84532,
-        factory,
-        calldata,
-        105,
-        2,
-        &bad_data_tx,
-        &good_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx,
+            84532,
+            84532,
+            factory,
+            calldata,
+            105,
+            2,
+            &bad_data_tx,
+            &good_rc
+        )
+        .is_err()
+    );
     let no_log_rc = serde_json::json!({ "status": "0x1", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] });
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &no_log_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &no_log_rc
+        )
+        .is_err()
+    );
     // Insufficient confirmations: latest=100, tx_block=100 -> 1 conf < required 2
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 100, 2, &good_tx, &good_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 100, 2, &good_tx, &good_rc
+        )
+        .is_err()
+    );
     // Reverted receipt
     let rev_rc = serde_json::json!({ "status": "0x0", "to": factory, "transactionHash": tx, "blockNumber": "0x64", "logs": [] });
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &rev_rc
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, calldata, 105, 2, &good_tx, &rev_rc
+        )
+        .is_err()
+    );
 
     // Full async RPC path over local TCP mock JSON-RPC server
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -317,19 +339,35 @@ async fn test_p0_2_idempotent_relayer_and_submission_unknown() {
                         "missing Bearer auth: {raw}"
                     );
                     let body = format!(r#"{{"txHash":"{tx_clone}"}}"#);
-                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
                 }
                 2 => {
                     let body = r#"{"error":"invalid calldata"}"#;
-                    format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    format!(
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
                 }
                 5 => {
                     let body = r#"{"error":"rate limited"}"#;
-                    format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    format!(
+                        "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
                 }
                 _ => {
                     let body = r#"{"error":"upstream rpc timeout"}"#;
-                    format!("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    format!(
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
                 }
             };
             let _ = sock.write_all(resp.as_bytes()).await;
@@ -515,10 +553,12 @@ fn c8_event_counts_must_match_every_batch_item() {
         );
     }
     let (tx_obj, receipt) = sweep_fixture(factory, &tx, &calldata, "0x1", [1, 1, 0, 0, 0], factory);
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt
-    )
-    .is_ok());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -535,10 +575,12 @@ fn c8_event_from_another_factory_does_not_confirm_batch() {
         [1, 1, 0, 0, 0],
         wrong_factory,
     );
-    assert!(validate_sweep_tx_match(
-        &tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt
-    )
-    .is_err());
+    assert!(
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -597,7 +639,9 @@ fn c8_only_a_verified_status_zero_is_a_requeueable_revert() {
     let calldata = format!("0xde7b4662{:064x}{:064x}{}", 32u64, 1u64, "00".repeat(320));
     let (tx_obj, receipt) = sweep_fixture(factory, &tx, &calldata, "0x0", [0, 0, 0, 0, 0], factory);
     assert_eq!(
-        validate_sweep_tx_match(&tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt,),
+        validate_sweep_tx_match(
+            &tx, 84532, 84532, factory, &calldata, 105, 2, &tx_obj, &receipt,
+        ),
         Err(SweepVerificationError::Reverted)
     );
 

@@ -6,10 +6,10 @@
 use std::{collections::HashMap, time::Duration};
 
 use sweeproute_core::evm::{
-    encode_sweep_many_calldata, format_eip55, parse_address, parse_bytes32, validate_sweep_batch,
-    Address, DepositTerms, SweepItem, ZERO_ADDRESS,
+    Address, DepositTerms, SweepItem, ZERO_ADDRESS, encode_sweep_many_calldata, format_eip55,
+    parse_address, parse_bytes32, validate_sweep_batch,
 };
-use sweeproute_core::fees::{quote_split, SplitRequest};
+use sweeproute_core::fees::{SplitRequest, quote_split};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -585,7 +585,10 @@ async fn check_relayer_gas(
                     }
                     Some(_) => {}
                     None => {
-                        warn!(chain_id, "ALERT: relayer gas balance unreadable (malformed eth_getBalance result)");
+                        warn!(
+                            chain_id,
+                            "ALERT: relayer gas balance unreadable (malformed eth_getBalance result)"
+                        );
                     }
                 }
             }
