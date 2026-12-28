@@ -1,0 +1,237 @@
+name: Agent lanes (coding+compile on GitHub runners)
+
+# Trusted-branch only: workflow_dispatch requires write access.
+# No pull_request trigger, so forks can never reach secrets.
+# Next wave 2026-12-28: 8 node foundation packets (openbao, age-backup,
+# container-supervision, tls-acme, log-rotation, websocket,
+# validation-openapi, test-infra), cheap multi-models, shared cache PREFIX,
+# no token cap on agent run. Parked second-fail, no-edit: apalis/config/governor.
+# Local agents stopped; GitHub lanes only. Secrets from GitHub vault only.
+# Provider order: (1) OPENROUTER_API_KEY GitHub secret vault (Sohail added
+# 2026-12-28), (2) relay proxy secrets, (3) GitHub Models probe.
+on:
+  workflow_dispatch:
+    inputs:
+      packet:
+        description: Packet to run (all = 12 parallel matrix lanes)
+        type: choice
+        default: all
+        options: [all, secret-fix, cache-fix, analytics, pdf-csv, fluent, installer, shopify, smart-bridge, card-onramp, mvp2-fiat, tron-audit, bitcoin-audit, solana-audit, utilization, governor-a, apalis-a, config-a]
+      base_ref:
+        description: Base ref each packet branch starts from
+        type: string
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+  models: read
+
+concurrency:
+  group: agent-lane-${{ inputs.packet }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      packets: ${{ steps.pick.outputs.packets }}
+    steps:
+      - id: pick
+        run: |
+          ALL='[{"packet":"analytics","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"pdf-csv","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"},{"packet":"fluent","model":"z-ai/glm-5.3-flash","retry":"qwen/qwen3-coder-next"},{"packet":"installer","model":"qwen/qwen3-coder-next","retry":"qwen/qwen3-coder"},{"packet":"shopify","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"smart-bridge","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"card-onramp","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"mvp2-fiat","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"tron-audit","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"bitcoin-audit","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"},{"packet":"solana-audit","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"utilization","model":"deepseek/deepseek-v4.1-flash-1214","retry":"qwen/qwen3-coder-next"}]'
+          SPLITS='[{"packet":"governor-a","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"apalis-a","model":"qwen/qwen3-coder","retry":"deepseek/deepseek-v3.2"},{"packet":"config-a","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
+          FIXES='[{"packet":"secret-fix","model":"qwen/qwen3-coder","retry":"z-ai/glm-4.7"},{"packet":"cache-fix","model":"z-ai/glm-4.7","retry":"qwen/qwen3-coder"}]'
+          if [ "${{ inputs.packet }}" = "all" ]; then
+            echo "packets=$ALL" >> "$GITHUB_OUTPUT"
+          else
+            PACKET="${{ inputs.packet }}" ALL="$ALL" SPLITS="$SPLITS" FIXES="$FIXES" python3 -c 'import json,os; xs=json.loads(os.environ["ALL"])+json.loads(os.environ["SPLITS"])+json.loads(os.environ["FIXES"]); print("packets="+json.dumps([x for x in xs if x["packet"]==os.environ["PACKET"]]))' >> "$GITHUB_OUTPUT"
+          fi
+  lane:
+    needs: setup
+    name: lane-${{ matrix.packet }} (${{ matrix.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.packets) }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sweeproute_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      AGENT_PROXY_URL: ${{ secrets.AGENT_PROXY_URL }}
+      AGENT_PROXY_TOKEN: ${{ secrets.AGENT_PROXY_TOKEN }}
+      GH_MODELS_TOKEN: ${{ github.token }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - name: Checkout workflow ref (packets + shim live here)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Create packet branch from base, keep packets aside
+        run: |
+          cp -r .github/agent-packets /tmp/agent-packets
+          cp .github/agent-lanes/shim.py /tmp/shim.py
+          git fetch origin "${{ inputs.base_ref }}"
+          BRANCH="sr-gha-${{ matrix.packet }}-${{ github.run_number }}"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          git checkout -b "$BRANCH" "origin/${{ inputs.base_ref }}"
+          git config user.name "sweeproute-agent-lane"
+          git config user.email "agent-lane@sweeproute.invalid"
+
+      - name: Select model provider (secrets vault only, values never printed)
+        run: |
+          MODEL_ID="${{ matrix.model }}"
+          echo "lane packet=${{ matrix.packet }} model=$MODEL_ID provider=openrouter-first"
+          if [ -n "$OPENROUTER_API_KEY" ]; then
+            echo "provider=openrouter (vault secret present)"
+            BASE_URL="https://openrouter.ai/api/v1"
+            API_KEY="$OPENROUTER_API_KEY"
+          elif [ -n "$AGENT_PROXY_URL" ] && [ -n "$AGENT_PROXY_TOKEN" ]; then
+            echo "provider=relay-proxy (vault secrets present)"
+            echo "SHIM_MODE=relay" >> "$GITHUB_ENV"
+            BASE_URL="http://127.0.0.1:8899/v1"
+            API_KEY="relay-local"
+          else
+            echo "provider=probe-github-models"
+            CODE=$(curl -s -o /tmp/models-probe.json -w '%{http_code}' -X POST \
+              https://models.github.ai/inference/chat/completions \
+              -H "Authorization: Bearer $GH_MODELS_TOKEN" -H 'Content-Type: application/json' \
+              -d '{"model":"openai/gpt-4o","messages":[{"role":"user","content":"Reply OK"}]}')
+            echo "github-models probe http=$CODE"
+            head -c 300 /tmp/models-probe.json; echo
+            if [ "$CODE" != "200" ]; then
+              echo "::error::No provider: relay secrets missing, OPENROUTER_API_KEY missing, GitHub Models probe http=$CODE"
+              exit 1
+            fi
+            curl -s https://models.github.ai/catalog/models -H "Authorization: Bearer $GH_MODELS_TOKEN" | head -c 2000; echo
+            echo "SHIM_MODE=models" >> "$GITHUB_ENV"
+            BASE_URL="http://127.0.0.1:8899/v1"
+            API_KEY="shim-local"
+            MODEL_ID="openai/gpt-4o"
+          fi
+          python3 - "$BASE_URL" "$API_KEY" "$MODEL_ID" <<'PY'
+          import json, sys
+          base, key, model = sys.argv[1], sys.argv[2], sys.argv[3]
+          cfg = {"$schema": "https://opencode.ai/config.json", "model": f"lane/{model}",
+                 "small_model": f"lane/{model}",
+                 "agents": {"title": {"model": f"lane/{model}"}},
+                 "providers": {"lane": {"name": "Agent lane provider",
+                   "package": "@opencode/ai/providers/openai-compatible",
+                   "settings": {"baseURL": base, "apiKey": key},
+                   "models": {model: {"name": model,
+                     "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
+                     "limit": {"context": 262144, "input": 120000, "output": 8192}}}}}}
+          open("/tmp/opencode.json", "w").write(json.dumps(cfg))
+          import os
+          os.makedirs(os.path.expanduser("~/.config/opencode"), exist_ok=True)
+          open(os.path.expanduser("~/.config/opencode/opencode.json"), "w").write(json.dumps(cfg))
+          PY
+          echo "OPENCODE_CONFIG=/tmp/opencode.json" >> "$GITHUB_ENV"
+          echo "LANE_MODEL=lane/$MODEL_ID" >> "$GITHUB_ENV"
+          echo "LANE_MODEL_ID=$MODEL_ID" >> "$GITHUB_ENV"
+
+      - name: Rust 1.101.0
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: agent-${{ matrix.packet }}
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install OpenCode coding agent
+        run: curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Run coding agent (one packet, disjoint files)
+        timeout-minutes: 30
+        run: |
+          if [ "$SHIM_MODE" = "relay" ]; then
+            nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+          elif [ "$SHIM_MODE" = "models" ]; then
+            DIRECT_CHAT_URL="https://models.github.ai/inference/chat/completions" DIRECT_CHAT_TOKEN="$GH_MODELS_TOKEN" nohup python3 /tmp/shim.py > /tmp/shim.log 2>&1 &
+          fi
+          if [ -n "$SHIM_MODE" ]; then
+            for i in $(seq 1 15); do curl -sf http://127.0.0.1:8899/v1/models > /dev/null && break; sleep 1; done
+            curl -sf http://127.0.0.1:8899/v1/models
+            echo "shim up mode=$SHIM_MODE"
+            curl -s -X POST http://127.0.0.1:8899/v1/chat/completions -H 'Content-Type: application/json' \
+              -d '{"model":"'"$LANE_MODEL_ID"'","messages":[{"role":"user","content":"Reply OK"}]}' | head -c 300; echo
+            echo "shim probe done"
+          fi
+          PREFIX="SWEEPROUTE FOUNDATION LANE v1. Library first, compose library calls, custom glue last. Rust 1.101.0 edition 2024. Feature-flag module, default-features=false, unused features disabled. Utilization, glue/deleted/net lines, package delta in report.md. Fail twice park. No secrets printed/committed. Testnet only. No blind merge."
+          PROMPT="$PREFIX $(cat /tmp/agent-packets/${{ matrix.packet }}.md) GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only. MUST EDIT FILES NOW: never ask questions, never wait for files. Base is main. Registry workspace file and sweeproute-core source are NOT in this repo: do not request them, proceed from packet and repo code, pin exact compatible version, note missing registry/core as gap in report.md. A reply with no file edits is failure."
+          opencode --version || true
+          unset OPENCODE_CONFIG
+          if [ -n "$SHIM_MODE" ]; then
+            export OPENAI_API_BASE="http://127.0.0.1:8899/v1"
+            export OPENAI_API_KEY="relay-local"
+          else
+            export OPENAI_API_BASE="https://openrouter.ai/api/v1"
+            export OPENAI_API_KEY="$OPENROUTER_API_KEY"
+          fi
+          timeout 180 opencode run --model "openrouter/$LANE_MODEL_ID" "Reply OK" || echo "probe opencode exit=$?"
+          timeout 2400 opencode run --model "openrouter/$LANE_MODEL_ID" "$PROMPT" 2>&1 | tee /tmp/agent-lane.log; grep -Ei "tokens|cost|cache" /tmp/agent-lane.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          # MUST-EDIT GATE EARLY: no diff = stronger editor retry once, explicit files
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ]; then
+            echo "::warning::no-edit lane; stronger editor retry ${{ matrix.retry }}"
+            timeout 1800 opencode run --model "openrouter/${{ matrix.retry }}" "EDITOR MODE. Previous agent edited nothing: failure. $PROMPT Edit the packet owned files NOW, stub test first, smallest compiling slice, write report.md. Never ask questions." 2>&1 | tee /tmp/agent-retry.log || true
+          fi
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard | grep -v -E '^(opencode.json|.aider)' || true)" ]; then
+            echo "::error::must-edit gate: still no edits after stronger retry; park packet, do not compile base code as false green"; exit 1
+          fi
+          echo "must-edit gate passed:"; git status --short | head -30
+
+      - name: Compile and test on GitHub runner (one agent fix loop)
+        run: |
+          compile() { cargo fmt --all; cargo check --workspace && cargo test --workspace; }
+          if ! compile 2>&1 | tee /tmp/compile.log; then
+            echo "compile/test failed; feeding errors back to agent once"
+            tail -c 12000 /tmp/compile.log > /tmp/errors.txt
+            if [ -n "$SHIM_MODE" ]; then export OPENAI_API_BASE="http://127.0.0.1:8899/v1"; export OPENAI_API_KEY=dummy; else export OPENAI_API_BASE="https://openrouter.ai/api/v1"; export OPENAI_API_KEY="$OPENROUTER_API_KEY"; fi
+            unset OPENCODE_CONFIG; timeout 1200 opencode run --model "openrouter/$LANE_MODEL_ID" "Fix ONLY these compile/test errors in your packet files, then stop. Errors: $(cat /tmp/errors.txt)" 2>&1 | tee /tmp/agent-fix.log || true
+            compile 2>&1 | tee /tmp/compile2.log
+          fi
+          cargo clippy --workspace --all-targets -- -D warnings || true
+
+      - name: Commit, push branch, open PR (Muse audits, no blind merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A -- ':!opencode.json' ':!.aider*' ':!.aider/**'
+          if git diff --cached --quiet; then
+            echo "::error::Agent produced no changes for ${{ matrix.packet }}; verdict UNKNOWN, park after second failure."
+            exit 1
+          fi
+          git commit -m "feat(node): foundation ${{ matrix.packet }} via agent lane"
+          git push origin "$BRANCH"
+          gh pr create --base "${{ inputs.base_ref }}" --head "$BRANCH" \
+            --title "Foundation ${{ matrix.packet }} (agent lane, audit required)" \
+            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park." \
+            || echo "PR create not permitted for Actions token; branch $BRANCH pushed, Muse opens PR with gh. Lane verdict stands on compile/test result."
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.packet }}
+          path: report.md
+          if-no-files-found: ignore
