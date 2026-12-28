@@ -1,0 +1,4 @@
+# Audit-fix packet fix-cache batch A
+Base branch: sr-gha-cache-fix-29 (existing PR branch = fix in place; main = missing packet, smaller split).
+Muse exact-head audit defects to fix: Remove report.md. Fix clippy pedantic incl untouched test file fault at root. Wire Moka cache behind feature flag default-off or prove feature-off; cross-merchant key isolation test.
+Rules: owned files only; NEVER edit .github/workflows/**; NEVER repo-wide cargo fmt (format owned files only, revert churn in unowned files); feature default-OFF; Casbin on money/merchant surfaces; no mock/fake success, no invented hashes, testnet only; red test first where feasible; report.md verdict FIXED/BLOCKED/UNKNOWN exact red/green counts, utilization, glue/deleted/net lines. Fail twice = park BLOCKED with evidence, no hand-roll fallback. No secrets printed/committed.
