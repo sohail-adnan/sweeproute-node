@@ -23,6 +23,8 @@ mod integrity;
 mod jobs;
 #[cfg(feature = "log-rotation")]
 mod log_rotation;
+#[cfg(feature = "observability")]
+mod observability;
 #[cfg(feature = "invoice")]
 mod qr;
 #[cfg(feature = "ratelimit")]
@@ -96,6 +98,20 @@ async fn main() {
         )
         .init();
 
+    // Observability (default-off feature): the Sentry guard must stay
+    // bound for the whole process; dropping it closes the client.
+    #[cfg(feature = "observability")]
+    let _observability_guard = {
+        let telemetry_config = observability::TelemetryConfig::from_env();
+        let guard = observability::init_observability(&telemetry_config);
+        #[cfg(feature = "telemetry-export")]
+        if telemetry_config.telemetry_enabled {
+            tokio::spawn(observability::collect_system_metrics(
+                observability::exporters::shared_quota(),
+            ));
+        }
+        guard
+    };
     #[cfg(feature = "cache")]
     cache::init_cache();
 
