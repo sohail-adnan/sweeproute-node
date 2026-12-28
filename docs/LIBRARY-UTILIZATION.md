@@ -1,0 +1,98 @@
+# Library utilization registry — sweeproute-node
+
+- Purpose: library first, compose library calls second, custom code last.
+- Custom code is thin domain glue only: domain rules, adapters, payload mapping.
+- A missing capability is composed from library calls before hand-rolling.
+- Every packet reports capabilities used, glue added, hand-rolled lines
+  deleted, and net manual lines. Net manual lines go down, or a dated waiver
+  explains why not.
+- Utilization percent means used applicable capabilities divided by all
+  applicable capabilities. It is `UNKNOWN` until an owner packet audits the
+  denominator against the exact library version. Never estimate it.
+- An unused dependency is a defect. Duplicate capability across libraries:
+  pick one, delete the other.
+- A new library row needs exact version, licence, Rust 1.101.0 proof, and a
+  feature-off proof (the dependency leaves the tree when the flag is off).
+- This file replaces the old lane `report.md`. Do not re-add `report.md`.
+
+## Evidence basis for this revision
+
+- Base: `main` at `5be71c6960a3c0323890a77eb34e90edd06b6a79`.
+- Versions are copied from `Cargo.toml` / `Cargo.lock` on that base.
+- Capabilities used are copied from call sites in `src/`, `Dockerfile`, and
+  `docker/` on that base. File line counts are the whole glue file, tests
+  included, measured on that base. They are not "lines added by the packet".
+- Hand-rolled lines deleted and utilization percent were not proven by the
+  merged packets, so they stay `UNKNOWN`. Licence is `UNKNOWN` here until a
+  supply-chain packet records it from crate metadata; do not guess it.
+- Corrections against the old lane report: no utilization percent is claimed,
+  no Rust-compatibility pass is claimed from this docs change, and the old
+  clippy / `time/macros` / test-gating edits are dropped (they were unrelated
+  churn, and some are already superseded on current `main`).
+
+## Merged libraries (proven on base)
+
+| Library | Exact version | Feature flag | Capabilities used (proven call sites) | Glue file lines (incl. tests) | Hand-rolled deleted | Utilization % |
+|---|---|---|---|---:|---|---|
+| casbin | `=3.0.0`, `default-features = false`, `runtime-tokio` | none — always compiled (gap: no `rbac` flag yet) | `DefaultModel::from_str` model text with tenant/project domains, `StringAdapter` policy lines, role grouping lines (`g, subject, role, domain`), `Enforcer::new`, `enforce((subject, domain, resource, action))` in `src/rbac.rs`; cross-tenant and cross-project denial tested there | `src/rbac.rs` 605 | UNKNOWN | UNKNOWN |
+| chacha20poly1305 | `0.10` (lock `0.10.1`), optional | `encrypted-file-secrets`, on by default; CI proves it leaves the `--no-default-features` tree | `XChaCha20Poly1305`, `Key::from_slice`, `XNonce` AEAD seal/open of the encrypted secret file in `src/secrets.rs` and the passphrase backup archive in `src/secrets/backup.rs` | `src/secrets.rs` 752 (shared with rows below) | UNKNOWN | UNKNOWN |
+| argon2 | `0.5` (lock `0.5.3`) | none — always compiled | `Argon2::default` password hashing/verification in `src/auth.rs`; `Argon2::new(Algorithm::Argon2id, Version::V0x13, Params)` backup-archive KDF in `src/secrets/backup.rs` | shared, see above | UNKNOWN | UNKNOWN |
+| secrecy | `0.10` (lock `0.10.3`) | none — always compiled | `SecretString` / `ExposeSecret` for secret values across `src/secrets.rs`, `src/auth.rs`, API and signed-config code | shared, see above | UNKNOWN | UNKNOWN |
+| zeroize | `1` (lock `1.9.2`) | none — always compiled | `Zeroizing` buffers in `src/secrets.rs`, `src/age_backup.rs`, `src/main.rs` | shared, see above | UNKNOWN | UNKNOWN |
+| subtle | `2` (lock `2.6.1`) | none — always compiled | `ConstantTimeEq` comparisons in `src/secrets.rs` and `src/auth.rs` | shared, see above | UNKNOWN | UNKNOWN |
+| sha2 | `0.10` (lock `0.10.9`; a second `0.11.3` is also in the lock via other crates) | none — always compiled | `Sha256` / `Digest` fingerprints in `src/secrets.rs`, `src/auth.rs`, `src/backup.rs`; HMAC-SHA256 key derivation for the secret-file cipher | shared, see above | UNKNOWN | UNKNOWN |
+| moka | `0.12.16`, `default-features = false`, `sync`, optional | `cache`, off by default; CI runs `cargo test --features cache cache::tests` | `moka::sync::Cache` builder with `max_capacity`, `time_to_live`, `time_to_idle`; `get`, `insert`, `entry_count`, `invalidate_all` per namespace in `src/cache.rs`. Async cache, weighted capacity, and moka's own metrics are not used (metrics are hand-counted glue) | `src/cache.rs` 302 | UNKNOWN | UNKNOWN |
+| age | `=0.11.5`, `default-features = false`, optional | `secret-backup-age`, off by default; CI proves it is absent from the default tree and runs its tests with the flag on | `age::encrypt` / `age::decrypt` with `age::x25519::Recipient` / `x25519::Identity` parsing and generation in `src/age_backup.rs`. Passphrase (scrypt) recipients are not used | `src/age_backup.rs` 361 | UNKNOWN | UNKNOWN |
+| tini | UNKNOWN (Debian `bookworm-slim` apt package, unpinned) | none — always the container entrypoint | PID 1 in `Dockerfile` (`ENTRYPOINT ["/usr/bin/tini", "--", ...]`): signal forwarding and zombie reaping for `docker/entrypoint.sh`, which handles graceful shutdown. See `docs/CONTAINER-SUPERVISION.md` | `docker/entrypoint.sh` 139, `docker/supervision.sh` 116 | UNKNOWN | UNKNOWN |
+
+## Known gaps in the rows above
+
+- casbin, argon2, secrecy, zeroize, subtle, and sha2 have no feature flag, so
+  no feature-off proof exists for them yet.
+- casbin builds a fresh enforcer per authorization (documented in
+  `src/rbac.rs`); a shared enforcer and a persistent policy adapter are unused
+  applicable capabilities, with no dated plan yet.
+- moka async cache and weighted capacity are unused; plan or waiver: UNKNOWN.
+- age passphrase recipients are unused; plan or waiver: UNKNOWN.
+- tini version is unpinned in the image; pinning or recording the shipped
+  version is an open supply-chain item.
+- Licence and Rust 1.101.0 proof per library: UNKNOWN in this registry. CI on
+  `main` is the build proof for the workspace as a whole, not a per-library
+  audit, so this file does not claim more than that.
+
+## Planned libraries (not merged; every field UNKNOWN until owner packet)
+
+Seeded from the foundation registry. Presence in this list is a plan, not a
+claim that the library is in the tree.
+
+| Library | Planned flag | Applicable capabilities (denominator to audit) | Owner packet |
+|---|---|---|---|
+| rmcp | `mcp` | server, Streamable HTTP transport, tools, resources, prompts, schemars schemas | foundation-node-mcp-rmcp |
+| tower-governor / governor | `rate-limit` | GCRA limiter, key extractors, quotas, headers | foundation-node-governor |
+| tower-sessions + axum-login | `sessions` | session store, cookie, expiry, login/logout, auth backend, permissions | foundation-node-sessions |
+| alloy | `evm` | primitives, sol-types ABI/CREATE2, provider, RPC types, signer-local | foundation-node-alloy |
+| apalis | `jobs` | Postgres storage, workers, retry/backoff, cron, outbox jobs | foundation-node-apalis-outbox |
+| figment + opentelemetry + metrics + tracing | `config-observability` | layered config, profiles, traces, metrics, logs | foundation-node-config-observability |
+| tantivy | `search` | schema, indexer, query parser, facets, rebuild | foundation-node-search-tantivy |
+| vaultrs / OpenBao client | `secret-openbao` | KV read/write, lease, token auth, health | foundation-node-secret-openbao |
+| instant-acme + rustls | `tls-acme` | ACME order/challenge/renewal, TLS config | foundation-node-tls-acme-rustls |
+| tracing-appender | `file-logs` | rolling file, retention, non-blocking writer | foundation-node-log-rotation |
+| axum ws / tokio-tungstenite | `realtime` | upgrade, channels, ping/pong, backpressure | foundation-node-realtime-websocket |
+| printpdf + csv | `export` | PDF layout/text, CSV write/escape, CSV read import | foundation-node-invoice-pdf-csv |
+| fluent | `i18n` | bundles, fallback, plural/selectors, RTL strings | foundation-node-i18n-fluent |
+| garde-or-validator + utoipa + schemars | `validation-openapi` | derive validation, OpenAPI derive, JSON schema | foundation-node-validation-openapi |
+| wiremock + testcontainers + proptest + insta | dev only | mock HTTP, containers, property tests, snapshots | foundation-node-test-infra |
+| cargo-deny/audit/vet + cosign + Syft + Trivy-or-Grype | CI only | licence/advisory/vet gates, signing, SBOM, image scan | foundation-node-supply-chain |
+| qrcode + url + uuid + askama/leptos | `checkout` | QR encode, URL parse, IDs, templates/UI | foundation-node-checkout-links |
+| lettre | `email` | SMTP, templates, OTP mail, notifications | foundation-node-analytics-email-fx |
+| rust_decimal + backoff + reqwest | `fx` | decimal money display, retry, provider HTTP | foundation-node-mvp2-fiat |
+| statig | `state` | state machines: collect/refund/payout/reserve/chargeback | foundation-node-mvp2-fiat |
+| cargo-dist + clap | `installer` | release packaging, CLI, installer, runbook | foundation-node-installer-runbook |
+
+## Weekly update rule
+
+- One owner packet per week refreshes this file from the then-current `main`:
+  versions, call sites, glue file lines, feature-off proofs.
+- A row moves from planned to merged only with call-site evidence in the tree.
+- Utilization percent, deleted-line counts, and licences are filled only from
+  measured evidence, never estimated. `UNKNOWN` is a valid, honest value.
