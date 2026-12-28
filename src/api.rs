@@ -73,6 +73,9 @@ use session::resolve_chain_token;
 use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 
+#[cfg(feature = "realtime-websocket")]
+use crate::realtime::ws_upgrade;
+
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<FileSecretProvider>,
@@ -189,6 +192,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             "/api/v1/invoices",
             post(merchant::create_payment_via_api_key),
         );
+    }
+    #[cfg(feature = "realtime-websocket")]
+    if modules.is_enabled(Module::MerchantApi) {
+        router = router.route("/ws", get(ws_upgrade));
     }
     #[cfg(feature = "dashboard")]
     if modules.is_enabled(Module::Dashboard) {

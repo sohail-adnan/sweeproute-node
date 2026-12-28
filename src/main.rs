@@ -13,6 +13,8 @@ mod integrity;
 #[cfg(feature = "invoice")]
 mod qr;
 mod rpc;
+#[cfg(feature = "realtime-websocket")]
+mod realtime;
 mod secrets;
 mod signed_config;
 mod ssrf;
