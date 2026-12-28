@@ -52,15 +52,13 @@ within `PG_STOP_SECS`. The whole sequence fits inside the 30s compose
   the orchestrator grace period below the computed budget must lower
   these values to match.
 
-## s6-overlay decision
+## Supervisor choice
 
-s6-overlay is **not installed** and the default stays tini. The audit found
-no multi-process requirement that tini plus the finite drain supervisor
-cannot meet: there is one application process tree (node workers are Tokio
-tasks/threads) and one embedded PostgreSQL daemon that is started and
-stopped by the entrypoint. s6-overlay remains a conditional option only if
-a future packet proves a supervision need tini cannot satisfy; Docker
-socket/Bollard-based supervision is rejected and not present.
+No heavier init/supervision suite is installed; the default stays tini.
+There is one application process tree (node workers are Tokio
+tasks/threads) and one embedded PostgreSQL daemon started and stopped by
+the entrypoint, which tini plus the finite drain supervisor covers.
+Docker socket/Bollard-based supervision is rejected and not present.
 
 ## Verification limits
 
