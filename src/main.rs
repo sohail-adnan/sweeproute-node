@@ -19,6 +19,8 @@ mod integrity;
 mod jobs;
 #[cfg(feature = "invoice")]
 mod qr;
+#[cfg(feature = "ratelimit")]
+mod ratelimit;
 mod rbac;
 mod rpc;
 mod secrets;
@@ -434,6 +436,17 @@ async fn main() {
         .expect("bind failed");
     info!(%bind, "sweeproute-node listening (hardened, fail-closed)");
 
+    // tower-governor's PeerIpKeyExtractor needs the peer SocketAddr, which
+    // axum only injects with connect info (docs.rs tower_governor 0.8.0).
+    #[cfg(feature = "ratelimit")]
+    axum::serve(
+        listener,
+        build_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal(shutdown_tx))
+    .await
+    .expect("server error");
+    #[cfg(not(feature = "ratelimit"))]
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown_signal(shutdown_tx))
         .await
