@@ -22,8 +22,7 @@ fn read(rel: &str) -> String {
 fn temp_dir(name: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let dir = std::env::temp_dir().join(format!(
         "sr-supervision-{name}-{}-{nanos}",
         std::process::id()
@@ -175,8 +174,7 @@ fn drain_timeout_sigkills_and_exits_137() {
     let dir = temp_dir("timeout");
     let ready = dir.join("ready");
     let app = format!(
-        "#!/usr/bin/env bash\ntrap '' TERM INT\ntouch {:?}\nwhile true; do sleep 0.05; done\n",
-        ready
+        "#!/usr/bin/env bash\ntrap '' TERM INT\ntouch {ready:?}\nwhile true; do sleep 0.05; done\n"
     );
     let mut child = spawn_harness(
         &dir,
