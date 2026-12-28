@@ -54,6 +54,9 @@ log-rotation = ["dep:tracing-appender"]
 websocket = ["axum/ws"]
 # search: tantivy embedded index, merchant-domain scoped, default-off
 search = ["dep:tantivy"]
+# checkout: hosted payment link builder (url), off by default.
+# Scope is the link only; hosted pages/templates are a separate packet.
+checkout = ["dep:url"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
