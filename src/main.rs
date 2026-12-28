@@ -9,6 +9,7 @@ mod backup;
 #[cfg(feature = "cache")]
 mod cache;
 mod cloud;
+mod config;
 pub mod db;
 #[cfg(feature = "escrow")]
 mod escrow;
@@ -86,6 +87,11 @@ async fn main() {
     #[cfg(feature = "cache")]
     cache::init_cache();
 
+    // Typed startup configuration (Figment: env over CONFIG_FILE TOML
+    // over defaults). Invalid values fail closed here.
+    let cfg = config::Config::load()
+        .unwrap_or_else(|e| fatal(format!("configuration load failed (fail-closed): {e}")));
+
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the encrypted provider
     // (docs/SECRET-MANAGER.md). No master key fails closed.
@@ -127,7 +133,7 @@ async fn main() {
 
     // Rotation-due warning (names only): values older than
     // SECRET_ROTATION_MAX_AGE_DAYS (default 90) or expired.
-    let max_age_days: u64 = env_number_or("SECRET_ROTATION_MAX_AGE_DAYS", 90u64);
+    let max_age_days = cfg.secret_rotation_max_age_days;
     let due = secret_provider.rotation_due(secrets::now_unix(), max_age_days * 86_400);
     if !due.due.is_empty() || !due.failed.is_empty() {
         warn!(
@@ -168,16 +174,16 @@ async fn main() {
     };
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
-    let allow_dev = env_bool_true("ALLOW_DEV_DEFAULTS");
+    let allow_dev = cfg.allow_dev_defaults;
     let mut factories = HashMap::new();
-    for (chain_id, var) in [
-        (8453u64, "BASE_FACTORY"),
-        (84532u64, "BASE_SEPOLIA_FACTORY"),
-        (56u64, "BSC_FACTORY"),
-        (97u64, "BSC_TESTNET_FACTORY"),
+    for (chain_id, raw) in [
+        (8453u64, &cfg.base_factory),
+        (84532u64, &cfg.base_sepolia_factory),
+        (56u64, &cfg.bsc_factory),
+        (97u64, &cfg.bsc_testnet_factory),
     ] {
-        if let Some(raw) = env_non_empty(var) {
-            let addr = parse_address(&raw).expect("invalid factory address format");
+        if let Some(raw) = raw {
+            let addr = parse_address(raw).expect("invalid factory address format");
             if addr != ZERO_ADDRESS {
                 factories.insert(chain_id, addr);
             }
@@ -193,7 +199,7 @@ async fn main() {
         "FATAL: configure at least one real SweepFactory address (BASE_FACTORY, BSC_FACTORY, BASE_SEPOLIA_FACTORY, or BSC_TESTNET_FACTORY)"
     );
 
-    let init_code_hash = load_init_code_hash_strict(env_non_empty("INIT_CODE_HASH"))
+    let init_code_hash = load_init_code_hash_strict(cfg.init_code_hash.clone())
         .unwrap_or_else(|e| panic!("FATAL: {e}"));
 
     let chain_rpcs = rpc::load_chain_rpcs();
@@ -202,7 +208,7 @@ async fn main() {
         .build()
         .expect("preflight http client");
     let mut chain_integrity = HashMap::new();
-    let bsc_testnet_usdt = env_non_empty("BSC_TESTNET_USDT");
+    let bsc_testnet_usdt = cfg.bsc_testnet_usdt.clone();
     for (&chain_id, factory) in &factories {
         if allow_dev {
             // Dev mode MUST NEVER report an on-chain verification as production-proven.
@@ -260,13 +266,13 @@ async fn main() {
 
     let chain_integrity: integrity::ChainIntegrityMap =
         Arc::new(std::sync::RwLock::new(chain_integrity));
-    let proof_refresh_secs: u64 = env_number_or("CHAIN_PROOF_REFRESH_SECS", 300).clamp(30, 3600);
+    let proof_refresh_secs = cfg.chain_proof_refresh_secs;
 
     // C28: runtime configuration may disable a compiled module and may
     // never enable an absent one; a bad module name fails closed here.
     let modules = sweeproute_modules::ModuleSet::resolve(
-        &env_non_empty("SWEEPROUTE_DISABLED_MODULES").unwrap_or_default(),
-        &env_non_empty("SWEEPROUTE_ENABLED_MODULES").unwrap_or_default(),
+        &cfg.sweeproute_disabled_modules,
+        &cfg.sweeproute_enabled_modules,
     )
     .unwrap_or_else(|e| {
         tracing::error!("FATAL: module configuration invalid (fail-closed): {e}");
@@ -339,9 +345,8 @@ async fn main() {
         )));
     }
 
-    let cloud = CloudFailoverClient::from_csv(
-        &env_non_empty("CLOUD_CONTROL_PLANE_URLS").unwrap_or_default(),
-    );
+    let cloud =
+        CloudFailoverClient::from_csv(cfg.cloud_control_plane_urls.as_deref().unwrap_or_default());
 
     // C29 (EXT-01): pinned cloud public key (public only). All three
     // pin variables absent = standalone, behaviour unchanged; a
@@ -379,7 +384,7 @@ async fn main() {
         // the status probe uses, never a second hand-rolled split.
         let endpoints: Vec<String> = cloud.endpoints().to_vec();
         if modules.is_enabled(sweeproute_modules::Module::ConfigSync) && !endpoints.is_empty() {
-            let sync_secs: u64 = env_number_or("SIGNED_CONFIG_SYNC_SECS", 300).clamp(30, 3600);
+            let sync_secs = cfg.signed_config_sync_secs;
             worker_handles.push(tokio::spawn(signed_config::run_sync_loop(
                 Arc::clone(&signed_config),
                 endpoints,
@@ -396,8 +401,11 @@ async fn main() {
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
-        setup_token: env_non_empty("SETUP_TOKEN_REF").or_else(|| env_non_empty("SETUP_TOKEN")),
-        allowed_origin: env_non_empty("ALLOWED_ORIGIN"),
+        setup_token: cfg
+            .setup_token_ref
+            .clone()
+            .or_else(|| env_non_empty("SETUP_TOKEN")),
+        allowed_origin: cfg.allowed_origin.clone(),
         session_secret,
         init_code_hash,
         factories,
@@ -419,7 +427,7 @@ async fn main() {
         )),
     });
 
-    let port: u16 = env_number_or("PORT", 8080);
+    let port = cfg.port;
     let bind = format!("0.0.0.0:{port}");
     let listener = tokio::net::TcpListener::bind(&bind)
         .await

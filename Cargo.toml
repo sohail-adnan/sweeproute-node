@@ -59,6 +59,10 @@ argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
 casbin = { version = "=3.0.0", default-features = false, features = ["runtime-tokio"] }
+# figment 0.11.0, MIT OR Apache-2.0: typed startup config (env + TOML file).
+# Always compiled: it replaces the hand-rolled startup parsing, so an
+# off switch would need a second parser. Only env/toml providers.
+figment = { version = "=0.11.0", default-features = false, features = ["env", "toml"] }
 chacha20poly1305 = { version = "0.10", optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
@@ -115,3 +119,5 @@ rqrr = "0.9"
 # Test-only in-memory store; never the production session authority.
 tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core", "memory-store"] }
 tower = { version = "0.5", features = ["util"] }
+# figment Jail: sandboxed env/file for config tests only.
+figment = { version = "=0.11.0", features = ["test"] }
