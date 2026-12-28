@@ -69,12 +69,11 @@ sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
-tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
-age = { version = "0.12", default-features = false, optional = true }
+age = { version = "=0.11.1", default-features = false, optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

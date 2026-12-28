@@ -173,10 +173,17 @@ jobs:
             echo "FAIL: encrypted-file-secrets dependency present in minimal build"
             exit 1
           fi
+          # Age backup is default-off: prove its tests actually run.
+          cargo test --locked --features secret-backup-age age_backup
           for module in merchant-api invoice watcher sweeper webhook dashboard escrow backup alerts config-sync; do
             cargo check --locked --no-default-features --features "$module"
           done
           # Dashboard/invoice dependencies must leave the minimal tree.
+          # Age backup is opt-in: absent from the default tree.
+          if cargo tree --locked -e normal | grep -E "age v0\."; then
+            echo "FAIL: age dependency present in default build (secret-backup-age is default-off)"
+            exit 1
+          fi
           if cargo tree --locked --no-default-features -e normal | grep -E "rust-embed|mime_guess|qrcode"; then
             echo "FAIL: dashboard/invoice dependency present in minimal build (C28.E5)"
             exit 1

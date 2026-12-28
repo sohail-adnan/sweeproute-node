@@ -106,15 +106,13 @@ atomic (unpredictable temp file, `0600`, rename, directory sync).
 ## Provider flag
 
 The encrypted-file provider is the Cargo feature
-`encrypted-file-secrets` (not on by default; its XChaCha20-Poly1305
+`encrypted-file-secrets` (on by default; its XChaCha20-Poly1305
 dependency leaves the build when off). `SECRET_PROVIDER` may only name
 `encrypted-file`; naming plaintext, vault, kms, any unknown provider,
 or the encrypted provider in a build without the feature fails
 startup closed. Runtime configuration can never enable an absent
 provider.
 
-Note: To run tests that require the encrypted-file secrets provider,
-use `cargo test --features encrypted-file-secrets`.
 
 ## Encrypted backup and restore
 
@@ -135,3 +133,29 @@ archived master and re-encrypts them under the current master,
 preserving expiry metadata and isolating bad entries by name. Run
 the canary (normal startup) after any restore. Losing both the master
 key and every backup archive loses every stored secret.
+
+## Age-encrypted backup (opt-in feature)
+
+Builds with `--features secret-backup-age` (default off; runtime
+configuration can never enable an absent module) add two operator
+tools that wrap the passphrase archive above in an age X25519
+envelope, so the backup can be stored where only the identity
+holder can open it:
+
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+    SECRET_BACKUP_AGE_RECIPIENT=age1... \
+      sweeproute-node secret-backup-age /path/to/secrets.srbk.age
+    SECRET_BACKUP_PASSPHRASE_FILE=/path/to/0600-passphrase \
+    SECRET_BACKUP_AGE_IDENTITY_FILE=/path/to/0600-identity \
+      sweeproute-node secret-restore-age /path/to/secrets.srbk.age
+
+The recipient is a public key and may be a plain environment value.
+The identity file must be a regular owner-only (`0600`) file and is
+opened without following symlinks; a symlinked or group/world-readable
+identity is refused. The age file is written `0600` and never
+overwritten. Both the passphrase and the age identity are required to
+restore. The `age` crate is pinned exactly (`=0.11.1`, MIT OR
+Apache-2.0, default features off) because the 0.12 line adds 63 lock
+packages for post-quantum support this X25519-only use does not need;
+0.11.1 adds 42 (its i18n dependencies are unconditional) and older
+releases are yanked. The crate is absent from default builds.
