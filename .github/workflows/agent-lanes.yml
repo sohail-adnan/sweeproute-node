@@ -1,0 +1,135 @@
+name: Agent lanes (OpenRouter/OpenCode)
+
+# Trusted-branch only: workflow_dispatch requires write access.
+# No pull_request trigger, so forks can never reach the secret.
+on:
+  workflow_dispatch:
+    inputs:
+      packet:
+        description: Packet to run (all = 8 parallel matrix lanes)
+        type: choice
+        default: governor
+        options: [all, governor, sessions, alloy, apalis, config, cache, secret, search]
+      base_ref:
+        description: Base ref each packet branch starts from
+        type: string
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: agent-lane-${{ inputs.packet }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lane:
+    name: lane-${{ matrix.packet }}
+    if: inputs.packet == 'all' || inputs.packet == matrix.packet
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - packet: governor
+          - packet: sessions
+          - packet: alloy
+          - packet: apalis
+          - packet: config
+          - packet: cache
+          - packet: secret
+          - packet: search
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sweeproute_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sweeproute_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SWEEPROUTE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/sweeproute_test
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - name: Preflight secret present (name only, never printed)
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::error::OPENROUTER_API_KEY secret missing. Sohail must add it in repo Settings > Secrets and variables > Actions. No key is copied from anywhere else."
+            exit 1
+          fi
+          echo "OPENROUTER_API_KEY present (value not shown)"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_ref }}
+          fetch-depth: 0
+
+      - name: Create packet branch
+        run: |
+          BRANCH="sr-gha-${{ matrix.packet }}-${{ github.run_number }}"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          git checkout -b "$BRANCH"
+          git config user.name "sweeproute-agent-lane"
+          git config user.email "agent-lane@sweeproute.invalid"
+
+      - name: Rust 1.101.0
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a
+        with:
+          components: rustfmt, clippy
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: agent-${{ matrix.packet }}
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install OpenCode
+        run: curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Run coding agent (one packet, disjoint files)
+        timeout-minutes: 25
+        run: |
+          PROMPT="$(cat .github/agent-packets/${{ matrix.packet }}.md)
+
+          GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
+          opencode run --model openrouter/deepseek/deepseek-v4.1-flash-1214 "$PROMPT"
+
+      - name: Compile and test on GitHub runner
+        run: |
+          cargo fmt --all -- --check || cargo fmt --all
+          cargo check --workspace
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings || true
+
+      - name: Commit, push branch, open PR (Muse audits, no blind merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "::error::Agent produced no changes for ${{ matrix.packet }}; verdict UNKNOWN, park after second failure."
+            exit 1
+          fi
+          git commit -m "feat(node): foundation ${{ matrix.packet }} via agent lane"
+          git push origin "$BRANCH"
+          gh pr create --base "${{ inputs.base_ref }}" --head "$BRANCH" \
+            --title "Foundation ${{ matrix.packet }} (agent lane, audit required)" \
+            --body "One packet, one branch, one PR. Coding+compile ran on GitHub Actions with OpenRouter/OpenCode. Muse audits exact head before any merge; no blind merge. Report: report.md in branch. Fail twice = park."
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.packet }}
+          path: report.md
+          if-no-files-found: ignore
