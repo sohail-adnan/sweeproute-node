@@ -49,7 +49,9 @@ socket/Bollard-based supervision is rejected and not present.
 
 ## Verification limits
 
-Static gates and Rust checks prove file contracts only. Container
-build/run proof is attempted only when the runner exposes a Docker daemon;
-otherwise it is recorded as an explicit gap in `report.md` and is never
-claimed from static gates.
+Static gates and Rust checks prove file contracts. Container build/run
+proof with Docker is recorded in `report.md` with actual `rc` and image-size
+delta (or an explicit gap when the runner cannot expose a Docker daemon).
+The audit does not claim build/run success from static gates alone; successful
+`docker build`, healthcheck probe, and graceful `docker stop` are asserted only
+when confirmed in the runner environment.

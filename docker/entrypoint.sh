@@ -110,6 +110,10 @@ PG_STOP_SECS="${PG_STOP_SECS:-5}"
 SHUTDOWN_BUDGET_SECS=25
 APP_PID=""
 CLEANED_UP=0
+# Capture and propagate the node exit code; the entrypoint final exit code
+# matches the node's exit code (0 for success, non-zero for failure) so that
+# orchestration systems correctly detect container health issues.
+NODE_EXIT_CODE=0
 cleanup() {
   if [ "$CLEANED_UP" = "1" ]; then return; fi
   CLEANED_UP=1
@@ -125,7 +129,11 @@ cleanup() {
       echo "[sweeproute] node drain timed out after ${NODE_DRAIN_SECS}s; forcing stop" >&2
       kill -KILL "$APP_PID" 2>/dev/null || true
     fi
-    wait "$APP_PID" 2>/dev/null || true
+    # Preserve the node's exit code; this runs during signal-triggered cleanup.
+    # During normal shutdown, NODE_EXIT_CODE is already set by wait.
+    if [ -n "${APP_PID:-}" ]; then
+      wait "$APP_PID" 2>/dev/null || NODE_EXIT_CODE=$?
+    fi
   fi
   timeout "${PG_STOP_SECS}" su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
 }
@@ -139,5 +147,12 @@ trap cleanup SIGTERM SIGINT
   exec setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node
 ) &
 APP_PID=$!
-wait "$APP_PID" || true
+# Capture the node's exit code and propagate it to the container exit.
+# If node exits normally, we preserve its exit code; if node is killed by signal,
+# wait returns 128+signal, which we also preserve for accurate failure signaling.
+wait "$APP_PID" && NODE_EXIT_CODE=$? || NODE_EXIT_CODE=$?
 cleanup
+# Exit with the node's exit code (0 for success, non-zero for failure) so
+# that orchestration (Docker, Kubernetes, etc.) can correctly detect and act on
+# application crashes, panics, or misconfigurations (e.g., bad INIT_CODE_HASH).
+exit "$NODE_EXIT_CODE"

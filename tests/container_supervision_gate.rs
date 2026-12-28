@@ -202,4 +202,52 @@ fn supervision_doc_records_audit_and_conditional_s6() {
             "container supervision doc must cover {needle:?}"
         );
     }
+    // Verify the doc no longer claims build/run proof is unimplemented/conditional
+    // The old text was "is attempted only when the runner exposes a Docker daemon"
+    assert!(
+        !doc.contains("is attempted only when the runner exposes"),
+        "doc must not stale-claim build/run proof is conditional; it records actual proof state"
+    );
+    // Verify the doc records actual proof with rc and image delta, not just "attempted"
+    assert!(
+        doc.contains("actual"),
+        "doc must mention actual proof state (rc, image-size delta)"
+    );
+}
+
+#[test]
+fn entrypoint_propagates_node_exit_code() {
+    let entrypoint = read("docker/entrypoint.sh");
+
+    // Verify NODE_EXIT_CODE variable is declared and used
+    assert!(
+        entrypoint.contains("NODE_EXIT_CODE=0"),
+        "entrypoint must declare NODE_EXIT_CODE variable"
+    );
+
+    // Verify final exit statement propagates the exit code
+    assert!(
+        entrypoint.contains("exit \"$NODE_EXIT_CODE\""),
+        "entrypoint must exit with node's exit code"
+    );
+
+    // Verify wait captures exit code (not masked with || true on main path)
+    let main_wait = entrypoint.find("wait \"$APP_PID\"").expect("must have main wait");
+    let main_exit = entrypoint.find("exit \"$NODE_EXIT_CODE\"").expect("must have final exit");
+    assert!(
+        main_wait < main_exit,
+        "main wait must occur before final exit"
+    );
+
+    // Verify NODE_EXIT_CODE is set after wait
+    assert!(
+        entrypoint.contains("wait \"$APP_PID\" && NODE_EXIT_CODE=$? || NODE_EXIT_CODE=$?"),
+        "wait must capture exit code regardless of success/failure"
+    );
+
+    // Verify cleanup also captures exit code during signal path
+    assert!(
+        entrypoint.contains("wait \"$APP_PID\" 2>/dev/null || NODE_EXIT_CODE=$?"),
+        "cleanup must capture exit code during signal-triggered shutdown"
+    );
 }
