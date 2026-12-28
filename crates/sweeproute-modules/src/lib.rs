@@ -1,4 +1,5 @@
 //! Module registry for the operator node (CONTRACTS.md C28).
+//! Feature flags here decide which modules the binary wires at startup.
 //!
 //! One registry is the single place that names every optional module,
 //! the routes it mounts, the worker it spawns and the migrations it owns.
