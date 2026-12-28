@@ -17,6 +17,9 @@ pub use effects::{
     FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
 };
 
+#[cfg(any(feature = "ethereum", feature = "polygon", feature = "bnb"))]
+pub mod evm;
+
 /// Every optional module of the operator node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Module {
@@ -30,6 +33,12 @@ pub enum Module {
     Backup,
     Alerts,
     ConfigSync,
+    #[cfg(feature = "ethereum")]
+    Ethereum,
+    #[cfg(feature = "polygon")]
+    Polygon,
+    #[cfg(feature = "bnb")]
+    Bnb,
 }
 
 impl Module {
@@ -45,6 +54,15 @@ impl Module {
         Self::Alerts,
         Self::ConfigSync,
     ];
+
+    #[cfg(feature = "ethereum")]
+    pub const ETHEREUM: Self = Self::Ethereum;
+    
+    #[cfg(feature = "polygon")]
+    pub const POLYGON: Self = Self::Polygon;
+    
+    #[cfg(feature = "bnb")]
+    pub const BNB: Self = Self::Bnb;
 
     /// Modules that must keep working with no cloud control plane.
     pub const LOCAL_WITHOUT_CLOUD: [Self; 5] = [
@@ -68,6 +86,12 @@ impl Module {
             Self::Backup => "backup",
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => "ethereum",
+            #[cfg(feature = "polygon")]
+            Self::Polygon => "polygon",
+            #[cfg(feature = "bnb")]
+            Self::Bnb => "bnb",
         }
     }
 
@@ -93,6 +117,12 @@ impl Module {
             Self::Backup => cfg!(feature = "backup"),
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => cfg!(feature = "ethereum"),
+            #[cfg(feature = "polygon")]
+            Self::Polygon => cfg!(feature = "polygon"),
+            #[cfg(feature = "bnb")]
+            Self::Bnb => cfg!(feature = "bnb"),
         }
     }
 
@@ -177,6 +207,12 @@ impl Module {
             Self::Backup => 7,
             Self::Alerts => 8,
             Self::ConfigSync => 9,
+            #[cfg(feature = "ethereum")]
+            Self::Ethereum => 10,
+            #[cfg(feature = "polygon")]
+            Self::Polygon => 11,
+            #[cfg(feature = "bnb")]
+            Self::Bnb => 12,
         }
     }
 }

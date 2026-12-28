@@ -1,10 +1,10 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101.0"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
@@ -12,6 +12,45 @@ resolver = "2"
 
 [features]
 default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
+ethereum = [
+  "dep:alloy-consensus",
+  "dep:alloy-contract", 
+  "dep:alloy-eips",
+  "dep:alloy-network",
+  "dep:alloy-provider",
+  "dep:alloy-rpc-client",
+  "dep:alloy-rpc-types",
+  "dep:alloy-signer",
+  "dep:alloy-signer-local",
+  "dep:alloy-transport",
+  "dep:alloy-transport-http",
+]
+polygon = [
+  "dep:alloy-consensus",
+  "dep:alloy-contract", 
+  "dep:alloy-eips",
+  "dep:alloy-network",
+  "dep:alloy-provider",
+  "dep:alloy-rpc-client",
+  "dep:alloy-rpc-types",
+  "dep:alloy-signer",
+  "dep:alloy-signer-local",
+  "dep:alloy-transport",
+  "dep:alloy-transport-http",
+]
+bnb = [
+  "dep:alloy-consensus",
+  "dep:alloy-contract", 
+  "dep:alloy-eips",
+  "dep:alloy-network",
+  "dep:alloy-provider",
+  "dep:alloy-rpc-client",
+  "dep:alloy-rpc-types",
+  "dep:alloy-signer",
+  "dep:alloy-signer-local",
+  "dep:alloy-transport",
+  "dep:alloy-transport-http",
+]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
@@ -26,6 +65,17 @@ config-sync = ["sweeproute-modules/config-sync"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
+alloy-consensus = { version = "0.8.3", features = ["k256"], optional = true }
+alloy-contract = { version = "0.8.3", optional = true }
+alloy-eips = { version = "0.8.3", optional = true }
+alloy-network = { version = "0.8.3", optional = true }
+alloy-provider = { version = "0.8.3", optional = true }
+alloy-rpc-client = { version = "0.8.3", optional = true }
+alloy-rpc-types = { version = "0.8.3", optional = true }
+alloy-signer = { version = "0.8.3", optional = true }
+alloy-signer-local = { version = "0.8.3", optional = true }
+alloy-transport = { version = "0.8.3", optional = true }
+alloy-transport-http = { version = "0.8.3", optional = true }
 argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
