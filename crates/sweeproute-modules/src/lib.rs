@@ -33,10 +33,11 @@ pub enum Module {
     ConfigSync,
     Jobs,
     Analytics,
+    Payouts,
 }
 
 impl Module {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -49,6 +50,7 @@ impl Module {
         Self::ConfigSync,
         Self::Jobs,
         Self::Analytics,
+        Self::Payouts,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -75,6 +77,7 @@ impl Module {
             Self::ConfigSync => "config-sync",
             Self::Jobs => "jobs",
             Self::Analytics => "analytics",
+            Self::Payouts => "payouts",
         }
     }
 
@@ -102,6 +105,7 @@ impl Module {
             Self::ConfigSync => cfg!(feature = "config-sync"),
             Self::Jobs => cfg!(feature = "jobs"),
             Self::Analytics => cfg!(feature = "analytics"),
+            Self::Payouts => cfg!(feature = "payouts"),
         }
     }
 
@@ -141,6 +145,13 @@ impl Module {
             // Worker only: jobs mounts no HTTP routes.
             Self::Jobs => &[],
             Self::Analytics => &["/api/analytics/funnel"],
+            Self::Payouts => &[
+                "/api/payouts",
+                "/api/payouts/{id}",
+                "/api/payouts/{id}/otp",
+                "/api/payouts/{id}/approve",
+                "/api/payouts/{id}/submit",
+            ],
         }
     }
 
@@ -167,6 +178,7 @@ impl Module {
     pub const fn migrations(self) -> &'static [&'static str] {
         match self {
             Self::Invoice => &["0001_init.sql", "0002_stage4.sql"],
+            Self::Payouts => &["0016_foundation_payouts.sql"],
             Self::Watcher => &["0003_audit_fixes.sql"],
             Self::Sweeper => &[
                 "0004_p0_1_exact_sweep_confirm.sql",
@@ -192,6 +204,7 @@ impl Module {
             Self::ConfigSync => 9,
             Self::Jobs => 10,
             Self::Analytics => 11,
+            Self::Payouts => 12,
         }
     }
 }
@@ -199,7 +212,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 12],
+    enabled: [bool; 13],
 }
 
 impl ModuleSet {
@@ -207,7 +220,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 12],
+            enabled: [false; 13],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -220,7 +233,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 12],
+            enabled: [false; 13],
         }
     }
 

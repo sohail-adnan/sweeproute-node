@@ -85,18 +85,20 @@ pub enum Resource {
     User,
     ApiKey,
     Sweep,
+    Payout,
     SecretRotation,
     Collector,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 8] = [
+    pub const ALL: [Resource; 9] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
         Resource::User,
         Resource::ApiKey,
         Resource::Sweep,
+        Resource::Payout,
         Resource::SecretRotation,
         Resource::Collector,
     ];
@@ -109,6 +111,7 @@ impl Resource {
             Resource::User => "user",
             Resource::ApiKey => "api_key",
             Resource::Sweep => "sweep",
+            Resource::Payout => "payout",
             Resource::SecretRotation => "secret_rotation",
             Resource::Collector => "collector",
         }
@@ -126,6 +129,7 @@ impl FromStr for Resource {
             "user" => Ok(Resource::User),
             "api_key" => Ok(Resource::ApiKey),
             "sweep" => Ok(Resource::Sweep),
+            "payout" => Ok(Resource::Payout),
             "secret_rotation" => Ok(Resource::SecretRotation),
             "collector" => Ok(Resource::Collector),
             _ => Err(UnknownRbacValue),
@@ -270,6 +274,7 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 Resource::Project,
                 Resource::Invoice,
                 Resource::ApiKey,
+                Resource::Payout,
             ] {
                 for action in [
                     Action::Read,
@@ -282,6 +287,10 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                     push_policy(Role::MerchantAdmin, resource, action);
                 }
             }
+            // Maker-checker: a merchant admin may approve a
+            // payout (never their own; the book enforces that),
+            // but Approve is not granted for any other resource.
+            push_policy(Role::MerchantAdmin, Resource::Payout, Action::Approve);
             for (resource, action) in [
                 (Resource::Invoice, Action::Create),
                 (Resource::Invoice, Action::Read),
@@ -484,6 +493,7 @@ mod tests {
             Resource::Project,
             Resource::Invoice,
             Resource::ApiKey,
+            Resource::Payout,
         ];
         let allowed_actions = [
             Action::Read,
@@ -495,8 +505,9 @@ mod tests {
         ];
         for resource in Resource::ALL {
             for action in Action::ALL {
-                let expected =
-                    allowed_resources.contains(&resource) && allowed_actions.contains(&action);
+                let expected = (allowed_resources.contains(&resource)
+                    && allowed_actions.contains(&action))
+                    || (resource == Resource::Payout && action == Action::Approve);
                 assert_eq!(
                     decide_strings(
                         "merchant_admin",

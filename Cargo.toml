@@ -102,6 +102,10 @@ checkout-partial = []
 # (sha2/uuid, both already always compiled), off by default.
 # No DB, no provider call, no money movement.
 onboarding-referral = []
+# payouts: testnet payout lifecycle, maker-checker + one-time code
+# (garde, shared with the validation feature), off by default.
+# No chain submission is wired: submit refuses honestly.
+payouts = ["dep:garde", "sweeproute-modules/payouts"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }

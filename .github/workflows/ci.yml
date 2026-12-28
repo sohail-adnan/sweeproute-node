@@ -344,6 +344,9 @@ jobs:
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its HMAC/mapping tests run.
           cargo test --locked --features shopify shopify::
+          # Payouts is default-off: prove its maker-checker, OTP,
+          # cross-tenant and testnet-only tests run.
+          cargo test --locked --features payouts foundation_payouts::
 
 
   matrix-tests-age:
