@@ -85,16 +85,18 @@ fn c30_collector_tamper_unsigned_replay_veto_fail_closed() {
         .expect("exact re-delivery idempotent");
     let mut tampered_repeat = collector_wire();
     tampered_repeat.new_collector = "0x9999999999999999999999999999999999999999".to_string();
-    assert!(gate
-        .apply_collector_change(&tampered_repeat, 1_002)
-        .is_err());
+    assert!(
+        gate.apply_collector_change(&tampered_repeat, 1_002)
+            .is_err()
+    );
     // Operator veto during notice blocks it forever.
     gate.veto_collector_change(84532, 3, "operator-admin", 2_000)
         .expect("veto");
     assert_eq!(locked(&gate, 605_800).target.collector, [0x22; 20]);
-    assert!(gate
-        .apply_collector_change(&collector_wire(), 2_001)
-        .is_err());
+    assert!(
+        gate.apply_collector_change(&collector_wire(), 2_001)
+            .is_err()
+    );
 }
 
 #[cfg(not(feature = "config-sync"))]
@@ -103,9 +105,10 @@ fn c30_collector_change_new_invoices_only_and_audit() {
     // Feature off: no collector surface, changes refused fail-closed.
     let gate = collector_gate("c30-off");
     assert!(gate.lock_collector(84532, 1_000).is_none());
-    assert!(gate
-        .apply_collector_change(&collector_wire(), 1_000)
-        .is_err());
+    assert!(
+        gate.apply_collector_change(&collector_wire(), 1_000)
+            .is_err()
+    );
 }
 
 #[cfg(feature = "config-sync")]
@@ -115,7 +118,10 @@ fn c30_collector_wire_matches_core_golden_vector() {
     // produce byte-identical canonical bytes, never a local variant.
     let (change, _sig) = collector_wire().decode().expect("wire decode");
     let bytes = sweeproute_core::signedconfig::collector::collector_canonical_bytes(&change);
-    assert_eq!(hex::encode(bytes), "7377656570726f7574653a706c6174666f726d2d636f6c6c6563746f722d6368616e67653a76310000000d706c6174666f726d2d74657374000000046f702d410000000761646d696e2d310000000761646d696e2d320000002a7365637265743a2f2f706c6174666f726d2f636f6c6c6563746f722d6368616e67652d7369676e696e670000000000014a34000000000000000300000000000003e80000000000093e681111111111111111111111111111111111111111222222222222222222222222222222222222222233333333333333333333333333333333333333334444444444444444444444444444444444444444000f42400064");
+    assert_eq!(
+        hex::encode(bytes),
+        "7377656570726f7574653a706c6174666f726d2d636f6c6c6563746f722d6368616e67653a76310000000d706c6174666f726d2d74657374000000046f702d410000000761646d696e2d310000000761646d696e2d320000002a7365637265743a2f2f706c6174666f726d2f636f6c6c6563746f722d6368616e67652d7369676e696e670000000000014a34000000000000000300000000000003e80000000000093e681111111111111111111111111111111111111111222222222222222222222222222222222222222233333333333333333333333333333333333333334444444444444444444444444444444444444444000f42400064"
+    );
 }
 
 #[cfg(feature = "config-sync")]
@@ -184,8 +190,9 @@ fn c30_persisted_state_survives_restart() {
     let gate = test_gate(path);
     gate.init_collector_targets(&[(84532, [0x11; 20], [0x22; 20])])
         .expect("collector targets after restart");
-    assert!(gate
-        .apply_collector_change(&collector_wire(), 2_001)
-        .is_err());
+    assert!(
+        gate.apply_collector_change(&collector_wire(), 2_001)
+            .is_err()
+    );
     assert_eq!(locked(&gate, 605_800).target.collector, [0x22; 20]);
 }

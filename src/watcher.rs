@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -12,8 +12,9 @@ use sweeproute_core::evm::parse_bytes32;
 
 use crate::db::NodeDb;
 use crate::rpc::{self, ChainRpcConfig, RpcError};
+use crate::tron::watcher::{TronTransferLog, parse_trc20_transfer_log};
 
-pub use crate::rpc::{address_to_topic, parse_hex_u128, parse_hex_u64};
+pub use crate::rpc::{address_to_topic, parse_hex_u64, parse_hex_u128};
 
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -29,7 +30,39 @@ pub struct ParsedTransferLog {
     pub removed: bool,
 }
 
-pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
+/// Chain types supported by the watcher
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChainType {
+    Evm,
+    Tron,
+}
+
+impl ChainType {
+    /// Determines the chain type from chain ID
+    fn from_chain_id(chain_id: u64) -> Self {
+        match chain_id {
+            728126428 | 3428011674 => ChainType::Tron, // Tron Mainnet and Nile Testnet
+            _ => ChainType::Evm,                       // Everything else (Base, BSC, etc.)
+        }
+    }
+}
+
+pub fn parse_transfer_log(log: &Value, chain_type: ChainType) -> Option<ParsedTransferLog> {
+    match chain_type {
+        ChainType::Evm => parse_evm_transfer_log(log),
+        ChainType::Tron => parse_tron_transfer_log(log).map(|tron_log| ParsedTransferLog {
+            token_address: tron_log.token_address,
+            to_address: tron_log.to_address,
+            amount: tron_log.amount,
+            tx_hash: tron_log.tx_hash,
+            log_index: tron_log.log_index,
+            block_number: tron_log.block_number,
+            removed: tron_log.removed,
+        }),
+    }
+}
+
+fn parse_evm_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     let topics = log.get("topics")?.as_array()?;
     if topics.len() < 3 {
         return None;
@@ -56,6 +89,10 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
         block_number,
         removed,
     })
+}
+
+fn parse_tron_transfer_log(log: &Value) -> Option<TronTransferLog> {
+    crate::tron::watcher::parse_trc20_transfer_log(log)
 }
 
 pub async fn run_watcher_loop(
@@ -146,6 +183,7 @@ pub async fn fetch_logs_chunks_isolated(
     to_block: u64,
     ordered_addrs: &[String],
     chunk_size: usize,
+    chain_type: ChainType,
 ) -> (
     Vec<(Vec<String>, Vec<ParsedTransferLog>)>,
     Vec<LogChunkError>,
@@ -184,7 +222,7 @@ pub async fn fetch_logs_chunks_isolated(
                     if !is_transfer {
                         continue;
                     }
-                    if let Some(tx) = parse_transfer_log(raw) {
+                    if let Some(tx) = parse_transfer_log(raw, chain_type) {
                         parsed.push(tx);
                     } else {
                         malformed = true;
@@ -354,6 +392,9 @@ async fn sync_chain_once_on_endpoint(
         // fetched, applied and absence-reconciled before the next chunk
         // is fetched, so a paid invoice in an early chunk is never
         // trapped behind a full large-backlog scan.
+        // Determine chain type for proper log parsing
+        let chain_type = ChainType::from_chain_id(cfg.chain_id);
+
         for addr_chunk in addr_refs.chunks(LOG_ADDR_CHUNK_SIZE) {
             let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
                 http,
@@ -362,6 +403,7 @@ async fn sync_chain_once_on_endpoint(
                 to_block,
                 addr_chunk,
                 LOG_ADDR_CHUNK_SIZE,
+                chain_type,
             )
             .await;
             span_errors.extend(chunk_errs);

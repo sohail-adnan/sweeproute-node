@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE TABLE IF NOT EXISTS sweep_settings (
     id                          UUID PRIMARY KEY,
     project_id                  UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    chain_id                    BIGINT NOT NULL CHECK (chain_id IN (8453, 84532, 56, 97)),
+    chain_id                    BIGINT NOT NULL CHECK (chain_id IN (8453, 84532, 56, 97, 728126428, 3428011674)),
     token_address               TEXT NOT NULL,
     token_symbol                TEXT NOT NULL,
     token_decimals              SMALLINT NOT NULL CHECK (token_decimals BETWEEN 0 AND 36),

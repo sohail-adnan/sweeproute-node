@@ -26,8 +26,8 @@ use sweeproute_core::constants::{
 };
 use sweeproute_core::evm::Address;
 use sweeproute_core::evm::{
-    derive_deposit_address, format_bytes32, format_eip55, normalize_order_id, parse_address,
-    parse_bytes32, Bytes32, DepositTerms,
+    Bytes32, DepositTerms, derive_deposit_address, format_bytes32, format_eip55,
+    normalize_order_id, parse_address, parse_bytes32,
 };
 
 const SEL_INIT_CODE_HASH: &str = "0x257671f5"; // INIT_CODE_HASH()
@@ -124,6 +124,8 @@ pub fn expected_token_decimals(
         84532 => (Some(BASE_SEPOLIA_USDC), Some(6)),
         56 => (Some(BSC_MAINNET_USDT), Some(18)),
         97 => (bsc_testnet_usdt, Some(18)),
+        728126428 => (Some("0xa614f803b6fd780986a42c78ec9c7f77e6ded13c"), Some(6)), // Tron Mainnet USDT (converted from base58)
+        3428011674 => (Some("0xa614f803b6fd780986a42c78ec9c7f77e6ded13c"), Some(6)), // Tron Nile Testnet USDT (converted from base58)
         _ => (None, None),
     }
 }

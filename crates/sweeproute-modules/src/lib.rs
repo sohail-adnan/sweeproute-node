@@ -13,8 +13,8 @@
 mod effects;
 
 pub use effects::{
-    declared_adapters, validate_manifests, ChainReader, Clock, Effect, FailureKind, FakeChain,
-    FakeClock, ModuleManifest, RecordingWebhook, WebhookSink, CORE_ADAPTERS,
+    CORE_ADAPTERS, ChainReader, Clock, Effect, FailureKind, FakeChain, FakeClock, ModuleManifest,
+    RecordingWebhook, WebhookSink, declared_adapters, validate_manifests,
 };
 
 /// Every optional module of the operator node.

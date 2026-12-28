@@ -19,7 +19,7 @@
 
 use std::{collections::HashMap, fmt};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Maximum RPC endpoints kept per chain, so worst-case failover latency
 /// stays bounded by four client timeouts instead of growing with config.
@@ -52,6 +52,13 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
             "BSC_TESTNET_RPC_URL",
             "BSC_TESTNET_CONFIRMATIONS",
             3u64,
+        ),
+        (728126428u64, "TRON_RPC_URL", "TRON_CONFIRMATIONS", 20u64),
+        (
+            3428011674u64,
+            "TRON_NILE_RPC_URL",
+            "TRON_NILE_CONFIRMATIONS",
+            20u64,
         ),
     ] {
         // RPC URLs may embed API keys: `<VAR>_REF=secret://file/...`
@@ -350,8 +357,8 @@ pub async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Spawns a mock RPC server that answers the queued

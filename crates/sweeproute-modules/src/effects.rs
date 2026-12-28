@@ -353,6 +353,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/main.rs", &[Env, Network, Process, Fs]),
         ("src/qr.rs", &[Clock]),
         ("src/rpc.rs", &[Network, Chain, Env]),
+        ("src/tron/address.rs", &[Chain]),
+        ("src/tron/watcher.rs", &[Chain]),
         ("src/secrets.rs", &[Fs, Env, Process, Clock]),
         ("src/secrets/backup.rs", &[Env, Fs]),
         ("src/secrets/bulk.rs", &[Fs]),

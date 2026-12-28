@@ -19,8 +19,8 @@ use sweeproute_core::ssrf::{is_safe_ip, normalize_webhook_host, validate_resolve
 use sweeproute_core::webhook::sign_webhook;
 #[cfg(test)]
 use sweeproute_core::webhook::{
-    classify_delivery_outcome, next_retry_delay_secs, verify_webhook, DeliveryOutcome,
-    MAX_WEBHOOK_ATTEMPTS,
+    DeliveryOutcome, MAX_WEBHOOK_ATTEMPTS, classify_delivery_outcome, next_retry_delay_secs,
+    verify_webhook,
 };
 
 #[cfg(test)]

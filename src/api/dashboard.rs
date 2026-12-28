@@ -8,16 +8,16 @@ use std::sync::Arc;
 #[cfg(feature = "dashboard")]
 use axum::http::Uri;
 use axum::{
-    extract::State,
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
     Json,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 #[cfg(feature = "dashboard")]
 use rust_embed::Embed;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{err, require_auth, NodeState};
+use super::{NodeState, err, require_auth};
 #[cfg(feature = "escrow")]
 use super::{fetch_pending_escrow, format_eip55, parse_address, resolve_chain_token};
 
