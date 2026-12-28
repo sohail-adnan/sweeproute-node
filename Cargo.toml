@@ -13,6 +13,7 @@ resolver = "2"
 [features]
 default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync", "encrypted-file-secrets"]
 encrypted-file-secrets = ["dep:chacha20poly1305"]
+file-logs = ["dep:tracing-appender"]
 merchant-api = ["sweeproute-modules/merchant-api"]
 invoice = ["dep:qrcode", "sweeproute-modules/invoice"]
 watcher = ["sweeproute-modules/watcher"]
@@ -49,6 +50,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "tim
 totp-rs = { version = "5", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
+tracing-appender = { version = "0.2", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
@@ -74,3 +76,4 @@ strip = true
 
 [dev-dependencies]
 rqrr = "0.9"
+tempfile = "3"

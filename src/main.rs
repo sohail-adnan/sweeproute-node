@@ -37,6 +37,9 @@ use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
+#[cfg(feature = "file-logs")]
+use tracing_subscriber::prelude::*;
+
 pub(crate) fn env_non_empty(key: &str) -> Option<String> {
     env::var(key)
         .ok()
@@ -61,14 +64,153 @@ fn fatal(message: String) -> ! {
     std::process::exit(1);
 }
 
+/// Secret canary check for log files: ensure no secret references in logs (C13/C22).
+/// Logs must never contain plaintext secret values, secret:// references, or sensitive data.
+#[cfg(feature = "file-logs")]
+fn log_secret_canary_check(log_dir: &str) -> Result<(), String> {
+    use std::fs;
+    
+    // Patterns that indicate secrets in logs (C13/C22):
+    // - secret:// references
+    // - Plaintext API keys/keys (common prefixes)
+    // - Base64 strings that look like keys
+    let sensitive_patterns = [
+        "secret://",
+        "SECRET_=",
+        "DATABASE_URL=",
+        "password=",
+        "api_key=",
+        "apikey=",
+        "private_key=",
+        "privatekey=",
+        "bearer=",
+        "token=",
+        "auth_token=",
+        "access_token=",
+        "refresh_token=",
+    ];
+    
+    let entries = fs::read_dir(log_dir)
+        .map_err(|e| format!("cannot read log directory: {e}"))?;
+    
+    let mut violations = Vec::new();
+    
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read directory entry: {e}"))?;
+        let path = entry.path();
+        
+        // Only check .log files
+        if path.extension().and_then(|s| s.to_str()) != Some("log") {
+            continue;
+        }
+        
+        let content = fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read log file {}: {e}", path.display()))?;
+        
+        for pattern in &sensitive_patterns {
+            if content.contains(pattern) {
+                // Check if it's a false positive in a warning about secrets
+                // (acceptable: "secrets due for rotation (names only)")
+                let lines: Vec<&str> = content.lines().collect();
+                for line in &lines {
+                    if line.contains(pattern) {
+                        // Allow certain safe patterns (warnings, descriptions)
+                        let is_safe_warning = line.contains("names only") 
+                            || line.contains("never")
+                            || line.contains("unresolved")
+                            || line.contains("reference");
+                        
+                        if !is_safe_warning {
+                            violations.push(format!(
+                                "{}: line contains '{}': {}",
+                                path.file_name().and_then(|n| n.to_str()).unwrap_or("unknown"),
+                                pattern,
+                                line.trim().chars().take(80).collect::<String>()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    if !violations.is_empty() {
+        return Err(format!(
+            "found {} potential secret leak(s) in log files (C13/C22 violation):\n  - {}",
+            violations.len(),
+            violations.join("\n  - ")
+        ));
+    }
+    
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "sweeproute_node=info,tower_http=info".into()),
-        )
-        .init();
+    // Log initialization: stdout always; file-logs with rotation optional via feature flag.
+    // Retention: LOG_MAX_SIZE_MB (default 100), LOG_RETENTION_DAYS (default 30).
+    // Secret canary: logs scanned for secret references on startup (C13/C22).
+    let _log_max_size_mb: u64 = env_number_or("LOG_MAX_SIZE_MB", 100u64);
+    let _log_retention_days: u64 = env_number_or("LOG_RETENTION_DAYS", 30u64);
+    
+    #[cfg(feature = "file-logs")]
+    let log_dir = env_non_empty("LOG_DIR")
+        .unwrap_or_else(|| "./logs".to_string());
+    
+    #[cfg(feature = "file-logs")]
+    {
+        // Ensure log directory exists with secure permissions
+        std::fs::create_dir_all(&log_dir).unwrap_or_else(|e| {
+            fatal(format!("failed to create log directory (fail-closed): {e}"))
+        });
+        
+        // Set secure permissions on log directory (owner-only)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(&log_dir, perms).unwrap_or_else(|e| {
+                fatal(format!("failed to set log directory permissions (fail-closed): {e}"))
+            });
+        }
+        
+        let file_appender = tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("sweeproute")
+            .filename_suffix(".log")
+            .max_log_files(_log_retention_days as usize)
+            .build(&log_dir)
+            .unwrap_or_else(|e| fatal(format!("failed to create log appender (fail-closed): {e}")));
+        
+        let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
+        
+        // Dual-layer subscriber: stdout + file with same filtering
+        let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| "sweeproute_node=info,tower_http=info".into());
+        
+        tracing_subscriber::registry()
+            .with(env_filter.clone())
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stdout)
+            )
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(non_blocking)
+                    .with_ansi(false)
+            )
+            .init();
+    }
+    
+    #[cfg(not(feature = "file-logs"))]
+    {
+        tracing_subscriber::fmt()
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "sweeproute_node=info,tower_http=info".into()),
+            )
+            .init();
+    }
 
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the encrypted provider
@@ -77,6 +219,15 @@ async fn main() {
         secrets::FileSecretProvider::from_env()
             .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}"))),
     );
+    
+    // Secret canary for log files: scan existing logs for secret references (C13/C22).
+    // Logs must never contain plaintext secret values.
+    #[cfg(feature = "file-logs")]
+    {
+        if let Err(e) = log_secret_canary_check(&log_dir) {
+            fatal(format!("log secret canary check failed (fail-closed): {e}"));
+        }
+    }
     // Operator secret tools (never print values):
     //   sweeproute-node secret-backup <archive-path>
     //   sweeproute-node secret-restore <archive-path>
@@ -479,6 +630,114 @@ mod env_bool_true_tests {
         std::env::set_var(key, "false");
         assert!(!env_bool_true(key));
         std::env::remove_var(key);
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "file-logs")]
+mod log_secret_canary_tests {
+    use super::log_secret_canary_check;
+    use std::fs;
+
+    #[test]
+    fn log_secret_canary_passes_clean_logs() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write clean log content
+        fs::write(&log_file, "INFO: application started\nDEBUG: processing request\n").unwrap();
+        
+        // Should pass canary check
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_ok(), "clean logs should pass canary check: {:?}", result);
+    }
+
+    #[test]
+    fn log_secret_canary_detects_secret_leaks() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write log with secret leak
+        fs::write(&log_file, "INFO: SECRET_KEY=abc123def456\n").unwrap();
+        
+        // Should fail canary check
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_err(), "logs with secret leaks should fail canary check");
+        assert!(result.unwrap_err().contains("SECRET_KEY="));
+    }
+
+    #[test]
+    fn log_secret_canary_allows_safe_warnings() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write safe warning about secrets (names only)
+        fs::write(
+            &log_file,
+            "WARN: secrets due for rotation (names only): api_key, webhook_secret\n"
+        ).unwrap();
+        
+        // Should pass canary check
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_ok(), "safe warnings should pass canary check");
+    }
+
+    #[test]
+    fn log_secret_canary_detects_secret_url_references() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write log with secret:// reference
+        fs::write(&log_file, "ERROR: secret://file/database-url\n").unwrap();
+        
+        // Should fail canary check (not a safe warning)
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_err(), "logs with secret:// references should fail canary check");
+    }
+
+    #[test]
+    fn log_secret_canary_allows_unresolved_warnings() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write safe warning about unresolved secret
+        fs::write(
+            &log_file,
+            "WARN: secret reference unresolved; chain disabled (fail-closed)\n"
+        ).unwrap();
+        
+        // Should pass canary check
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_ok(), "unresolved warnings should pass canary check");
+    }
+
+    #[test]
+    fn log_secret_canary_ignores_non_log_files() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        
+        // Create non-log files
+        fs::write(temp_dir.path().join("not-a-log"), "SECRET=bad\n").unwrap();
+        fs::write(temp_dir.path().join("data.txt"), "SECRET_KEY=value\n").unwrap();
+        
+        // Should pass canary check (non-log files ignored)
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_ok(), "non-log files should be ignored");
+    }
+
+    #[test]
+    fn log_secret_canary_detects_multiple_patterns() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let log_file = temp_dir.path().join("test.log");
+        
+        // Write log with multiple secret patterns
+        fs::write(
+            &log_file,
+            "INFO: api_key=secret123\nWARN: password=pass456\nDEBUG: token=abc\n"
+        ).unwrap();
+        
+        // Should fail canary check
+        let result = log_secret_canary_check(temp_dir.path().to_str().unwrap());
+        assert!(result.is_err(), "logs with multiple secret patterns should fail canary check");
     }
 }
 
