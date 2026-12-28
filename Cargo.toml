@@ -38,6 +38,8 @@ config-sync = ["sweeproute-modules/config-sync"]
 # cache feature enables the moka-based memory cache (optional, off by default)
 cache = ["moka/sync"]
 secret-backup-age = ["dep:age"]
+# jobs: apalis background worker, off by default (not in `default`).
+jobs = ["dep:apalis", "dep:apalis-sql", "sweeproute-modules/jobs"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -45,6 +47,11 @@ sweeproute-modules = { path = "crates/sweeproute-modules", default-features = fa
 # moka cache: optional, async-only, default-features off
 # When cache feature is disabled, moka is not compiled in
 moka = { version = "0.12.16", default-features = false, optional = true, features = ["sync"] }
+# apalis 0.6.2 (MIT, https://docs.rs/crate/apalis/0.6.2): task handlers are
+# async fns; Postgres storage is the separate apalis-sql crate with the
+# "postgres" feature (docs.rs apalis 0.6.2 Getting Started). Exact pins.
+apalis = { version = "=0.6.2", optional = true }
+apalis-sql = { version = "=0.6.2", features = ["postgres"], optional = true }
 
 argon2 = "0.5"
 axum = "0.8"
