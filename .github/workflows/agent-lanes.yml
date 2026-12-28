@@ -151,8 +151,8 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Install OpenCode
-        run: curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Install Aider coding agent
+        run: pipx install aider-chat || pip install --user aider-chat; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run coding agent (one packet, disjoint files)
         timeout-minutes: 30
@@ -173,9 +173,11 @@ jobs:
           PROMPT="$(cat /tmp/agent-packets/${{ matrix.packet }}.md)
 
           GITHUB LANE OVERRIDES: You are in a GitHub Actions runner on branch $BRANCH. The packet's no-push rule is overridden only for this workflow: the workflow commits, pushes this branch and opens a PR after you finish; you must not push, merge or deploy yourself. Stay inside your packet's owned files; other lanes run in parallel on disjoint files. Write report.md at repo root with verdict FIXED/BLOCKED/UNKNOWN, base/head, red/green exact counts, utilization, glue lines added, hand-rolled lines deleted, net manual lines, package delta, gaps. Fail twice = park: if blocked, say BLOCKED with evidence, do not hand-roll a fallback. Never print or commit secrets. Testnet only."
-          opencode --version || true
-          timeout 120 opencode run --model "$LANE_MODEL" "Reply OK" || echo "probe opencode exit=$?"
-          opencode run --model "$LANE_MODEL" "$PROMPT"
+          aider --version || true
+          export OPENAI_API_BASE="http://127.0.0.1:8899/v1"
+          export OPENAI_API_KEY="relay-local"
+          timeout 180 aider --model "openai/deepseek/deepseek-v4.1-flash-1214" --message "Reply OK" --yes-always --no-auto-commits --no-gitignore || echo "probe aider exit=$?"
+          aider --model "openai/deepseek/deepseek-v4.1-flash-1214" --message "$PROMPT" --yes-always --no-auto-commits --no-gitignore --map-tokens 2048
 
       - name: Compile and test on GitHub runner
         run: |
