@@ -33,6 +33,8 @@ mod escrow;
 mod export;
 #[cfg(feature = "fiat")]
 mod fiat;
+#[cfg(feature = "payouts")]
+mod foundation_payouts;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
@@ -481,6 +483,8 @@ async fn main() {
                 SENSITIVE_AUTH_WINDOW_SECS,
             ),
         )),
+        #[cfg(feature = "payouts")]
+        payouts: std::sync::Arc::new(std::sync::Mutex::new(foundation_payouts::PayoutBook::new())),
     });
 
     let port = cfg.port;

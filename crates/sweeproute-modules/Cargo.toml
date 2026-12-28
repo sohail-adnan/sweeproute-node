@@ -22,6 +22,8 @@ config-sync = []
 jobs = []
 # Not in `default`: analytics is opt-in only.
 analytics = []
+# Not in `default`: payouts is opt-in only.
+payouts = []
 
 [lints]
 workspace = true

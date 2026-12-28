@@ -29,6 +29,30 @@ pub fn mount_metrics_routes(router: Router<Arc<NodeState>>) -> Router<Arc<NodeSt
     }
 }
 
+/// Security response headers for every API response
+/// (moved from `api.rs` for the file-size ratchet; the
+/// header set is unchanged).
+pub async fn add_security_headers(mut resp: Response) -> Response {
+    let h = resp.headers_mut();
+    h.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        axum::http::header::X_FRAME_OPTIONS,
+        axum::http::HeaderValue::from_static("DENY"),
+    );
+    h.insert(
+        axum::http::header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
+    );
+    resp
+}
+
 /// Record RED metrics for every request (no-op without
 /// `telemetry-export`). Labels are method + status class only: raw
 /// paths/ids would leak merchant/invoice identifiers and explode

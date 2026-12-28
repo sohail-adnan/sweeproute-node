@@ -3,10 +3,11 @@
 use std::{collections::HashMap, sync::Arc};
 
 #[cfg(test)]
+use axum::http::header;
+use axum::http::HeaderValue;
+#[cfg(test)]
 use axum::http::StatusCode;
-use axum::http::{header, HeaderValue};
 use axum::{
-    response::Response,
     routing::{get, post, put},
     Router,
 };
@@ -64,6 +65,8 @@ use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 
 #[cfg(feature = "invoice")]
 mod checkout;
+#[cfg(feature = "payouts")]
+mod foundation_payouts;
 #[cfg(feature = "sweeper")]
 mod sweep;
 #[cfg(all(test, feature = "sweeper"))]
@@ -95,6 +98,8 @@ pub struct NodeState {
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
+    #[cfg(feature = "payouts")]
+    pub payouts: Arc<std::sync::Mutex<crate::foundation_payouts::PayoutBook>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -116,6 +121,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/refresh", post(refresh_session));
     router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
+    #[cfg(feature = "payouts")]
+    {
+        router = foundation_payouts::mount_payout_routes(router, modules);
+    }
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }
@@ -204,29 +213,14 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let router = crate::ratelimit::attach(router);
     router
         .layer(cors)
-        .layer(axum::middleware::map_response(add_security_headers))
+        .layer(axum::middleware::map_response(
+            metrics_routes::add_security_headers,
+        ))
         .layer((
             TraceLayer::new_for_http(),
             axum::middleware::from_fn(metrics_routes::metrics_middleware),
         ))
         .with_state(state)
-}
-async fn add_security_headers(mut resp: Response) -> Response {
-    let h = resp.headers_mut();
-    h.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
-    );
-    resp
 }
 #[cfg(test)]
 mod tests;

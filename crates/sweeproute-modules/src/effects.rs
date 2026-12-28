@@ -288,6 +288,24 @@ impl Module {
                 failures: &[DbUnavailable, ClockUnavailable],
                 adapters: &["src/analytics.rs"],
             },
+            Self::Payouts => ModuleManifest {
+                module: self,
+                // Payout records reach the database and the clock
+                // only through shared adapters (the Casbin gate in
+                // src/rbac.rs and the API layer); the payout files
+                // themselves touch no effect directly except the
+                // API layer's clock read for code expiry.
+                needs: &[Db, Clock],
+                indirect: &[Db],
+                failures: &[
+                    InvalidInput,
+                    Unauthorized,
+                    Conflict,
+                    DbUnavailable,
+                    ClockUnavailable,
+                ],
+                adapters: &["src/foundation_payouts.rs", "src/api/foundation_payouts.rs"],
+            },
             Self::Jobs => ModuleManifest {
                 module: self,
                 // Apalis queue storage and the job body both use the
@@ -423,6 +441,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // worker thread is a process effect, SDK client is network.
         ("src/openbao.rs", &[Env, Network, Process]),
         ("src/analytics.rs", &[Db, Clock]),
+        ("src/foundation_payouts.rs", &[]),
+        ("src/api/foundation_payouts.rs", &[Clock]),
     ]
 }
 
