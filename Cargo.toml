@@ -216,3 +216,9 @@ figment = { version = "=0.11.0", features = ["test"] }
 # containers. Exact pins, matching the other foundation libraries.
 wiremock = "=0.6.5"
 testcontainers = "=0.29.2"
+# Dev-only test infrastructure, second half (docs/LIBRARY-UTILIZATION.md):
+# proptest 1.12.0 (MIT OR Apache-2.0) property tests and insta 1.49.0
+# (Apache-2.0) snapshots. Dev-dependencies only, proven absent from
+# `cargo tree -e normal` in the packet PR body.
+proptest = "=1.12.0"
+insta = "=1.49.0"
