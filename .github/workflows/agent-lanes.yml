@@ -24,24 +24,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      packets: ${{ steps.pick.outputs.packets }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ inputs.packet }}" = "all" ]; then
+            echo 'packets=["governor","sessions","alloy","apalis","config","cache","secret","search"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'packets=["${{ inputs.packet }}"]' >> "$GITHUB_OUTPUT"
+          fi
   lane:
+    needs: setup
     name: lane-${{ matrix.packet }}
-    if: inputs.packet == 'all' || inputs.packet == matrix.packet
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
-        include:
-          - packet: governor
-          - packet: sessions
-          - packet: alloy
-          - packet: apalis
-          - packet: config
-          - packet: cache
-          - packet: secret
-          - packet: search
+        packet: ${{ fromJSON(needs.setup.outputs.packets) }}
     services:
       postgres:
         image: postgres:16-alpine
