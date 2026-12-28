@@ -7,7 +7,7 @@ license = "LicenseRef-Proprietary"
 rust-version = "1.85"
 
 [features]
-default = ["merchant-api", "invoice", "watcher", "sweeper", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]
+default = ["merchant-api", "invoice", "watcher", "webhook", "dashboard", "escrow", "backup", "alerts", "config-sync"]
 merchant-api = []
 invoice = []
 watcher = []

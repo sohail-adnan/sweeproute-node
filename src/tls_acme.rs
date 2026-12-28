@@ -96,7 +96,7 @@ impl From<instant_acme::Error> for TlsAcmeError {
 }
 
 /// ACME account state for persistence
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AcmeAccountState {
     /// Account private key
     pub account_key: Vec<u8>,
@@ -104,6 +104,17 @@ pub struct AcmeAccountState {
     pub account_url: Option<String>,
     /// Account contacts
     pub contacts: Vec<String>,
+}
+
+/// Custom Debug implementation that never exposes the private key
+impl std::fmt::Debug for AcmeAccountState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AcmeAccountState")
+            .field("account_key", &"<REDACTED>")
+            .field("account_url", &self.account_url)
+            .field("contacts", &self.contacts)
+            .finish()
+    }
 }
 
 impl AcmeAccountState {

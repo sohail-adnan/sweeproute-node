@@ -16,10 +16,7 @@ mod webhook_secrets;
 mod webhooks;
 
 #[cfg(test)]
-use ledger::{
-    CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL, WRITE_AUDIT_TX_SQL, canonical_tx_hash,
-    is_reorg_downgrade,
-};
+use ledger::{RECORD_DEPOSIT_EVENT_SQL, WRITE_AUDIT_TX_SQL, CLAIM_DUE_SWEEP_PAYMENTS_SQL, is_reorg_downgrade};
 use ledger::{RECONCILE_CONFIRMATIONS_SQL, payment_webhook_payload};
 
 const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_pending_secret_ref,

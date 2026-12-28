@@ -1,4 +1,5 @@
 use super::*;
+use super::ledger::canonical_tx_hash;
 
 #[test]
 fn test_webhook_lease_sql_guards_stale_worker() {
