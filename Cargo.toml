@@ -79,6 +79,10 @@ checkout = ["dep:url"]
 # by default. No new dependency (std string building only), so a
 # build without the flag compiles no extra crate for it.
 checkout-hosted = []
+# checkout-popup: embed snippet builder (iframe URL via url), off by
+# default. Reuses the existing optional url dependency, so it leaves
+# the --no-default-features tree when the flag is off.
+checkout-popup = ["dep:url"]
 # x402: protocol wire boundary only (serde/base64, both already in
 # the tree), off by default. No route, settlement or signing.
 x402 = []
