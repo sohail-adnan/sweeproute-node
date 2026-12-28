@@ -331,6 +331,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/observability/exporters.rs",
     "src/observability/metrics.rs",
     "src/api/metrics_routes.rs",
+    "src/openbao.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
