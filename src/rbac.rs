@@ -195,7 +195,7 @@ pub(crate) enum Scope {
     Project,
 }
 
-const MODEL: &str = r#"
+const MODEL: &str = r"
 [request_definition]
 r = sub, dom, obj, act
 
@@ -210,7 +210,7 @@ e = some(where (p.eft == allow))
 
 [matchers]
 m = g(r.sub, p.sub, r.dom) && r.dom == p.dom && r.obj == p.obj && r.act == p.act
-"#;
+";
 
 pub fn tenant_domain(tenant_id: Uuid) -> String {
     format!("tenant:{tenant_id}")
@@ -241,9 +241,10 @@ pub fn domain_for_project(claims: &SessionClaims, project_id: Uuid) -> Option<St
 }
 
 fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String {
+    use std::fmt::Write;
+
     let mut text = String::new();
     let mut push_policy = |policy_role: Role, resource: Resource, action: Action| {
-        use std::fmt::Write;
         let _ = writeln!(
             text,
             "p, {}, {}, {}, {}",
@@ -293,7 +294,6 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
             }
         }
     }
-    use std::fmt::Write;
     let _ = writeln!(text, "g, {subject}, {}, {domain}", role.as_str());
     text
 }
@@ -393,6 +393,32 @@ pub async fn authorize(
         action,
     )
     .await
+}
+
+/// Authorizes an operator action in the caller's tenant domain.
+pub async fn authorize_tenant(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+) -> bool {
+    let domain = tenant_domain(claims.tenant_id);
+    authorize(db, claims, resource, action, &domain).await
+}
+
+/// Authorizes a project-aware action: operators use their tenant domain,
+/// merchant-scoped roles only through a membership in that project domain.
+pub async fn authorize_project(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+    project_id: Uuid,
+) -> bool {
+    let Some(domain) = domain_for_project(claims, project_id) else {
+        return false;
+    };
+    authorize(db, claims, resource, action, &domain).await
 }
 
 #[cfg(test)]

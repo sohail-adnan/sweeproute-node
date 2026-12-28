@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    can_manage_projects, delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth,
-    NodeState, SecretProvider,
+    delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth, NodeState,
+    SecretProvider,
 };
 
 #[derive(Deserialize)]
@@ -48,7 +48,15 @@ pub(super) async fn update_project_webhook(
     Json(body): Json<UpdateProjectWebhookReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_project(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Project,
+        crate::rbac::Action::Update,
+        project_id,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     if body.webhook_url.is_none() && body.webhook_secret.is_none() && !body.rotate_secret {
@@ -131,10 +139,9 @@ pub(super) async fn update_project_webhook(
         }
     };
     if let (Some((new_ref, _)), Some(previous_ref)) = (&stored_ref, previous_secret_ref.as_deref())
+        && previous_ref != new_ref.as_str()
     {
-        if previous_ref != new_ref.as_str() {
-            delete_secret_ref(&state, previous_ref);
-        }
+        delete_secret_ref(&state, previous_ref);
     }
     state
         .db
@@ -151,10 +158,8 @@ pub(super) async fn update_project_webhook(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let mut resp = json!({ "project": project });
-    if return_secret {
-        if let Some(secret) = new_secret.as_ref() {
-            resp["webhookSecret"] = json!(secrecy::ExposeSecret::expose_secret(secret));
-        }
+    if return_secret && let Some(secret) = new_secret.as_ref() {
+        resp["webhookSecret"] = json!(secrecy::ExposeSecret::expose_secret(secret));
     }
     Ok(Json(resp))
 }
@@ -180,7 +185,39 @@ pub(super) async fn retry_webhook_delivery(
     Path(webhook_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    let allowed = match claims.role.parse::<crate::rbac::Role>() {
+        Ok(role) if role.is_tenant_scoped() => {
+            crate::rbac::authorize_tenant(
+                &state.db,
+                &claims,
+                crate::rbac::Resource::Project,
+                crate::rbac::Action::Update,
+            )
+            .await
+        }
+        Ok(role) if role.is_project_scoped() => {
+            let project_id = state
+                .db
+                .webhook_delivery_project_id(claims.tenant_id, webhook_id)
+                .await
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            match project_id {
+                Some(project_id) => {
+                    crate::rbac::authorize_project(
+                        &state.db,
+                        &claims,
+                        crate::rbac::Resource::Project,
+                        crate::rbac::Action::Update,
+                        project_id,
+                    )
+                    .await
+                }
+                None => false,
+            }
+        }
+        _ => false,
+    };
+    if !allowed {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     match state

@@ -112,6 +112,23 @@ impl NodeDb {
             .collect())
     }
 
+    pub async fn webhook_delivery_project_id(
+        &self,
+        tenant_id: Uuid,
+        webhook_id: Uuid,
+    ) -> Result<Option<Uuid>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT w.project_id FROM webhook_deliveries w
+             JOIN projects p ON p.id = w.project_id
+             WHERE w.id = $1 AND p.tenant_id = $2",
+        )
+        .bind(webhook_id)
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| r.get("project_id")))
+    }
+
     pub async fn retry_webhook(
         &self,
         tenant_id: Uuid,

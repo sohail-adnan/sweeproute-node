@@ -16,7 +16,7 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{can_manage_projects, format_eip55, require_auth, NodeState};
+use super::{format_eip55, require_auth, NodeState};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +49,16 @@ pub(super) async fn list_sweeps(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
     let batches = state
         .db
         .list_sweep_batches(claims.tenant_id, 50)
@@ -70,7 +80,14 @@ pub(super) async fn trigger_sweep(
     Json(body): Json<TriggerSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let factory = state
@@ -104,7 +121,14 @@ pub(super) async fn mark_sweep_submitted(
     Json(body): Json<SubmitSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -132,7 +156,14 @@ pub(super) async fn mark_sweep_confirmed(
     Json(body): Json<ConfirmSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let tx_hash_raw = required_confirm_tx_hash(&body)?;
@@ -244,7 +275,14 @@ pub(super) async fn requeue_sweep(
     Json(body): Json<RequeueSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     let ok = state

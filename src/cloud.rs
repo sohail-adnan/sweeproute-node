@@ -52,15 +52,15 @@ impl CloudFailoverClient {
     pub async fn probe(&self) -> CloudStatus {
         for ep in &self.endpoints {
             let url = format!("{ep}/health");
-            if let Ok(resp) = self.http.get(&url).send().await {
-                if resp.status().is_success() {
-                    return CloudStatus {
-                        active_endpoint: Some(ep.clone()),
-                        endpoints: self.endpoints.clone(),
-                        healthy: true,
-                        mode: "connected",
-                    };
-                }
+            if let Ok(resp) = self.http.get(&url).send().await
+                && resp.status().is_success()
+            {
+                return CloudStatus {
+                    active_endpoint: Some(ep.clone()),
+                    endpoints: self.endpoints.clone(),
+                    healthy: true,
+                    mode: "connected",
+                };
             }
         }
         CloudStatus {

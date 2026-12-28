@@ -198,10 +198,11 @@ pub(super) fn auth_response(
 pub(super) fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in raw.split(';') {
-        if let Some((k, v)) = part.trim().split_once('=') {
-            if k.trim() == name && !v.trim().is_empty() {
-                return Some(v.trim());
-            }
+        if let Some((k, v)) = part.trim().split_once('=')
+            && k.trim() == name
+            && !v.trim().is_empty()
+        {
+            return Some(v.trim());
         }
     }
     None
@@ -279,12 +280,11 @@ pub(super) async fn logout(
             .db
             .revoke_refresh_family_by_token(&sha256_hex(&refresh), "logout")
             .await;
-    } else if let Some(raw) = extract_cookie(&headers, "sr_session") {
-        if let Some(claims) = verify_session_token(&state.session_secret, raw) {
-            if let Some(family_id) = claims.family_id {
-                state.db.revoke_refresh_family(family_id, "logout").await;
-            }
-        }
+    } else if let Some(raw) = extract_cookie(&headers, "sr_session")
+        && let Some(claims) = verify_session_token(&state.session_secret, raw)
+        && let Some(family_id) = claims.family_id
+    {
+        state.db.revoke_refresh_family(family_id, "logout").await;
     }
     let mut resp = Json(json!({ "ok": true })).into_response();
     clear_auth_cookies(&mut resp);
@@ -367,18 +367,17 @@ pub(super) fn resolve_chain_token(
     if let Some((addr, sym, dec)) = pinned_token_for_chain(chain_id) {
         return Ok((addr.to_string(), sym, dec));
     }
-    if chain_id == 97 {
-        if let Some(addr) = state
+    if chain_id == 97
+        && let Some(addr) = state
             .bsc_testnet_usdt
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-        {
-            let norm = format_eip55(
-                &parse_address(addr)
-                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-            );
-            return Ok((norm, "USDT", 18));
-        }
+    {
+        let norm = format_eip55(
+            &parse_address(addr)
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        );
+        return Ok((norm, "USDT", 18));
     }
     Err(err(
         StatusCode::BAD_REQUEST,

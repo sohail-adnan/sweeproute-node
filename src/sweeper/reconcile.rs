@@ -58,10 +58,10 @@ pub fn decide_reconcile(presence: TxPresence, deposits: &[DepositProof]) -> Reco
     {
         let mut tx_hashes: Vec<String> = Vec::new();
         for d in deposits {
-            if let Some(hash) = &d.swept_tx_hash {
-                if !tx_hashes.contains(hash) {
-                    tx_hashes.push(hash.clone());
-                }
+            if let Some(hash) = &d.swept_tx_hash
+                && !tx_hashes.contains(hash)
+            {
+                tx_hashes.push(hash.clone());
             }
         }
         return ReconcileAction::ConfirmExternal { tx_hashes };

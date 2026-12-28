@@ -33,15 +33,15 @@ pub struct BackupStatus {
 }
 
 pub fn backup_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("BACKUP_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir.trim());
-        }
+    if let Ok(dir) = std::env::var("BACKUP_DIR")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir.trim());
     }
-    if let Ok(data) = std::env::var("DATA_DIR") {
-        if !data.trim().is_empty() {
-            return PathBuf::from(data.trim()).join("backups");
-        }
+    if let Ok(data) = std::env::var("DATA_DIR")
+        && !data.trim().is_empty()
+    {
+        return PathBuf::from(data.trim()).join("backups");
     }
     PathBuf::from("backups")
 }
@@ -95,10 +95,10 @@ pub fn backup_status(dir: &Path, max_age_secs: u64, now: SystemTime) -> BackupSt
             if !is_backup {
                 continue;
             }
-            if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
-                if newest.as_ref().is_none_or(|(_, t)| modified > *t) {
-                    newest = Some((path, modified));
-                }
+            if let Ok(modified) = entry.metadata().and_then(|m| m.modified())
+                && newest.as_ref().is_none_or(|(_, t)| modified > *t)
+            {
+                newest = Some((path, modified));
             }
         }
     }

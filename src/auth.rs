@@ -109,10 +109,6 @@ pub fn totp_enrollment(secret: &[u8], account: &str) -> (String, String) {
     (totp.get_secret_base32(), totp.get_url())
 }
 
-pub fn can_manage_projects(role: &str) -> bool {
-    matches!(role, "root" | "operator_admin" | "merchant_admin")
-}
-
 /// Verifies a 6-digit TOTP code via `totp-rs` and returns the matched 30s time step
 /// strictly greater than `last_step` for DB replay prevention.
 pub fn verify_totp_hex_step(secret_hex: &str, code: &str, last_step: i64) -> Option<i64> {

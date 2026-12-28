@@ -39,21 +39,27 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 pub(crate) fn env_non_empty(key: &str) -> Option<String> {
-    env::var(key)
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    env_non_empty_value(env::var(key).ok())
+}
+
+fn env_non_empty_value(raw: Option<String>) -> Option<String> {
+    raw.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
 pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
-    env::var(key)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+    env_number_or_value(env::var(key).ok(), default)
+}
+
+fn env_number_or_value<T: std::str::FromStr>(raw: Option<String>, default: T) -> T {
+    raw.and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
 pub(crate) fn env_bool_true(key: &str) -> bool {
-    env::var(key).is_ok_and(|v| v == "true")
+    env_bool_true_value(env::var(key).ok())
+}
+
+fn env_bool_true_value(raw: Option<String>) -> bool {
+    raw.is_some_and(|v| v == "true")
 }
 
 /// Fail-closed startup exit without a new panic path (quality ratchet).
@@ -331,11 +337,11 @@ async fn main() {
     );
     // C30: platform collector targets from pinned factories plus
     // PLATFORM_COLLECTOR_<chainId> pins; invalid pin fails closed.
-    if signed_config.is_enabled() {
-        if let Err(e) = signed_config.init_collector_from_env(&factories) {
-            eprintln!("FATAL: platform collector configuration invalid (fail-closed): {e}");
-            std::process::exit(1);
-        }
+    if signed_config.is_enabled()
+        && let Err(e) = signed_config.init_collector_from_env(&factories)
+    {
+        eprintln!("FATAL: platform collector configuration invalid (fail-closed): {e}");
+        std::process::exit(1);
     }
     if signed_config.is_enabled() {
         info!(
@@ -426,60 +432,47 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
 
 #[cfg(test)]
 mod env_non_empty_tests {
-    use super::env_non_empty;
+    use super::env_non_empty_value;
 
     #[test]
     fn env_non_empty_trims_and_rejects_blank() {
-        let key = "SWEEPROUTE_TEST_ENV_NON_EMPTY_LANEF";
-        std::env::remove_var(key);
-        assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "   ");
-        assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "  value  ");
-        assert_eq!(env_non_empty(key), Some("value".to_string()));
-        std::env::remove_var(key);
+        assert_eq!(env_non_empty_value(None), None);
+        assert_eq!(env_non_empty_value(Some("   ".to_string())), None);
+        assert_eq!(
+            env_non_empty_value(Some("  value  ".to_string())),
+            Some("value".to_string())
+        );
     }
 }
 
 #[cfg(test)]
 mod env_number_or_tests {
-    use super::env_number_or;
+    use super::env_number_or_value;
 
     #[test]
     fn env_number_or_parses_or_falls_back() {
-        let key = "SWEEPROUTE_TEST_ENV_NUMBER_OR_LANEF";
-        std::env::remove_var(key);
-        assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "not-a-number");
-        assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "42");
-        assert_eq!(env_number_or::<u64>(key, 60), 42);
-        std::env::set_var(key, "-5");
-        assert_eq!(env_number_or::<i64>(key, 900), -5);
-        std::env::remove_var(key);
+        assert_eq!(env_number_or_value::<u64>(None, 60), 60);
+        assert_eq!(
+            env_number_or_value::<u64>(Some("not-a-number".to_string()), 60),
+            60
+        );
+        assert_eq!(env_number_or_value::<u64>(Some("42".to_string()), 60), 42);
+        assert_eq!(env_number_or_value::<i64>(Some("-5".to_string()), 900), -5);
     }
 }
 
 #[cfg(test)]
 mod env_bool_true_tests {
-    use super::env_bool_true;
+    use super::env_bool_true_value;
 
     #[test]
     fn env_bool_true_only_exact_true() {
-        let key = "SWEEPROUTE_TEST_ENV_BOOL_TRUE_LANEF";
-        std::env::remove_var(key);
-        assert!(!env_bool_true(key));
-        std::env::set_var(key, "true");
-        assert!(env_bool_true(key));
-        std::env::set_var(key, "True");
-        assert!(!env_bool_true(key));
-        std::env::set_var(key, " true");
-        assert!(!env_bool_true(key));
-        std::env::set_var(key, "1");
-        assert!(!env_bool_true(key));
-        std::env::set_var(key, "false");
-        assert!(!env_bool_true(key));
-        std::env::remove_var(key);
+        assert!(!env_bool_true_value(None));
+        assert!(env_bool_true_value(Some("true".to_string())));
+        assert!(!env_bool_true_value(Some("True".to_string())));
+        assert!(!env_bool_true_value(Some(" true".to_string())));
+        assert!(!env_bool_true_value(Some("1".to_string())));
+        assert!(!env_bool_true_value(Some("false".to_string())));
     }
 }
 

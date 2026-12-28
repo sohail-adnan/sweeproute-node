@@ -322,18 +322,17 @@ pub async fn call(
     }
     let mut last_error = None;
     for (index, url) in urls.iter().enumerate() {
-        if index > 0 {
-            if let Some(expected) = expected_chain_id {
-                if method != "eth_chainId" {
-                    match verify_chain_id_single(http, url, expected).await {
-                        Ok(()) => {}
-                        Err(error) if error.is_availability() => {
-                            last_error = Some(error);
-                            continue;
-                        }
-                        Err(error) => return Err(error),
-                    }
+        if index > 0
+            && let Some(expected) = expected_chain_id
+            && method != "eth_chainId"
+        {
+            match verify_chain_id_single(http, url, expected).await {
+                Ok(()) => {}
+                Err(error) if error.is_availability() => {
+                    last_error = Some(error);
+                    continue;
                 }
+                Err(error) => return Err(error),
             }
         }
         match call_single(http, url, method, params.clone()).await {

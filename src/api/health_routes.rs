@@ -85,14 +85,14 @@ pub(super) async fn alerts(
     #[cfg(feature = "sweeper")]
     {
         let threshold = crate::alerts::stuck_sweep_threshold_secs();
-        if let Ok(Some(age)) = state.db.oldest_open_sweep_age_secs().await {
-            if crate::alerts::stuck_sweep_alert(age, threshold) {
-                alerts.push(crate::alerts::Alert {
-                    kind: "stuck_sweep".to_string(),
-                    severity: "high".to_string(),
-                    message: format!("oldest open sweep is {age}s old (threshold {threshold}s)"),
-                });
-            }
+        if let Ok(Some(age)) = state.db.oldest_open_sweep_age_secs().await
+            && crate::alerts::stuck_sweep_alert(age, threshold)
+        {
+            alerts.push(crate::alerts::Alert {
+                kind: "stuck_sweep".to_string(),
+                severity: "high".to_string(),
+                message: format!("oldest open sweep is {age}s old (threshold {threshold}s)"),
+            });
         }
     }
     #[cfg(feature = "backup")]
@@ -117,7 +117,14 @@ pub(super) async fn veto_platform_collector(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Collector,
+        crate::rbac::Action::Approve,
+    )
+    .await
+    {
         return Err(err(
             StatusCode::FORBIDDEN,
             "platform collector veto requires root or operator_admin",
@@ -152,7 +159,14 @@ pub(super) async fn platform_collector_audit(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Collector,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
         return Err(err(
             StatusCode::FORBIDDEN,
             "platform collector audit requires root or operator_admin",

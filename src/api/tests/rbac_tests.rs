@@ -89,6 +89,15 @@ impl Fixture {
 }
 
 async fn fixture(role: &str, membership_role: Option<&str>) -> Fixture {
+    fixture_with_token_role(role, role, membership_role).await
+}
+
+async fn fixture_with_token_role(
+    db_role: &str,
+    token_role: &str,
+    membership_role: Option<&str>,
+) -> Fixture {
+    let role = db_role;
     let tag = format!("rbac_{role}");
     let db = isolated_db(&tag).await;
     let (tenant, _root) = db
@@ -130,8 +139,8 @@ async fn fixture(role: &str, membership_role: Option<&str>) -> Fixture {
         &SessionClaims {
             user_id,
             tenant_id: tenant.id,
-            email: format!("{role}@test.local"),
-            role: role.to_string(),
+            email: format!("{token_role}@test.local"),
+            role: token_role.to_string(),
             family_id: Some(family_id),
             exp: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -184,6 +193,74 @@ async fn create_invoice(fx: &Fixture, project_id: Uuid, order_id: &str) -> Statu
         .send()
         .await
         .expect("invoice request")
+        .status()
+}
+
+async fn trigger_sweep(fx: &Fixture) -> StatusCode {
+    client()
+        .post(format!("{}/api/sweeps/trigger", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&json!({ "chainId": 84532 }))
+        .send()
+        .await
+        .expect("sweep trigger request")
+        .status()
+}
+
+async fn requeue_sweep(fx: &Fixture, batch_id: Uuid) -> StatusCode {
+    client()
+        .post(format!("{}/api/sweeps/{batch_id}/requeue", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&json!({ "reason": "rbac test" }))
+        .send()
+        .await
+        .expect("sweep requeue request")
+        .status()
+}
+
+async fn invite_user(fx: &Fixture, email: &str) -> StatusCode {
+    client()
+        .post(format!("{}/api/users", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&json!({
+            "email": email,
+            "password": "StrongPassword123!",
+            "role": "viewer"
+        }))
+        .send()
+        .await
+        .expect("invite request")
+        .status()
+}
+
+async fn user_list_status(fx: &Fixture) -> StatusCode {
+    client()
+        .get(format!("{}/api/users", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("user list request")
+        .status()
+}
+
+async fn veto_collector(fx: &Fixture) -> StatusCode {
+    client()
+        .post(format!("{}/api/platform-collector/veto", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&json!({ "chainId": 84532, "epoch": 1 }))
+        .send()
+        .await
+        .expect("collector veto request")
+        .status()
+}
+
+async fn collector_audit_status(fx: &Fixture) -> StatusCode {
+    client()
+        .get(format!("{}/api/platform-collector/audit", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("collector audit request")
         .status()
 }
 
@@ -389,5 +466,199 @@ async fn viewer_write_is_denied() {
     assert_eq!(rotate, StatusCode::FORBIDDEN, "viewer rotate");
     let invoice = create_invoice(&fx, fx.project_a, "viewer-invoice").await;
     assert_eq!(invoice, StatusCode::FORBIDDEN, "viewer invoice");
+    fx.cleanup();
+}
+
+/// Packet: sweep trigger/requeue/list root+operator_admin tenant domain only.
+/// Old can_manage_projects allowed merchant_admin, so this test is red on base.
+#[tokio::test]
+async fn sweep_trigger_denies_merchant_admin_and_allows_operator_admin() {
+    let merchant = fixture("merchant_admin", Some("merchant_admin")).await;
+    assert_eq!(
+        trigger_sweep(&merchant).await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin sweep trigger"
+    );
+    assert_eq!(
+        requeue_sweep(&merchant, Uuid::new_v4()).await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin sweep requeue"
+    );
+    let list = client()
+        .get(format!("{}/api/sweeps", merchant.base))
+        .bearer_auth(&merchant.token)
+        .send()
+        .await
+        .expect("sweep list request")
+        .status();
+    assert_eq!(list, StatusCode::FORBIDDEN, "merchant_admin sweep list");
+    merchant.cleanup();
+
+    let operator = fixture("operator_admin", None).await;
+    assert_eq!(
+        trigger_sweep(&operator).await,
+        StatusCode::OK,
+        "operator_admin sweep trigger"
+    );
+    let list = client()
+        .get(format!("{}/api/sweeps", operator.base))
+        .bearer_auth(&operator.token)
+        .send()
+        .await
+        .expect("operator sweep list request")
+        .status();
+    assert_eq!(list, StatusCode::OK, "operator_admin sweep list");
+    operator.cleanup();
+}
+
+#[tokio::test]
+async fn invite_and_user_list_deny_merchant_admin_and_allow_operator_admin() {
+    let merchant = fixture("merchant_admin", Some("merchant_admin")).await;
+    assert_eq!(
+        invite_user(&merchant, "blocked-invite@test.local").await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin invite"
+    );
+    assert_eq!(
+        user_list_status(&merchant).await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin user list"
+    );
+    merchant.cleanup();
+
+    let operator = fixture("operator_admin", None).await;
+    assert_eq!(
+        invite_user(&operator, "allowed-invite@test.local").await,
+        StatusCode::CREATED,
+        "operator_admin invite"
+    );
+    assert_eq!(
+        user_list_status(&operator).await,
+        StatusCode::OK,
+        "operator_admin user list"
+    );
+    operator.cleanup();
+}
+
+#[tokio::test]
+async fn collector_veto_denies_merchant_admin_and_allows_operator_admin() {
+    let merchant = fixture("merchant_admin", Some("merchant_admin")).await;
+    assert_eq!(
+        veto_collector(&merchant).await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin collector veto"
+    );
+    assert_eq!(
+        collector_audit_status(&merchant).await,
+        StatusCode::FORBIDDEN,
+        "merchant_admin collector audit"
+    );
+    merchant.cleanup();
+
+    let operator = fixture("operator_admin", None).await;
+    assert_eq!(
+        collector_audit_status(&operator).await,
+        StatusCode::OK,
+        "operator_admin collector audit"
+    );
+    assert_eq!(
+        veto_collector(&operator).await,
+        StatusCode::CONFLICT,
+        "operator_admin reaches collector veto (disabled gate conflict)"
+    );
+    operator.cleanup();
+}
+
+#[tokio::test]
+async fn unknown_role_is_forbidden_on_migrated_handlers() {
+    let fx = fixture_with_token_role("viewer", "superadmin", None).await;
+    let list = client()
+        .get(format!("{}/api/sweeps", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("sweep list request")
+        .status();
+    assert_eq!(list, StatusCode::FORBIDDEN, "unknown role sweep list");
+    assert_eq!(
+        trigger_sweep(&fx).await,
+        StatusCode::FORBIDDEN,
+        "unknown role sweep trigger"
+    );
+    assert_eq!(
+        requeue_sweep(&fx, Uuid::new_v4()).await,
+        StatusCode::FORBIDDEN,
+        "unknown role sweep requeue"
+    );
+    assert_eq!(
+        invite_user(&fx, "unknown-invite@test.local").await,
+        StatusCode::FORBIDDEN,
+        "unknown role invite"
+    );
+    assert_eq!(
+        user_list_status(&fx).await,
+        StatusCode::FORBIDDEN,
+        "unknown role user list"
+    );
+    assert_eq!(
+        veto_collector(&fx).await,
+        StatusCode::FORBIDDEN,
+        "unknown role collector veto"
+    );
+    assert_eq!(
+        collector_audit_status(&fx).await,
+        StatusCode::FORBIDDEN,
+        "unknown role collector audit"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn webhook_update_merchant_admin_member_of_a_cannot_update_project_b() {
+    let fx = fixture("merchant_admin", Some("merchant_admin")).await;
+    let own = client()
+        .put(format!("{}/api/projects/{}/webhook", fx.base, fx.project_a))
+        .bearer_auth(&fx.token)
+        .json(&json!({ "rotateSecret": true }))
+        .send()
+        .await
+        .expect("own webhook request")
+        .status();
+    assert_eq!(
+        own,
+        StatusCode::OK,
+        "merchant_admin member updates own webhook"
+    );
+    let other = client()
+        .put(format!("{}/api/projects/{}/webhook", fx.base, fx.project_b))
+        .bearer_auth(&fx.token)
+        .json(&json!({ "rotateSecret": true }))
+        .send()
+        .await
+        .expect("other webhook request")
+        .status();
+    assert_eq!(
+        other,
+        StatusCode::FORBIDDEN,
+        "merchant_admin cannot update other project webhook"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn webhook_retry_merchant_admin_without_membership_is_denied() {
+    let fx = fixture("merchant_admin", None).await;
+    let status = client()
+        .post(format!(
+            "{}/api/webhooks/deliveries/{}/retry",
+            fx.base,
+            Uuid::new_v4()
+        ))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("retry request")
+        .status();
+    assert_eq!(status, StatusCode::FORBIDDEN);
     fx.cleanup();
 }

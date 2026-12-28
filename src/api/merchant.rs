@@ -21,9 +21,7 @@ use uuid::Uuid;
 
 use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
-use super::{
-    can_manage_projects, is_safe_webhook_url, random_hex, sha256_hex, NodeState, SecretProvider,
-};
+use super::{is_safe_webhook_url, random_hex, sha256_hex, NodeState, SecretProvider};
 
 /// Parse a JSON body only after authentication has passed, so a
 /// keyless request returns 401 and never leaks body-validation
@@ -99,13 +97,13 @@ pub(super) async fn create_project(
             "operatorFeeBps must be 0..=1500",
         ));
     }
-    if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty()) {
-        if !is_safe_webhook_url(url) {
-            return Err(err(
-                StatusCode::BAD_REQUEST,
-                "webhookUrl rejected by SSRF policy",
-            ));
-        }
+    if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty())
+        && !is_safe_webhook_url(url)
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "webhookUrl rejected by SSRF policy",
+        ));
     }
     let tenant = state
         .db
@@ -329,7 +327,15 @@ pub(super) async fn upsert_sweep_setting(
     Json(body): Json<UpsertSweepSettingReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !can_manage_projects(&claims.role) {
+    if !crate::rbac::authorize_project(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Project,
+        crate::rbac::Action::Update,
+        project_id,
+    )
+    .await
+    {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
     if !matches!(body.fee_status.trim(), "planned" | "pending" | "live") {

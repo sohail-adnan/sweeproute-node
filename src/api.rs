@@ -34,8 +34,8 @@ use uuid::Uuid;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
 use crate::{
     auth::{
-        can_manage_projects, hash_password, random_hex, sha256_hex, totp_enrollment,
-        verify_password, verify_totp_disable, verify_totp_hex_step,
+        hash_password, random_hex, sha256_hex, totp_enrollment, verify_password,
+        verify_totp_disable, verify_totp_hex_step,
     },
     cloud::CloudFailoverClient,
     db::NodeDb,

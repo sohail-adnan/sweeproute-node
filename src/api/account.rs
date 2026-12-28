@@ -43,10 +43,10 @@ fn setup_token_reference(state: &NodeState) -> Option<SecretRef> {
 /// plain token has no provider copy; the existing root account blocks
 /// reuse in that case. Burn failure is logged, never silent.
 fn burn_setup_token(state: &NodeState) {
-    if let Some(reference) = setup_token_reference(state) {
-        if let Err(error) = state.secrets.delete(&reference) {
-            tracing::warn!(error = %error, "setup token burn failed; root account still blocks reuse");
-        }
+    if let Some(reference) = setup_token_reference(state)
+        && let Err(error) = state.secrets.delete(&reference)
+    {
+        tracing::warn!(error = %error, "setup token burn failed; root account still blocks reuse");
     }
 }
 
@@ -568,7 +568,14 @@ pub(super) async fn invite_user(
     Json(body): Json<InviteUserReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::User,
+        crate::rbac::Action::Invite,
+    )
+    .await
+    {
         return Err(err(
             StatusCode::FORBIDDEN,
             "only root/operator_admin can invite users",
@@ -687,7 +694,14 @@ pub(super) async fn list_users(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !matches!(claims.role.as_str(), "root" | "operator_admin") {
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::User,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
         return Err(err(
             StatusCode::FORBIDDEN,
             "only root or operator admin can see the user list",
