@@ -408,6 +408,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/observability/exporters.rs", &[]),
         ("src/observability/metrics.rs", &[]),
         ("src/api/metrics_routes.rs", &[Clock]),
+        // OpenBao provider (default-off feature): config from env,
+        // worker thread is a process effect, SDK client is network.
+        ("src/openbao.rs", &[Env, Network, Process]),
     ]
 }
 

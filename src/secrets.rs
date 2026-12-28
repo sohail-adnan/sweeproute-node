@@ -77,6 +77,16 @@ pub fn now_unix() -> u64 {
 pub fn validate_provider_selection(selection: Option<&str>) -> Result<(), String> {
     match selection.map(str::trim) {
         None => Ok(()),
+        Some("openbao") => {
+            if cfg!(feature = "secret-openbao") {
+                Ok(())
+            } else {
+                Err(
+                    "SECRET_PROVIDER=openbao but that provider was not compiled in (fail-closed)"
+                        .to_string(),
+                )
+            }
+        }
         Some("encrypted-file") => {
             if cfg!(feature = "encrypted-file-secrets") {
                 Ok(())

@@ -115,6 +115,17 @@ or the encrypted provider in a build without the feature fails
 startup closed. Runtime configuration can never enable an absent
 provider.
 
+An optional OpenBao provider exists behind the default-off Cargo
+feature `secret-openbao` (maintained `openbao-sdk`, KV v2). In those
+builds `SECRET_PROVIDER` may also name `openbao`; its configuration
+is `OPENBAO_ADDR` plus the provider token `OPENBAO_TOKEN` (aliases
+`BAO_TOKEN`, `VAULT_TOKEN`) and `OPENBAO_MOUNT`. TLS verification is
+always on and `OPENBAO_SKIP_VERIFY` is rejected. Note the binding
+gap: `NodeState` still holds the concrete encrypted-file provider,
+so naming `openbao` passes selection validation but the node does
+not yet serve secrets from OpenBao; that needs a trait-object
+refactor of `NodeState`.
+
 
 ## Encrypted backup and restore
 

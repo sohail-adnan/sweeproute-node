@@ -56,6 +56,8 @@ observability = ["dep:metrics", "dep:sysinfo"]
 telemetry-export = ["observability", "dep:metrics-exporter-prometheus"]
 # sentry: panic defect reporting to a Sentry-compatible DSN. Off by default.
 sentry = ["dep:sentry"]
+# secret-openbao: OpenBao KV v2 secret provider (openbao-sdk), off by default.
+secret-openbao = ["dep:openbao-sdk"]
 # log-rotation: tracing-appender daily rolling file writer, default-off
 log-rotation = ["dep:tracing-appender"]
 # websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
@@ -123,6 +125,7 @@ metrics = { version = "0.24", optional = true }
 metrics-exporter-prometheus = { version = "0.16", optional = true }
 sysinfo = { version = "0.34", optional = true }
 sentry = { version = "0.39", optional = true }
+openbao-sdk = { version = "=2.3.1", default-features = false, features = ["kv2", "token", "sys", "rustls-tls"], optional = true }
 garde = { version = "=0.23.0", default-features = false, optional = true, features = ["derive", "email", "url", "regex"] }
 axum-login = { version = "=0.18.0", optional = true }
 # tracing-appender 0.2.6 (MIT OR Apache-2.0): daily rolling file
