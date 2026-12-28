@@ -14,6 +14,8 @@ mod backup;
 mod cache;
 #[cfg(feature = "chains-alloy")]
 mod chains_alloy;
+#[cfg(feature = "checkout-hosted")]
+mod checkout_hosted;
 #[cfg(feature = "checkout")]
 mod checkout_link;
 mod cloud;

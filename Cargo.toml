@@ -73,6 +73,10 @@ search = ["dep:tantivy"]
 # checkout: hosted payment link builder (url), off by default.
 # Scope is the link only; hosted pages/templates are a separate packet.
 checkout = ["dep:url"]
+# checkout-hosted: self-contained hosted payment page renderer, off
+# by default. No new dependency (std string building only), so a
+# build without the flag compiles no extra crate for it.
+checkout-hosted = []
 # x402: protocol wire boundary only (serde/base64, both already in
 # the tree), off by default. No route, settlement or signing.
 x402 = []
