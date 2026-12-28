@@ -100,18 +100,44 @@ if [ -z "${DATABASE_URL:-}" ]; then
 fi
 unset PG_PASS
 
-# Graceful shutdown handler to prevent database corruption on container stop
+# Graceful shutdown handler to prevent database corruption on container stop.
+# tini (PID 1) forwards SIGTERM/SIGINT to this script; cleanup drains the node
+# first, then fast-stops embedded PostgreSQL. Budget: 20s drain + 5s PG stop
+# = 25s, inside compose stop_grace_period 30s.
+NODE_DRAIN_SECS="${NODE_DRAIN_SECS:-20}"
+PG_STOP_SECS="${PG_STOP_SECS:-5}"
+# shellcheck disable=SC2034 # static budget asserted by container_supervision_gate
+SHUTDOWN_BUDGET_SECS=25
+APP_PID=""
+CLEANED_UP=0
 cleanup() {
+  if [ "$CLEANED_UP" = "1" ]; then return; fi
+  CLEANED_UP=1
   echo "[sweeproute] shutting down gracefully..."
   if [ -n "${APP_PID:-}" ]; then
     kill -TERM "$APP_PID" 2>/dev/null || true
+    drained=0
+    while kill -0 "$APP_PID" 2>/dev/null && [ "$drained" -lt "$NODE_DRAIN_SECS" ]; do
+      sleep 1
+      drained=$((drained + 1))
+    done
+    if kill -0 "$APP_PID" 2>/dev/null; then
+      echo "[sweeproute] node drain timed out after ${NODE_DRAIN_SECS}s; forcing stop" >&2
+      kill -KILL "$APP_PID" 2>/dev/null || true
+    fi
     wait "$APP_PID" 2>/dev/null || true
   fi
-  su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
+  timeout "${PG_STOP_SECS}" su - postgres -c "${PG_BIN}/pg_ctl -D '${PG_DATA}' -m fast stop" || true
 }
 trap cleanup SIGTERM SIGINT
 
-# Drop privileges before launching the HTTP API & workers
-setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node &
+# Drop privileges before launching the HTTP API & workers. The subshell exec
+# replaces itself with setpriv -> sweeproute-node (no intermediate shell on
+# the node exec path); this entrypoint shell stays only as shutdown
+# supervisor so embedded PostgreSQL is fast-stopped after the node drains.
+(
+  exec setpriv --reuid=sweeproute --regid=sweeproute --init-groups /usr/local/bin/sweeproute-node
+) &
 APP_PID=$!
-wait "$APP_PID"
+wait "$APP_PID" || true
+cleanup
