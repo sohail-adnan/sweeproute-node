@@ -23,6 +23,8 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+pdf-export = ["dep:printpdf", "sweeproute-modules/pdf-export"]
+csv-export = ["dep:csv", "sweeproute-modules/csv-export"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -52,6 +54,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
+printpdf = { version = "0.7", default-features = false, optional = true }
+csv = { version = "1.3", optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -52,6 +52,8 @@ mod dashboard;
 mod merchant;
 mod session;
 mod terms;
+#[cfg(any(feature = "pdf-export", feature = "csv-export"))]
+mod export;
 #[cfg(feature = "webhook")]
 mod webhook_config;
 #[cfg(test)]
@@ -189,6 +191,17 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             "/api/v1/invoices",
             post(merchant::create_payment_via_api_key),
         );
+    }
+    #[cfg(feature = "pdf-export")]
+    if modules.is_enabled(Module::PdfExport) {
+        router = router.route(
+            "/api/payments/{id}/invoice.pdf",
+            get(export::payment_invoice_pdf),
+        );
+    }
+    #[cfg(feature = "csv-export")]
+    if modules.is_enabled(Module::CsvExport) {
+        router = router.route("/api/payments/export.csv", get(export::export_payments_csv));
     }
     #[cfg(feature = "dashboard")]
     if modules.is_enabled(Module::Dashboard) {

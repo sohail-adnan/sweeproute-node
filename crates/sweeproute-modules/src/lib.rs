@@ -30,10 +30,12 @@ pub enum Module {
     Backup,
     Alerts,
     ConfigSync,
+    PdfExport,
+    CsvExport,
 }
 
 impl Module {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -44,6 +46,8 @@ impl Module {
         Self::Backup,
         Self::Alerts,
         Self::ConfigSync,
+        Self::PdfExport,
+        Self::CsvExport,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -68,6 +72,8 @@ impl Module {
             Self::Backup => "backup",
             Self::Alerts => "alerts",
             Self::ConfigSync => "config-sync",
+            Self::PdfExport => "pdf-export",
+            Self::CsvExport => "csv-export",
         }
     }
 
@@ -93,6 +99,8 @@ impl Module {
             Self::Backup => cfg!(feature = "backup"),
             Self::Alerts => cfg!(feature = "alerts"),
             Self::ConfigSync => cfg!(feature = "config-sync"),
+            Self::PdfExport => cfg!(feature = "pdf-export"),
+            Self::CsvExport => cfg!(feature = "csv-export"),
         }
     }
 
@@ -129,6 +137,8 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
+            Self::PdfExport => &["/api/payments/{id}/invoice.pdf"],
+            Self::CsvExport => &["/api/payments/export.csv"],
         }
     }
 
@@ -177,6 +187,8 @@ impl Module {
             Self::Backup => 7,
             Self::Alerts => 8,
             Self::ConfigSync => 9,
+            Self::PdfExport => 10,
+            Self::CsvExport => 11,
         }
     }
 }
@@ -184,7 +196,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 10],
+    enabled: [bool; 12],
 }
 
 impl ModuleSet {
@@ -192,7 +204,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 10],
+            enabled: [false; 12],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -205,7 +217,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 10],
+            enabled: [false; 12],
         }
     }
 
@@ -318,7 +330,7 @@ mod tests {
             );
         }
         let minimal = ModuleSet::resolve(
-            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync",
+            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,pdf-export,csv-export",
             "",
         )
         .expect("minimal set");

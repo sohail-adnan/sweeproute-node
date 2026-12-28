@@ -18,6 +18,8 @@ escrow = []
 backup = []
 alerts = []
 config-sync = []
+pdf-export = []
+csv-export = []
 
 [lints]
 workspace = true

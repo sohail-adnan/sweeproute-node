@@ -501,6 +501,127 @@ impl NodeDb {
     // -------------------------------------------------------------------------
     // Full Tenant-Isolated Sweep Lifecycle (Queued -> Submitted -> Confirmed | Failed/Requeued)
     // -------------------------------------------------------------------------
+
+    /// List payments with optional date range filtering and limit.
+    ///
+    /// Used by CSV export to provide bounded, tenant-isolated results.
+    /// Date bounds and limit prevent unbounded memory usage.
+    pub async fn list_payments_filtered(
+        &self,
+        tenant_id: Uuid,
+        from: Option<&str>,
+        to: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<PaymentRecord>, sqlx::Error> {
+        let mut query = String::from(
+            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+                    d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
+                    p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
+                    p.expires_at, p.created_at
+             FROM payments p
+             JOIN projects pr ON pr.id = p.project_id
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE pr.tenant_id = $1",
+        );
+
+        let mut param_index = 2;
+        let mut bind_params: Vec<String> = Vec::new();
+
+        if let Some(from_date) = from {
+            query.push_str(&format!(" AND p.created_at >= ${}", param_index));
+            bind_params.push(from_date.to_string());
+            param_index += 1;
+        }
+
+        if let Some(to_date) = to {
+            query.push_str(&format!(" AND p.created_at <= ${}", param_index));
+            bind_params.push(to_date.to_string());
+            param_index += 1;
+        }
+
+        query.push_str(&format!(" ORDER BY p.created_at DESC LIMIT ${}", param_index));
+        let bounded_limit = limit.clamp(1, 5000);
+
+        let mut q = sqlx::query(&query).bind(tenant_id).bind(bounded_limit);
+
+        for param in bind_params {
+            q = q.bind(param);
+        }
+
+        let rows = q.fetch_all(&self.pool).await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| PaymentRecord {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                chain_id: r.get("chain_id"),
+                token_address: r.get("token_address"),
+                token_symbol: r.get("token_symbol"),
+                token_decimals: r.get("token_decimals"),
+                deposit_address: r.get("deposit_address"),
+                order_id: r.get("order_id"),
+                base_amount: r.get("base_amount"),
+                expected_amount: r.get("expected_amount"),
+                received_amount: r.get("received_amount"),
+                platform_fee: r.get("platform_fee"),
+                operator_fee: r.get("operator_fee"),
+                net_amount: r.get("net_amount"),
+                fee_payer_mode: r.get("fee_payer_mode"),
+                status: r.get("status"),
+                confirmations: r.get("confirmations"),
+                expires_at: r.get("expires_at"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    /// Get a payment by ID with tenant isolation check.
+    ///
+    /// Used by PDF export to ensure only the merchant's own payment is accessed.
+    /// Returns None if payment doesn't exist or doesn't belong to the tenant.
+    pub async fn get_payment_for_tenant(
+        &self,
+        payment_id: Uuid,
+        tenant_id: Uuid,
+    ) -> Result<Option<PaymentRecord>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+                    d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
+                    p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
+                    p.expires_at, p.created_at
+             FROM payments p
+             JOIN projects pr ON pr.id = p.project_id
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE p.id = $1 AND pr.tenant_id = $2",
+        )
+        .bind(payment_id)
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(|r| PaymentRecord {
+            id: r.get("id"),
+            project_id: r.get("project_id"),
+            chain_id: r.get("chain_id"),
+            token_address: r.get("token_address"),
+            token_symbol: r.get("token_symbol"),
+            token_decimals: r.get("token_decimals"),
+            deposit_address: r.get("deposit_address"),
+            order_id: r.get("order_id"),
+            base_amount: r.get("base_amount"),
+            expected_amount: r.get("expected_amount"),
+            received_amount: r.get("received_amount"),
+            platform_fee: r.get("platform_fee"),
+            operator_fee: r.get("operator_fee"),
+            net_amount: r.get("net_amount"),
+            fee_payer_mode: r.get("fee_payer_mode"),
+            status: r.get("status"),
+            confirmations: r.get("confirmations"),
+            expires_at: r.get("expires_at"),
+            created_at: r.get("created_at"),
+        }))
+    }
 }
 
 #[cfg(test)]

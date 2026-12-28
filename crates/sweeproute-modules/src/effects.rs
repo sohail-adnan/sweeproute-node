@@ -278,6 +278,20 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::PdfExport => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock],
+                indirect: &[Db],
+                failures: &[InvalidInput, Unauthorized, DbUnavailable, ClockUnavailable],
+                adapters: &["src/api/export.rs"],
+            },
+            Self::CsvExport => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock],
+                indirect: &[Db],
+                failures: &[InvalidInput, Unauthorized, DbUnavailable, ClockUnavailable],
+                adapters: &["src/api/export.rs"],
+            },
         }
     }
 
@@ -371,6 +385,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
+        ("src/api/export.rs", &[Clock]),
     ]
 }
 
