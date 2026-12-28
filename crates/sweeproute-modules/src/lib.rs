@@ -136,6 +136,7 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
+            Self::Solana => &[],
         }
     }
 
@@ -200,7 +201,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 10],
+            enabled: [false; 11],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();

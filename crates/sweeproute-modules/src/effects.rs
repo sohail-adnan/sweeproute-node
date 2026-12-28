@@ -278,6 +278,19 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::Solana => ModuleManifest {
+                module: self,
+                needs: &[Db, Network, Clock, Chain],
+                indirect: &[Db, Clock],
+                failures: &[
+                    ConfigInvalid,
+                    DbUnavailable,
+                    NetworkUnavailable,
+                    ClockUnavailable,
+                    ChainUnavailable,
+                ],
+                adapters: &["crates/sweeproute-modules/src/solana/mod.rs"],
+            },
         }
     }
 

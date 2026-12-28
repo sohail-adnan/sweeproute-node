@@ -2,8 +2,6 @@
 
 #[cfg(feature = "solana")]
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "solana")]
-use std::collections::HashMap;
 
 /// Represents a Solana transaction in SweepRoute's system.
 #[cfg_attr(

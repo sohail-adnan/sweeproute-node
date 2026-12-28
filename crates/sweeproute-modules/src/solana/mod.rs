@@ -1,9 +1,10 @@
-//! Solana adapter module for SweepRoute Foundation.
+//! Solana adapter module stub for SweepRoute Foundation.
 //!
-//! This module provides integration with the Solana blockchain for processing
-//! payments in SOL and SPL tokens (USDC/USDT). It enforces strict security
-//! measures including reference/memo binding to invoices, confirmation policies,
-//! and cross-merchant denial.
+//! NOTE: This module is a stub implementation only. Actual Solana integration
+//! is blocked due to dependency version conflicts:
+//! - curve25519-dalek v3.2.1 (via solana-sdk) requires zeroize >=1, <1.4
+//! - ed25519-dalek v3.0.0 (via sweeproute-core) requires zeroize ^1.5
+//! These requirements are incompatible and prevent compilation.
 //!
 //! All operations are limited to devnet/testnet environments only, with no
 //! support for mainnet or live money transactions.
@@ -27,48 +28,18 @@ pub use types::*;
 pub use validation::validate_transaction;
 
 /// Initialize the Solana module.
-///
-/// This function should be called during application startup to initialize
-/// the Solana client and verify connectivity to the network.
 #[cfg(feature = "solana")]
 pub fn init() -> Result<(), Box<dyn std::error::Error>> {
-    // Initialize the Solana client
-    let _client = SolanaClient::new()?;
-
-    // Verify connectivity to devnet
-    // This will be implemented with proper error handling
-
-    Ok(())
+    Err("Solana module is disabled due to dependency conflicts. See report.md for details.".into())
 }
 
 /// Process a payment through the Solana network.
-///
-/// This function handles the complete payment flow including:
-/// - Validating the invoice reference
-/// - Checking mint compatibility (SOL, USDC, USDT only)
-/// - Submitting the transaction
-/// - Confirming the transaction
-/// - Recording the transaction details
 #[cfg(feature = "solana")]
 pub fn process_payment(
-    invoice_id: &str,
-    amount: u64,
-    recipient: &str,
-    token_type: &str,
+    _invoice_id: &str,
+    _amount: u64,
+    _recipient: &str,
+    _token_type: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    // Validate inputs
-    if invoice_id.is_empty() || recipient.is_empty() || token_type.is_empty() {
-        return Err("Invalid payment parameters".into());
-    }
-
-    // Validate token type (only SOL, USDC, USDT allowed)
-    match token_type {
-        "SOL" | "USDC" | "USDT" => {}
-        _ => return Err("Unsupported token type".into()),
-    }
-
-    // Process the payment
-    let tx_signature = SolanaProcessor::process_payment(invoice_id, amount, recipient, token_type)?;
-
-    Ok(tx_signature)
+    Err("Solana module is disabled due to dependency conflicts. See report.md for details.".into())
 }
