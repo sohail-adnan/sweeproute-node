@@ -278,6 +278,46 @@ impl NodeDb {
         }))
     }
 
+    /// Get a payment by ID with full deposit terms for x402 verification.
+    pub async fn get_payment(&self, payment_id: Uuid) -> Result<Option<PaymentRecord>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+                    d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
+                    p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
+                    p.expires_at, p.created_at,
+                    d.flat_fee_usd_micros, d.platform_fee_bps, d.operator_fee_bps, d.factory_address,
+                    d.recipient_address, d.operator_collector
+              FROM payments p
+              JOIN deposit_addresses d ON d.id = p.deposit_address_id
+              WHERE p.id = $1",
+        )
+        .bind(payment_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(|r| PaymentRecord {
+            id: r.get("id"),
+            project_id: r.get("project_id"),
+            chain_id: r.get("chain_id"),
+            token_address: r.get("token_address"),
+            token_symbol: r.get("token_symbol"),
+            token_decimals: r.get("token_decimals"),
+            deposit_address: r.get("deposit_address"),
+            order_id: r.get("order_id"),
+            base_amount: r.get("base_amount"),
+            expected_amount: r.get("expected_amount"),
+            received_amount: r.get("received_amount"),
+            platform_fee: r.get("platform_fee"),
+            operator_fee: r.get("operator_fee"),
+            net_amount: r.get("net_amount"),
+            fee_payer_mode: r.get("fee_payer_mode"),
+            status: r.get("status"),
+            confirmations: r.get("confirmations"),
+            expires_at: r.get("expires_at"),
+            created_at: r.get("created_at"),
+        }))
+    }
+
     // -------------------------------------------------------------------------
     // Watcher (Block-Based Confirmations + Reorg Handling + Event Ledger)
     // -------------------------------------------------------------------------

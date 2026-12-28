@@ -22,6 +22,8 @@ mod sweeper;
 mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
+#[cfg(feature = "x402")]
+mod x402;
 
 use std::{collections::HashMap, env, sync::Arc};
 
@@ -424,61 +426,64 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod env_non_empty_tests {
     use super::env_non_empty;
 
     #[test]
     fn env_non_empty_trims_and_rejects_blank() {
         let key = "SWEEPROUTE_TEST_ENV_NON_EMPTY_LANEF";
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
         assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "   ");
+        unsafe { std::env::set_var(key, "   "); }
         assert_eq!(env_non_empty(key), None);
-        std::env::set_var(key, "  value  ");
+        unsafe { std::env::set_var(key, "  value  "); }
         assert_eq!(env_non_empty(key), Some("value".to_string()));
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
     }
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod env_number_or_tests {
     use super::env_number_or;
 
     #[test]
     fn env_number_or_parses_or_falls_back() {
         let key = "SWEEPROUTE_TEST_ENV_NUMBER_OR_LANEF";
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
         assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "not-a-number");
+        unsafe { std::env::set_var(key, "not-a-number"); }
         assert_eq!(env_number_or::<u64>(key, 60), 60);
-        std::env::set_var(key, "42");
+        unsafe { std::env::set_var(key, "42"); }
         assert_eq!(env_number_or::<u64>(key, 60), 42);
-        std::env::set_var(key, "-5");
+        unsafe { std::env::set_var(key, "-5"); }
         assert_eq!(env_number_or::<i64>(key, 900), -5);
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
     }
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod env_bool_true_tests {
     use super::env_bool_true;
 
     #[test]
     fn env_bool_true_only_exact_true() {
         let key = "SWEEPROUTE_TEST_ENV_BOOL_TRUE_LANEF";
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "true");
+        unsafe { std::env::set_var(key, "true"); }
         assert!(env_bool_true(key));
-        std::env::set_var(key, "True");
+        unsafe { std::env::set_var(key, "True"); }
         assert!(!env_bool_true(key));
-        std::env::set_var(key, " true");
+        unsafe { std::env::set_var(key, " true"); }
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "1");
+        unsafe { std::env::set_var(key, "1"); }
         assert!(!env_bool_true(key));
-        std::env::set_var(key, "false");
+        unsafe { std::env::set_var(key, "false"); }
         assert!(!env_bool_true(key));
-        std::env::remove_var(key);
+        unsafe { std::env::remove_var(key); }
     }
 }
 

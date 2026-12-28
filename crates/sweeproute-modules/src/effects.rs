@@ -278,6 +278,13 @@ impl Module {
                     "src/signed_config/sync.rs",
                 ],
             },
+            Self::X402 => ModuleManifest {
+                module: self,
+                needs: &[Db, Clock],
+                indirect: &[Db],
+                failures: &[InvalidInput, DbUnavailable, ClockUnavailable],
+                adapters: &["src/x402.rs", "src/api/x402.rs"],
+            },
         }
     }
 
@@ -371,6 +378,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
+        // x402 module: x402.rs uses clock directly, api/x402.rs has no direct effects
+        ("src/x402.rs", &[Clock]),
+        ("src/api/x402.rs", &[]),
     ]
 }
 

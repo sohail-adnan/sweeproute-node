@@ -54,6 +54,8 @@ mod session;
 mod terms;
 #[cfg(feature = "webhook")]
 mod webhook_config;
+#[cfg(feature = "x402")]
+mod x402;
 #[cfg(test)]
 use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 
@@ -143,6 +145,11 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
                 "/api/webhooks/deliveries/{id}/retry",
                 post(webhook_config::retry_webhook_delivery),
             );
+    }
+    #[cfg(feature = "x402")]
+    if modules.is_enabled(Module::X402) {
+        router = router.route("/api/x402/challenge", post(x402::create_x402_challenge))
+            .route("/api/x402/verify", post(x402::submit_x402_response));
     }
     #[cfg(feature = "sweeper")]
     if modules.is_enabled(Module::Sweeper) {

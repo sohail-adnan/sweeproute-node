@@ -1,10 +1,10 @@
 [package]
 name = "sweeproute-node"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 publish = false
 license = "LicenseRef-Proprietary"
-rust-version = "1.85"
+rust-version = "1.101"
 
 [workspace]
 members = [".", "crates/sweeproute-modules"]
@@ -23,6 +23,7 @@ escrow = ["sweeproute-modules/escrow"]
 backup = ["sweeproute-modules/backup"]
 alerts = ["sweeproute-modules/alerts"]
 config-sync = ["sweeproute-modules/config-sync"]
+x402 = ["dep:ed25519-dalek"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -30,6 +31,7 @@ argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
 chacha20poly1305 = { version = "0.10", optional = true }
+ed25519-dalek = { version = "2", default-features = false, optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"
 hmac = "0.12"
@@ -54,7 +56,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = "warn"
@@ -64,6 +66,10 @@ panic = "warn"
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "sweeproute-node"
+path = "src/main.rs"
 
 [profile.release]
 opt-level = "s"
