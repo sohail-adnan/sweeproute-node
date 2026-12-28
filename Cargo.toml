@@ -194,3 +194,9 @@ tower-sessions = { version = "=0.14.0", default-features = false, features = ["a
 tower = { version = "0.5", features = ["util"] }
 # figment Jail: sandboxed env/file for config tests only.
 figment = { version = "=0.11.0", features = ["test"] }
+# Test infrastructure, dev only (never in the shipped binary):
+# wiremock 0.6.5 (MIT OR Apache-2.0) local HTTP stub server and
+# testcontainers 0.29.2 (MIT OR Apache-2.0) Docker-backed test
+# containers. Exact pins, matching the other foundation libraries.
+wiremock = "=0.6.5"
+testcontainers = "=0.29.2"
