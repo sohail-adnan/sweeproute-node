@@ -21,13 +21,10 @@ mod config;
 pub mod db;
 #[cfg(feature = "escrow")]
 mod escrow;
-<<<<<<< HEAD
 #[cfg(feature = "export")]
 mod export;
-=======
 #[cfg(feature = "fiat")]
 mod fiat;
->>>>>>> 4303256 (feat(node): MVP2 fiat boundary behind default-off fiat feature)
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
