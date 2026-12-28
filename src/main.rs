@@ -27,6 +27,8 @@ mod jobs;
 mod log_rotation;
 #[cfg(feature = "observability")]
 mod observability;
+#[cfg(feature = "secret-openbao")]
+mod openbao;
 #[cfg(feature = "invoice")]
 mod qr;
 #[cfg(feature = "ratelimit")]
