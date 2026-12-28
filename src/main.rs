@@ -18,6 +18,8 @@ mod chains_alloy;
 mod checkout_hosted;
 #[cfg(feature = "checkout")]
 mod checkout_link;
+#[cfg(feature = "checkout-partial")]
+mod checkout_partial;
 mod cloud;
 mod config;
 pub mod db;

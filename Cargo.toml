@@ -86,6 +86,10 @@ onboarding = ["dep:garde"]
 # export: invoice PDF (printpdf) + CSV (csv) export boundary,
 # off by default. Bytes in memory only; no file or route wiring.
 export = ["dep:printpdf", "dep:csv"]
+# checkout-partial: pure payment classification policy only (std
+# integer arithmetic, no new dependency), off by default.
+# No DB, no route, no money movement.
+checkout-partial = []
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
