@@ -327,6 +327,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/cache.rs",
     "src/api/library_session.rs",
     "src/ratelimit.rs",
+    "src/observability/mod.rs",
+    "src/observability/exporters.rs",
+    "src/observability/metrics.rs",
+    "src/api/metrics_routes.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
