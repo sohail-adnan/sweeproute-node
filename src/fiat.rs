@@ -191,6 +191,8 @@ pub struct FiatRouteState {
     ledger: SandboxLedger,
     webhook_secret: Option<String>,
     sepa_accounts: Vec<crate::sepa_rail::OperatorBankAccount>,
+    emvco_registrations: Vec<crate::emvco_rails::EmvcoRegistration>,
+    emvco_payments: HashMap<String, EmvcoPaymentRecord>,
 }
 
 impl FiatRouteState {
@@ -202,6 +204,8 @@ impl FiatRouteState {
             ledger: SandboxLedger::new(),
             webhook_secret,
             sepa_accounts: Vec::new(),
+            emvco_registrations: Vec::new(),
+            emvco_payments: HashMap::new(),
         }
     }
 
@@ -233,6 +237,97 @@ impl FiatRouteState {
         self.sepa_accounts
             .iter()
             .find(|account| account.iban() == wanted)
+    }
+
+    /// Register an EMVCo rail identifier at a scope (starts
+    /// unverified). Merchant scope is keyed by the merchant's
+    /// tenant id from the caller's session claims.
+    ///
+    /// # Errors
+    /// Returns [`crate::emvco_rails::EmvcoError`] for an empty
+    /// identifier.
+    pub fn register_emvco_scoped(
+        &mut self,
+        rail: crate::emvco_rails::EmvcoRail,
+        account_id: &str,
+        scope: crate::sepa_rail::RailAccountScope,
+    ) -> Result<&crate::emvco_rails::EmvcoRegistration, crate::emvco_rails::EmvcoError> {
+        let registration =
+            crate::emvco_rails::EmvcoRegistration::register_scoped(rail, account_id, scope)?;
+        let index = self.emvco_registrations.len();
+        self.emvco_registrations.push(registration);
+        Ok(&self.emvco_registrations[index])
+    }
+
+    /// All EMVCo registrations, for scope selection.
+    #[must_use]
+    pub fn emvco_registrations(&self) -> &[crate::emvco_rails::EmvcoRegistration] {
+        &self.emvco_registrations
+    }
+
+    /// Register an EMVCo rail identifier (starts unverified).
+    ///
+    /// # Errors
+    /// Returns [`crate::emvco_rails::EmvcoError`] for an empty
+    /// identifier.
+    pub fn register_emvco(
+        &mut self,
+        rail: crate::emvco_rails::EmvcoRail,
+        account_id: &str,
+    ) -> Result<&crate::emvco_rails::EmvcoRegistration, crate::emvco_rails::EmvcoError> {
+        self.register_emvco_scoped(
+            rail,
+            account_id,
+            crate::sepa_rail::RailAccountScope::Operator,
+        )
+    }
+
+    /// A registered EMVCo identifier for one rail at operator
+    /// scope.
+    #[must_use]
+    pub fn emvco_registration(
+        &self,
+        rail: crate::emvco_rails::EmvcoRail,
+    ) -> Option<&crate::emvco_rails::EmvcoRegistration> {
+        self.emvco_registrations.iter().find(|registration| {
+            registration.rail() == rail
+                && registration.scope() == &crate::sepa_rail::RailAccountScope::Operator
+        })
+    }
+
+    /// Start tracking an EMVCo payment in the `awaiting` state.
+    /// The record carries the invoice's merchant id (when the
+    /// invoice belongs to a merchant) and the scope of the rail
+    /// account the invoice pays, so a later confirmation record
+    /// can name merchant + invoice for the operator fee-wallet
+    /// deduction.
+    pub fn start_emvco_payment(
+        &mut self,
+        invoice_id: &str,
+        rail: crate::emvco_rails::EmvcoRail,
+        merchant_id: Option<String>,
+        account_scope: crate::sepa_rail::RailAccountScope,
+    ) {
+        self.emvco_payments.insert(
+            invoice_id.to_string(),
+            EmvcoPaymentRecord {
+                rail,
+                merchant_id,
+                account_scope,
+                state: crate::emvco_rails::RailPaymentState::Awaiting,
+            },
+        );
+    }
+
+    /// The tracked record of an EMVCo payment.
+    #[must_use]
+    pub fn emvco_payment(&self, invoice_id: &str) -> Option<&EmvcoPaymentRecord> {
+        self.emvco_payments.get(invoice_id)
+    }
+
+    /// Mutably access a tracked EMVCo payment record.
+    pub fn emvco_payment_mut(&mut self, invoice_id: &str) -> Option<&mut EmvcoPaymentRecord> {
+        self.emvco_payments.get_mut(invoice_id)
     }
 
     /// Record the operator's attestation for a SEPA account.
@@ -273,6 +368,26 @@ impl FiatRouteState {
             None => false,
         }
     }
+}
+
+/// One tracked EMVCo payment: its rail, the merchant the
+/// invoice belongs to (if any), the scope of the rail account
+/// chosen for the invoice, and its confirmation state. The
+/// account owner confirms: the operator for an operator-scope
+/// account, the merchant himself for a merchant-scope account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmvcoPaymentRecord {
+    /// Which rail the payment is on.
+    pub rail: crate::emvco_rails::EmvcoRail,
+    /// The merchant the invoice belongs to, when it has one.
+    /// Carried so the confirmation record can name merchant +
+    /// invoice for the operator fee-wallet deduction.
+    pub merchant_id: Option<String>,
+    /// The scope of the rail account chosen for this invoice
+    /// (merchant's own if registered, otherwise operator's).
+    pub account_scope: crate::sepa_rail::RailAccountScope,
+    /// The confirmation state machine.
+    pub state: crate::emvco_rails::RailPaymentState,
 }
 
 /// One recorded sandbox transaction.
