@@ -157,6 +157,8 @@ fn body_entry(body: &RegisterWalletBody, scope: WalletScope) -> WalletEntry {
         allowance_cap_minor: None,
         allowance_remaining_minor: None,
         allowance_reporting_enabled: false,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
         policy_epoch: 0,
     }
 }

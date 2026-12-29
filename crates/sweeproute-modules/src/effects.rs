@@ -386,13 +386,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
-    // Wallet-registry wiring (features `fiat` + `wallet-registry`):
-    // the registry routes and the fiat fee-pull wiring.
+    // Wallet-registry wiring (`fiat` + `wallet-registry`): registry routes, fee-pull wiring.
     "src/api/wallet_registry.rs",
-    // FX quotes (feature `fiat`): the provider adapters are
-    // the node's declared outbound clients to the ECB and
-    // Frankfurter daily feeds, and the fiat rails handlers
-    // build the short-lived fetch client.
+    // FX quotes (`fiat`): declared outbound clients to the ECB and
+    // Frankfurter daily feeds; the rails handlers build the fetch client.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
     "src/exchange_conversion.rs", // exchange conversion (fiat)
