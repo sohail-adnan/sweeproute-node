@@ -27,6 +27,16 @@ pub(super) async fn overview(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Dashboard,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
     let tenant = state
         .db
         .get_tenant(claims.tenant_id)
@@ -72,6 +82,16 @@ pub(super) async fn escrow_rows(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Dashboard,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
     let tenant = state
         .db
         .get_tenant(claims.tenant_id)

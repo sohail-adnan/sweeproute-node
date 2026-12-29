@@ -92,10 +92,11 @@ pub enum Resource {
     CardOnramp,
     SmartBridge,
     Fiat,
+    Dashboard,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 13] = [
+    pub const ALL: [Resource; 14] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -109,6 +110,7 @@ impl Resource {
         Resource::CardOnramp,
         Resource::SmartBridge,
         Resource::Fiat,
+        Resource::Dashboard,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -126,6 +128,7 @@ impl Resource {
             Resource::CardOnramp => "card_onramp",
             Resource::SmartBridge => "smart_bridge",
             Resource::Fiat => "fiat",
+            Resource::Dashboard => "dashboard",
         }
     }
 }
@@ -148,6 +151,7 @@ impl FromStr for Resource {
             "card_onramp" => Ok(Resource::CardOnramp),
             "smart_bridge" => Ok(Resource::SmartBridge),
             "fiat" => Ok(Resource::Fiat),
+            "dashboard" => Ok(Resource::Dashboard),
             _ => Err(UnknownRbacValue),
         }
     }
@@ -588,6 +592,26 @@ mod tests {
                     "viewer must not have tenant-domain policy"
                 );
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn dashboard_read_is_tenant_scope_only() {
+        // The dashboard handlers call authorize_tenant: operator
+        // roles hold Dashboard through the tenant-scope ALL grant,
+        // and no project-scoped role reaches it through the tenant
+        // domain (their grants live in project domains only).
+        for role in ["root", "operator_admin"] {
+            assert!(
+                decide_strings(role, "dashboard", "read", Scope::Tenant).await,
+                "{role} must read the dashboard in the tenant domain"
+            );
+        }
+        for role in ["merchant_admin", "project_lead", "viewer"] {
+            assert!(
+                !decide_strings(role, "dashboard", "read", Scope::Tenant).await,
+                "{role} must not gain tenant-domain dashboard policy"
+            );
         }
     }
 
