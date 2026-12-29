@@ -53,7 +53,7 @@ sessions = ["dep:axum-login", "dep:tower-sessions", "dep:tower-sessions-sqlx-sto
 # ratelimit: tower-governor per-IP layer, off by default
 ratelimit = ["dep:tower_governor", "dep:tower"]
 # chains-alloy: Alloy EVM provider boundary, off by default (not in `default`).
-chains-alloy = ["dep:alloy-provider", "dep:url"]
+chains-alloy = ["dep:alloy-provider"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
 # card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
@@ -84,15 +84,15 @@ websocket = ["axum/ws"]
 search = ["dep:tantivy"]
 # checkout: hosted payment link builder (url), off by default.
 # Scope is the link only; hosted pages/templates are a separate packet.
-checkout = ["dep:url"]
+checkout = []
 # checkout-hosted: self-contained hosted payment page renderer, off
 # by default. No new dependency (std string building only), so a
 # build without the flag compiles no extra crate for it.
 checkout-hosted = []
 # checkout-popup: embed snippet builder (iframe URL via url), off by
-# default. Reuses the existing optional url dependency, so it leaves
-# the --no-default-features tree when the flag is off.
-checkout-popup = ["dep:url"]
+# default. Reuses the url dependency, which is always compiled
+# because the signed-config sync endpoint validation uses it too.
+checkout-popup = []
 # x402: protocol wire boundary only (serde/base64, both already in
 # the tree), off by default. No route, settlement or signing.
 x402 = []
@@ -177,7 +177,7 @@ age = { version = "=0.11.5", default-features = false, optional = true }
 # provider crate only: EVM primitives/ABI stay in sweeproute-core, and
 # the ci_no_hand_rolled_evm gate forbids the primitive crates here.
 alloy-provider = { version = "=1.0.42", default-features = false, features = ["reqwest", "reqwest-rustls-tls"], optional = true }
-url = { version = "2", optional = true }
+url = "2"
 metrics = { version = "0.24", optional = true }
 metrics-exporter-prometheus = { version = "0.16", optional = true }
 sysinfo = { version = "0.34", optional = true }

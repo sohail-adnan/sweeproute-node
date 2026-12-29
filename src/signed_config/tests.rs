@@ -605,6 +605,23 @@ fn c29_sync_envelope_mismatch_rejected() {
 }
 
 #[test]
+fn c29_sync_endpoint_url_parser_equivalence() {
+    // Cases the hand-rolled splitter and the `url` crate
+    // parser must agree on, plus the one direction where the
+    // parser is stricter (fail-closed): a malformed port is
+    // refused here instead of failing at request time.
+    assert!(validate_sync_endpoint("http://[::1]:8787").is_ok());
+    assert!(validate_sync_endpoint("http://localhost:8787/base").is_ok());
+    assert!(validate_sync_endpoint("http://cloud.example.test").is_err());
+    assert!(validate_sync_endpoint("ftp://cloud.example.test").is_err());
+    assert!(validate_sync_endpoint("https://user:pass@cloud.example.test").is_err());
+    assert!(validate_sync_endpoint("https://cloud.example.test\\@evil.test").is_err());
+    assert!(validate_sync_endpoint("https://cloud .example.test").is_err());
+    assert!(validate_sync_endpoint("https://cloud.example.test:badport").is_err());
+    assert!(validate_sync_endpoint("https://cloud.example.test:99999").is_err());
+}
+
+#[test]
 fn c29_sync_endpoint_and_key_id_hardening() {
     assert!(validate_sync_endpoint("https://cloud.example.test").is_ok());
     assert!(validate_sync_endpoint("HTTPS://cloud.example.test/base").is_ok());
