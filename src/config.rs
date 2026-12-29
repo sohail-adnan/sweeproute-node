@@ -654,6 +654,9 @@ impl Config {
     }
 
     /// `GMAIL_POLL_SECS`: default 60, clamped to 15..=3600.
+    /// Poll interval for the Gmail alert channel; consumed by
+    /// the poller under feature `fiat-gmail` (packet G2).
+    #[cfg_attr(not(feature = "fiat-gmail"), allow(dead_code))]
     pub fn gmail_poll_secs(&self) -> u64 {
         env_number_or_value(self.gmail_poll_secs.clone(), 60).clamp(15, 3600)
     }
