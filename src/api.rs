@@ -1,7 +1,4 @@
 //! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
-
-use std::{collections::HashMap, sync::Arc};
-
 #[cfg(feature = "escrow")]
 use crate::escrow::fetch_pending_escrow;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
@@ -14,11 +11,9 @@ use crate::{
     db::NodeDb,
     secrets::{FileSecretProvider, SecretProvider},
 };
-#[cfg(test)]
-use axum::http::header;
 use axum::http::HeaderValue;
 #[cfg(test)]
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::{
     routing::{get, post, put},
     Router,
@@ -28,10 +23,10 @@ use merchant::{
     create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
     default_zero, ApiInvoiceReq,
 };
-use sweeproute_core::evm::format_eip55;
+use std::{collections::HashMap, sync::Arc};
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
-use sweeproute_core::evm::{Address, Bytes32};
+use sweeproute_core::evm::{format_eip55, Address, Bytes32};
 #[cfg(test)]
 use sweeproute_core::evm::{DepositTerms, ZERO_ADDRESS};
 #[cfg(test)]
@@ -43,27 +38,28 @@ use tower_http::trace::TraceLayer;
 #[cfg(test)]
 use uuid::Uuid;
 mod account;
+mod dashboard;
 mod health_routes;
 #[cfg(feature = "sessions")]
 mod library_session;
 mod mcp_route;
-mod metrics_routes;
-#[cfg(feature = "websocket")]
-mod websocket;
-use health_routes::health;
-mod dashboard;
 mod merchant;
 mod merchant_keys;
+mod metrics_routes;
 mod session;
 mod terms;
 #[cfg(feature = "webhook")]
 mod webhook_config;
+#[cfg(feature = "websocket")]
+mod websocket;
 #[cfg(test)]
 use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 #[cfg(feature = "card-onramp")]
 mod card_onramp;
 #[cfg(feature = "invoice")]
 mod checkout;
+#[cfg(feature = "fiat")]
+mod fiat;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
 #[cfg(feature = "remote-patch")]
@@ -103,6 +99,8 @@ pub struct NodeState {
     pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,
     #[cfg(feature = "card-onramp")]
     pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
+    #[cfg(feature = "fiat")]
+    pub fiat: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
 }
 pub fn build_router(state: Arc<NodeState>) -> Router {
     let cors = match state
@@ -117,7 +115,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     };
     let modules = state.modules;
     let mut router = Router::new()
-        .route("/health", get(health))
+        .route("/health", get(health_routes::health))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh_session));
     router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
@@ -131,6 +129,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = card_onramp::mount_card_onramp_routes(router);
     #[cfg(feature = "smart-bridge")]
     let mut router = smart_bridge::mount_smart_bridge_routes(router);
+    #[cfg(feature = "fiat")]
+    let mut router = fiat::mount_fiat_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }

@@ -53,6 +53,10 @@ fn test_state(
         )),
         #[cfg(feature = "card-onramp")]
         card_onramp: Arc::new(std::sync::Mutex::new(crate::card_onramp::OnrampStore::new())),
+        #[cfg(feature = "fiat")]
+        fiat: Arc::new(std::sync::Mutex::new(crate::fiat::FiatRouteState::new(
+            None,
+        ))),
     };
     (Arc::new(state), secrets_dir)
 }
@@ -674,6 +678,53 @@ async fn smart_bridge_routes_are_mounted_and_auth_first() {
         .await
         .expect("anon validate");
     assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
+
+#[cfg(feature = "fiat")]
+#[tokio::test]
+async fn fiat_routes_are_mounted_and_auth_first() {
+    // Positive sandbox flow is proven in `fiat::tests`; here
+    // the mounted routes are proven over HTTP: the sandbox
+    // routes refuse an anonymous caller with 401, and the
+    // provider webhook fails closed with 503 while no webhook
+    // secret is configured in this test state.
+    let session_secret = b"fiat-route-test-secret-0123456789abcdef".to_vec();
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(100, 60),
+        RateLimiter::new(100, 60),
+        session_secret,
+    );
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}/api/fiat/sandbox/quote"))
+        .json(&json!({"amountMinor": 10000, "currency": "INR"}))
+        .send()
+        .await
+        .expect("anon quote");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .post(format!("{base}/api/fiat/sandbox/collections"))
+        .json(&json!({"id": "txn-1", "amountMinor": 10000, "currency": "INR"}))
+        .send()
+        .await
+        .expect("anon collection");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .get(format!("{base}/api/fiat/sandbox/collections/txn-1"))
+        .send()
+        .await
+        .expect("anon status");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .post(format!("{base}/api/fiat/webhook"))
+        .body("{}")
+        .send()
+        .await
+        .expect("unconfigured webhook");
+    assert_eq!(resp.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
     server.abort();
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }

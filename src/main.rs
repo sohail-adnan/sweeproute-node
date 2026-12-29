@@ -497,6 +497,10 @@ async fn main() {
         )),
         #[cfg(feature = "card-onramp")]
         card_onramp: std::sync::Arc::new(std::sync::Mutex::new(card_onramp::OnrampStore::new())),
+        #[cfg(feature = "fiat")]
+        fiat: std::sync::Arc::new(std::sync::Mutex::new(fiat::FiatRouteState::new(
+            env_non_empty("FIAT_WEBHOOK_SECRET"),
+        ))),
     });
 
     let port = cfg.port;

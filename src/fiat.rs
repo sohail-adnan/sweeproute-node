@@ -168,6 +168,65 @@ pub enum SandboxStatus {
     SimulatedFailure,
 }
 
+impl SandboxStatus {
+    /// Stable wire name of the status. There is deliberately
+    /// no `completed` name: this enum has no such variant.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::SimulatedFailure => "simulated_failure",
+        }
+    }
+}
+
+/// Route state for the fiat HTTP wiring: the sandbox ledger
+/// plus the operator's webhook secret, supplied by the caller
+/// (startup) from the operator's secret store. The secret is
+/// held only here, is never returned by any route, and a
+/// missing or unusable secret makes webhook verification
+/// fail closed inside [`verify_fiat_webhook`].
+#[derive(Debug, Default)]
+pub struct FiatRouteState {
+    ledger: SandboxLedger,
+    webhook_secret: Option<String>,
+}
+
+impl FiatRouteState {
+    /// Route state with an empty ledger and the operator's
+    /// webhook secret, if one was configured.
+    #[must_use]
+    pub fn new(webhook_secret: Option<String>) -> Self {
+        Self {
+            ledger: SandboxLedger::new(),
+            webhook_secret,
+        }
+    }
+
+    /// The sandbox ledger.
+    pub fn ledger(&mut self) -> &mut SandboxLedger {
+        &mut self.ledger
+    }
+
+    /// Whether a webhook secret was configured at all. An
+    /// absent secret is reported as 503 by the webhook route;
+    /// a present but unusable secret fails verification.
+    #[must_use]
+    pub fn webhook_configured(&self) -> bool {
+        self.webhook_secret.is_some()
+    }
+
+    /// Verify a provider webhook against the configured
+    /// secret. Returns `false` when no secret is configured.
+    #[must_use]
+    pub fn verify_webhook(&self, payload: &[u8], signature_header: &str) -> bool {
+        match &self.webhook_secret {
+            Some(secret) => verify_fiat_webhook(secret, payload, signature_header),
+            None => false,
+        }
+    }
+}
+
 /// One recorded sandbox transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxTransaction {
