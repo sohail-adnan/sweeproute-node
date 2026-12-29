@@ -311,6 +311,7 @@ async fn upi_rail_full_flow_with_honest_confirmation_states() {
 }
 
 pub(super) struct MerchantFixture {
+    pub(super) db: NodeDb,
     pub(super) base: String,
     pub(super) server: tokio::task::JoinHandle<()>,
     pub(super) secrets_dir: std::path::PathBuf,
@@ -460,6 +461,7 @@ pub(super) async fn merchant_fixture() -> MerchantFixture {
     state_mut.db = db.clone();
     let (base, server) = start_test_server(Arc::clone(&state)).await;
     MerchantFixture {
+        db,
         base,
         server,
         secrets_dir,

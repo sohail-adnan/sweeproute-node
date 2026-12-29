@@ -311,7 +311,10 @@ async fn main() {
         .build()
         .expect("preflight http client");
     let mut chain_integrity = HashMap::new();
-    let bsc_testnet_usdt = cfg.bsc_testnet_usdt.clone();
+    // C32: chain 97 always preflights against the one pinned
+    // testnet token (the validated deployment field, else the
+    // sweeproute-core pin), never against an unpinned token.
+    let bsc_testnet_usdt = Some(cfg.bsc_testnet_token());
     for (&chain_id, factory) in &factories {
         if allow_dev {
             // Dev mode MUST NEVER report an on-chain verification as production-proven.
