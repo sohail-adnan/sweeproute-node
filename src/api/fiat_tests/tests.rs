@@ -17,29 +17,29 @@ use crate::api::{RateLimiter, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW
 use crate::auth::{issue_session_token, SessionClaims};
 use crate::db::NodeDb;
 
-fn test_db_url() -> String {
+pub(super) fn test_db_url() -> String {
     std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
         "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
          fiat handler tests must not silently skip",
     )
 }
 
-struct Fixture {
-    base: String,
-    server: tokio::task::JoinHandle<()>,
-    secrets_dir: std::path::PathBuf,
-    token: String,
-    tenant_id: Uuid,
+pub(super) struct Fixture {
+    pub(super) base: String,
+    pub(super) server: tokio::task::JoinHandle<()>,
+    pub(super) secrets_dir: std::path::PathBuf,
+    pub(super) token: String,
+    pub(super) tenant_id: Uuid,
 }
 
 impl Fixture {
-    fn cleanup(self) {
+    pub(super) fn cleanup(self) {
         self.server.abort();
         let _ = std::fs::remove_dir_all(self.secrets_dir);
     }
 }
 
-async fn fixture(role: &str) -> Fixture {
+pub(super) async fn fixture(role: &str) -> Fixture {
     let url = test_db_url();
     let suffix = format!("fiat_{}_{}", role, Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -106,7 +106,7 @@ async fn fixture(role: &str) -> Fixture {
     }
 }
 
-fn client() -> reqwest::Client {
+pub(super) fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -310,25 +310,25 @@ async fn upi_rail_full_flow_with_honest_confirmation_states() {
     fx.cleanup();
 }
 
-struct MerchantFixture {
-    base: String,
-    server: tokio::task::JoinHandle<()>,
-    secrets_dir: std::path::PathBuf,
-    operator_token: String,
-    merchant_token: String,
-    other_merchant_token: String,
-    project_a: Uuid,
-    project_b: Uuid,
+pub(super) struct MerchantFixture {
+    pub(super) base: String,
+    pub(super) server: tokio::task::JoinHandle<()>,
+    pub(super) secrets_dir: std::path::PathBuf,
+    pub(super) operator_token: String,
+    pub(super) merchant_token: String,
+    pub(super) other_merchant_token: String,
+    pub(super) project_a: Uuid,
+    pub(super) project_b: Uuid,
 }
 
 impl MerchantFixture {
-    fn cleanup(self) {
+    pub(super) fn cleanup(self) {
         self.server.abort();
         let _ = std::fs::remove_dir_all(self.secrets_dir);
     }
 }
 
-async fn merchant_fixture() -> MerchantFixture {
+pub(super) async fn merchant_fixture() -> MerchantFixture {
     let url = test_db_url();
     let suffix = format!("fiat_merchant_{}", Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -718,4 +718,44 @@ async fn upi_rail_accounts_are_tenant_scoped() {
 
     fx.cleanup();
     other.cleanup();
+}
+
+/// Feature-off proof for the wallet-registry wiring packet:
+/// with `fiat` on but `wallet-registry` off, the registry
+/// routes do not exist. The router runs with every optional
+/// module off, so no SPA fallback can mask a missing route
+/// behind an index page (the shopify proof pattern).
+#[cfg(not(feature = "wallet-registry"))]
+#[tokio::test]
+async fn wallet_registry_routes_absent_when_feature_off() {
+    let (mut state, secrets_dir) = super::test_state(
+        crate::api::RateLimiter::new(60, 60),
+        crate::api::RateLimiter::new(
+            crate::api::SENSITIVE_AUTH_MAX_ATTEMPTS,
+            crate::api::SENSITIVE_AUTH_WINDOW_SECS,
+        ),
+        vec![0; 32],
+    );
+    let state_mut = Arc::get_mut(&mut state).expect("unique test state");
+    state_mut.modules = sweeproute_modules::ModuleSet::minimal();
+    let (base, server) = super::start_test_server(state).await;
+    let http = client();
+    for path in [
+        "/api/wallet-registry/wallets",
+        "/api/wallet-registry/fee-pulls",
+        "/api/wallet-registry/audit",
+    ] {
+        let response = http
+            .get(format!("{base}{path}"))
+            .send()
+            .await
+            .expect("feature-off probe");
+        assert_eq!(
+            response.status(),
+            StatusCode::NOT_FOUND,
+            "{path} must not exist without the wallet-registry feature"
+        );
+    }
+    server.abort();
+    let _ = std::fs::remove_dir_all(secrets_dir);
 }

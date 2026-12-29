@@ -1,0 +1,504 @@
+//! Wallet-registry HTTP wiring (features `fiat` +
+//! `wallet-registry`, both off by default).
+//!
+//! PR 284 merged the registry and the allowance boundary as a
+//! pure module; this file is the wiring layer that makes the
+//! running node use it:
+//! - `NodeState` holds one registry behind a mutex (see
+//!   `api::state`), and the CRUD routes below expose it through
+//!   the existing session + Casbin path only: operator routes
+//!   are tenant-gated on the `fiat` resource, merchant routes
+//!   are project-gated on the same resource. There are no
+//!   inline role checks here; scope is enforced a second time
+//!   inside the registry itself (`WalletScope::may_touch`).
+//! - When a fiat invoice confirms, [`record_fee_pull_on_confirm`]
+//!   records the fee pull against the OPERATOR's main wallet
+//!   allowance in the registry ledger, naming the merchant and
+//!   the invoice, at the FX rate stored on the invoice at
+//!   creation (never a live rate).
+//! - [`fiat_creation_paused`] is the pause gate checked before
+//!   a NEW fiat invoice is created: once an operator main
+//!   wallet is registered, new invoices pause while every
+//!   operator main wallet is paused or out of allowance.
+//!   In-flight invoices are never blocked by the gate; their
+//!   confirmation still completes (the pull attempt is reported
+//!   in the confirmation response, never hidden).
+
+use std::sync::Arc;
+
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use super::fiat::{gate, gate_project};
+use super::session::{err, require_auth};
+use super::NodeState;
+use crate::auth::SessionClaims;
+use crate::db::FiatInvoiceRecord;
+use crate::rbac::Action;
+use crate::wallet_registry::{
+    RegistryError, StoredFxRate, Verification, WalletEntry, WalletKind, WalletRegistry,
+    WalletScope, WalletStatus,
+};
+
+pub(super) fn mount_wallet_registry_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    router
+        .route(
+            "/api/wallet-registry/wallets",
+            axum::routing::post(register_operator_wallet).get(list_operator_wallets),
+        )
+        .route(
+            "/api/wallet-registry/wallets/{id}",
+            axum::routing::get(get_operator_wallet),
+        )
+        .route(
+            "/api/wallet-registry/wallets/{id}/verify",
+            axum::routing::post(verify_operator_wallet),
+        )
+        .route(
+            "/api/wallet-registry/wallets/{id}/status",
+            axum::routing::post(status_operator_wallet),
+        )
+        .route(
+            "/api/wallet-registry/wallets/{id}/allowance",
+            axum::routing::post(allowance_operator_wallet),
+        )
+        .route(
+            "/api/wallet-registry/fee-pulls",
+            axum::routing::get(list_fee_pulls),
+        )
+        .route(
+            "/api/wallet-registry/audit",
+            axum::routing::get(list_registry_audit),
+        )
+        .route(
+            "/api/projects/{projectId}/wallet-registry/wallets",
+            axum::routing::post(register_merchant_wallet).get(list_merchant_wallets),
+        )
+        .route(
+            "/api/projects/{projectId}/wallet-registry/wallets/{id}",
+            axum::routing::get(get_merchant_wallet),
+        )
+        .route(
+            "/api/projects/{projectId}/wallet-registry/wallets/{id}/status",
+            axum::routing::post(status_merchant_wallet),
+        )
+}
+
+fn registry(
+    state: &NodeState,
+) -> Result<std::sync::MutexGuard<'_, WalletRegistry>, (StatusCode, Json<Value>)> {
+    state.wallet_registry.lock().map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "wallet registry unavailable",
+        )
+    })
+}
+
+fn registry_error(error: &RegistryError) -> (StatusCode, Json<Value>) {
+    let status = match error {
+        RegistryError::NotFound(_) => StatusCode::NOT_FOUND,
+        RegistryError::Duplicate(_) => StatusCode::CONFLICT,
+        RegistryError::ScopeDenied(_) => StatusCode::FORBIDDEN,
+        RegistryError::AllowanceExhausted { .. } | RegistryError::NoAllowance(_) => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        _ => StatusCode::BAD_REQUEST,
+    };
+    err(status, error.to_string())
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+fn entry_json(entry: &WalletEntry) -> Value {
+    let mut value = serde_json::to_value(entry).unwrap_or_else(|_| json!({}));
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert(
+            "verificationLabel".to_string(),
+            json!(entry.verification.label()),
+        );
+        fields.insert("statusName".to_string(), json!(entry.status.as_str()));
+    }
+    value
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct RegisterWalletBody {
+    id: String,
+    kind: WalletKind,
+    identifier: String,
+    currency: String,
+}
+
+fn body_entry(body: &RegisterWalletBody, scope: WalletScope) -> WalletEntry {
+    WalletEntry {
+        id: body.id.clone(),
+        scope,
+        kind: body.kind,
+        identifier: body.identifier.clone(),
+        currency: body.currency.clone(),
+        status: WalletStatus::Unverified,
+        verification: Verification::None,
+        limit_minor: None,
+        allowance_cap_minor: None,
+        allowance_remaining_minor: None,
+        allowance_reporting_enabled: false,
+        policy_epoch: 0,
+    }
+}
+
+async fn register_in_scope(
+    state: &NodeState,
+    claims: &SessionClaims,
+    scope: WalletScope,
+    body: &RegisterWalletBody,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let mut guard = registry(state)?;
+    guard
+        .register(&claims.email, body_entry(body, scope), now_unix())
+        .map_err(|e| registry_error(&e))?;
+    let entry = guard
+        .entries()
+        .find(|entry| entry.id == body.id)
+        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "registration lost"))?;
+    Ok((StatusCode::CREATED, Json(entry_json(entry))))
+}
+
+pub(super) async fn register_operator_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<RegisterWalletBody>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    register_in_scope(&state, &claims, WalletScope::Operator, &body).await
+}
+
+pub(super) async fn register_merchant_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+    Json(body): Json<RegisterWalletBody>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Create, project_id).await?;
+    let scope = WalletScope::Merchant {
+        merchant_id: project_id.to_string(),
+    };
+    register_in_scope(&state, &claims, scope, &body).await
+}
+
+fn list_in_scope(
+    state: &NodeState,
+    scope: &WalletScope,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let guard = registry(state)?;
+    let list: Vec<Value> = guard.entries_scoped(scope).map(entry_json).collect();
+    Ok(Json(json!({ "wallets": list })))
+}
+
+pub(super) async fn list_operator_wallets(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    list_in_scope(&state, &WalletScope::Operator)
+}
+
+pub(super) async fn list_merchant_wallets(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Read, project_id).await?;
+    let scope = WalletScope::Merchant {
+        merchant_id: project_id.to_string(),
+    };
+    list_in_scope(&state, &scope)
+}
+
+fn get_in_scope(
+    state: &NodeState,
+    scope: &WalletScope,
+    id: &str,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let guard = registry(state)?;
+    let entry = guard
+        .wallet_scoped(scope, id)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "wallet not found"))?;
+    Ok(Json(entry_json(entry)))
+}
+
+pub(super) async fn get_operator_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    get_in_scope(&state, &WalletScope::Operator, &id)
+}
+
+pub(super) async fn get_merchant_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path((project_id, id)): Path<(Uuid, String)>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Read, project_id).await?;
+    let scope = WalletScope::Merchant {
+        merchant_id: project_id.to_string(),
+    };
+    get_in_scope(&state, &scope, &id)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct VerifyWalletBody {
+    verification: Verification,
+}
+
+pub(super) async fn verify_operator_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<VerifyWalletBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Update).await?;
+    {
+        let mut guard = registry(&state)?;
+        guard
+            .set_verification(&claims.email, &id, body.verification, now_unix())
+            .map_err(|e| registry_error(&e))?;
+    }
+    get_in_scope(&state, &WalletScope::Operator, &id)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct StatusWalletBody {
+    status: WalletStatus,
+}
+
+pub(super) async fn status_operator_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<StatusWalletBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Update).await?;
+    {
+        let mut guard = registry(&state)?;
+        guard
+            .set_status(&claims.email, &id, body.status, now_unix())
+            .map_err(|e| registry_error(&e))?;
+    }
+    get_in_scope(&state, &WalletScope::Operator, &id)
+}
+
+pub(super) async fn status_merchant_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path((project_id, id)): Path<(Uuid, String)>,
+    Json(body): Json<StatusWalletBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Update, project_id).await?;
+    let scope = WalletScope::Merchant {
+        merchant_id: project_id.to_string(),
+    };
+    {
+        let mut guard = registry(&state)?;
+        guard
+            .set_status_scoped(&claims.email, &scope, &id, body.status, now_unix())
+            .map_err(|e| registry_error(&e))?;
+    }
+    get_in_scope(&state, &scope, &id)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AllowanceBody {
+    cap_minor: u64,
+}
+
+pub(super) async fn allowance_operator_wallet(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<AllowanceBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Update).await?;
+    {
+        let mut guard = registry(&state)?;
+        guard
+            .approve_allowance(&claims.email, &id, body.cap_minor, now_unix())
+            .map_err(|e| registry_error(&e))?;
+    }
+    get_in_scope(&state, &WalletScope::Operator, &id)
+}
+
+pub(super) async fn list_fee_pulls(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    let guard = registry(&state)?;
+    let pulls = serde_json::to_value(guard.fee_pulls()).unwrap_or_else(|_| json!([]));
+    Ok(Json(json!({ "feePulls": pulls })))
+}
+
+pub(super) async fn list_registry_audit(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    let guard = registry(&state)?;
+    let audit = serde_json::to_value(guard.audit()).unwrap_or_else(|_| json!([]));
+    Ok(Json(json!({ "audit": audit })))
+}
+
+// ── Fiat invoice wiring ─────────────────────────────────────────────
+
+/// Operator main wallets, in registry order.
+fn operator_main_wallets(guard: &WalletRegistry) -> Vec<&WalletEntry> {
+    guard
+        .entries()
+        .filter(|entry| {
+            entry.scope == WalletScope::Operator
+                && matches!(entry.kind, WalletKind::Stablecoin { .. })
+        })
+        .collect()
+}
+
+/// The pause gate for NEW fiat invoice creation. With no
+/// operator main wallet registered the registry is not yet
+/// configured for fee pulls and creation is not gated; once
+/// one exists, creation pauses while every operator main
+/// wallet is paused or out of allowance (the registry's own
+/// `may_create_fiat_invoice` rule, which also covers a pause
+/// applied by signed policy).
+#[must_use]
+pub(super) fn fiat_creation_paused(state: &NodeState) -> bool {
+    let Ok(guard) = state.wallet_registry.lock() else {
+        return true;
+    };
+    let wallets = operator_main_wallets(&guard);
+    !wallets.is_empty()
+        && wallets
+            .iter()
+            .all(|entry| !guard.may_create_fiat_invoice(&entry.id))
+}
+
+/// The platform fee for one fiat invoice, in USD micros:
+/// the shared-core platform default terms (USD 1.00 flat plus
+/// 1 percent) applied to the invoice's stored USD value. The
+/// registry's stablecoin entries on the supported chains are
+/// 6-decimal tokens (USDC/USDT), so USD micros are the pull's
+/// minor units.
+fn fiat_fee_minor(invoice: &FiatInvoiceRecord) -> Option<u64> {
+    let terms = sweeproute_core::signedconfig::PLATFORM_DEFAULT_TERMS;
+    let percent = u64::try_from(invoice.amount_usd_micros)
+        .ok()?
+        .checked_mul(u64::from(terms.platform_bps))?
+        / 10_000;
+    u64::from(terms.flat_micros).checked_add(percent)
+}
+
+/// The FX rate stored on the invoice at creation: the fiat
+/// minor amount and the USD micros were both recorded then,
+/// so the rate between them is the stored rate — this wiring
+/// never fetches or invents a live rate.
+fn stored_fx_for(invoice: &FiatInvoiceRecord) -> StoredFxRate {
+    // INR-style minor units are hundredths: fiat per USD =
+    // (fiat_minor / 100) / (usd_micros / 1_000_000), rendered
+    // with six decimals by integer arithmetic only.
+    let scaled = i128::from(invoice.amount_fiat_minor) * 10_000 * 1_000_000
+        / i128::from(invoice.amount_usd_micros.max(1));
+    let whole = scaled / 1_000_000;
+    let fraction = (scaled % 1_000_000).unsigned_abs();
+    StoredFxRate {
+        provider: "invoice-stored".to_string(),
+        rate_date: invoice.created_at.date().to_string(),
+        fetched_at: invoice.created_at.unix_timestamp().max(0) as u64,
+        rate: format!("{whole}.{fraction:06}"),
+    }
+}
+
+/// Record the fee pull for a fiat invoice that has just
+/// confirmed. Called by the UPI confirm handlers (operator and
+/// merchant scope) after the database confirmation commits.
+/// The pull always comes from the OPERATOR's main wallet (the
+/// responsible party), names the merchant (the invoice's
+/// project, when it has one) and the invoice, and carries the
+/// stored FX rate. The outcome is returned for the response:
+/// a pull that cannot be recorded (no funded main wallet) is
+/// reported, never silently dropped.
+pub(super) fn record_fee_pull_on_confirm(
+    state: &NodeState,
+    actor: &str,
+    invoice: &FiatInvoiceRecord,
+) -> Value {
+    let Some(fee_minor) = fiat_fee_minor(invoice) else {
+        return json!({ "recorded": false, "error": "fee amount overflow" });
+    };
+    let Ok(mut guard) = state.wallet_registry.lock() else {
+        return json!({ "recorded": false, "error": "wallet registry unavailable" });
+    };
+    let candidates: Vec<String> = operator_main_wallets(&guard)
+        .iter()
+        .map(|entry| entry.id.clone())
+        .collect();
+    if candidates.is_empty() {
+        return json!({ "recorded": false, "error": "no operator main wallet registered" });
+    }
+    let merchant_id = invoice.project_id.map(|project| project.to_string());
+    let mut last_error = String::new();
+    for wallet_id in &candidates {
+        match guard.pull_fee(
+            actor,
+            wallet_id,
+            fee_minor,
+            "operator",
+            merchant_id.clone(),
+            Some(invoice.id.to_string()),
+            Some(stored_fx_for(invoice)),
+            now_unix(),
+        ) {
+            Ok(record) => {
+                return json!({
+                    "recorded": true,
+                    "seq": record.seq,
+                    "walletId": record.wallet_id,
+                    "amountMinor": record.amount_minor,
+                    "merchantId": record.merchant_id,
+                    "invoiceId": record.invoice_id,
+                    "fx": record.fx,
+                });
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    json!({ "recorded": false, "error": last_error })
+}
