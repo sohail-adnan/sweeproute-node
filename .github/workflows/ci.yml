@@ -382,6 +382,9 @@ jobs:
           cargo test --locked --features fiat unified_checkout
           cargo test --locked --features fiat fx_quotes::
           cargo test --locked --features fiat exchange_conversion::
+          # Off-ramp is default-off: prove its job state machine
+          # (stub venue) and its adapter fixture tests run.
+          cargo test --locked --features offramp offramp::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND

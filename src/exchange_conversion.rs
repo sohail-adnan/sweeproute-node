@@ -41,11 +41,30 @@
 //! approver (the existing maker-checker second-approval rule
 //! from `foundation_payouts`: the proposer can never approve
 //! their own change). There is no direct setter.
+//!
+//! Off-ramp leg (feature `offramp` builds the driver on top):
+//! the same trait also carries the merchant one-click
+//! conversion — deposit address fetch, deposit credit watch,
+//! sell quote and placement, fiat withdrawal to the merchant's
+//! registered bank account — in the [`offramp`] submodule's
+//! types. The reqwest adapter speaks this documented JSON
+//! shape for that leg: `GET /v1/deposit-addresses`,
+//! `GET /v1/deposits?txHash=`, `GET /v1/quotes/sell`,
+//! `POST /v1/sell-orders`, `POST /v1/fiat-withdrawals`,
+//! `GET /v1/fiat-withdrawals/{id}`. Amounts are decimal
+//! strings in major units, as with `filledAmount`.
 
-use std::str::FromStr;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
+
+pub mod offramp;
+mod wire;
+
+pub use offramp::{
+    DepositAddress, DepositStatus, ExchangeDeposit, FiatWithdrawal, FiatWithdrawalRequest,
+    SellQuote, SellRequest, SellRule, WithdrawalStatus,
+};
 
 /// The only environments this adapter can target. There is
 /// deliberately no live variant.
@@ -128,6 +147,14 @@ pub struct ConversionOrder {
     pub status: OrderStatus,
     /// Filled stablecoin amount, when the venue reported one.
     pub filled_amount: Option<Decimal>,
+    /// Gross fiat from a sell fill, when the venue reported one.
+    pub gross_fiat: Option<Decimal>,
+    /// The venue's trading fee on a sell fill, itemised by the
+    /// venue, when reported.
+    pub trading_fee_fiat: Option<Decimal>,
+    /// Net fiat after the trading fee, when the venue reported
+    /// one.
+    pub net_fiat: Option<Decimal>,
 }
 
 /// Why an exchange operation was refused.
@@ -179,6 +206,96 @@ pub trait ExchangeClient: Send + Sync {
     /// # Errors
     /// Returns [`ExchangeError`] on transport or venue failure.
     async fn order_status(&self, order_id: &str) -> Result<ConversionOrder, ExchangeError>;
+
+    // ── Off-ramp leg (merchant one-click conversion) ──────
+    //
+    // The methods below serve the merchant off-ramp: his
+    // stablecoin arrives at his OWN exchange account, is sold
+    // for fiat, and the fiat leaves to his registered bank
+    // account. Not every venue supports this leg (some publish
+    // no API at all), so the defaults refuse honestly; an
+    // adapter that supports it overrides them.
+
+    /// Fetch a deposit address inside the account for one
+    /// asset on one network.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn deposit_address(
+        &self,
+        _asset: &str,
+        _network: &str,
+    ) -> Result<DepositAddress, ExchangeError> {
+        Err(offramp_unsupported("deposit_address"))
+    }
+
+    /// Watch for the credit of one chain transaction. `Ok(None)`
+    /// means the venue has not seen the transaction yet.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn deposit_by_tx(
+        &self,
+        _tx_hash: &str,
+    ) -> Result<Option<ExchangeDeposit>, ExchangeError> {
+        Err(offramp_unsupported("deposit_by_tx"))
+    }
+
+    /// Quote a sell, when the venue offers quotes. `Ok(None)`
+    /// means no quote is available; the caller must not invent
+    /// a rate.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn quote_sell(&self, _request: &SellRequest) -> Result<Option<SellQuote>, ExchangeError> {
+        Err(offramp_unsupported("quote_sell"))
+    }
+
+    /// Place a sell order (market, or limit at the saved floor
+    /// rate). Poll it with `order_status`.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn place_sell(&self, _request: &SellRequest) -> Result<ConversionOrder, ExchangeError> {
+        Err(offramp_unsupported("place_sell"))
+    }
+
+    /// Request a fiat withdrawal to the registered bank
+    /// account named by the request's venue-side bank id.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn request_fiat_withdrawal(
+        &self,
+        _request: &FiatWithdrawalRequest,
+    ) -> Result<FiatWithdrawal, ExchangeError> {
+        Err(offramp_unsupported("request_fiat_withdrawal"))
+    }
+
+    /// Read a fiat withdrawal back.
+    ///
+    /// # Errors
+    /// Returns [`ExchangeError`] when the adapter does not
+    /// support the off-ramp leg, or on venue failure.
+    async fn fiat_withdrawal_status(
+        &self,
+        _withdrawal_id: &str,
+    ) -> Result<FiatWithdrawal, ExchangeError> {
+        Err(offramp_unsupported("fiat_withdrawal_status"))
+    }
+}
+
+/// The honest refusal for an off-ramp operation an adapter
+/// does not support.
+fn offramp_unsupported(operation: &str) -> ExchangeError {
+    ExchangeError::Transport(format!(
+        "off-ramp operation {operation} is not supported by this adapter"
+    ))
 }
 
 /// The one reqwest-based adapter. It speaks a small documented
@@ -250,84 +367,6 @@ impl ReqwestExchangeClient {
         self.resolver
             .resolve(&self.api_key_ref)
             .ok_or(ExchangeError::SecretUnavailable)
-    }
-
-    async fn send_order_json(
-        &self,
-        response: reqwest::Response,
-    ) -> Result<ConversionOrder, ExchangeError> {
-        if !response.status().is_success() {
-            return Err(ExchangeError::Transport(format!(
-                "venue returned HTTP {}",
-                response.status().as_u16()
-            )));
-        }
-        let value: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| ExchangeError::Transport(e.without_url().to_string()))?;
-        let order_id = value
-            .get("id")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| ExchangeError::Transport("order response missing id".to_string()))?
-            .to_string();
-        let status = value
-            .get("status")
-            .and_then(|v| v.as_str())
-            .map_or(OrderStatus::Unknown, OrderStatus::from_wire);
-        let filled_amount = value
-            .get("filledAmount")
-            .and_then(|v| v.as_str())
-            .and_then(|text| Decimal::from_str(text).ok());
-        Ok(ConversionOrder {
-            order_id,
-            status,
-            filled_amount,
-        })
-    }
-}
-
-impl ExchangeClient for ReqwestExchangeClient {
-    fn environment(&self) -> ExchangeEnvironment {
-        self.environment
-    }
-
-    async fn place_conversion(
-        &self,
-        request: &ConversionRequest,
-    ) -> Result<ConversionOrder, ExchangeError> {
-        if request.amount <= Decimal::ZERO {
-            return Err(ExchangeError::InvalidRequest(
-                "amount must be positive".to_string(),
-            ));
-        }
-        let key = self.api_key()?;
-        let response = self
-            .http
-            .post(format!("{}/v1/orders", self.base_url))
-            .header("X-API-Key", key)
-            .json(&serde_json::json!({
-                "fromCurrency": request.from_currency,
-                "toAsset": request.to_asset,
-                "amount": request.amount.to_string(),
-                "type": "market",
-            }))
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Transport(e.without_url().to_string()))?;
-        self.send_order_json(response).await
-    }
-
-    async fn order_status(&self, order_id: &str) -> Result<ConversionOrder, ExchangeError> {
-        let key = self.api_key()?;
-        let response = self
-            .http
-            .get(format!("{}/v1/orders/{order_id}", self.base_url))
-            .header("X-API-Key", key)
-            .send()
-            .await
-            .map_err(|e| ExchangeError::Transport(e.without_url().to_string()))?;
-        self.send_order_json(response).await
     }
 }
 

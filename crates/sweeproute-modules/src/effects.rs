@@ -387,7 +387,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // FX quotes (`fiat`): declared ECB/Frankfurter clients.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
-    "src/exchange_conversion.rs", // exchange conversion (fiat)
+    "src/exchange_conversion.rs",      // exchange conversion (fiat)
+    "src/exchange_conversion/wire.rs", // exchange conversion wire impl (fiat)
+    // Merchant off-ramp (feature `offramp`): jobs + connections.
+    "src/db/offramp.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -411,6 +414,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // The FX fetch handler builds its own short-lived HTTP client.
         ("src/api/fiat/rails.rs", &[Network]),
         ("src/exchange_conversion.rs", &[Network]),
+        ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its
         // environment; every other module uses the typed snapshot.
         ("src/config.rs", &[Env]),
@@ -438,6 +442,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/offramp.rs", &[Db, Clock]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),
