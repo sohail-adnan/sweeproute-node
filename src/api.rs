@@ -19,11 +19,10 @@ use axum::{
     Router,
 };
 #[cfg(test)]
-use merchant::{
-    create_payment_inner, default_fee_payer, default_rate, default_status, default_wait,
-    default_zero, ApiInvoiceReq,
-};
+use merchant::{create_payment_inner, default_fee_payer, ApiInvoiceReq};
 use std::{collections::HashMap, sync::Arc};
+#[cfg(test)]
+use sweep_settings::{default_rate, default_status, default_wait, default_zero};
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
 use sweeproute_core::evm::{format_eip55, Address, Bytes32};
@@ -68,6 +67,7 @@ mod remote_patch;
 mod smart_bridge;
 #[cfg(feature = "sweeper")]
 mod sweep;
+mod sweep_settings;
 #[cfg(test)]
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
@@ -166,7 +166,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         router = router
             .route(
                 "/api/projects/{id}/sweep-settings",
-                get(merchant::list_sweep_settings).put(merchant::upsert_sweep_setting),
+                get(sweep_settings::list_sweep_settings).put(sweep_settings::upsert_sweep_setting),
             )
             .route("/api/sweeps", get(sweep::list_sweeps))
             .route("/api/sweeps/trigger", post(sweep::trigger_sweep))

@@ -1,10 +1,66 @@
-//! Invoice-style input validation (garde), feature `validation`, off by default.
+//! Input validation (garde), feature `validation`.
 //!
-//! All field rules are garde derive rules: no hand-rolled validation
-//! replaces the library. This module only maps garde's report into one
-//! clear error shape (`ValidationError`) for callers to return.
+//! All field rules are garde rules: no hand-rolled validation
+//! replaces the library. The merchant API validates its request
+//! structs with the custom rules below (enabled by the
+//! `merchant-api` feature); each rule returns the exact error text
+//! the hand-rolled check it replaced returned, and
+//! `first_validation_error` maps a garde report to that single
+//! first error for the wire.
 
+#[cfg(test)]
 use garde::Validate;
+use sweeproute_core::constants::MAX_OPERATOR_FEE_BPS;
+
+/// garde rule: fee payer mode is one of the two wire values, with
+/// the exact error text the hand-rolled check returned.
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+pub fn valid_fee_payer_mode(value: &str, _ctx: &()) -> garde::Result {
+    if matches!(value, "merchant_absorbs" | "customer_pays") {
+        Ok(())
+    } else {
+        Err(garde::Error::new(
+            "feePayerMode must be merchant_absorbs or customer_pays",
+        ))
+    }
+}
+
+/// garde rule: operator fee inside core's `MAX_OPERATOR_FEE_BPS`
+/// cap, with the exact error text the hand-rolled check returned.
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+pub fn valid_operator_fee_bps(value: &i16, _ctx: &()) -> garde::Result {
+    if (0..=MAX_OPERATOR_FEE_BPS as i16).contains(value) {
+        Ok(())
+    } else {
+        Err(garde::Error::new(format!(
+            "operatorFeeBps must be 0..={MAX_OPERATOR_FEE_BPS}"
+        )))
+    }
+}
+
+/// garde rule: sweep fee status is one of the three wire values
+/// (trimmed, as the hand-rolled check did), with its exact error
+/// text.
+#[cfg(feature = "sweeper")]
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+pub fn valid_fee_status(value: &str, _ctx: &()) -> garde::Result {
+    if matches!(value.trim(), "planned" | "pending" | "live") {
+        Ok(())
+    } else {
+        Err(garde::Error::new(
+            "feeStatus must be planned, pending, or live",
+        ))
+    }
+}
+
+/// First garde error message, so a failed request returns the same
+/// single error the hand-rolled checks returned, in field order.
+pub fn first_validation_error(report: garde::Report) -> String {
+    match report.iter().next() {
+        Some((_, e)) => e.to_string(),
+        None => "invalid request".to_string(),
+    }
+}
 
 /// Invoice creation input, validated by garde before any invoice work.
 ///
@@ -16,6 +72,10 @@ use garde::Validate;
 /// - `webhook_url` uses garde's `url` rule.
 /// - `currency` uses garde's `length` rule (3-letter code shape is
 ///   enforced only as a bounded non-empty string here).
+// Standalone invoice input from the original garde packet. No
+// route consumes it yet, so it and its error shape are test-only
+// and leave the production binary entirely.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Validate)]
 pub struct CreateInvoiceInput {
     #[garde(range(min = 1))]
@@ -31,11 +91,13 @@ pub struct CreateInvoiceInput {
 }
 
 /// The single error shape every validation failure is mapped to.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationError {
     message: String,
 }
 
+#[cfg(test)]
 impl ValidationError {
     /// The garde report text describing every failed field.
     pub fn message(&self) -> &str {
@@ -43,14 +105,17 @@ impl ValidationError {
     }
 }
 
+#[cfg(test)]
 impl std::fmt::Display for ValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "invalid invoice input: {}", self.message)
     }
 }
 
+#[cfg(test)]
 impl std::error::Error for ValidationError {}
 
+#[cfg(test)]
 impl From<garde::Report> for ValidationError {
     fn from(report: garde::Report) -> Self {
         Self {
@@ -59,6 +124,7 @@ impl From<garde::Report> for ValidationError {
     }
 }
 
+#[cfg(test)]
 impl CreateInvoiceInput {
     /// Validate with garde, mapping any failure to `ValidationError`.
     ///
@@ -150,7 +216,7 @@ mod tests {
         assert!(result.is_err(), "invalid input must produce an error");
         if let Err(err) = result {
             assert!(err.to_string().contains("invalid invoice input"));
-            assert!(!err.message().is_empty());
+            assert_ne!(err.message(), "");
         }
     }
 }

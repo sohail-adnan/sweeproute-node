@@ -12,7 +12,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sweeproute_core::constants::MAX_OPERATOR_FEE_BPS;
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
     DepositTerms, ZERO_ADDRESS,
@@ -50,17 +49,30 @@ fn parse_body<T: serde::de::DeserializeOwned>(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CreateProjectReq {
+    #[cfg_attr(feature = "validation", garde(skip))]
     name: String,
+    #[cfg_attr(feature = "validation", garde(skip))]
     recipient_address: String,
     #[serde(default = "default_fee_payer")]
+    #[cfg_attr(
+        feature = "validation",
+        garde(custom(crate::validation::valid_fee_payer_mode))
+    )]
     fee_payer_mode: String,
     #[serde(default)]
+    #[cfg_attr(feature = "validation", garde(skip))]
     webhook_url: Option<String>,
     #[serde(default)]
+    #[cfg_attr(
+        feature = "validation",
+        garde(custom(crate::validation::valid_operator_fee_bps))
+    )]
     operator_fee_bps: i16,
 }
+
 pub(super) fn default_fee_payer() -> String {
     "merchant_absorbs".to_string()
 }
@@ -83,19 +95,11 @@ pub(super) async fn create_project(
     {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    if !matches!(
-        body.fee_payer_mode.as_str(),
-        "merchant_absorbs" | "customer_pays"
-    ) {
+    #[cfg(feature = "validation")]
+    if let Err(report) = garde::Validate::validate(&body) {
         return Err(err(
             StatusCode::BAD_REQUEST,
-            "feePayerMode must be merchant_absorbs or customer_pays",
-        ));
-    }
-    if !(0..=MAX_OPERATOR_FEE_BPS as i16).contains(&body.operator_fee_bps) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "operatorFeeBps must be 0..=1500",
+            crate::validation::first_validation_error(report),
         ));
     }
     if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty())
@@ -265,113 +269,6 @@ pub(super) async fn get_project(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
     Ok(Json(json!({ "project": project })))
-}
-
-#[cfg(feature = "sweeper")]
-pub(super) async fn list_sweep_settings(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(project_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if state
-        .db
-        .get_project(claims.tenant_id, project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .is_none()
-    {
-        return Err(err(StatusCode::NOT_FOUND, "project not found"));
-    }
-    let settings = state
-        .db
-        .list_sweep_settings(project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "settings": settings })))
-}
-
-#[cfg(feature = "sweeper")]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct UpsertSweepSettingReq {
-    chain_id: u64,
-    #[serde(default = "default_zero")]
-    address_activation_balance: String,
-    #[serde(default = "default_zero")]
-    min_sweep_amount: String,
-    #[serde(default = "default_wait")]
-    max_sweep_wait_secs: i32,
-    #[serde(default = "default_status")]
-    fee_status: String,
-    #[serde(default = "default_rate")]
-    contract_rate_bps: i16,
-}
-pub(super) fn default_zero() -> String {
-    "0".to_string()
-}
-pub(super) fn default_wait() -> i32 {
-    21600
-}
-pub(super) fn default_status() -> String {
-    "planned".to_string()
-}
-pub(super) fn default_rate() -> i16 {
-    100
-}
-
-#[cfg(feature = "sweeper")]
-pub(super) async fn upsert_sweep_setting(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(project_id): Path<Uuid>,
-    Json(body): Json<UpsertSweepSettingReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_project(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Project,
-        crate::rbac::Action::Update,
-        project_id,
-    )
-    .await
-    {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    if !matches!(body.fee_status.trim(), "planned" | "pending" | "live") {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "feeStatus must be planned, pending, or live",
-        ));
-    }
-    if state
-        .db
-        .get_project(claims.tenant_id, project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .is_none()
-    {
-        return Err(err(StatusCode::NOT_FOUND, "project not found"));
-    }
-    let (token_addr, token_sym, token_dec) = resolve_chain_token(&state, body.chain_id)?;
-    let rec = state
-        .db
-        .upsert_sweep_setting(
-            project_id,
-            body.chain_id as i64,
-            &token_addr,
-            token_sym,
-            i16::from(token_dec),
-            body.address_activation_balance.trim(),
-            body.min_sweep_amount.trim(),
-            body.max_sweep_wait_secs,
-            body.fee_status.trim(),
-            body.contract_rate_bps,
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "setting": rec })))
 }
 
 pub(super) async fn create_payment_inner(
