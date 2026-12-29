@@ -59,6 +59,20 @@ pub(super) fn mount_fiat_routes(
             axum::routing::post(simulate_failure),
         )
         .route("/api/fiat/webhook", axum::routing::post(receive_webhook))
+        .route("/api/fiat/sepa/info", axum::routing::get(sepa_info))
+        .route(
+            "/api/fiat/sepa/accounts",
+            axum::routing::post(register_sepa_account),
+        )
+        .route(
+            "/api/fiat/sepa/accounts/{iban}/verify",
+            axum::routing::post(verify_sepa_account),
+        )
+        .route("/api/fiat/sepa/qr", axum::routing::post(sepa_qr))
+        .route(
+            "/api/fiat/sepa/statements/match",
+            axum::routing::post(sepa_statement_match),
+        )
 }
 
 async fn gate(
@@ -241,4 +255,192 @@ pub(super) async fn receive_webhook(
         .status(&parsed.id)
         .map_err(|e| fiat_error(&e))?;
     Ok(Json(transaction_json(&transaction)))
+}
+
+// ── SEPA native rail (src/sepa_rail.rs) ─────────────────────────────
+//
+// Operator-level only, same Casbin `fiat` gate as the sandbox
+// routes. The fee-reality label and the one automatic
+// confirmation source ("bank statement match") are exposed
+// verbatim from the boundary module so the API can never drift
+// into a stronger claim than the code makes.
+
+fn sepa_error(error: &crate::sepa_rail::SepaError) -> (StatusCode, Json<Value>) {
+    err(StatusCode::BAD_REQUEST, error.to_string())
+}
+
+fn sepa_account_json(account: &crate::sepa_rail::OperatorBankAccount) -> Value {
+    json!({
+        "iban": account.iban(),
+        "holderName": account.holder_name(),
+        "bic": account.bic(),
+        "verification": account.verification().as_str(),
+    })
+}
+
+/// Rail facts for the operator: the fee reality exactly as the
+/// rails report states it, and the only automatic confirmation
+/// source this rail has.
+pub(super) async fn sepa_info(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    Ok(Json(json!({
+        "rail": "sepa",
+        "feeReality": crate::sepa_rail::SEPA_FEE_REALITY,
+        "automaticConfirmationSource": crate::sepa_rail::CONFIRMATION_SOURCE_BANK_STATEMENT_MATCH,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct RegisterSepaAccountBody {
+    iban: String,
+    holder_name: String,
+    bic: Option<String>,
+}
+
+/// Register an operator IBAN. The response always shows
+/// `verification: "unverified"` for a fresh registration.
+pub(super) async fn register_sepa_account(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<RegisterSepaAccountBody>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    let mut guard = route_state(&state)?;
+    let account = guard
+        .register_sepa_account(&body.iban, &body.holder_name, body.bic.as_deref())
+        .map_err(|e| sepa_error(&e))?;
+    Ok((StatusCode::CREATED, Json(sepa_account_json(account))))
+}
+
+/// Record the operator's own attestation that the holder name
+/// matches the bank record. The node does not verify accounts.
+pub(super) async fn verify_sepa_account(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(iban): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Update).await?;
+    let mut guard = route_state(&state)?;
+    if !guard.verify_sepa_account(&iban) {
+        return Err(err(StatusCode::NOT_FOUND, "sepa account not registered"));
+    }
+    let account = guard
+        .sepa_account(&iban)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "sepa account not registered"))?;
+    Ok(Json(sepa_account_json(account)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SepaQrBody {
+    iban: String,
+    amount_minor: i64,
+    invoice_id: String,
+}
+
+/// Build the EPC069-12 payload and its QR SVG for one invoice.
+pub(super) async fn sepa_qr(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<SepaQrBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    let guard = route_state(&state)?;
+    let account = guard
+        .sepa_account(&body.iban)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "sepa account not registered"))?;
+    let payload = crate::sepa_rail::build_epc_payload(account, body.amount_minor, &body.invoice_id)
+        .map_err(|e| sepa_error(&e))?;
+    let svg = crate::sepa_rail::payload_qr_svg(&payload).map_err(|e| sepa_error(&e))?;
+    let reference =
+        crate::sepa_rail::rf_reference_for_invoice(&body.invoice_id).map_err(|e| sepa_error(&e))?;
+    Ok(Json(json!({
+        "rail": "sepa",
+        "payload": payload,
+        "qrSvg": svg,
+        "structuredReference": reference,
+        "feeReality": crate::sepa_rail::SEPA_FEE_REALITY,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SepaExpectationBody {
+    invoice_id: String,
+    amount_minor: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SepaMatchBody {
+    xml: String,
+    kind: String,
+    expectations: Vec<SepaExpectationBody>,
+}
+
+/// Import a camt.053/camt.052 statement and match it. Only a
+/// full reference+amount match confirms, and its
+/// `confirmationSource` is exactly "bank statement match";
+/// every other entry is returned in the review queue.
+pub(super) async fn sepa_statement_match(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<SepaMatchBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    let kind = match body.kind.as_str() {
+        "camt053" => crate::sepa_rail::StatementKind::Camt053,
+        "camt052" => crate::sepa_rail::StatementKind::Camt052,
+        _ => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "kind must be camt053 or camt052",
+            ))
+        }
+    };
+    let entries =
+        crate::sepa_rail::import_statement(&body.xml, kind).map_err(|e| sepa_error(&e))?;
+    let mut expectations = Vec::new();
+    for item in &body.expectations {
+        let rf_reference = crate::sepa_rail::rf_reference_for_invoice(&item.invoice_id)
+            .map_err(|e| sepa_error(&e))?;
+        expectations.push(crate::sepa_rail::SepaInvoiceExpectation {
+            invoice_id: item.invoice_id.clone(),
+            rf_reference,
+            amount_minor: item.amount_minor,
+        });
+    }
+    let outcomes = crate::sepa_rail::match_entries(&entries, &expectations);
+    let confirmed: Vec<Value> = outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+            crate::sepa_rail::MatchOutcome::Confirmed {
+                invoice_id,
+                confirmation_source,
+            } => Some(json!({
+                "invoiceId": invoice_id,
+                "confirmationSource": confirmation_source,
+            })),
+            crate::sepa_rail::MatchOutcome::Review { .. } => None,
+        })
+        .collect();
+    let review: Vec<Value> = outcomes
+        .iter()
+        .filter_map(|outcome| match outcome {
+            crate::sepa_rail::MatchOutcome::Review { reason } => Some(json!({ "reason": reason })),
+            crate::sepa_rail::MatchOutcome::Confirmed { .. } => None,
+        })
+        .collect();
+    Ok(Json(
+        json!({ "confirmed": confirmed, "reviewQueue": review }),
+    ))
 }

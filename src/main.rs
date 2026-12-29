@@ -62,6 +62,8 @@ mod rpc;
 #[cfg(feature = "search")]
 mod search;
 mod secrets;
+#[cfg(feature = "fiat")]
+mod sepa_rail;
 #[cfg(feature = "shopify")]
 mod shopify;
 mod signed_config;
