@@ -347,7 +347,7 @@ pub(super) fn auth_layer(state: &NodeState) -> AuthManagerLayer<SessionBackend, 
         backend,
         PostgresStore::new(state.db.session_pool()),
         SESSION_INACTIVITY_SECS,
-        crate::env_bool_true("COOKIE_SECURE"),
+        crate::config::settings().cookie_secure(),
     )
 }
 

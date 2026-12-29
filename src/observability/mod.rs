@@ -12,8 +12,6 @@
 //! leave the node. Never secrets, PII, merchant/invoice content,
 //! addresses, amounts, or panic messages (which can embed any of those).
 
-use std::env;
-
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -53,20 +51,19 @@ pub struct TelemetryConfig {
 }
 
 impl TelemetryConfig {
+    /// Built from the central configuration snapshot: the
+    /// `TELEMETRY_ENABLED` / `OTLP_ENDPOINT` / `SENTRY_DSN`
+    /// settings are declared once in `config`.
     #[must_use]
-    pub fn from_env() -> Self {
-        let telemetry_enabled = env::var("TELEMETRY_ENABLED")
-            .ok()
-            .is_some_and(|v| v == "true");
+    pub fn from_config(config: &crate::config::Config) -> Self {
+        let telemetry_enabled = config.telemetry_enabled();
         if telemetry_enabled {
             warn!("telemetry enabled by operator opt-in (TELEMETRY_ENABLED=true)");
         }
         Self {
             telemetry_enabled,
-            otlp_endpoint: env::var("OTLP_ENDPOINT")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
-            sentry_dsn: env::var("SENTRY_DSN").ok().filter(|v| !v.trim().is_empty()),
+            otlp_endpoint: config.otlp_endpoint.clone(),
+            sentry_dsn: config.sentry_dsn.clone(),
         }
     }
 

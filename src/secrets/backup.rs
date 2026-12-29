@@ -174,12 +174,13 @@ fn unseal_backup(passphrase: &SecretString, archive: &[u8]) -> Result<Zeroizing<
     }
 }
 
-/// Backup passphrase from `SECRET_BACKUP_PASSPHRASE_FILE` (owner-only,
-/// no symlink). Never accepted as a plain environment value.
+/// Backup passphrase from the file named by the central
+/// `SECRET_BACKUP_PASSPHRASE_FILE` setting (owner-only, no
+/// symlink). Never accepted as a plain environment value.
 pub fn backup_passphrase_from_env() -> Result<SecretString, String> {
-    let path = std::env::var("SECRET_BACKUP_PASSPHRASE_FILE")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+    let path = crate::config::settings()
+        .secret_backup_passphrase_file
+        .clone()
         .ok_or_else(|| {
             "set SECRET_BACKUP_PASSPHRASE_FILE to an owner-only passphrase file (fail-closed)"
                 .to_string()

@@ -264,8 +264,7 @@ pub async fn reconcile_batch(
     .await
     .map_err(|e| e.to_string())?;
     let latest_block = crate::rpc::parse_hex_u64(latest.as_str().unwrap_or("0x0"))?;
-    let lookback: u64 =
-        crate::env_number_or("SWEEP_RECONCILE_LOOKBACK_BLOCKS", 50_000).clamp(1_000, 500_000);
+    let lookback: u64 = crate::config::settings().sweep_reconcile_lookback_blocks();
 
     let mut proofs = Vec::with_capacity(items.len());
     for item in &items {

@@ -16,9 +16,6 @@ use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-/// Default maximum backup age: 26 hours (daily cron plus slack).
-pub const DEFAULT_BACKUP_MAX_AGE_SECS: u64 = 26 * 3600;
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatus {
@@ -33,21 +30,18 @@ pub struct BackupStatus {
 }
 
 pub fn backup_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("BACKUP_DIR")
-        && !dir.trim().is_empty()
-    {
-        return PathBuf::from(dir.trim());
+    let settings = crate::config::settings();
+    if let Some(dir) = &settings.backup_dir {
+        return PathBuf::from(dir);
     }
-    if let Ok(data) = std::env::var("DATA_DIR")
-        && !data.trim().is_empty()
-    {
-        return PathBuf::from(data.trim()).join("backups");
+    if let Some(data) = &settings.data_dir {
+        return PathBuf::from(data).join("backups");
     }
     PathBuf::from("backups")
 }
 
 pub fn backup_max_age_secs() -> u64 {
-    crate::env_number_or("BACKUP_MAX_AGE_SECS", DEFAULT_BACKUP_MAX_AGE_SECS).clamp(3600, 7 * 86_400)
+    crate::config::settings().backup_max_age_secs()
 }
 
 fn sha256_file(path: &Path) -> Option<String> {
@@ -140,7 +134,7 @@ pub fn current_backup_status() -> BackupStatus {
 /// Periodic backup check: a stale, missing or corrupt backup logs an
 /// ALERT line every interval until fixed. Never blocks settlement.
 pub async fn run_backup_loop(mut shutdown: watch::Receiver<bool>) {
-    let check_secs: u64 = crate::env_number_or("BACKUP_CHECK_SECS", 3600).clamp(60, 86_400);
+    let check_secs: u64 = crate::config::settings().backup_check_secs();
     info!(check_secs, "backup verification worker started");
     let mut ticker = tokio::time::interval(Duration::from_secs(check_secs));
     loop {
