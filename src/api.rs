@@ -2,6 +2,18 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+#[cfg(feature = "escrow")]
+use crate::escrow::fetch_pending_escrow;
+pub(crate) use crate::ssrf::is_safe_webhook_url;
+use crate::{
+    auth::{
+        hash_password, random_hex, sha256_hex, totp_enrollment, verify_password,
+        verify_totp_disable, verify_totp_hex_step,
+    },
+    cloud::CloudFailoverClient,
+    db::NodeDb,
+    secrets::{FileSecretProvider, SecretProvider},
+};
 #[cfg(test)]
 use axum::http::header;
 use axum::http::HeaderValue;
@@ -30,21 +42,6 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 #[cfg(test)]
 use uuid::Uuid;
-
-pub(crate) use crate::ssrf::is_safe_webhook_url;
-use crate::{
-    auth::{
-        hash_password, random_hex, sha256_hex, totp_enrollment, verify_password,
-        verify_totp_disable, verify_totp_hex_step,
-    },
-    cloud::CloudFailoverClient,
-    db::NodeDb,
-    secrets::{FileSecretProvider, SecretProvider},
-};
-
-#[cfg(feature = "escrow")]
-use crate::escrow::fetch_pending_escrow;
-
 mod account;
 mod health_routes;
 #[cfg(feature = "sessions")]
@@ -62,7 +59,8 @@ mod terms;
 mod webhook_config;
 #[cfg(test)]
 use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
-
+#[cfg(feature = "card-onramp")]
+mod card_onramp;
 #[cfg(feature = "invoice")]
 mod checkout;
 #[cfg(feature = "payouts")]
@@ -104,6 +102,8 @@ pub struct NodeState {
     pub payouts: Arc<std::sync::Mutex<crate::foundation_payouts::PayoutBook>>,
     #[cfg(feature = "remote-patch")]
     pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,
+    #[cfg(feature = "card-onramp")]
+    pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -129,6 +129,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = foundation_payouts::mount_payout_routes(router, modules);
     #[cfg(feature = "remote-patch")]
     let mut router = remote_patch::mount_remote_patch_routes(router, modules);
+    #[cfg(feature = "card-onramp")]
+    let mut router = card_onramp::mount_card_onramp_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }

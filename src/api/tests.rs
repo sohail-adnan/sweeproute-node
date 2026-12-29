@@ -55,6 +55,8 @@ fn test_state(
         remote_patch: Arc::new(std::sync::Mutex::new(
             crate::remote_patch::PatchBook::default(),
         )),
+        #[cfg(feature = "card-onramp")]
+        card_onramp: Arc::new(std::sync::Mutex::new(crate::card_onramp::OnrampStore::new())),
     };
     (Arc::new(state), secrets_dir)
 }
@@ -583,4 +585,60 @@ fn c29_signed_fee_policy_overrides_invoice_fee_terms() {
     assert_eq!(standalone.flat_fee_usd_micros, MAX_PLATFORM_FLAT_USD_MICROS);
     assert_eq!(standalone.platform_fee_bps, MAX_PLATFORM_FEE_BPS);
     assert_eq!(standalone.operator_fee_bps, 200);
+}
+
+#[cfg(feature = "card-onramp")]
+#[tokio::test]
+async fn card_onramp_routes_are_mounted_and_auth_first() {
+    // require_auth needs a live session family in the database,
+    // which this lazy-pool state does not have, so the positive
+    // flow is proven at the store level in `card_onramp::tests`.
+    // Here the mounted routes are proven over HTTP: every
+    // session route refuses an anonymous caller with 401 (an
+    // unmounted path would fall through to the SPA fallback),
+    // and the provider webhook fails closed with 503 while no
+    // validated config is stored.
+    let session_secret = b"card-onramp-route-test-secret-0123456789".to_vec();
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(100, 60),
+        RateLimiter::new(100, 60),
+        session_secret,
+    );
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}/api/card-onramp/config"))
+        .json(&json!({
+            "providerId": "provider-sandbox",
+            "environment": "sandbox",
+            "providerBaseUrl": "https://sandbox.provider.example/api/v1",
+            "webhookSecret": "unused-anon-value",
+            "apiKey": "unused-anon-value",
+        }))
+        .send()
+        .await
+        .expect("anon config");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .post(format!("{base}/api/card-onramp/sessions"))
+        .json(&json!({"id": "s1", "amountCents": 10000, "currency": "USD"}))
+        .send()
+        .await
+        .expect("anon session create");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .get(format!("{base}/api/card-onramp/sessions/s1"))
+        .send()
+        .await
+        .expect("anon session read");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .post(format!("{base}/api/card-onramp/webhook"))
+        .body("{}")
+        .send()
+        .await
+        .expect("unconfigured webhook");
+    assert_eq!(resp.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
