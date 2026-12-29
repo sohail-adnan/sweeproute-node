@@ -4,8 +4,8 @@
 //! Real wiring, no stubs: account creation and certificate
 //! issuance go through the `instant-acme` client (account builder,
 //! order, HTTP-01 challenge, finalise, certificate poll), and the
-//! rustls server config is built from PEM bytes with
-//! `rustls-pemfile` parsing. This module never touches disk,
+//! rustls server config is built from PEM bytes parsed with the
+//! maintained `rustls-pki-types` PEM reader. This module never touches disk,
 //! environment or clock itself: callers load PEM bytes and account
 //! credentials from the secret manager and pass them in, and the
 //! production opt-in arrives as a plain boolean. That keeps every
@@ -354,8 +354,9 @@ pub fn build_server_config(
     cert_pem: &[u8],
     key_pem: &[u8],
 ) -> Result<Arc<ServerConfig>, TlsAcmeError> {
+    use rustls::pki_types::pem::PemObject;
     let cert_chain: Vec<rustls::pki_types::CertificateDer<'static>> =
-        rustls_pemfile::certs(&mut &cert_pem[..])
+        rustls::pki_types::CertificateDer::pem_slice_iter(cert_pem)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| TlsAcmeError::InvalidMaterial(format!("cert parsing: {e}")))?;
     if cert_chain.is_empty() {
@@ -363,9 +364,8 @@ pub fn build_server_config(
             "no certificates in PEM input".to_string(),
         ));
     }
-    let key_der = rustls_pemfile::private_key(&mut &key_pem[..])
-        .map_err(|e| TlsAcmeError::InvalidMaterial(format!("key parsing: {e}")))?
-        .ok_or_else(|| TlsAcmeError::InvalidMaterial("no private key in PEM input".to_string()))?;
+    let key_der = rustls::pki_types::PrivateKeyDer::from_pem_slice(key_pem)
+        .map_err(|e| TlsAcmeError::InvalidMaterial(format!("key parsing: {e}")))?;
     let config = ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(cert_chain, key_der)
