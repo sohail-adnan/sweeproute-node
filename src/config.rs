@@ -1,48 +1,30 @@
 //! Typed startup configuration, loaded with Figment — the ONE
 //! place the node reads its environment.
 //!
-//! Sources, highest precedence first: environment, then the optional
-//! TOML file named by `CONFIG_FILE`, then the defaults below.
-//! Figment `merge` prefers later providers (docs.rs/figment), so the
-//! file is merged first and the environment second.
+//! Sources, highest precedence first: environment, then the optional TOML file named by `CONFIG_FILE`, then the defaults below.
+//! Figment `merge` prefers later providers (docs.rs/figment), so the file is merged first and the environment second.
 //!
-//! Every application setting lives here exactly once, as a field
-//! with its environment name, default and validation: adding a new
-//! variable is one field declaration plus reading the typed field
-//! at the consumer, and moving a provider or path is a deployment
-//! value change only — no code change. Consumers read the process
-//! snapshot through [`settings`]; `main` installs it with [`init`]
-//! from the strict [`Config::load`] before any worker starts.
-//!
-//! Strict secret rule: this struct has no plaintext secret fields.
-//! `#[serde(deny_unknown_fields)]` makes a plaintext key in the file
-//! (for example `session_secret = "..."`) a load error, and the
-//! secret-reference fields (`setup_token_ref`,
-//! `fiat_webhook_secret_ref`, `operator_key_secret_ref`) hold
-//! `secret://file/<name>` references only (see
-//! `crate::secrets::SecretRef`). Secret VALUES stay with
-//! `secrets::env_secret`, which strict-parses its own `*_REF`
+//! Every application setting lives here exactly once, as a field with its environment name, default and validation: adding a new
+//! variable is one field declaration plus reading the typed field at the consumer, and moving a provider or path is a deployment
+//! value change only — no code change. Consumers read the process snapshot through [`settings`]; `main` installs it with [`init`]
+//! from the strict [`Config::load`] before any worker starts. //!
+//! Strict secret rule: this struct has no plaintext secret fields. `#[serde(deny_unknown_fields)]` makes a plaintext key in the file
+//! (for example `session_secret = "..."`) a load error, and the secret-reference fields (`setup_token_ref`,
+//! `fiat_webhook_secret_ref`, `operator_key_secret_ref`) hold `secret://file/<name>` references only (see
+//! `crate::secrets::SecretRef`). Secret VALUES stay with `secrets::env_secret`, which strict-parses its own `*_REF`
 //! variables; they are never duplicated here.
 //!
-//! Bootstrap reads: a small named set of environment reads cannot
-//! go through the snapshot. Inside this module: `CONFIG_FILE`
-//! (names the file the snapshot itself loads from) and
-//! [`legacy_setup_token`] (the one-time setup credential value,
-//! imported once by `main`; a value, so it can never be a field).
-//! Outside this module the only remaining reads are the secret
-//! provider's own bootstrap in `secrets` (provider selection,
-//! master-key import, the by-name secret resolver) and the OpenBao
-//! provider token import in `openbao` — a provider cannot fetch
-//! its own credentials through itself. The
+//! Bootstrap reads: a small named set of environment reads cannot go through the snapshot. Inside this module: `CONFIG_FILE`
+//! (names the file the snapshot itself loads from) and [`legacy_setup_token`] (the one-time setup credential value,
+//! imported once by `main`; a value, so it can never be a field). Outside this module the only remaining reads are the secret
+//! provider's own bootstrap in `secrets` (provider selection, master-key import, the by-name secret resolver) and the OpenBao
+//! provider token import in `openbao` — a provider cannot fetch its own credentials through itself. The
 //! `env_centralization_gate` test names every one of them and
 //! fails the build on any other direct environment read in `src/`.
 //!
-//! Raw fields: settings whose legacy readers were lenient
-//! (parse-or-default, exact-`true`, untrimmed) are stored as raw
-//! strings and interpreted by the typed accessors below, which
-//! reproduce the legacy semantics exactly — defaults, clamps and
+//! Raw fields: settings whose legacy readers were lenient (parse-or-default, exact-`true`, untrimmed) are stored as raw
+//! strings and interpreted by the typed accessors below, which reproduce the legacy semantics exactly — defaults, clamps and
 //! fallbacks included. In the TOML file, raw fields are strings.
-
 use std::sync::OnceLock;
 
 use figment::{
@@ -51,12 +33,9 @@ use figment::{
 };
 use serde::Deserialize;
 
-/// The keys whose fields are typed (numbers, and the one
-/// exact-`true` boolean): Figment's default value parser types
-/// their environment values, exactly as the pre-centralization
-/// Figment load did. Every other key in [`ENV_KEYS`] feeds a raw
-/// string field and is read through the string-preserving parser
-/// in [`Config::load`].
+/// The keys whose fields are typed (numbers, and the one exact-`true` boolean): Figment's default value parser types
+/// their environment values, exactly as the pre-centralization Figment load did. Every other key in [`ENV_KEYS`] feeds a raw
+/// string field and is read through the string-preserving parser in [`Config::load`].
 const STRICT_ENV_KEYS: &[&str] = &[
     "PORT",
     "ALLOW_DEV_DEFAULTS",
@@ -336,6 +315,10 @@ pub struct Config {
     /// The referrer domain the provider has on file for this
     /// operator; the provider's session API requires it.
     pub onramp_referrer_domain: Option<String>,
+    /// Raw `OFFRAMP_DAILY_CAP_MINOR` field; the accessor owns the parsing.
+    pub offramp_daily_cap_minor: Option<String>,
+    /// Raw `OFFRAMP_CHANGE_COOLING_SECS` field; the accessor owns the default and clamp.
+    pub offramp_change_cooling_secs: Option<String>,
 }
 
 impl Default for Config {
@@ -434,6 +417,8 @@ impl Default for Config {
             onramp_api_base_url: None,
             onramp_fee_bearer: None,
             onramp_referrer_domain: None,
+            offramp_daily_cap_minor: None,
+            offramp_change_cooling_secs: None,
         }
     }
 }
@@ -518,10 +503,8 @@ impl Config {
         if let Some(path) = env_non_empty("CONFIG_FILE") {
             figment = figment.merge(Toml::file(path).required(true));
         }
-        // Two environment providers with disjoint key sets. The raw
-        // provider keeps every value the exact string the deployment
-        // set, untrimmed: Figment's default parser would reinterpret
-        // digit-only or `true` values and fail startup.
+        // Two environment providers with disjoint key sets. The raw provider keeps every value the exact string the deployment
+        // set, untrimmed: Figment's default parser would reinterpret digit-only or `true` values and fail startup.
         let raw_keys: Vec<&str> = ENV_KEYS
             .iter()
             .copied()
@@ -611,10 +594,8 @@ impl Config {
         // Blank becomes unset; the value itself is not trimmed.
         self.otlp_endpoint = non_blank(self.otlp_endpoint.take());
         self.sentry_dsn = non_blank(self.sentry_dsn.take());
-        // Raw fields whose only readers sit behind default-off
-        // features are re-assigned untouched (their accessors own
-        // the exact legacy bytes); this keeps every field read in
-        // every build without changing any value.
+        // Raw fields whose only readers sit behind default-off features are re-assigned untouched (their accessors own
+        // the exact legacy bytes); this keeps every field read in every build without changing any value.
         self.telemetry_enabled = self.telemetry_enabled.take();
         self.openbao_addr = self.openbao_addr.take();
         self.bao_addr = self.bao_addr.take();
@@ -622,14 +603,14 @@ impl Config {
         self.openbao_mount = self.openbao_mount.take();
         self.openbao_skip_verify = self.openbao_skip_verify.take();
         self.sweeproute_remote_patch_pubkey_hex = self.sweeproute_remote_patch_pubkey_hex.take();
-        // Raw field whose only reader sits behind the default-off
-        // `fiat-gmail` feature: re-assigned untouched, its
-        // accessor owns the parsing, like the other raw fields.
+        // Raw field whose only reader sits behind the default-off `fiat-gmail` feature: re-assigned untouched, its accessor owns the parsing, like the other raw fields.
         self.gmail_poll_secs = self.gmail_poll_secs.take();
         // Raw field whose only reader sits behind the default-off
         // `onramp-embed` feature: re-assigned untouched, its
         // accessor owns the parsing, like the other raw fields.
         self.onramp_fee_bearer = self.onramp_fee_bearer.take();
+        self.offramp_daily_cap_minor = self.offramp_daily_cap_minor.take();
+        self.offramp_change_cooling_secs = self.offramp_change_cooling_secs.take();
     }
 
     fn validate(&self) -> Result<(), String> {

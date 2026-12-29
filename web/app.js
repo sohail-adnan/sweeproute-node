@@ -959,7 +959,33 @@ async function pageWalletBalance(main) {
       const conn = await api("/api/projects/" + encodeURIComponent(projectId) + "/offramp/connection").catch(() => null);
       if (conn && conn.connection) {
         const c = conn.connection;
-        connBox.appendChild(el("p", { class: "muted small", text: "Exchange connection: " + c.exchangeProfile + " · sells to " + c.fiatCurrency + " · bank account entry " + c.bankWalletEntryId + " · sell rule " + c.sellRule + " · status " + c.status + (c.pendingChange ? " · a bank or key change is waiting for a second approval and its cooling period; conversions keep using the current bank account until it takes effect." : "") }));
+        connBox.appendChild(el("p", { class: "muted small", text: "Exchange connection: " + c.exchangeProfile + " · sells to " + c.fiatCurrency + " · bank account entry " + c.bankWalletEntryId + " · sell rule " + c.sellRule + " · status " + c.status }));
+        if (c.pendingChange) {
+          const pMsg = el("div", { role: "status" });
+          const cooling = c.pendingChange.effectiveAt
+            ? "It has been approved and is cooling: it takes effect at " + new Date(c.pendingChange.effectiveAt * 1000).toLocaleString() + ". Conversions keep using the current bank account until then."
+            : "It is waiting for a second project member to approve it. The person who proposed it cannot approve it. After approval, a cooling period runs before it takes effect.";
+          connBox.appendChild(el("p", { class: "muted small", text: "A bank or key change is pending. " + cooling }));
+          connBox.appendChild(el("div", { class: "btn-row" }, [
+            el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Approve the change (second member)",
+              onclick: async () => {
+                try {
+                  await post("/api/projects/" + encodeURIComponent(projectId) + "/offramp/connection/approve-change");
+                  pMsg.appendChild(el("p", { class: "muted small", text: "Approved. The cooling period has started; the change takes effect when it ends." }));
+                  await load();
+                } catch (err) { pMsg.appendChild(errorNote(err)); }
+              } }),
+            el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Cancel the change",
+              onclick: async () => {
+                try {
+                  await post("/api/projects/" + encodeURIComponent(projectId) + "/offramp/connection/cancel-change");
+                  pMsg.appendChild(el("p", { class: "muted small", text: "Change cancelled. The current bank account and key stay in force." }));
+                  await load();
+                } catch (err) { pMsg.appendChild(errorNote(err)); }
+              } }),
+          ]));
+          connBox.appendChild(pMsg);
+        }
       } else {
         connBox.appendChild(el("p", { class: "muted small", text: "No exchange connection is set up for this merchant yet. Set one up below before converting." }));
       }
