@@ -126,6 +126,38 @@ impl ChainKind {
     }
 }
 
+/// Scope of a registry entry. Native bank rails exist at both
+/// levels: operator-scope entries belong to the operator, and
+/// merchant-scope entries belong to one merchant (tenant/project)
+/// and carry that ownership on the entry itself. The operator fee
+/// wallet is operator-scope only: merchant fiat earnings never
+/// touch it, and a fee-wallet entry at merchant scope is refused
+/// at registration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "scope")]
+pub enum WalletScope {
+    /// Owned by the operator.
+    Operator,
+    /// Owned by one merchant (tenant/project).
+    Merchant {
+        /// The owning merchant id.
+        merchant_id: String,
+    },
+}
+
+impl WalletScope {
+    /// Whether this scope may touch an entry of `entry_scope`.
+    /// The operator scope may touch every entry; a merchant scope
+    /// may touch only its own entries — never another merchant's.
+    #[must_use]
+    pub fn may_touch(&self, entry_scope: &WalletScope) -> bool {
+        match self {
+            Self::Operator => true,
+            Self::Merchant { .. } => self == entry_scope,
+        }
+    }
+}
+
 /// What kind of wallet an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -217,6 +249,9 @@ impl WalletStatus {
 pub struct WalletEntry {
     /// Registry-unique wallet id.
     pub id: String,
+    /// Operator scope, or the merchant (tenant/project) that owns
+    /// this entry.
+    pub scope: WalletScope,
     /// Fiat rail account or stablecoin wallet.
     pub kind: WalletKind,
     /// Public identifier: VPA, IBAN, Pix key, QR-scheme
@@ -272,6 +307,9 @@ pub enum RegistryError {
     Paused(String),
     /// The wallet is not active.
     NotActive(String),
+    /// A merchant scope tried to read or change an entry it does
+    /// not own.
+    ScopeDenied(String),
     /// The amount exceeds the wallet's per-payment limit.
     LimitExceeded {
         /// Configured limit in minor units.
@@ -305,6 +343,9 @@ impl std::fmt::Display for RegistryError {
             }
             Self::Paused(id) => write!(f, "wallet is paused: {id}"),
             Self::NotActive(id) => write!(f, "wallet is not active: {id}"),
+            Self::ScopeDenied(id) => {
+                write!(f, "wallet is outside the caller's scope: {id}")
+            }
             Self::LimitExceeded {
                 limit_minor,
                 amount_minor,
@@ -348,6 +389,12 @@ pub struct RegistryAuditEntry {
 pub struct SignedWalletPolicy {
     /// Wallet the policy applies to.
     pub wallet_id: String,
+    /// Owning merchant id when the wallet is merchant-scoped;
+    /// absent for operator-scope wallets. The policy binds only
+    /// when it matches the entry's scope, so a policy can never
+    /// be replayed across scopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merchant_id: Option<String>,
     /// New per-payment limit in minor units; `null` clears it.
     pub limit_minor: Option<u64>,
     /// Whether the wallet is paused by cloud policy.
@@ -434,6 +481,23 @@ fn validate_entry(entry: &WalletEntry) -> Result<(), RegistryError> {
             "wallet id must be 1-64 characters".into(),
         ));
     }
+    // Scope rules: merchant-scope entries are fiat rail identities
+    // of that merchant only. Stablecoin wallets — above all the
+    // operator fee wallet — are operator-scope only, so merchant
+    // fiat earnings can never touch the fee wallet.
+    if let WalletScope::Merchant { merchant_id } = &entry.scope {
+        if merchant_id.trim().is_empty() || merchant_id.len() > 64 {
+            return Err(RegistryError::Invalid(
+                "merchant scope requires a merchant id of 1-64 characters".into(),
+            ));
+        }
+        if !matches!(entry.kind, WalletKind::Fiat { .. }) {
+            return Err(RegistryError::Invalid(
+                "merchant-scope entries are fiat rail identities only; stablecoin wallets are operator-scope"
+                    .into(),
+            ));
+        }
+    }
     if entry.currency.is_empty() || entry.currency.len() > 8 {
         return Err(RegistryError::Invalid(
             "currency must be 1-8 characters".into(),
@@ -476,6 +540,62 @@ impl WalletRegistry {
     /// All entries, ordered by wallet id.
     pub fn entries(&self) -> impl Iterator<Item = &WalletEntry> {
         self.entries.values()
+    }
+
+    /// Look up one entry as seen by `scope`: a merchant scope
+    /// sees only its own entries, so another merchant's entry is
+    /// indistinguishable from a missing one.
+    #[must_use]
+    pub fn wallet_scoped(&self, scope: &WalletScope, id: &str) -> Option<&WalletEntry> {
+        self.entries
+            .get(id)
+            .filter(|entry| scope.may_touch(&entry.scope))
+    }
+
+    /// All entries visible to `scope`, ordered by wallet id.
+    pub fn entries_scoped<'a>(
+        &'a self,
+        scope: &'a WalletScope,
+    ) -> impl Iterator<Item = &'a WalletEntry> + 'a {
+        self.entries
+            .values()
+            .filter(move |entry| scope.may_touch(&entry.scope))
+    }
+
+    /// The merchant (tenant/project) that owns an entry, resolved
+    /// from the registry by wallet id. Fee-deduction records name
+    /// merchant + invoice; this is the lookup that makes the
+    /// merchant identity behind a wallet id resolvable. Returns
+    /// `None` for operator-scope and unknown wallets.
+    #[must_use]
+    pub fn merchant_of(&self, wallet_id: &str) -> Option<&str> {
+        match self.entries.get(wallet_id).map(|entry| &entry.scope) {
+            Some(WalletScope::Merchant { merchant_id }) => Some(merchant_id.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Change a wallet's status as `scope`. A merchant scope may
+    /// only change its own entries; the session + Casbin wiring
+    /// supplies the caller's scope, and this check is the
+    /// registry-level backstop so one merchant can never pause,
+    /// activate or otherwise change another merchant's wallet.
+    pub fn set_status_scoped(
+        &mut self,
+        actor: &str,
+        scope: &WalletScope,
+        wallet_id: &str,
+        to: WalletStatus,
+        at: u64,
+    ) -> Result<(), RegistryError> {
+        let entry = self
+            .entries
+            .get(wallet_id)
+            .ok_or_else(|| RegistryError::NotFound(wallet_id.to_string()))?;
+        if !scope.may_touch(&entry.scope) {
+            return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
+        }
+        self.set_status(actor, wallet_id, to, at)
     }
 
     fn record(&mut self, actor: &str, action: &str, wallet_id: &str, at: u64, detail: String) {
@@ -595,6 +715,18 @@ impl WalletRegistry {
             .entries
             .get_mut(&policy.wallet_id)
             .ok_or_else(|| RegistryError::NotFound(policy.wallet_id.clone()))?;
+        // The policy's merchant scope must match the entry's
+        // scope exactly: a policy for one merchant's wallet can
+        // never bind to another merchant's or the operator's.
+        let policy_scope = match &policy.merchant_id {
+            Some(merchant_id) => WalletScope::Merchant {
+                merchant_id: merchant_id.clone(),
+            },
+            None => WalletScope::Operator,
+        };
+        if policy_scope != entry.scope {
+            return Err(RegistryError::ScopeDenied(policy.wallet_id.clone()));
+        }
         if policy.epoch <= entry.policy_epoch {
             return Err(RegistryError::StalePolicyEpoch {
                 applied: entry.policy_epoch,
@@ -628,14 +760,18 @@ impl WalletRegistryView for WalletRegistry {
     }
 
     fn fee_wallet(&self) -> Option<&WalletEntry> {
+        // Operator-scope only: registration refuses a merchant-
+        // scope fee wallet, and this lookup double-checks so a
+        // merchant entry can never be resolved as the fee wallet.
         self.entries.values().find(|entry| {
-            matches!(
-                entry.kind,
-                WalletKind::Stablecoin {
-                    role: StablecoinRole::FeeWallet,
-                    ..
-                }
-            )
+            entry.scope == WalletScope::Operator
+                && matches!(
+                    entry.kind,
+                    WalletKind::Stablecoin {
+                        role: StablecoinRole::FeeWallet,
+                        ..
+                    }
+                )
         })
     }
 

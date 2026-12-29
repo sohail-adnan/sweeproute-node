@@ -3,6 +3,7 @@ use super::*;
 fn upi_entry() -> WalletEntry {
     WalletEntry {
         id: "upi-main".into(),
+        scope: WalletScope::Operator,
         kind: WalletKind::Fiat { rail: Rail::Upi },
         identifier: "operator@okbank".into(),
         currency: "INR".into(),
@@ -17,6 +18,7 @@ fn upi_entry() -> WalletEntry {
 fn fee_wallet_entry() -> WalletEntry {
     WalletEntry {
         id: "fee-base".into(),
+        scope: WalletScope::Operator,
         kind: WalletKind::Stablecoin {
             role: StablecoinRole::FeeWallet,
             chain: ChainKind::Base,
@@ -185,6 +187,7 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
     activate(&mut reg, "fee-base");
     let policy = SignedWalletPolicy {
         wallet_id: "fee-base".into(),
+        merchant_id: None,
         limit_minor: Some(1_000),
         paused: true,
         epoch: 7,
@@ -214,6 +217,7 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
     reg.apply_signed_policy(
         &SignedWalletPolicy {
             wallet_id: "fee-base".into(),
+            merchant_id: None,
             limit_minor: Some(1_000),
             paused: false,
             epoch: 8,
@@ -246,6 +250,7 @@ fn signed_policy_cannot_activate_unverified_wallet() {
     reg.apply_signed_policy(
         &SignedWalletPolicy {
             wallet_id: "upi-main".into(),
+            merchant_id: None,
             limit_minor: None,
             paused: false,
             epoch: 1,
@@ -295,6 +300,7 @@ fn every_supported_rail_and_chain_registers() {
 fn signed_policy_wire_shape_has_no_secret_fields() {
     let policy = SignedWalletPolicy {
         wallet_id: "fee-base".into(),
+        merchant_id: None,
         limit_minor: Some(5),
         paused: false,
         epoch: 3,
@@ -307,6 +313,136 @@ fn signed_policy_wire_shape_has_no_secret_fields() {
     // Unknown fields (for example a smuggled secret) are rejected.
     let forged = "{\"walletId\":\"fee-base\",\"limitMinor\":5,\"paused\":false,\"epoch\":3,\"privateKey\":\"x\"}";
     assert!(serde_json::from_str::<SignedWalletPolicy>(forged).is_err());
-    let forged_entry = "{\"id\":\"x\",\"kind\":{\"kind\":\"fiat\",\"rail\":\"upi\"},\"identifier\":\"a@b\",\"currency\":\"INR\",\"status\":\"unverified\",\"verification\":{\"evidence\":\"none\"},\"limitMinor\":null,\"balanceReportingEnabled\":false,\"policyEpoch\":0,\"seedPhrase\":\"x\"}";
+    let forged_entry = "{\"id\":\"x\",\"scope\":{\"scope\":\"operator\"},\"kind\":{\"kind\":\"fiat\",\"rail\":\"upi\"},\"identifier\":\"a@b\",\"currency\":\"INR\",\"status\":\"unverified\",\"verification\":{\"evidence\":\"none\"},\"limitMinor\":null,\"balanceReportingEnabled\":false,\"policyEpoch\":0,\"seedPhrase\":\"x\"}";
     assert!(serde_json::from_str::<WalletEntry>(forged_entry).is_err());
+}
+
+fn merchant_upi(id: &str, merchant: &str) -> WalletEntry {
+    let mut entry = upi_entry();
+    entry.id = id.into();
+    entry.scope = WalletScope::Merchant {
+        merchant_id: merchant.into(),
+    };
+    entry
+}
+
+#[test]
+fn merchant_scope_entries_are_isolated_per_merchant() {
+    let mut reg = WalletRegistry::new();
+    reg.register("merchant-a", merchant_upi("m-a-upi", "merchant-a"), 1)
+        .expect("register a");
+    reg.register("merchant-b", merchant_upi("m-b-upi", "merchant-b"), 1)
+        .expect("register b");
+    let scope_a = WalletScope::Merchant {
+        merchant_id: "merchant-a".into(),
+    };
+    let scope_b = WalletScope::Merchant {
+        merchant_id: "merchant-b".into(),
+    };
+    // Each merchant sees only its own entries.
+    assert!(reg.wallet_scoped(&scope_a, "m-a-upi").is_some());
+    assert!(reg.wallet_scoped(&scope_a, "m-b-upi").is_none());
+    assert_eq!(reg.entries_scoped(&scope_a).count(), 1);
+    assert_eq!(reg.entries_scoped(&WalletScope::Operator).count(), 2);
+    // A merchant cannot change another merchant's wallet.
+    assert_eq!(
+        reg.set_status_scoped("merchant-b", &scope_b, "m-a-upi", WalletStatus::Verified, 2),
+        Err(RegistryError::ScopeDenied("m-a-upi".into()))
+    );
+    // Its own wallet follows the same status rules.
+    reg.set_verification(
+        "merchant-a",
+        "m-a-upi",
+        Verification::Attestation {
+            by: "merchant-a".into(),
+            at: 2,
+        },
+        2,
+    )
+    .expect("attest");
+    reg.set_status_scoped("merchant-a", &scope_a, "m-a-upi", WalletStatus::Verified, 3)
+        .expect("own verify");
+    // The merchant behind a wallet id is resolvable for
+    // fee-deduction records (merchant + invoice).
+    assert_eq!(reg.merchant_of("m-a-upi"), Some("merchant-a"));
+    assert_eq!(reg.merchant_of("missing"), None);
+}
+
+#[test]
+fn merchant_scope_refuses_stablecoin_and_fee_wallet_entries() {
+    let mut reg = WalletRegistry::new();
+    let mut merchant_fee = fee_wallet_entry();
+    merchant_fee.scope = WalletScope::Merchant {
+        merchant_id: "merchant-a".into(),
+    };
+    assert!(reg.register("merchant-a", merchant_fee, 1).is_err());
+    // The fee wallet stays operator-scope only.
+    reg.register("operator-1", fee_wallet_entry(), 1)
+        .expect("operator fee wallet");
+    assert_eq!(reg.merchant_of("fee-base"), None);
+    assert!(reg.fee_wallet().is_some());
+}
+
+#[test]
+fn signed_policy_binds_only_at_matching_scope() {
+    let mut reg = WalletRegistry::new();
+    reg.register("merchant-a", merchant_upi("m-a-upi", "merchant-a"), 1)
+        .expect("register");
+    activate(&mut reg, "m-a-upi");
+    // An operator-scope policy cannot bind a merchant wallet.
+    assert_eq!(
+        reg.apply_signed_policy(
+            &SignedWalletPolicy {
+                wallet_id: "m-a-upi".into(),
+                merchant_id: None,
+                limit_minor: Some(10),
+                paused: true,
+                epoch: 1,
+            },
+            20,
+        ),
+        Err(RegistryError::ScopeDenied("m-a-upi".into()))
+    );
+    // A policy naming a different merchant cannot bind either.
+    assert!(reg
+        .apply_signed_policy(
+            &SignedWalletPolicy {
+                wallet_id: "m-a-upi".into(),
+                merchant_id: Some("merchant-b".into()),
+                limit_minor: Some(10),
+                paused: true,
+                epoch: 1,
+            },
+            20,
+        )
+        .is_err());
+    // The matching merchant scope binds: paused and limited.
+    reg.apply_signed_policy(
+        &SignedWalletPolicy {
+            wallet_id: "m-a-upi".into(),
+            merchant_id: Some("merchant-a".into()),
+            limit_minor: Some(10),
+            paused: true,
+            epoch: 1,
+        },
+        20,
+    )
+    .expect("matching scope policy");
+    assert_eq!(
+        reg.wallet("m-a-upi").expect("present").status,
+        WalletStatus::Paused
+    );
+    // Merchant policy wire shape carries merchantId.
+    let json = serde_json::to_string(&SignedWalletPolicy {
+        wallet_id: "m-a-upi".into(),
+        merchant_id: Some("merchant-a".into()),
+        limit_minor: Some(10),
+        paused: true,
+        epoch: 1,
+    })
+    .expect("serialize");
+    assert_eq!(
+        json,
+        "{\"walletId\":\"m-a-upi\",\"merchantId\":\"merchant-a\",\"limitMinor\":10,\"paused\":true,\"epoch\":1}"
+    );
 }
