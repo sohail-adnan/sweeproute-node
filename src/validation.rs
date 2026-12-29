@@ -53,6 +53,18 @@ pub fn valid_fee_status(value: &str, _ctx: &()) -> garde::Result {
     }
 }
 
+/// garde rule: invoice base amount parses as an unsigned integer
+/// after trimming, exactly as invoice creation parsed it inline,
+/// with the exact error text the inline parse returned.
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+pub fn valid_base_amount(value: &str, _ctx: &()) -> garde::Result {
+    if value.trim().parse::<u128>().is_ok() {
+        Ok(())
+    } else {
+        Err(garde::Error::new("invalid baseAmount"))
+    }
+}
+
 /// First garde error message, so a failed request returns the same
 /// single error the hand-rolled checks returned, in field order.
 pub fn first_validation_error(report: garde::Report) -> String {

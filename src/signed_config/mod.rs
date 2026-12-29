@@ -363,12 +363,13 @@ impl SignedConfigGate {
             .map_err(config_error_name)?;
         state.last_wire = Some(wire.clone());
         // A newly applied signed config must not serve stale cached
-        // config/policy/fee values.
+        // config/policy values. Fee terms are never cached: they are
+        // resolved from the verified config in memory on every
+        // invoice, so there is no fee namespace to invalidate.
         #[cfg(feature = "cache")]
         for ns in [
             crate::cache::Namespace::Config,
             crate::cache::Namespace::Policy,
-            crate::cache::Namespace::Fee,
         ] {
             crate::cache::invalidate_ns(ns);
         }

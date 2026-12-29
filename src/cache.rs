@@ -24,7 +24,6 @@ pub struct NamespaceMetrics {
 pub enum Namespace {
     Config,
     Policy,
-    Fee,
     QrSvg,
     Custom(&'static str),
 }
@@ -41,7 +40,7 @@ fn default_config(ns: Namespace) -> NsConfig {
     // by TTL anyway, so a larger TTI would be dead configuration.
     let (capacity, ttl_secs, tti_secs) = match ns {
         Namespace::Config => (200, 3600, 1800),
-        Namespace::Policy | Namespace::Fee => (200, 86400, 3600),
+        Namespace::Policy => (200, 86400, 3600),
         Namespace::QrSvg => (200, 300, 120),
         Namespace::Custom(_) => (200, 300, 120),
     };
@@ -67,12 +66,7 @@ struct InnerCache {
 impl InnerCache {
     fn new() -> Self {
         let mut caches = HashMap::new();
-        for ns in [
-            Namespace::Config,
-            Namespace::Policy,
-            Namespace::Fee,
-            Namespace::QrSvg,
-        ] {
+        for ns in [Namespace::Config, Namespace::Policy, Namespace::QrSvg] {
             caches.insert(ns, build_cache(default_config(ns)));
         }
         InnerCache { caches }
