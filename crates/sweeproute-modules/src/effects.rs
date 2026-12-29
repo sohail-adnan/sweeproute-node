@@ -408,11 +408,11 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/config.rs", &[Env]),
         ("src/api/sweep.rs", &[Network]),
         // Shopify product integration handlers: network for the
-        // token grant call to the shop. Token and install-state
-        // expiry is computed by the database clock behind the
-        // declared `src/db/shopify.rs` adapter, so no Clock
-        // effect is taken here.
-        ("src/api/shopify.rs", &[Network]),
+        // token grant call to the shop, clock for ID-token
+        // expiry checks. Token and install-state expiry stored
+        // in the database is computed by the database clock
+        // behind the declared `src/db/shopify.rs` adapter.
+        ("src/api/shopify.rs", &[Clock, Network]),
         (
             "src/api/rbac_tests/tests.rs",
             &[Clock, Db, Env, Fs, Network],

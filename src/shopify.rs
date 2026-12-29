@@ -320,6 +320,198 @@ pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, String> {
     })
 }
 
+/// Verified claims of a Shopify ID token (the JWT App Bridge
+/// sends for an embedded app session).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdTokenClaims {
+    /// The shop the session belongs to, from the `dest` claim.
+    pub shop_domain: String,
+    /// The Shopify user id (`sub` claim).
+    pub subject: String,
+}
+
+/// Why an ID token was refused. Every variant fails closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdTokenError {
+    /// Not three base64url segments, bad encoding, or bad JSON.
+    Malformed,
+    /// The `alg` header was not HS256.
+    UnexpectedAlgorithm,
+    /// The HMAC-SHA256 signature did not verify.
+    BadSignature,
+    /// A required claim was missing or had the wrong shape.
+    BadClaims,
+    /// `aud` did not name this app's client id.
+    WrongAudience,
+    /// `dest`/`iss` did not name a valid shop for this token.
+    WrongDestination,
+    /// `exp` is in the past, or `nbf` is in the future.
+    NotYetValidOrExpired,
+}
+
+impl std::fmt::Display for IdTokenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::Malformed => "malformed ID token",
+            Self::UnexpectedAlgorithm => "unexpected ID token algorithm",
+            Self::BadSignature => "ID token signature check failed",
+            Self::BadClaims => "ID token claims are invalid",
+            Self::WrongAudience => "ID token audience does not match this app",
+            Self::WrongDestination => "ID token destination does not match a shop",
+            Self::NotYetValidOrExpired => "ID token is expired or not yet valid",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for IdTokenError {}
+
+#[derive(serde::Deserialize)]
+struct IdTokenHeader {
+    alg: String,
+}
+
+#[derive(serde::Deserialize)]
+struct IdTokenPayload {
+    iss: String,
+    dest: String,
+    aud: String,
+    sub: String,
+    exp: i64,
+    nbf: Option<i64>,
+}
+
+fn base64url_decode(segment: &str) -> Result<Vec<u8>, IdTokenError> {
+    // Shopify's documented format check: base64url characters
+    // only, no padding. Anything else is malformed, not decoded
+    // leniently.
+    if segment.is_empty()
+        || !segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(IdTokenError::Malformed);
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(segment)
+        .map_err(|_| IdTokenError::Malformed)
+}
+
+/// Verify a Shopify ID token and extract its claims.
+///
+/// Follows Shopify's documented validation (shopify.dev,
+/// "Authenticate an embedded app without a template", checked
+/// 2026-12-29): strict compact JWS shape, HS256 signature keyed
+/// with the app client secret (verified by the `hmac` library in
+/// constant time), `aud` equal to the client id, `dest` naming
+/// the shop and `iss` equal to `dest` + `/admin`, `exp` in the
+/// future and `nbf` in the past. `now_unix` is supplied by the
+/// caller so tests control the clock.
+pub fn verify_shopify_id_token(
+    client_secret: &str,
+    token: &str,
+    client_id: &str,
+    now_unix: i64,
+) -> Result<IdTokenClaims, IdTokenError> {
+    if client_secret.is_empty() || client_id.is_empty() {
+        return Err(IdTokenError::BadClaims);
+    }
+    let mut segments = token.split('.');
+    let (Some(header_segment), Some(payload_segment), Some(signature_segment), None) = (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) else {
+        return Err(IdTokenError::Malformed);
+    };
+    let header: IdTokenHeader = serde_json::from_slice(&base64url_decode(header_segment)?)
+        .map_err(|_| IdTokenError::Malformed)?;
+    if header.alg != "HS256" {
+        return Err(IdTokenError::UnexpectedAlgorithm);
+    }
+    let signature = base64url_decode(signature_segment)?;
+    let Ok(mut mac) = HmacSha256::new_from_slice(client_secret.as_bytes()) else {
+        return Err(IdTokenError::BadClaims);
+    };
+    mac.update(format!("{header_segment}.{payload_segment}").as_bytes());
+    mac.verify_slice(&signature)
+        .map_err(|_| IdTokenError::BadSignature)?;
+    let payload: IdTokenPayload = serde_json::from_slice(&base64url_decode(payload_segment)?)
+        .map_err(|_| IdTokenError::BadClaims)?;
+    if payload.aud != client_id {
+        return Err(IdTokenError::WrongAudience);
+    }
+    let shop_domain = payload
+        .dest
+        .strip_prefix("https://")
+        .and_then(validate_shop_domain)
+        .ok_or(IdTokenError::WrongDestination)?;
+    if payload.iss != format!("{}/admin", payload.dest) {
+        return Err(IdTokenError::WrongDestination);
+    }
+    if payload.exp <= now_unix || payload.nbf.is_some_and(|nbf| nbf > now_unix) {
+        return Err(IdTokenError::NotYetValidOrExpired);
+    }
+    if payload.sub.trim().is_empty() {
+        return Err(IdTokenError::BadClaims);
+    }
+    Ok(IdTokenClaims {
+        shop_domain,
+        subject: payload.sub,
+    })
+}
+
+/// The form fields of the token-exchange grant: the embedded
+/// app's ID token traded for an expiring offline access token.
+///
+/// This is Shopify's recommended flow for embedded apps
+/// (shopify.dev, checked 2026-12-29). Like the builders above it
+/// returns no token: a token exists only after Shopify's real
+/// response, parsed by [`parse_token_response`].
+#[must_use]
+pub fn build_token_exchange_grant_form(
+    client_id: &str,
+    client_secret: &str,
+    id_token: &str,
+) -> Vec<(String, String)> {
+    vec![
+        ("client_id".to_string(), client_id.to_string()),
+        ("client_secret".to_string(), client_secret.to_string()),
+        (
+            "grant_type".to_string(),
+            "urn:ietf:params:oauth:grant-type:token-exchange".to_string(),
+        ),
+        ("subject_token".to_string(), id_token.to_string()),
+        (
+            "subject_token_type".to_string(),
+            "urn:ietf:params:oauth:token-type:id_token".to_string(),
+        ),
+        (
+            "requested_token_type".to_string(),
+            "urn:shopify:params:oauth:token-type:offline-access-token".to_string(),
+        ),
+        ("expiring".to_string(), "1".to_string()),
+    ]
+}
+
+/// The form fields of the refresh grant for an expiring offline
+/// token. Shopify retires the previous refresh token on every
+/// refresh, so the caller must store the new pair together.
+#[must_use]
+pub fn build_refresh_token_form(
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+) -> Vec<(String, String)> {
+    vec![
+        ("client_id".to_string(), client_id.to_string()),
+        ("client_secret".to_string(), client_secret.to_string()),
+        ("grant_type".to_string(), "refresh_token".to_string()),
+        ("refresh_token".to_string(), refresh_token.to_string()),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,6 +647,98 @@ mod tests {
             token_endpoint_url("dev-store.myshopify.com"),
             "https://dev-store.myshopify.com/admin/oauth/access_token"
         );
+    }
+
+    fn mint_id_token(secret: &str, payload: &serde_json::Value) -> String {
+        use base64::Engine as _;
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let header = encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let body = encode(payload.to_string().as_bytes());
+        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("hmac key");
+        mac.update(format!("{header}.{body}").as_bytes());
+        let signature = encode(&mac.finalize().into_bytes());
+        format!("{header}.{body}.{signature}")
+    }
+
+    fn id_token_payload() -> serde_json::Value {
+        serde_json::json!({
+            "iss": "https://dev-store.myshopify.com/admin",
+            "dest": "https://dev-store.myshopify.com",
+            "aud": "client-123",
+            "sub": "12345678",
+            "exp": 2_000_000_100,
+            "nbf": 1_999_999_900,
+            "iat": 1_999_999_900,
+            "jti": "test-jti",
+            "sid": "test-sid"
+        })
+    }
+
+    #[test]
+    fn shopify_id_token_verifies_and_binds_the_shop() {
+        let token = mint_id_token("id-token-secret", &id_token_payload());
+        let claims =
+            verify_shopify_id_token("id-token-secret", &token, "client-123", 2_000_000_000)
+                .expect("valid id token");
+        assert_eq!(claims.shop_domain, "dev-store.myshopify.com");
+        assert_eq!(claims.subject, "12345678");
+    }
+
+    #[test]
+    fn shopify_id_token_refusals() {
+        let secret = "id-token-secret";
+        let now = 2_000_000_000;
+        let good = mint_id_token(secret, &id_token_payload());
+        // Wrong key, wrong audience, expired, future nbf, wrong iss.
+        assert_eq!(
+            verify_shopify_id_token("other-secret", &good, "client-123", now),
+            Err(IdTokenError::BadSignature)
+        );
+        assert_eq!(
+            verify_shopify_id_token(secret, &good, "client-999", now),
+            Err(IdTokenError::WrongAudience)
+        );
+        let mut expired = id_token_payload();
+        expired["exp"] = serde_json::json!(1_999_999_999);
+        assert_eq!(
+            verify_shopify_id_token(secret, &mint_id_token(secret, &expired), "client-123", now),
+            Err(IdTokenError::NotYetValidOrExpired)
+        );
+        let mut early = id_token_payload();
+        early["nbf"] = serde_json::json!(2_000_000_050);
+        assert_eq!(
+            verify_shopify_id_token(secret, &mint_id_token(secret, &early), "client-123", now),
+            Err(IdTokenError::NotYetValidOrExpired)
+        );
+        let mut bad_iss = id_token_payload();
+        bad_iss["iss"] = serde_json::json!("https://dev-store.myshopify.com");
+        assert_eq!(
+            verify_shopify_id_token(secret, &mint_id_token(secret, &bad_iss), "client-123", now),
+            Err(IdTokenError::WrongDestination)
+        );
+        // Shape failures: two segments, padding, garbage, empty secret.
+        assert_eq!(
+            verify_shopify_id_token(secret, "only.two", "client-123", now),
+            Err(IdTokenError::Malformed)
+        );
+        assert_eq!(
+            verify_shopify_id_token(secret, &format!("{good}="), "client-123", now),
+            Err(IdTokenError::Malformed)
+        );
+        assert_eq!(
+            verify_shopify_id_token("", &good, "client-123", now),
+            Err(IdTokenError::BadClaims)
+        );
+        // Grant form shapes.
+        let form = build_token_exchange_grant_form("cid", "sec", "idtok");
+        assert!(form.contains(&(
+            "grant_type".to_string(),
+            "urn:ietf:params:oauth:grant-type:token-exchange".to_string()
+        )));
+        assert!(form.contains(&("expiring".to_string(), "1".to_string())));
+        let refresh = build_refresh_token_form("cid", "sec", "shprt_x");
+        assert!(refresh.contains(&("grant_type".to_string(), "refresh_token".to_string())));
+        assert!(refresh.contains(&("refresh_token".to_string(), "shprt_x".to_string())));
     }
 
     #[test]

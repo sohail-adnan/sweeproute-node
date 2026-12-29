@@ -35,15 +35,16 @@ use axum::{
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::session::{delete_secret_ref, err, require_auth};
 use super::NodeState;
 use crate::rbac::{authorize_tenant, Action, Resource};
 use crate::secrets::SecretRef;
 use crate::shopify::{
-    build_shopify_auth_url, build_token_exchange_form, parse_token_response, token_endpoint_url,
-    validate_shop_domain, verify_shopify_oauth_hmac, TokenResponse,
+    build_refresh_token_form, build_shopify_auth_url, build_token_exchange_form,
+    build_token_exchange_grant_form, parse_token_response, token_endpoint_url,
+    validate_shop_domain, verify_shopify_id_token, verify_shopify_oauth_hmac, TokenResponse,
 };
 
 pub(super) fn mount_shopify_routes(
@@ -54,6 +55,14 @@ pub(super) fn mount_shopify_routes(
         .route(
             "/api/shopify/oauth/callback",
             axum::routing::get(oauth_callback),
+        )
+        .route(
+            "/api/shopify/token-exchange",
+            axum::routing::post(token_exchange),
+        )
+        .route(
+            "/api/shopify/token-refresh",
+            axum::routing::post(token_refresh),
         )
 }
 
@@ -323,4 +332,149 @@ async fn oauth_callback(
     let grant = post_token_form(&settings, &shop_domain, form).await?;
     store_tokens(&state, tenant_id, &shop_domain, &grant).await?;
     Ok(Redirect::to("/#shopify"))
+}
+
+/// Shared JSON shape for one shop on the status and grant
+/// surfaces. Token values and references are never included.
+pub(super) fn shop_json(shop: &crate::db::ShopifyShopRecord) -> Value {
+    json!({
+        "shop": shop.shop_domain,
+        "status": shop.status,
+        "scopes": shop.scopes,
+        "connected": shop.access_token_ref.is_some(),
+        "tokenExpiresAt": shop.token_expires_at.map(|t| t.unix_timestamp()),
+        "linkedProjectId": shop.project_id,
+        "chainId": shop.chain_id,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct TokenExchangeBody {
+    shop: String,
+    id_token: String,
+}
+
+/// The token-exchange grant: Shopify's recommended flow for
+/// embedded apps (shopify.dev, checked 2026-12-29). The caller
+/// presents the App Bridge ID token; the boundary verifier binds
+/// it to a shop before any grant is attempted, and the shop must
+/// already be registered on this node (installed through the
+/// install flow or Shopify managed installation), which is what
+/// binds the exchange to a tenant. No session is required: the
+/// ID token itself is Shopify's proof of the merchant session,
+/// and it is verified, never trusted.
+async fn token_exchange(
+    State(state): State<Arc<NodeState>>,
+    Json(body): Json<TokenExchangeBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let shop_domain = validate_shop_domain(&body.shop)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
+    let settings = app_settings(&state)?;
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let claims = verify_shopify_id_token(
+        &settings.client_secret,
+        &body.id_token,
+        &settings.client_id,
+        now_unix,
+    )
+    .map_err(|_| {
+        err(
+            StatusCode::UNAUTHORIZED,
+            "shopify ID token verification failed",
+        )
+    })?;
+    if claims.shop_domain != shop_domain {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "shopify ID token does not match the shop",
+        ));
+    }
+    let Some(registered) = state
+        .db
+        .get_shopify_shop_by_domain(&shop_domain)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    else {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "shop is not registered on this node",
+        ));
+    };
+    let form = build_token_exchange_grant_form(
+        &settings.client_id,
+        &settings.client_secret,
+        &body.id_token,
+    );
+    let grant = post_token_form(&settings, &shop_domain, form).await?;
+    let record = store_tokens(&state, registered.tenant_id, &shop_domain, &grant).await?;
+    Ok(Json(shop_json(&record)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct TokenRefreshBody {
+    shop: String,
+}
+
+/// Refresh an expiring offline token pair. Session + Casbin
+/// gated (Rotate, tenant domain): the stored refresh token is a
+/// credential, so only an operator session may spend it. Shopify
+/// retires the old pair on refresh; the new pair is stored
+/// together by [`store_tokens`].
+async fn token_refresh(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<TokenRefreshBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Rotate).await {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let shop_domain = validate_shop_domain(&body.shop)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
+    let settings = app_settings(&state)?;
+    let Some(registered) = state
+        .db
+        .get_shopify_shop_by_domain(&shop_domain)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter(|shop| shop.tenant_id == claims.tenant_id)
+    else {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "shop is not registered on this node",
+        ));
+    };
+    let Some(refresh_ref) = registered.refresh_token_ref.as_deref() else {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "shop has no refresh token stored",
+        ));
+    };
+    let reference = SecretRef::parse(refresh_ref).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "stored refresh token reference is invalid",
+        )
+    })?;
+    let refresh_token = state
+        .secrets
+        .get(&reference)
+        .map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "stored refresh token is unavailable",
+            )
+        })?
+        .expose_secret()
+        .to_string();
+    let form =
+        build_refresh_token_form(&settings.client_id, &settings.client_secret, &refresh_token);
+    let grant = post_token_form(&settings, &shop_domain, form).await?;
+    let record = store_tokens(&state, claims.tenant_id, &shop_domain, &grant).await?;
+    Ok(Json(shop_json(&record)))
 }

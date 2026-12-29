@@ -306,3 +306,199 @@ async fn shopify_install_requires_operator_role_and_a_real_shop_domain() {
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     fx.cleanup();
 }
+
+fn mint_id_token(shop: &str, exp_offset_secs: i64) -> String {
+    use base64::Engine as _;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time")
+        .as_secs() as i64;
+    let header = encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+    let payload = serde_json::json!({
+        "iss": format!("https://{shop}/admin"),
+        "dest": format!("https://{shop}"),
+        "aud": CLIENT_ID,
+        "sub": "12345678",
+        "exp": now + exp_offset_secs,
+        "nbf": now - 60,
+        "iat": now - 60,
+        "jti": "test-jti",
+        "sid": "test-sid"
+    });
+    let body = encode(payload.to_string().as_bytes());
+    let mut mac = Hmac::<Sha256>::new_from_slice(CLIENT_SECRET.as_bytes()).expect("hmac key");
+    mac.update(format!("{header}.{body}").as_bytes());
+    let signature = encode(&mac.finalize().into_bytes());
+    format!("{header}.{body}.{signature}")
+}
+
+async fn seed_registered_shop(
+    fx: &Fixture,
+    refresh_value: Option<&str>,
+) -> crate::db::ShopifyShopRecord {
+    let (access_ref, access_fp) = fx
+        .state
+        .secrets
+        .put(
+            &format!("shopify/{SHOP}/access-token"),
+            &SecretString::from("shpua_seed_token".to_string()),
+        )
+        .expect("seed access token");
+    let refresh = match refresh_value {
+        Some(value) => {
+            let (reference, fingerprint) = fx
+                .state
+                .secrets
+                .put(
+                    &format!("shopify/{SHOP}/refresh-token"),
+                    &SecretString::from(value.to_string()),
+                )
+                .expect("seed refresh token");
+            Some((reference, fingerprint))
+        }
+        None => None,
+    };
+    let refresh_parts = refresh
+        .as_ref()
+        .map(|(reference, fingerprint)| (reference.as_str(), fingerprint.as_str()));
+    fx.db
+        .upsert_shopify_tokens(
+            fx.tenant_id,
+            SHOP,
+            access_ref.as_str(),
+            &access_fp,
+            refresh_parts,
+            "read_orders",
+            Some(3600),
+        )
+        .await
+        .expect("seed shop registration")
+}
+
+#[tokio::test]
+async fn shopify_token_exchange_stores_the_new_pair() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/admin/oauth/access_token"))
+        .and(body_string_contains("token-exchange"))
+        .and(body_string_contains("subject_token_type"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"access_token":"shpua_exchanged","scope":"read_orders","expires_in":3599,"refresh_token":"shprt_exchanged"}"#,
+            "application/json",
+        ))
+        .mount(&mock)
+        .await;
+    let fx = fixture("root", &mock.uri()).await;
+    seed_registered_shop(&fx, None).await;
+
+    let exchanged = client()
+        .post(format!("{}/api/shopify/token-exchange", fx.base))
+        .json(&serde_json::json!({ "shop": SHOP, "idToken": mint_id_token(SHOP, 120) }))
+        .send()
+        .await
+        .expect("exchange response");
+    assert_eq!(exchanged.status(), StatusCode::OK);
+    let shop = fx
+        .db
+        .get_shopify_shop_by_domain(SHOP)
+        .await
+        .expect("shop lookup")
+        .expect("shop registered");
+    let stored = fx
+        .state
+        .secrets
+        .get(
+            &crate::secrets::SecretRef::parse(
+                shop.access_token_ref.as_deref().expect("access ref"),
+            )
+            .expect("stored ref parses"),
+        )
+        .expect("stored token readable");
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&stored),
+        "shpua_exchanged"
+    );
+
+    // A token for a shop this node never registered is refused
+    // before any grant is attempted.
+    let other = "other-store.myshopify.com";
+    let refused = client()
+        .post(format!("{}/api/shopify/token-exchange", fx.base))
+        .json(&serde_json::json!({ "shop": other, "idToken": mint_id_token(other, 120) }))
+        .send()
+        .await
+        .expect("exchange response");
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+
+    // A tampered token is refused at verification.
+    let mut bad = mint_id_token(SHOP, 120);
+    bad.push('x');
+    let tampered = client()
+        .post(format!("{}/api/shopify/token-exchange", fx.base))
+        .json(&serde_json::json!({ "shop": SHOP, "idToken": bad }))
+        .send()
+        .await
+        .expect("exchange response");
+    assert_eq!(tampered.status(), StatusCode::UNAUTHORIZED);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn shopify_token_refresh_rotates_the_pair() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/admin/oauth/access_token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .and(body_string_contains("refresh_token=shprt_old"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"access_token":"shpua_refreshed","scope":"read_orders","expires_in":3599,"refresh_token":"shprt_new"}"#,
+            "application/json",
+        ))
+        .mount(&mock)
+        .await;
+    let fx = fixture("root", &mock.uri()).await;
+    let seeded = seed_registered_shop(&fx, Some("shprt_old")).await;
+    let old_refresh_ref = seeded
+        .refresh_token_ref
+        .clone()
+        .expect("seeded refresh ref");
+
+    let refreshed = client()
+        .post(format!("{}/api/shopify/token-refresh", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "shop": SHOP }))
+        .send()
+        .await
+        .expect("refresh response");
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    let shop = fx
+        .db
+        .get_shopify_shop_by_domain(SHOP)
+        .await
+        .expect("shop lookup")
+        .expect("shop registered");
+    let new_refresh_ref = shop.refresh_token_ref.clone().expect("new refresh ref");
+    assert_ne!(new_refresh_ref, old_refresh_ref);
+    // The retired refresh token secret is deleted, not left behind.
+    assert!(
+        fx.state
+            .secrets
+            .get(&crate::secrets::SecretRef::parse(&old_refresh_ref).expect("old ref parses"))
+            .is_err(),
+        "retired refresh token must be deleted"
+    );
+    fx.cleanup();
+
+    // Refresh spends a stored credential: a viewer session is refused.
+    let fx = fixture("viewer", &mock.uri()).await;
+    let refused = client()
+        .post(format!("{}/api/shopify/token-refresh", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "shop": SHOP }))
+        .send()
+        .await
+        .expect("refresh response");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    fx.cleanup();
+}
