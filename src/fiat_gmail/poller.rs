@@ -400,11 +400,7 @@ pub async fn poll_all(state: &crate::api::NodeState, source: &GmailClient) {
             Ok((summary, confirmed)) => {
                 #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
                 for invoice in &confirmed {
-                    let _ = crate::api::wallet_registry::record_fee_pull_on_confirm(
-                        state,
-                        "gmail-poller",
-                        invoice,
-                    );
+                    let _ = crate::api::record_fee_pull_on_confirm(state, "gmail-poller", invoice);
                 }
                 if summary.verified > 0 || summary.rejected > 0 || !confirmed.is_empty() {
                     info!(
