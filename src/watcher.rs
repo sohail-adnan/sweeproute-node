@@ -13,8 +13,6 @@ use sweeproute_core::evm::parse_bytes32;
 use crate::db::NodeDb;
 use crate::rpc::{self, ChainRpcConfig, RpcError};
 
-pub use crate::rpc::{address_to_topic, parse_hex_u128, parse_hex_u64};
-
 pub const ERC20_TRANSFER_TOPIC: &str =
     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -41,10 +39,10 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     let to_bytes = parse_bytes32(topics[2].as_str()?).ok()?;
     let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
     let token_address = log.get("address")?.as_str()?.to_lowercase();
-    let amount = parse_hex_u128(log.get("data")?.as_str()?).ok()?;
+    let amount = rpc::parse_hex_u128(log.get("data")?.as_str()?).ok()?;
     let tx_hash = log.get("transactionHash")?.as_str()?.to_lowercase();
-    let log_index = parse_hex_u64(log.get("logIndex")?.as_str()?).ok()? as i32;
-    let block_number = parse_hex_u64(log.get("blockNumber")?.as_str()?).ok()?;
+    let log_index = rpc::parse_hex_u64(log.get("logIndex")?.as_str()?).ok()? as i32;
+    let block_number = rpc::parse_hex_u64(log.get("blockNumber")?.as_str()?).ok()?;
     let removed = log.get("removed").and_then(Value::as_bool).unwrap_or(false);
 
     Some(ParsedTransferLog {
@@ -154,7 +152,10 @@ pub async fn fetch_logs_chunks_isolated(
     let mut errors = Vec::new();
     for selected in ordered_addrs.chunks(chunk_size.max(1)) {
         let selected_owned: Vec<String> = selected.to_vec();
-        let addr_topics: Vec<String> = selected_owned.iter().map(|a| address_to_topic(a)).collect();
+        let addr_topics: Vec<String> = selected_owned
+            .iter()
+            .map(|a| rpc::address_to_topic(a))
+            .collect();
         let filter = json!([{
             "fromBlock": format!("0x{from_block:x}"),
             "toBlock": format!("0x{to_block:x}"),
@@ -307,7 +308,7 @@ async fn sync_chain_once_on_endpoint(
     rpc::verify_chain_id_single(http, rpc_url, cfg.chain_id).await?;
 
     let latest_hex = rpc::call_single(http, rpc_url, "eth_blockNumber", json!([])).await?;
-    let latest_block = parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
+    let latest_block = rpc::parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
     let initial_lookback: u64 = crate::env_number_or("WATCHER_INITIAL_LOOKBACK_BLOCKS", 2000);
     let start_block_override: Option<u64> =
