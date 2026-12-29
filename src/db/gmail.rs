@@ -1,6 +1,6 @@
 //! Database layer for the Gmail bank-alert channel (feature
 //! `fiat-gmail`): connection rows and single-use OAuth state
-//! nonces (migration 0022).
+//! nonces (migration 0023).
 //!
 //! Token values never live here. A connection row holds only
 //! the secret-provider reference and fingerprint for the OAuth

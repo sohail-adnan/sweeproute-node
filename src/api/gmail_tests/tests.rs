@@ -37,6 +37,9 @@ fn test_db_url() -> String {
 struct Fixture {
     base: String,
     server: tokio::task::JoinHandle<()>,
+    // Kept alive for the whole test: dropping the mock
+    // server would shut down the stubbed Google endpoints.
+    _google: MockServer,
     secrets_dir: std::path::PathBuf,
     state: Arc<crate::api::NodeState>,
     db: NodeDb,
@@ -100,7 +103,7 @@ async fn fixture(token_scope: &str) -> Fixture {
             "tenant-gmail",
             "hybrid",
             "0x0000000000000000000000000000000000000000",
-            "root-gmail@test.local",
+            "setup-gmail@test.local",
             "test-password-hash",
         )
         .await
@@ -119,7 +122,7 @@ async fn fixture(token_scope: &str) -> Fixture {
             tenant.id,
             "merchant-gmail@test.local",
             "test-password-hash",
-            "merchant",
+            "merchant_admin",
         )
         .await
         .expect("create merchant user");
@@ -128,7 +131,7 @@ async fn fixture(token_scope: &str) -> Fixture {
             tenant.id,
             "outsider-gmail@test.local",
             "test-password-hash",
-            "merchant",
+            "merchant_admin",
         )
         .await
         .expect("create outsider user");
@@ -222,7 +225,7 @@ async fn fixture(token_scope: &str) -> Fixture {
         tenant.id,
         merchant_id,
         "merchant-gmail@test.local",
-        "merchant",
+        "merchant_admin",
         &session_secret,
     )
     .await;
@@ -231,7 +234,7 @@ async fn fixture(token_scope: &str) -> Fixture {
         tenant.id,
         outsider_id,
         "outsider-gmail@test.local",
-        "merchant",
+        "merchant_admin",
         &session_secret,
     )
     .await;
@@ -239,6 +242,7 @@ async fn fixture(token_scope: &str) -> Fixture {
     Fixture {
         base,
         server,
+        _google: google,
         secrets_dir,
         state,
         db,
@@ -302,7 +306,7 @@ async fn gmail_operator_connect_callback_disconnect_flow() {
         .send()
         .await
         .expect("callback");
-    assert_eq!(callback.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         callback
             .headers()
@@ -469,7 +473,7 @@ async fn gmail_merchant_project_scope_flow_and_isolation() {
         .send()
         .await
         .expect("merchant callback");
-    assert_eq!(callback.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
 
     let status = http
         .get(format!(

@@ -388,11 +388,16 @@ async fn connection_in_scope(
     tenant_id: Uuid,
     project_scope: Option<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    // A disconnected connection reads as no connection: the
+    // row remains for audit, but the scope has no live
+    // channel until it connects again. A broken connection
+    // still reads, so its owner can see and repair it.
     let connection = state
         .db
         .get_gmail_connection(tenant_id, project_scope)
         .await
         .map_err(db_err)?
+        .filter(|record| record.status != "disconnected")
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no gmail connection".to_string()))?;
     Ok(Json(json!({ "connection": connection_json(&connection) })))
 }
