@@ -196,6 +196,7 @@ pub struct FiatRouteState {
     emvco_registrations: Vec<crate::emvco_rails::EmvcoRegistration>,
     emvco_payments: HashMap<String, EmvcoPaymentRecord>,
     rail_invoice_accounts: HashMap<String, RailInvoiceAccount>,
+    fx_store: crate::fx_quotes::FxStore,
 }
 
 impl FiatRouteState {
@@ -210,6 +211,7 @@ impl FiatRouteState {
             emvco_registrations: Vec::new(),
             emvco_payments: HashMap::new(),
             rail_invoice_accounts: HashMap::new(),
+            fx_store: crate::fx_quotes::FxStore::new(),
         }
     }
 
@@ -238,6 +240,11 @@ impl FiatRouteState {
     #[must_use]
     pub fn sepa_accounts(&self) -> &[crate::sepa_rail::OperatorBankAccount] {
         &self.sepa_accounts
+    }
+
+    /// The stored FX rates.
+    pub fn fx_store(&mut self) -> &mut crate::fx_quotes::FxStore {
+        &mut self.fx_store
     }
 
     /// Record which rail account an invoice pays. Written when

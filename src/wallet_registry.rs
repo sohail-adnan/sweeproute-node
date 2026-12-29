@@ -272,6 +272,19 @@ pub struct WalletEntry {
     /// Whether the operator enabled allowance reporting for
     /// this wallet in heartbeats. Default off: status only.
     pub allowance_reporting_enabled: bool,
+    /// Platform fee auto-sweep threshold, in minor units, as
+    /// set by signed config: when accrued uncollected platform
+    /// fees reach it, the node auto-sweeps them to the platform
+    /// collector. `None` (with a `None` hard cap) means no
+    /// signed caps: auto-sweep disabled, no pause — the
+    /// default state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_sweep_threshold_minor: Option<u64>,
+    /// Platform fee auto-sweep HARD cap, in minor units, as
+    /// set by signed config: at or above it, NEW invoices
+    /// (crypto and fiat alike) pause until a sweep lands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_sweep_hard_cap_minor: Option<u64>,
     /// Highest signed-config policy epoch applied to this wallet.
     pub policy_epoch: u64,
 }
@@ -418,6 +431,15 @@ pub struct SignedWalletPolicy {
     pub paused: bool,
     /// Policy epoch; must strictly increase per wallet.
     pub epoch: u64,
+    /// Platform fee auto-sweep threshold cap in minor units
+    /// (see the `fee_sweep` submodule). Both cap fields are
+    /// set together or both are `null` (feature disabled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_sweep_threshold_minor: Option<u64>,
+    /// Platform fee auto-sweep hard cap in minor units: at or
+    /// above it, new invoices pause until a sweep lands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_sweep_hard_cap_minor: Option<u64>,
 }
 
 /// Read view the fee-wallet ledger (and any other consumer) uses
@@ -441,6 +463,7 @@ pub struct WalletRegistry {
     entries: BTreeMap<String, WalletEntry>,
     audit: Vec<RegistryAuditEntry>,
     fee_pulls: Vec<allowance::FeePullRecord>,
+    fee_sweep_attempts: Vec<fee_sweep::FeeSweepAttempt>,
 }
 
 impl WalletRegistry {
@@ -499,6 +522,15 @@ impl WalletRegistry {
     /// supplies the caller's scope, and this check is the
     /// registry-level backstop so one merchant can never pause,
     /// activate or otherwise change another merchant's wallet.
+    ///
+    /// Item K bound: the operator scope may change only
+    /// operator-scope entries here. A merchant's wallet changes
+    /// status through the merchant himself, or through the
+    /// signed-policy limit/pause channel
+    /// (`apply_signed_policy`) — never through a direct operator
+    /// status write. The operator's registry power over merchant
+    /// entries is read-only oversight (`wallet_scoped` /
+    /// `entries_scoped`).
     pub fn set_status_scoped(
         &mut self,
         actor: &str,
@@ -512,6 +544,11 @@ impl WalletRegistry {
             .get(wallet_id)
             .ok_or_else(|| RegistryError::NotFound(wallet_id.to_string()))?;
         if !scope.may_touch(&entry.scope) {
+            return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
+        }
+        if matches!(scope, WalletScope::Operator)
+            && matches!(entry.scope, WalletScope::Merchant { .. })
+        {
             return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
         }
         self.set_status(actor, wallet_id, to, at)
@@ -664,8 +701,32 @@ impl WalletRegistry {
                 received: policy.epoch,
             });
         }
+        // Fee-sweep caps bind as a pair: both set (with the
+        // hard cap at or above the threshold) or both null.
+        // A half-set or inverted pair is refused whole, so a
+        // bad policy can never half-enable the auto-sweep.
+        match (
+            policy.fee_sweep_threshold_minor,
+            policy.fee_sweep_hard_cap_minor,
+        ) {
+            (Some(threshold), Some(hard_cap)) => {
+                if threshold == 0 || hard_cap < threshold {
+                    return Err(RegistryError::Invalid(
+                        "fee sweep caps need a positive threshold at or below the hard cap".into(),
+                    ));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(RegistryError::Invalid(
+                    "fee sweep threshold and hard cap must be set together".into(),
+                ));
+            }
+        }
         entry.policy_epoch = policy.epoch;
         entry.limit_minor = policy.limit_minor;
+        entry.fee_sweep_threshold_minor = policy.fee_sweep_threshold_minor;
+        entry.fee_sweep_hard_cap_minor = policy.fee_sweep_hard_cap_minor;
         if policy.paused && entry.status == WalletStatus::Active {
             entry.status = WalletStatus::Paused;
         } else if !policy.paused && entry.status == WalletStatus::Paused {
@@ -724,10 +785,13 @@ impl WalletRegistryView for WalletRegistry {
 }
 
 mod allowance;
+mod fee_sweep;
 
 use allowance::{transition_allowed, validate_entry};
 #[allow(unused_imports)]
 pub use allowance::{FeePullRecord, StoredFxRate};
+#[allow(unused_imports)]
+pub use fee_sweep::{FeeSweepAttempt, FeeSweepEvaluation, FeeSweepOutcome, PlatformFeeSweeper};
 
 #[cfg(test)]
 mod tests;

@@ -13,6 +13,8 @@ fn upi_entry() -> WalletEntry {
         allowance_cap_minor: None,
         allowance_remaining_minor: None,
         allowance_reporting_enabled: false,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
         policy_epoch: 0,
     }
 }
@@ -32,6 +34,8 @@ fn main_wallet_entry() -> WalletEntry {
         allowance_cap_minor: None,
         allowance_remaining_minor: None,
         allowance_reporting_enabled: false,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
         policy_epoch: 0,
     }
 }
@@ -325,6 +329,8 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
         limit_minor: Some(1_000),
         paused: true,
         epoch: 7,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     };
     reg.apply_signed_policy(&policy, 20).expect("apply");
     let entry = reg.wallet("main-base").expect("present");
@@ -355,6 +361,8 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
             limit_minor: Some(1_000),
             paused: false,
             epoch: 8,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         22,
     )
@@ -388,6 +396,8 @@ fn signed_policy_cannot_activate_unverified_wallet() {
             limit_minor: None,
             paused: false,
             epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         2,
     )
@@ -437,6 +447,8 @@ fn signed_policy_wire_shape_has_no_secret_fields() {
         limit_minor: Some(5),
         paused: false,
         epoch: 3,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     };
     let json = serde_json::to_string(&policy).expect("serialize");
     assert_eq!(
@@ -545,6 +557,8 @@ fn signed_policy_binds_only_at_matching_scope() {
                 limit_minor: Some(10),
                 paused: true,
                 epoch: 1,
+                fee_sweep_threshold_minor: None,
+                fee_sweep_hard_cap_minor: None,
             },
             20,
         ),
@@ -559,6 +573,8 @@ fn signed_policy_binds_only_at_matching_scope() {
                 limit_minor: Some(10),
                 paused: true,
                 epoch: 1,
+                fee_sweep_threshold_minor: None,
+                fee_sweep_hard_cap_minor: None,
             },
             20,
         )
@@ -571,6 +587,8 @@ fn signed_policy_binds_only_at_matching_scope() {
             limit_minor: Some(10),
             paused: true,
             epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         20,
     )
@@ -586,10 +604,82 @@ fn signed_policy_binds_only_at_matching_scope() {
         limit_minor: Some(10),
         paused: true,
         epoch: 1,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     })
     .expect("serialize");
     assert_eq!(
         json,
         "{\"walletId\":\"m-a-upi\",\"merchantId\":\"merchant-a\",\"limitMinor\":10,\"paused\":true,\"epoch\":1}"
+    );
+}
+
+#[test]
+fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
+    // Item K operator bound: direct status writes by the
+    // operator scope reach only operator-scope entries. A
+    // merchant wallet's status moves through the merchant
+    // himself or the signed-policy limit/pause channel.
+    let mut reg = WalletRegistry::new();
+    reg.register("merchant-a", merchant_upi("m-a-upi", "merchant-a"), 1)
+        .expect("register merchant wallet");
+    reg.register("operator-1", upi_entry(), 1)
+        .expect("register operator wallet");
+    assert_eq!(
+        reg.set_status_scoped(
+            "operator-1",
+            &WalletScope::Operator,
+            "m-a-upi",
+            WalletStatus::Verified,
+            2,
+        ),
+        Err(RegistryError::ScopeDenied("m-a-upi".into()))
+    );
+    // The operator's own entry still moves through the scoped
+    // path (verification first, as the transition rules demand).
+    reg.set_verification(
+        "operator-1",
+        "upi-main",
+        Verification::Attestation {
+            by: "operator-1".into(),
+            at: 2,
+        },
+        2,
+    )
+    .expect("attest own");
+    reg.set_status_scoped(
+        "operator-1",
+        &WalletScope::Operator,
+        "upi-main",
+        WalletStatus::Verified,
+        3,
+    )
+    .expect("operator verifies own wallet");
+    // Read-only oversight is unchanged: the operator scope
+    // still sees the merchant entry.
+    assert!(reg
+        .wallet_scoped(&WalletScope::Operator, "m-a-upi")
+        .is_some());
+    // And the signed-policy channel still pauses the merchant
+    // wallet — that is the operator/platform path that remains.
+    activate(&mut reg, "m-a-upi");
+    reg.apply_signed_policy(
+        &SignedWalletPolicy {
+            wallet_id: "m-a-upi".into(),
+            merchant_id: Some("merchant-a".into()),
+            limit_minor: Some(500),
+            paused: true,
+            epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
+        },
+        20,
+    )
+    .expect("signed policy pauses merchant wallet");
+    assert_eq!(
+        reg.wallet_scoped(&WalletScope::Operator, "m-a-upi")
+            .expect("entry")
+            .status,
+        WalletStatus::Paused
     );
 }

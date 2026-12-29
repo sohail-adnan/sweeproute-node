@@ -42,6 +42,35 @@ pub struct StoredFxRate {
     pub rate: String,
 }
 
+/// Which path a unified fee-ledger record came from. The
+/// ledger is ONE ledger with both sources: fiat allowance
+/// pulls and crypto sweep-fee accruals, each record naming
+/// its source path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum FeeSource {
+    /// A fiat fee pulled against the main wallet's allowance.
+    #[default]
+    FiatAllowancePull,
+    /// The platform share of a crypto sweep, accrued in the
+    /// operator's main wallet (recorded by the fee auto-sweep
+    /// packet; see the `fee_sweep` submodule).
+    CryptoSweepAccrual,
+}
+
+/// Confirmation that a ledger record's accrued fees were
+/// collected by a platform fee auto-sweep. A record carries
+/// this ONLY when a confirmed sweep covered it — a failed or
+/// partial sweep never settles a record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeeSettlement {
+    /// Confirmed sweep transaction reference.
+    pub sweep_tx_ref: String,
+    /// Unix seconds the sweep settled the record.
+    pub settled_at: u64,
+}
+
 /// One fee pull against a main wallet's allowance. This is the
 /// fee ledger: every pull, in order, naming the payer party and
 /// — where applicable — the merchant and the invoice.
@@ -64,6 +93,14 @@ pub struct FeePullRecord {
     /// Stored FX rate used for a fiat-path pull; `None` for a
     /// pull already denominated in the wallet currency.
     pub fx: Option<StoredFxRate>,
+    /// Source path of this record in the unified fee ledger.
+    #[serde(default)]
+    pub source: FeeSource,
+    /// Set when a confirmed platform fee auto-sweep collected
+    /// this record's amount; `None` while it is still accrued
+    /// and uncollected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settlement: Option<FeeSettlement>,
     /// Unix seconds of the pull.
     pub at: u64,
 }
@@ -122,6 +159,9 @@ impl WalletRegistry {
             Some(entry) => {
                 entry.status == WalletStatus::Active
                     && entry.allowance_remaining_minor.is_some_and(|r| r > 0)
+                    // The fee auto-sweep hard cap pauses NEW fiat
+                    // invoices exactly like crypto ones.
+                    && self.may_create_new_invoice(wallet_id)
             }
             None => false,
         }
@@ -176,6 +216,8 @@ impl WalletRegistry {
             invoice_id,
             amount_minor,
             fx,
+            source: FeeSource::FiatAllowancePull,
+            settlement: None,
             at,
         };
         self.fee_pulls.push(record.clone());

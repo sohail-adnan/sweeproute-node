@@ -759,3 +759,6 @@ async fn wallet_registry_routes_absent_when_feature_off() {
     server.abort();
     let _ = std::fs::remove_dir_all(secrets_dir);
 }
+
+#[path = "isolation/tests.rs"]
+mod isolation_tests;
