@@ -190,6 +190,7 @@ impl SandboxStatus {
 pub struct FiatRouteState {
     ledger: SandboxLedger,
     webhook_secret: Option<String>,
+    sepa_accounts: Vec<crate::sepa_rail::OperatorBankAccount>,
 }
 
 impl FiatRouteState {
@@ -200,6 +201,53 @@ impl FiatRouteState {
         Self {
             ledger: SandboxLedger::new(),
             webhook_secret,
+            sepa_accounts: Vec::new(),
+        }
+    }
+
+    /// Register a SEPA receiving account (starts unverified).
+    ///
+    /// # Errors
+    /// Returns [`crate::sepa_rail::SepaError`] for an invalid
+    /// IBAN or holder name.
+    pub fn register_sepa_account(
+        &mut self,
+        iban: &str,
+        holder_name: &str,
+        bic: Option<&str>,
+    ) -> Result<&crate::sepa_rail::OperatorBankAccount, crate::sepa_rail::SepaError> {
+        let account = crate::sepa_rail::OperatorBankAccount::register(iban, holder_name, bic)?;
+        self.sepa_accounts.push(account);
+        match self.sepa_accounts.last() {
+            Some(account) => Ok(account),
+            None => Err(crate::sepa_rail::SepaError::InvalidIban(
+                "registration lost".to_string(),
+            )),
+        }
+    }
+
+    /// A registered SEPA account by IBAN (spaces ignored).
+    #[must_use]
+    pub fn sepa_account(&self, iban: &str) -> Option<&crate::sepa_rail::OperatorBankAccount> {
+        let wanted = iban.replace(' ', "");
+        self.sepa_accounts
+            .iter()
+            .find(|account| account.iban() == wanted)
+    }
+
+    /// Record the operator's attestation for a SEPA account.
+    pub fn verify_sepa_account(&mut self, iban: &str) -> bool {
+        let wanted = iban.replace(' ', "");
+        match self
+            .sepa_accounts
+            .iter_mut()
+            .find(|account| account.iban() == wanted)
+        {
+            Some(account) => {
+                account.mark_verified_by_operator();
+                true
+            }
+            None => false,
         }
     }
 

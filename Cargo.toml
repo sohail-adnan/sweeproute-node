@@ -59,7 +59,8 @@ validation = ["dep:garde"]
 # card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
 card-onramp = []
 # fiat: MVP2 operator fiat boundary (sandbox provider only), off by default (not in `default`).
-fiat = []
+# Also carries the native rails: SEPA (sepa crate + qrcode) in this packet.
+fiat = ["dep:sepa", "dep:qrcode"]
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
 smart-bridge = []
 # shopify: Shopify webhook/OAuth HMAC boundary, off by default (not in `default`).
@@ -163,6 +164,10 @@ subtle = "2"
 sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "bf3ae91dcc56a7e398f45e8f833721ed43a81538", features = ["signedconfig-serde"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 totp-rs = { version = "5", features = ["otpauth"] }
+# sepa 0.12.0 (MIT OR Apache-2.0): IBAN validation, ISO 11649 RF
+# references and camt.052/053 statement parsing for the SEPA native
+# rail. Optional, compiled only under the default-off `fiat` feature.
+sepa = { version = "=0.12.0", optional = true }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
