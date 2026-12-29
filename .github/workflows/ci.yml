@@ -382,6 +382,10 @@ jobs:
           cargo test --locked --features fiat unified_checkout
           cargo test --locked --features fiat fx_quotes::
           cargo test --locked --features fiat exchange_conversion::
+          # Onramp-embed is default-off: prove the adapter
+          # fixtures (wiremock), the boundary rules and the DB
+          # money-path tests (api::tests::onramp_embed_tests).
+          cargo test --locked --features onramp-embed onramp_embed
           # Off-ramp is default-off: prove its job state machine
           # (stub venue) and its adapter fixture tests run.
           cargo test --locked --features offramp offramp::

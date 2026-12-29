@@ -9,6 +9,8 @@ use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
+#[path = "feature_off_tests/tests.rs"]
+mod feature_off_tests;
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/tests.rs"]
 mod fiat_tests;
@@ -18,6 +20,9 @@ mod gmail_poll_tests;
 #[cfg(feature = "fiat-gmail")]
 #[path = "gmail_tests/tests.rs"]
 mod gmail_tests;
+#[cfg(feature = "onramp-embed")]
+#[path = "onramp_embed_tests/tests.rs"]
+mod onramp_embed_tests;
 #[path = "owasp_tests/tests.rs"]
 mod owasp_tests;
 #[path = "rbac_tests/tests.rs"]
@@ -85,6 +90,12 @@ fn test_state(
         shopify: None,
         #[cfg(feature = "fiat-gmail")]
         gmail: None,
+        #[cfg(feature = "onramp-embed")]
+        onramp: Arc::new(crate::onramp_embed::OnrampRuntime {
+            provider: None,
+            fee_bearer: crate::onramp_embed::FeeBearer::Payer,
+            unconfigured_reason: Some("test state".to_string()),
+        }),
     };
     (Arc::new(state), secrets_dir)
 }
@@ -755,46 +766,4 @@ async fn fiat_routes_are_mounted_and_auth_first() {
     assert_eq!(resp.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
     server.abort();
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
-}
-
-/// Feature-off proof for the Shopify product integration: in a
-/// build without the `shopify` feature the module is not
-/// compiled in, so none of its routes exist. The router here
-/// runs with every optional module off, so no SPA fallback can
-/// mask a missing route behind an index page.
-#[cfg(not(feature = "shopify"))]
-#[tokio::test]
-async fn shopify_routes_absent_when_feature_off() {
-    let (mut state, secrets_dir) = test_state(
-        RateLimiter::new(60, 60),
-        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
-        vec![0; 32],
-    );
-    let state_mut = Arc::get_mut(&mut state).expect("unique test state");
-    state_mut.modules = sweeproute_modules::ModuleSet::minimal();
-    let (base, server) = start_test_server(state).await;
-    let client = reqwest::Client::new();
-    for (method, path) in [
-        ("GET", "/api/shopify/install"),
-        ("GET", "/api/shopify/oauth/callback"),
-        ("POST", "/api/shopify/token-exchange"),
-        ("POST", "/api/shopify/token-refresh"),
-        ("POST", "/api/shopify/link"),
-        ("POST", "/api/shopify/webhook"),
-        ("GET", "/api/shopify/status"),
-        ("GET", "/shopify/status"),
-    ] {
-        let response = match method {
-            "GET" => client.get(format!("{base}{path}")).send().await,
-            _ => client.post(format!("{base}{path}")).send().await,
-        }
-        .expect("feature-off probe");
-        assert_eq!(
-            response.status(),
-            reqwest::StatusCode::NOT_FOUND,
-            "{method} {path} must not exist without the shopify feature"
-        );
-    }
-    server.abort();
-    let _ = std::fs::remove_dir_all(secrets_dir);
 }

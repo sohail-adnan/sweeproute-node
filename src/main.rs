@@ -67,6 +67,8 @@ mod offramp;
 mod onboarding;
 #[cfg(feature = "onboarding-referral")]
 mod onboarding_referral;
+#[cfg(feature = "onramp-embed")]
+mod onramp_embed;
 #[cfg(feature = "secret-openbao")]
 mod openbao;
 #[cfg(feature = "invoice")]
@@ -79,6 +81,8 @@ mod remote_patch;
 mod rpc;
 #[cfg(feature = "search")]
 mod search;
+#[cfg(feature = "secret-backup-age")]
+mod secret_tools;
 mod secrets;
 #[cfg(feature = "fiat")]
 mod sepa_rail;
@@ -208,7 +212,11 @@ async fn main() {
                     .to_string(),
             );
         };
-        std::process::exit(run_age_secret_tool(file_provider, &args[1], &args[2]));
+        std::process::exit(secret_tools::run_age_secret_tool(
+            file_provider,
+            &args[1],
+            &args[2],
+        ));
     }
     if args.len() > 1 {
         fatal(format!("unknown argument: {}", args[1]));
@@ -536,6 +544,8 @@ async fn main() {
     let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
     let state = Arc::new(NodeState {
         db,
+        #[cfg(feature = "onramp-embed")]
+        onramp: onramp_embed::build_runtime(&cfg, &secret_provider),
         secrets: secret_provider,
         setup_token: cfg
             .setup_token_ref
@@ -703,95 +713,6 @@ fn run_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: 
         } else {
             eprintln!("FATAL: backup archive unreadable or symlinked (fail-closed)");
             1
-        }
-    }
-}
-
-/// Age-envelope secret backup/restore tool (feature
-/// `secret-backup-age`, default off): restore needs both the
-/// passphrase file and the age identity file. Values never print.
-#[cfg(feature = "secret-backup-age")]
-fn run_age_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: &str) -> i32 {
-    let passphrase = match secrets::backup_passphrase_from_env() {
-        Ok(passphrase) => passphrase,
-        Err(e) => {
-            eprintln!("FATAL: {e}");
-            return 1;
-        }
-    };
-    if command == "secret-backup-age" {
-        let recipient = match age_backup::recipient_from_env() {
-            Ok(recipient) => recipient,
-            Err(e) => {
-                eprintln!("FATAL: {e}");
-                return 1;
-            }
-        };
-        match provider.export_encrypted_backup(&passphrase) {
-            Ok(backup) => {
-                let archive = zeroize::Zeroizing::new(backup.archive);
-                let sealed =
-                    age_backup::encrypt_backup(&archive, &recipient).and_then(|ciphertext| {
-                        age_backup::write_encrypted_backup(std::path::Path::new(path), &ciphertext)
-                            .map(|()| ciphertext)
-                    });
-                match sealed {
-                    Ok(ciphertext) => {
-                        let manifest = age_backup::BackupManifest::new(
-                            env!("CARGO_PKG_VERSION"),
-                            archive.len(),
-                            &ciphertext,
-                        );
-                        println!(
-                            "age secret backup written (created: {}, node: {}, bytes: {}, ciphertext sha256: {}, isolated bad entries: {})",
-                            manifest.created_at,
-                            manifest.node_version,
-                            manifest.byte_count,
-                            manifest.ciphertext_sha256,
-                            backup.failed.join(",")
-                        );
-                        i32::from(!backup.failed.is_empty())
-                    }
-                    Err(e) => {
-                        eprintln!("FATAL: {e}");
-                        1
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("FATAL: {e}");
-                1
-            }
-        }
-    } else {
-        let identity = match age_backup::identity_from_env_file() {
-            Ok(identity) => identity,
-            Err(e) => {
-                eprintln!("FATAL: {e}");
-                return 1;
-            }
-        };
-        let archive = age_backup::read_encrypted_backup(std::path::Path::new(path))
-            .and_then(|ciphertext| age_backup::decrypt_backup(&ciphertext, &identity));
-        match archive {
-            Ok(archive) => match provider.import_encrypted_backup(&archive, &passphrase) {
-                Ok(outcome) => {
-                    println!(
-                        "age secret restore imported {} (isolated bad entries: {})",
-                        outcome.imported,
-                        outcome.failed.join(",")
-                    );
-                    i32::from(!outcome.failed.is_empty())
-                }
-                Err(e) => {
-                    eprintln!("FATAL: {e}");
-                    1
-                }
-            },
-            Err(e) => {
-                eprintln!("FATAL: {e}");
-                1
-            }
         }
     }
 }

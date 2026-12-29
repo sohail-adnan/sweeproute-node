@@ -68,6 +68,8 @@ mod foundation_payouts;
 mod offramp;
 #[cfg(feature = "offramp")]
 mod offramp_connection;
+#[cfg(feature = "onramp-embed")]
+mod onramp_embed;
 #[cfg(feature = "remote-patch")]
 mod remote_patch;
 #[cfg(feature = "shopify")]
@@ -119,6 +121,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = fiat::mount_fiat_routes(router);
     #[cfg(feature = "fiat")]
     let mut router = unified_checkout::mount_unified_checkout_routes(router);
+    #[cfg(feature = "onramp-embed")]
+    let mut router = onramp_embed::mount_onramp_embed_routes(router);
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     let mut router = wallet_registry::mount_wallet_registry_routes(router);
     #[cfg(feature = "offramp")]

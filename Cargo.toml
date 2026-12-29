@@ -77,13 +77,18 @@ fiat = ["dep:sepa", "dep:qrcode", "dep:rust_decimal"]
 # `default`). Builds on the fiat rails; the OAuth flow itself is
 # the oauth2 library, the Gmail API is reqwest + serde models.
 fiat-gmail = ["fiat", "dep:oauth2", "dep:mail-parser", "dep:email-headers", "dep:html2text", "dep:regex"]
+# onramp-embed: embedded card-to-crypto on-ramp (provider adapter,
+# sandbox/test mode only), off by default (not in `default`).
+# Builds on the fiat unified checkout, the wallet registry and
+# the partial-payment classification policy.
+onramp-embed = ["fiat", "wallet-registry", "checkout-partial"]
 # wallet-registry: MVP2 operator wallet registry (item H), off by default (not in `default`).
+wallet-registry = []
 # offramp: merchant one-click off-ramp (contract wallet -> his own
 # exchange account -> sell -> his registered bank account), off by
 # default (not in `default`). Builds on the PR 297 exchange trait
 # (feature `fiat`) and the wallet registry.
 offramp = ["fiat", "wallet-registry"]
-wallet-registry = []
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
 smart-bridge = []
 # shopify: Shopify webhook/OAuth HMAC boundary, off by default (not in `default`).
