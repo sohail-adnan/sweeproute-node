@@ -360,6 +360,9 @@ jobs:
           cargo test --locked --features card-onramp card_onramp::
           # Fiat is default-off: prove its webhook/sandbox tests run.
           cargo test --locked --features fiat fiat::
+          # Wallet registry is default-off: prove its registry,
+          # scope and allowance tests run.
+          cargo test --locked --features wallet-registry wallet_registry::
           cargo test --locked --features fiat sepa_rail::
           cargo test --locked --features fiat emvco_rails::
           # Smart Bridge is default-off: prove its quote-validation tests run.
