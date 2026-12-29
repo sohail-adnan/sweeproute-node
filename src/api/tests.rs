@@ -17,6 +17,9 @@ mod rbac_tests;
 #[cfg(feature = "shopify")]
 #[path = "shopify_tests/tests.rs"]
 mod shopify_tests;
+#[cfg(feature = "fiat")]
+#[path = "unified_checkout_tests/tests.rs"]
+mod unified_checkout_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

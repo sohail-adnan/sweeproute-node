@@ -434,7 +434,28 @@ async fn confirm_invoice_in_scope(
                 "invoice rail account missing".to_string(),
             )
         })?;
-    Ok(Json(invoice_json(&invoice, &account)))
+    let mut value = invoice_json(&invoice, &account);
+    {
+        // Unified checkout: confirming this fiat invoice closes
+        // the linked unified checkout (the fiat rail wins if it
+        // completes first). Already closed by the crypto rail
+        // means this completion is recorded as a duplicate by
+        // the close path, with no second webhook.
+        let outcome = state
+            .db
+            .close_unified_checkout_for_fiat_invoice(invoice.id, &claims.email)
+            .await
+            .map_err(db_err)?;
+        if !matches!(outcome, crate::db::UnifiedCloseOutcome::NotFound) {
+            if let Some(fields) = value.as_object_mut() {
+                fields.insert(
+                    "unifiedCheckout".to_string(),
+                    super::super::unified_checkout::close_outcome_json(&outcome),
+                );
+            }
+        }
+    }
+    Ok(Json(value))
 }
 
 pub(super) async fn cancel_invoice(

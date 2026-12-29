@@ -13,6 +13,8 @@ mod projects;
 mod records;
 #[cfg(feature = "shopify")]
 mod shopify;
+#[cfg(feature = "fiat")]
+mod unified_checkout;
 mod users;
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
@@ -20,6 +22,8 @@ pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "shopify")]
 pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
+#[cfg(feature = "fiat")]
+pub use unified_checkout::{UnifiedCheckoutRecord, UnifiedCloseOutcome};
 #[cfg(feature = "sweeper")]
 mod sweeps;
 #[cfg(feature = "webhook")]
@@ -517,6 +521,13 @@ impl NodeDb {
                     ))
                     .execute(&mut *tx)
                     .await?;
+                // Unified checkout: if this payment is linked to
+                // one, the crypto rail closes it in this same
+                // transaction (exactly one checkout.complete
+                // webhook; a fiat-closed checkout records this
+                // completion as a duplicate instead).
+                #[cfg(feature = "fiat")]
+                Self::close_unified_for_payment_tx(&mut tx, pid, "watcher").await?;
             }
         }
         tx.commit().await?;

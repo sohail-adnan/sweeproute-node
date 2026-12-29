@@ -386,6 +386,11 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
+    // Unified checkout (feature `fiat`): the close-once table is
+    // part of the shared database layer; its handlers are the
+    // public checkout surface.
+    "src/db/unified_checkout.rs",
+    "src/api/unified_checkout.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -438,6 +443,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/unified_checkout.rs", &[Db, Webhook]),
+        ("src/api/unified_checkout.rs", &[Db]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

@@ -70,6 +70,8 @@ mod remote_patch;
 mod shopify;
 #[cfg(feature = "shopify")]
 mod shopify_webhook;
+#[cfg(feature = "fiat")]
+mod unified_checkout;
 #[cfg(feature = "shopify")]
 pub use shopify::ShopifyAppConfig;
 #[cfg(feature = "smart-bridge")]
@@ -107,6 +109,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = smart_bridge::mount_smart_bridge_routes(router);
     #[cfg(feature = "fiat")]
     let mut router = fiat::mount_fiat_routes(router);
+    #[cfg(feature = "fiat")]
+    let mut router = unified_checkout::mount_unified_checkout_routes(router);
     #[cfg(feature = "shopify")]
     let mut router = shopify::mount_shopify_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
