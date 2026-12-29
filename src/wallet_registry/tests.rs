@@ -13,6 +13,8 @@ fn upi_entry() -> WalletEntry {
         allowance_cap_minor: None,
         allowance_remaining_minor: None,
         allowance_reporting_enabled: false,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
         policy_epoch: 0,
     }
 }
@@ -32,6 +34,8 @@ fn main_wallet_entry() -> WalletEntry {
         allowance_cap_minor: None,
         allowance_remaining_minor: None,
         allowance_reporting_enabled: false,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
         policy_epoch: 0,
     }
 }
@@ -325,6 +329,8 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
         limit_minor: Some(1_000),
         paused: true,
         epoch: 7,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     };
     reg.apply_signed_policy(&policy, 20).expect("apply");
     let entry = reg.wallet("main-base").expect("present");
@@ -355,6 +361,8 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
             limit_minor: Some(1_000),
             paused: false,
             epoch: 8,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         22,
     )
@@ -388,6 +396,8 @@ fn signed_policy_cannot_activate_unverified_wallet() {
             limit_minor: None,
             paused: false,
             epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         2,
     )
@@ -437,6 +447,8 @@ fn signed_policy_wire_shape_has_no_secret_fields() {
         limit_minor: Some(5),
         paused: false,
         epoch: 3,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     };
     let json = serde_json::to_string(&policy).expect("serialize");
     assert_eq!(
@@ -545,6 +557,8 @@ fn signed_policy_binds_only_at_matching_scope() {
                 limit_minor: Some(10),
                 paused: true,
                 epoch: 1,
+                fee_sweep_threshold_minor: None,
+                fee_sweep_hard_cap_minor: None,
             },
             20,
         ),
@@ -559,6 +573,8 @@ fn signed_policy_binds_only_at_matching_scope() {
                 limit_minor: Some(10),
                 paused: true,
                 epoch: 1,
+                fee_sweep_threshold_minor: None,
+                fee_sweep_hard_cap_minor: None,
             },
             20,
         )
@@ -571,6 +587,8 @@ fn signed_policy_binds_only_at_matching_scope() {
             limit_minor: Some(10),
             paused: true,
             epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         20,
     )
@@ -586,6 +604,8 @@ fn signed_policy_binds_only_at_matching_scope() {
         limit_minor: Some(10),
         paused: true,
         epoch: 1,
+        fee_sweep_threshold_minor: None,
+        fee_sweep_hard_cap_minor: None,
     })
     .expect("serialize");
     assert_eq!(
