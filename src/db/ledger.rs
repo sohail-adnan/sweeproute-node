@@ -71,6 +71,9 @@ pub(super) const CLAIM_DUE_SWEEP_PAYMENTS_SQL: &str =
 pub(super) const WRITE_AUDIT_TX_SQL: &str =
     "INSERT INTO audit_logs (tenant_id, action, details) VALUES ($1,$2,$3)";
 
+pub(super) const WRITE_AUDIT_DETACHED_SQL: &str =
+    "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES (NULL,$1,$2,$3)";
+
 /// Signed payment webhook payload (SR-PAY-05): exact amount, coin
 /// and network travel in the payload so the merchant plugin can
 /// check all three before completing an order.
@@ -139,6 +142,25 @@ impl NodeDb {
         .bind(details)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// Audit row with no tenant (OWASP LOW-7, 2026-12-29): a
+    /// failed login for an unknown email has no tenant or user
+    /// to attach, but the attempt must still be recorded. The
+    /// row's `created_at` is the attempt time.
+    pub async fn write_audit_detached(
+        &self,
+        user_id: Option<Uuid>,
+        action: &str,
+        details: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(WRITE_AUDIT_DETACHED_SQL)
+            .bind(user_id)
+            .bind(action)
+            .bind(details)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 #[cfg(feature = "telemetry-export")]
 use axum::http::HeaderMap;
-use axum::{response::Response, Router};
+use axum::{
+    response::{IntoResponse, Response},
+    Router,
+};
 
 use super::NodeState;
 #[cfg(feature = "telemetry-export")]
@@ -44,11 +47,75 @@ pub fn cors_layer(allowed_origin: Option<&str>) -> tower_http::cors::CorsLayer {
     }
 }
 
+/// Substrings that mark a response body as leaking parser or
+/// database internals (OWASP LOW-4, 2026-12-29 test). A body
+/// carrying any of these is never sent to a client; it is
+/// replaced by the one shared error shape with a generic
+/// message, and the original is only logged server-side.
+const INTERNAL_LEAK_MARKERS: [&str; 5] = [
+    "Failed to deserialize",
+    "Failed to parse",
+    "at line ",
+    "at column",
+    "error returned from database",
+];
+
+pub fn leaks_internals(text: &str) -> bool {
+    INTERNAL_LEAK_MARKERS.iter().any(|m| text.contains(m))
+}
+
+fn shared_error_response(status: axum::http::StatusCode, message: &str) -> Response {
+    (status, axum::Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// Replace a leaking error body with the shared error shape.
+/// Plain-text bodies are framework extractor rejections (their
+/// text is serde/axum parser detail); JSON 500 bodies keep
+/// their shape but a leaking message becomes `internal error`.
+async fn sanitize_error_body(resp: Response) -> Response {
+    let status = resp.status();
+    if !status.is_client_error() && !status.is_server_error() {
+        return resp;
+    }
+    let content_type = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let is_plain = content_type.starts_with("text/plain");
+    let is_json = content_type.contains("json");
+    if !(is_plain || is_json && status.is_server_error()) {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return shared_error_response(status, "invalid request body");
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    if is_plain && leaks_internals(&text) {
+        tracing::warn!(status = %status, "sanitised parser error response");
+        return shared_error_response(status, "invalid request body");
+    }
+    if is_json && status.is_server_error() && leaks_internals(&text) {
+        tracing::error!(status = %status, "sanitised internal error response");
+        return shared_error_response(status, "internal error");
+    }
+    Response::from_parts(parts, axum::body::Body::from(bytes))
+}
+
 /// Security response headers for every API response
 /// (moved from `api.rs` for the file-size ratchet; the
-/// header set is unchanged).
-pub async fn add_security_headers(mut resp: Response) -> Response {
+/// header set is unchanged). HSTS added 2026-12-29
+/// (OWASP LOW-5): the node is only ever served over HTTPS
+/// through the tunnel/proxy, so pinning HTTPS is safe.
+pub async fn add_security_headers(resp: Response) -> Response {
+    let mut resp = sanitize_error_body(resp).await;
     let h = resp.headers_mut();
+    h.insert(
+        axum::http::header::STRICT_TRANSPORT_SECURITY,
+        axum::http::HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+    );
     h.insert(
         axum::http::header::X_CONTENT_TYPE_OPTIONS,
         axum::http::HeaderValue::from_static("nosniff"),

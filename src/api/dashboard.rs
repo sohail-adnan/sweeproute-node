@@ -177,6 +177,17 @@ struct WebAssets;
 #[cfg(feature = "dashboard")]
 pub(super) async fn serve_spa(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
+    // OWASP LOW-6 (2026-12-29): an unknown API path is not a page
+    // route. Answer 404 in the shared error shape instead of
+    // serving the SPA shell with 200, which hid dead API routes
+    // and confused API clients.
+    if path == "api" || path.starts_with("api/") {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "route not found" })),
+        )
+            .into_response();
+    }
     let asset = if path.is_empty() {
         WebAssets::get("index.html")
     } else {
