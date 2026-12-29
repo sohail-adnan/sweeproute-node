@@ -67,20 +67,20 @@ mod checkout;
 mod foundation_payouts;
 #[cfg(feature = "remote-patch")]
 mod remote_patch;
+#[cfg(feature = "smart-bridge")]
+mod smart_bridge;
 #[cfg(feature = "sweeper")]
 mod sweep;
-#[cfg(all(test, feature = "sweeper"))]
-use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
-#[cfg(test)]
-use sweeproute_core::evm::parse_bytes32;
-
 #[cfg(test)]
 use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
 use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
-
+#[cfg(all(test, feature = "sweeper"))]
+use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
+#[cfg(test)]
+use sweeproute_core::evm::parse_bytes32;
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<FileSecretProvider>,
@@ -105,7 +105,6 @@ pub struct NodeState {
     #[cfg(feature = "card-onramp")]
     pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
 }
-
 pub fn build_router(state: Arc<NodeState>) -> Router {
     let cors = match state
         .allowed_origin
@@ -118,7 +117,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         None => CorsLayer::new(), // No wildcard CORS `*`
     };
     let modules = state.modules;
-
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/api/auth/logout", post(logout))
@@ -131,6 +129,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = remote_patch::mount_remote_patch_routes(router, modules);
     #[cfg(feature = "card-onramp")]
     let mut router = card_onramp::mount_card_onramp_routes(router);
+    #[cfg(feature = "smart-bridge")]
+    let mut router = smart_bridge::mount_smart_bridge_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }

@@ -642,3 +642,42 @@ async fn card_onramp_routes_are_mounted_and_auth_first() {
     server.abort();
     std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
 }
+
+#[cfg(feature = "smart-bridge")]
+#[tokio::test]
+async fn smart_bridge_routes_are_mounted_and_auth_first() {
+    // Positive validation is proven in `smart_bridge::tests`;
+    // here the mounted routes are proven over HTTP: both
+    // refuse an anonymous caller with 401 (an unmounted path
+    // would fall through to the SPA fallback).
+    let session_secret = b"smart-bridge-route-test-secret-0123456789".to_vec();
+    let (state, secrets_dir) = test_state(
+        RateLimiter::new(100, 60),
+        RateLimiter::new(100, 60),
+        session_secret,
+    );
+    let (base, server) = start_test_server(state).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("{base}/api/smart-bridge/policy"))
+        .send()
+        .await
+        .expect("anon policy");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let resp = client
+        .post(format!("{base}/api/smart-bridge/quotes/validate"))
+        .json(&json!({
+            "amountIn": "1000000",
+            "amountOutMin": "999000",
+            "providerFee": "0",
+            "reportedSpreadBps": 10,
+            "expiryTs": 9999999999_u64,
+            "provider": "mock-testnet",
+        }))
+        .send()
+        .await
+        .expect("anon validate");
+    assert_eq!(resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+    server.abort();
+    std::fs::remove_dir_all(secrets_dir).expect("remove test secret directory");
+}
