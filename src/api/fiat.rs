@@ -224,7 +224,7 @@ pub(super) async fn receive_webhook(
             "fiat webhook secret is not configured",
         ));
     }
-    if !guard.verify_webhook(&body, &signature) {
+    if !guard.check_webhook_signature(&body, &signature) {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid webhook signature"));
     }
     let parsed: WebhookBody = serde_json::from_slice(&body)

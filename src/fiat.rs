@@ -219,7 +219,7 @@ impl FiatRouteState {
     /// Verify a provider webhook against the configured
     /// secret. Returns `false` when no secret is configured.
     #[must_use]
-    pub fn verify_webhook(&self, payload: &[u8], signature_header: &str) -> bool {
+    pub fn check_webhook_signature(&self, payload: &[u8], signature_header: &str) -> bool {
         match &self.webhook_secret {
             Some(secret) => verify_fiat_webhook(secret, payload, signature_header),
             None => false,
