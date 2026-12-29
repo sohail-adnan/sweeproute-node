@@ -501,4 +501,17 @@ fn provider_flag_runtime_cannot_enable_absent_or_plaintext() {
             "{absent} must fail closed"
         );
     }
+    // Exactly one writable provider at a time: a combined selection
+    // naming two providers is not a valid single provider name and
+    // must fail closed, never enable both.
+    for combined in ["openbao,encrypted-file", "encrypted-file,openbao"] {
+        assert!(
+            validate_provider_selection(Some(combined)).is_err(),
+            "{combined} must fail closed"
+        );
+    }
+    assert_eq!(
+        validate_provider_selection(Some("openbao")).is_ok(),
+        cfg!(feature = "secret-openbao")
+    );
 }

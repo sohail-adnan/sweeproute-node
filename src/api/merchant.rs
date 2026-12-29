@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
-use super::{is_safe_webhook_url, random_hex, sha256_hex, NodeState, SecretProvider};
+use super::{is_safe_webhook_url, random_hex, sha256_hex, NodeState};
 
 /// Parse a JSON body only after authentication has passed, so a
 /// keyless request returns 401 and never leaks body-validation

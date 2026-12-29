@@ -26,7 +26,7 @@ use super::{
 use secrecy::ExposeSecret;
 use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 
-use crate::secrets::{resolve_config_secret, SecretProvider, SecretRef};
+use crate::secrets::{resolve_config_secret, SecretRef};
 
 /// The setup token may be a `secret://` reference (SETUP_TOKEN_REF, or a
 /// reference value in SETUP_TOKEN) resolved through the encrypted

@@ -19,10 +19,12 @@
 //! - `put` returns the real SHA-256 fingerprint of the stored value
 //!   (same `fingerprint_of` as the file provider), never a placeholder.
 //!
-//! Runtime binding gap (stated, not hidden): `NodeState` still holds
-//! the concrete `FileSecretProvider`, so this provider is selectable
-//! in `validate_provider_selection` but is not yet the node's live
-//! provider; binding it needs a trait-object refactor of `NodeState`.
+//! Live binding: `NodeState` holds `Arc<dyn SecretProvider>` and
+//! `main` builds exactly the provider named by `SECRET_PROVIDER`
+//! through `secrets::provider_from_env` /
+//! `validate_provider_selection`, so selecting `openbao` makes this
+//! the node's one live writable provider (the file provider is not
+//! constructed in that case, and vice versa).
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 

@@ -26,7 +26,7 @@ fn test_state(
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
         secrets: Arc::new(
-            FileSecretProvider::with_master_key(
+            crate::secrets::FileSecretProvider::with_master_key(
                 &secrets_dir,
                 &secrecy::SecretString::from("api-test-master-key-material-32-chars".to_string()),
             )
