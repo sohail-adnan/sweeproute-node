@@ -186,12 +186,15 @@ age = { version = "=0.11.5", default-features = false, optional = true }
 alloy-provider = { version = "=1.0.42", default-features = false, features = ["reqwest", "reqwest-rustls-tls"], optional = true }
 # BDK Bitcoin boundary (feature `chains-bitcoin`, default-off). Exact pins
 # per the MVP2 library report: bdk_wallet =3.2.1 (watch-only descriptors,
-# TxBuilder PSBT) and bdk_esplora =0.22.3 trimmed to std+blocking-https.
+# TxBuilder PSBT) and bdk_esplora =0.22.3 trimmed to std+tokio+
+# async-https-rustls (reqwest/rustls 0.23, the node TLS stack; the
+# blocking-https set would pull minreq with rustls 0.21, which carries
+# open RUSTSEC advisories and fails the audit gate).
 # The node never holds a seed: PSBT signing is delegated to a caller-owned
 # signer trait. rusqlite persistence is NOT enabled (in-memory wallet),
 # which also avoids a second SQLite stack beside sqlx.
 bdk_wallet = { version = "=3.2.1", optional = true }
-bdk_esplora = { version = "=0.22.3", default-features = false, features = ["std", "blocking-https"], optional = true }
+bdk_esplora = { version = "=0.22.3", default-features = false, features = ["std", "tokio", "async-https-rustls"], optional = true }
 url = "2"
 metrics = { version = "0.24", optional = true }
 metrics-exporter-prometheus = { version = "0.16", optional = true }

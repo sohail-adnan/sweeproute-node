@@ -23,7 +23,7 @@
 
 use std::fmt;
 
-use bdk_esplora::EsploraExt;
+use bdk_esplora::EsploraAsyncExt;
 use bdk_wallet::bitcoin::{Amount, FeeRate, Network, Psbt, Transaction, Txid};
 use bdk_wallet::descriptor::IntoWalletDescriptor;
 use bdk_wallet::signer::SignersContainer;
@@ -98,6 +98,7 @@ pub enum BitcoinChainError {
     InvalidAmount,
     InvalidFeeRate,
     WalletCreateFailed,
+    ClientBuildFailed,
     SyncFailed,
     BuildTxFailed,
     SignFailed,
@@ -124,6 +125,7 @@ impl fmt::Display for BitcoinChainError {
             Self::InvalidAmount => "amount must be greater than zero (fail-closed)",
             Self::InvalidFeeRate => "fee rate must be greater than zero (fail-closed)",
             Self::WalletCreateFailed => "watch wallet creation failed (fail-closed)",
+            Self::ClientBuildFailed => "esplora client construction failed (fail-closed)",
             Self::SyncFailed => "esplora sync failed (fail-closed)",
             Self::BuildTxFailed => "sweep PSBT build failed (fail-closed)",
             Self::SignFailed => "caller-owned PSBT signing failed (fail-closed)",
@@ -144,7 +146,7 @@ impl std::error::Error for BitcoinChainError {}
 pub struct BitcoinWatchWallet {
     config: BitcoinChainConfig,
     wallet: Wallet,
-    client: bdk_esplora::esplora_client::BlockingClient,
+    client: bdk_esplora::esplora_client::AsyncClient,
 }
 
 impl std::fmt::Debug for BitcoinWatchWallet {
@@ -182,8 +184,9 @@ impl BitcoinWatchWallet {
         .network(config.network())
         .create_wallet_no_persist()
         .map_err(|_| BitcoinChainError::WalletCreateFailed)?;
-        let client =
-            bdk_esplora::esplora_client::Builder::new(config.esplora_url()).build_blocking();
+        let client = bdk_esplora::esplora_client::Builder::new(config.esplora_url())
+            .build_async()
+            .map_err(|_| BitcoinChainError::ClientBuildFailed)?;
         Ok(Self {
             config,
             wallet,
@@ -220,11 +223,12 @@ impl BitcoinWatchWallet {
     /// # Errors
     /// Returns [`BitcoinChainError::SyncFailed`] on any Esplora or
     /// wallet-apply failure.
-    pub fn sync_full_scan(&mut self) -> Result<(), BitcoinChainError> {
+    pub async fn sync_full_scan(&mut self) -> Result<(), BitcoinChainError> {
         let request = self.wallet.start_full_scan().build();
         let update = self
             .client
             .full_scan(request, 20, 1)
+            .await
             .map_err(|_| BitcoinChainError::SyncFailed)?;
         self.wallet
             .apply_update(update)
@@ -236,11 +240,12 @@ impl BitcoinWatchWallet {
     ///
     /// # Errors
     /// Returns [`BitcoinChainError::SyncFailed`] on failure.
-    pub fn sync_revealed(&mut self) -> Result<(), BitcoinChainError> {
+    pub async fn sync_revealed(&mut self) -> Result<(), BitcoinChainError> {
         let request = self.wallet.start_sync_with_revealed_spks().build();
         let update = self
             .client
             .sync(request, 1)
+            .await
             .map_err(|_| BitcoinChainError::SyncFailed)?;
         self.wallet
             .apply_update(update)
@@ -263,11 +268,12 @@ impl BitcoinWatchWallet {
     /// Returns [`BitcoinChainError::InvalidTxid`] for a malformed
     /// id and [`BitcoinChainError::StatusReadFailed`] on an Esplora
     /// failure.
-    pub fn confirmations(&self, txid: &str) -> Result<Option<u64>, BitcoinChainError> {
+    pub async fn confirmations(&self, txid: &str) -> Result<Option<u64>, BitcoinChainError> {
         let txid: Txid = txid.parse().map_err(|_| BitcoinChainError::InvalidTxid)?;
         let status = self
             .client
             .get_tx_status(&txid)
+            .await
             .map_err(|_| BitcoinChainError::StatusReadFailed)?;
         if !status.confirmed {
             return Ok(None);
@@ -278,6 +284,7 @@ impl BitcoinWatchWallet {
         let tip = self
             .client
             .get_height()
+            .await
             .map_err(|_| BitcoinChainError::StatusReadFailed)?;
         if tip < block_height {
             return Err(BitcoinChainError::StatusReadFailed);
@@ -383,9 +390,10 @@ impl BitcoinWatchWallet {
     ///
     /// # Errors
     /// Returns [`BitcoinChainError::BroadcastFailed`] on failure.
-    pub fn broadcast(&self, tx: &Transaction) -> Result<String, BitcoinChainError> {
+    pub async fn broadcast(&self, tx: &Transaction) -> Result<String, BitcoinChainError> {
         self.client
             .broadcast(tx)
+            .await
             .map_err(|_| BitcoinChainError::BroadcastFailed)?;
         Ok(tx.compute_txid().to_string())
     }
@@ -608,11 +616,11 @@ mod tests {
         assert!(!tx.output.is_empty());
     }
 
-    #[test]
-    fn confirmations_rejects_a_malformed_txid() {
+    #[tokio::test]
+    async fn confirmations_rejects_a_malformed_txid() {
         let wallet = watch_wallet();
         assert_eq!(
-            wallet.confirmations("not-a-txid"),
+            wallet.confirmations("not-a-txid").await,
             Err(BitcoinChainError::InvalidTxid)
         );
     }
@@ -622,15 +630,15 @@ mod tests {
     /// Blockstream testnet endpoint must succeed and report zero
     /// balance. Funding this wallet would need a human faucet
     /// session, so the funded leg stops here by design.
-    #[test]
+    #[tokio::test]
     #[ignore = "live public testnet call; run manually with --ignored"]
-    fn live_testnet_esplora_sync_reports_zero_for_a_fresh_wallet() {
+    async fn live_testnet_esplora_sync_reports_zero_for_a_fresh_wallet() {
         let mut wallet = watch_wallet();
         let (address, _) = wallet.reveal_next_address();
         assert!(address.starts_with("tb1q"));
-        wallet.sync_full_scan().unwrap();
+        wallet.sync_full_scan().await.unwrap();
         assert_eq!(wallet.balance_sat(), 0);
-        wallet.sync_revealed().unwrap();
+        wallet.sync_revealed().await.unwrap();
     }
 
     #[test]

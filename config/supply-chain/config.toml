@@ -1784,10 +1784,6 @@ criteria = "safe-to-deploy"
 version = "0.9.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.minreq]]
-version = "2.14.1"
-criteria = "safe-to-deploy"
-
 [[exemptions.mio]]
 version = "1.2.6"
 criteria = "safe-to-deploy"
@@ -2485,10 +2481,6 @@ version = "0.1.1"
 criteria = "safe-to-run"
 
 [[exemptions.rustls]]
-version = "0.21.12"
-criteria = "safe-to-deploy"
-
-[[exemptions.rustls]]
 version = "0.23.49"
 criteria = "safe-to-deploy"
 
@@ -2506,10 +2498,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rustls-platform-verifier-android]]
 version = "0.2.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.rustls-webpki]]
-version = "0.101.7"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustls-webpki]]
@@ -2566,10 +2554,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.scrypt]]
 version = "0.11.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.sct]]
-version = "0.7.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.sec1]]
@@ -3362,10 +3346,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.webpki-root-certs]]
 version = "1.0.12"
-criteria = "safe-to-deploy"
-
-[[exemptions.webpki-roots]]
-version = "0.25.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.webpki-roots]]
