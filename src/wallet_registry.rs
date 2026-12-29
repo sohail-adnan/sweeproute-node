@@ -522,6 +522,15 @@ impl WalletRegistry {
     /// supplies the caller's scope, and this check is the
     /// registry-level backstop so one merchant can never pause,
     /// activate or otherwise change another merchant's wallet.
+    ///
+    /// Item K bound: the operator scope may change only
+    /// operator-scope entries here. A merchant's wallet changes
+    /// status through the merchant himself, or through the
+    /// signed-policy limit/pause channel
+    /// (`apply_signed_policy`) — never through a direct operator
+    /// status write. The operator's registry power over merchant
+    /// entries is read-only oversight (`wallet_scoped` /
+    /// `entries_scoped`).
     pub fn set_status_scoped(
         &mut self,
         actor: &str,
@@ -535,6 +544,11 @@ impl WalletRegistry {
             .get(wallet_id)
             .ok_or_else(|| RegistryError::NotFound(wallet_id.to_string()))?;
         if !scope.may_touch(&entry.scope) {
+            return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
+        }
+        if matches!(scope, WalletScope::Operator)
+            && matches!(entry.scope, WalletScope::Merchant { .. })
+        {
             return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
         }
         self.set_status(actor, wallet_id, to, at)

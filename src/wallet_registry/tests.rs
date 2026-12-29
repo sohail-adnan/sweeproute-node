@@ -613,3 +613,73 @@ fn signed_policy_binds_only_at_matching_scope() {
         "{\"walletId\":\"m-a-upi\",\"merchantId\":\"merchant-a\",\"limitMinor\":10,\"paused\":true,\"epoch\":1}"
     );
 }
+
+#[test]
+fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
+    // Item K operator bound: direct status writes by the
+    // operator scope reach only operator-scope entries. A
+    // merchant wallet's status moves through the merchant
+    // himself or the signed-policy limit/pause channel.
+    let mut reg = WalletRegistry::new();
+    reg.register("merchant-a", merchant_upi("m-a-upi", "merchant-a"), 1)
+        .expect("register merchant wallet");
+    reg.register("operator-1", upi_entry(), 1)
+        .expect("register operator wallet");
+    assert_eq!(
+        reg.set_status_scoped(
+            "operator-1",
+            &WalletScope::Operator,
+            "m-a-upi",
+            WalletStatus::Verified,
+            2,
+        ),
+        Err(RegistryError::ScopeDenied("m-a-upi".into()))
+    );
+    // The operator's own entry still moves through the scoped
+    // path (verification first, as the transition rules demand).
+    reg.set_verification(
+        "operator-1",
+        "upi-main",
+        Verification::Attestation {
+            by: "operator-1".into(),
+            at: 2,
+        },
+        2,
+    )
+    .expect("attest own");
+    reg.set_status_scoped(
+        "operator-1",
+        &WalletScope::Operator,
+        "upi-main",
+        WalletStatus::Verified,
+        3,
+    )
+    .expect("operator verifies own wallet");
+    // Read-only oversight is unchanged: the operator scope
+    // still sees the merchant entry.
+    assert!(reg
+        .wallet_scoped(&WalletScope::Operator, "m-a-upi")
+        .is_some());
+    // And the signed-policy channel still pauses the merchant
+    // wallet — that is the operator/platform path that remains.
+    activate(&mut reg, "m-a-upi");
+    reg.apply_signed_policy(
+        &SignedWalletPolicy {
+            wallet_id: "m-a-upi".into(),
+            merchant_id: Some("merchant-a".into()),
+            limit_minor: Some(500),
+            paused: true,
+            epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
+        },
+        20,
+    )
+    .expect("signed policy pauses merchant wallet");
+    assert_eq!(
+        reg.wallet_scoped(&WalletScope::Operator, "m-a-upi")
+            .expect("entry")
+            .status,
+        WalletStatus::Paused
+    );
+}

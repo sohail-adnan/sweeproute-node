@@ -719,3 +719,6 @@ async fn upi_rail_accounts_are_tenant_scoped() {
     fx.cleanup();
     other.cleanup();
 }
+
+#[path = "isolation/tests.rs"]
+mod isolation_tests;
