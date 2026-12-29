@@ -28,7 +28,7 @@ use crate::ssrf::is_safe_webhook_url;
 use crate::ssrf::{allow_insecure_http_webhooks, is_safe_webhook_url_with_policy};
 use crate::{
     db::NodeDb,
-    secrets::{FileSecretProvider, SecretProvider, SecretRef},
+    secrets::{SecretProvider, SecretRef},
 };
 
 const MAX_PINNED_CLIENTS: usize = 64;
@@ -122,7 +122,7 @@ fn pinned_client_cache_len() -> usize {
 
 pub async fn run_webhook_loop(
     db: NodeDb,
-    secrets: Arc<FileSecretProvider>,
+    secrets: Arc<dyn SecretProvider>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let poll_secs: u64 = crate::env_number_or("WEBHOOK_POLL_SECS", 5).clamp(2, 120);
@@ -136,7 +136,7 @@ pub async fn run_webhook_loop(
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                if let Err(e) = dispatch_due_batch(&db, &secrets).await {
+                if let Err(e) = dispatch_due_batch(&db, secrets.as_ref()).await {
                     warn!(error = %e, "webhook dispatch error");
                 }
             }
@@ -150,7 +150,7 @@ pub async fn run_webhook_loop(
     }
 }
 
-async fn dispatch_due_batch(db: &NodeDb, secrets: &FileSecretProvider) -> Result<(), sqlx::Error> {
+async fn dispatch_due_batch(db: &NodeDb, secrets: &dyn SecretProvider) -> Result<(), sqlx::Error> {
     let jobs = db.claim_due_webhooks(10).await?;
     for job in jobs {
         // Every result write is guarded by this job's lease token in the DB;

@@ -9,10 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{
-    delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth, NodeState,
-    SecretProvider,
-};
+use super::{delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth, NodeState};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

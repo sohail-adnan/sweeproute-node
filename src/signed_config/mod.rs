@@ -42,7 +42,7 @@ use sweeproute_core::signedconfig::{
 };
 use tracing::{info, warn};
 
-use crate::secrets::{FileSecretProvider, SecretProvider, SecretRef};
+use crate::secrets::{SecretProvider, SecretRef};
 
 /// Largest signed-config sync body the node will buffer.
 const MAX_SYNC_BODY_BYTES: usize = 256 * 1024;
@@ -69,12 +69,12 @@ struct PinConfig {
 pub struct OperatorKeyAuth {
     key_id: String,
     secret_ref: SecretRef,
-    provider: Arc<FileSecretProvider>,
+    provider: Arc<dyn SecretProvider>,
 }
 
 impl OperatorKeyAuth {
     #[must_use]
-    pub fn new(key_id: String, secret_ref: SecretRef, provider: Arc<FileSecretProvider>) -> Self {
+    pub fn new(key_id: String, secret_ref: SecretRef, provider: Arc<dyn SecretProvider>) -> Self {
         Self {
             key_id,
             secret_ref,
@@ -230,7 +230,7 @@ impl SignedConfigGate {
     }
 
     pub fn from_env(
-        secret_provider: &Arc<FileSecretProvider>,
+        secret_provider: &Arc<dyn SecretProvider>,
         sync_will_run: bool,
     ) -> Result<Self, String> {
         let pin = parse_pin_inputs(

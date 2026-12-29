@@ -157,12 +157,17 @@ async fn main() {
         .unwrap_or_else(|e| fatal(format!("configuration load failed (fail-closed): {e}")));
 
     // Secret manager first: every credential below may be a
-    // secret:// reference resolved through the encrypted provider
-    // (docs/SECRET-MANAGER.md). No master key fails closed.
-    let secret_provider = std::sync::Arc::new(
-        secrets::FileSecretProvider::from_env()
-            .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}"))),
-    );
+    // secret:// reference resolved through the ONE selected provider
+    // (docs/SECRET-MANAGER.md). `provider_from_env` builds exactly the
+    // provider named by SECRET_PROVIDER through
+    // validate_provider_selection: an unknown or combined selection
+    // fails closed, selecting OpenBao never also builds the file
+    // provider, and there is no plain-value fallback provider.
+    let selected_provider: secrets::SelectedSecretProvider = secrets::provider_from_env()
+        .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}")));
+    let file_provider = selected_provider.file_provider();
+    let secret_provider: std::sync::Arc<dyn secrets::SecretProvider> =
+        selected_provider.trait_object();
     // Operator secret tools (never print values):
     //   sweeproute-node secret-backup <archive-path>
     //   sweeproute-node secret-restore <archive-path>
@@ -173,38 +178,61 @@ async fn main() {
     // reported by the tool instead of blocking backup/restore.
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
-        std::process::exit(run_secret_tool(&secret_provider, &args[1], &args[2]));
+        // Backup/restore tools operate on encrypted secret files; when
+        // another provider is selected they fail closed instead of
+        // silently acting on a provider that is not live.
+        let Some(file_provider) = file_provider.as_ref() else {
+            fatal(
+                "secret-backup/secret-restore require the encrypted-file provider to be the selected provider (fail-closed)"
+                    .to_string(),
+            );
+        };
+        std::process::exit(run_secret_tool(file_provider, &args[1], &args[2]));
     }
     // Age envelope tools exist only in secret-backup-age builds; in
     // other builds the commands fall through to unknown-argument
     // failure, so runtime config can never enable an absent module.
     #[cfg(feature = "secret-backup-age")]
     if args.len() == 3 && (args[1] == "secret-backup-age" || args[1] == "secret-restore-age") {
-        std::process::exit(run_age_secret_tool(&secret_provider, &args[1], &args[2]));
+        let Some(file_provider) = file_provider.as_ref() else {
+            fatal(
+                "secret-backup-age/secret-restore-age require the encrypted-file provider to be the selected provider (fail-closed)"
+                    .to_string(),
+            );
+        };
+        std::process::exit(run_age_secret_tool(file_provider, &args[1], &args[2]));
     }
     if args.len() > 1 {
         fatal(format!("unknown argument: {}", args[1]));
     }
 
-    match secret_provider.migrate_plaintext_files() {
-        Ok(0) => {}
-        Ok(count) => info!(count, "legacy plaintext secret files re-encrypted"),
-        Err(e) => fatal(format!("secret file migration failed (fail-closed): {e}")),
-    }
-    secret_provider
-        .canary()
-        .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
+    // File-only startup maintenance runs only when the file provider
+    // is the selected provider. Other providers get the trait-level
+    // canary below; there is no second writable provider to migrate.
+    if let Some(file_provider) = file_provider.as_ref() {
+        match file_provider.migrate_plaintext_files() {
+            Ok(0) => {}
+            Ok(count) => info!(count, "legacy plaintext secret files re-encrypted"),
+            Err(e) => fatal(format!("secret file migration failed (fail-closed): {e}")),
+        }
+        file_provider
+            .canary()
+            .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
 
-    // Rotation-due warning (names only): values older than
-    // SECRET_ROTATION_MAX_AGE_DAYS (default 90) or expired.
-    let max_age_days = cfg.secret_rotation_max_age_days;
-    let due = secret_provider.rotation_due(secrets::now_unix(), max_age_days * 86_400);
-    if !due.due.is_empty() || !due.failed.is_empty() {
-        warn!(
-            due = ?due.due,
-            unreadable = ?due.failed,
-            "secrets due for rotation or unreadable (names only)"
-        );
+        // Rotation-due warning (names only): values older than
+        // SECRET_ROTATION_MAX_AGE_DAYS (default 90) or expired.
+        let max_age_days = cfg.secret_rotation_max_age_days;
+        let due = file_provider.rotation_due(secrets::now_unix(), max_age_days * 86_400);
+        if !due.due.is_empty() || !due.failed.is_empty() {
+            warn!(
+                due = ?due.due,
+                unreadable = ?due.failed,
+                "secrets due for rotation or unreadable (names only)"
+            );
+        }
+    } else {
+        secrets::provider_canary(secret_provider.as_ref())
+            .unwrap_or_else(|e| fatal(format!("secret provider canary failed (fail-closed): {e}")));
     }
 
     // Fail closed if DATABASE_URL (or DATABASE_URL_REF) is missing,

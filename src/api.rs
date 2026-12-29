@@ -1,6 +1,8 @@
 //! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
 #[cfg(feature = "escrow")]
 use crate::escrow::fetch_pending_escrow;
+#[cfg(test)]
+use crate::secrets::FileSecretProvider;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
 use crate::{
     auth::{
@@ -9,7 +11,7 @@ use crate::{
     },
     cloud::CloudFailoverClient,
     db::NodeDb,
-    secrets::{FileSecretProvider, SecretProvider},
+    secrets::SecretProvider,
 };
 use axum::http::HeaderValue;
 #[cfg(test)]
@@ -80,7 +82,7 @@ use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 use sweeproute_core::evm::parse_bytes32;
 pub struct NodeState {
     pub db: NodeDb,
-    pub secrets: Arc<FileSecretProvider>,
+    pub secrets: Arc<dyn SecretProvider>,
     pub setup_token: Option<String>,
     pub allowed_origin: Option<String>,
     pub session_secret: Vec<u8>,

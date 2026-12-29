@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     auth::{issue_session_token, random_hex, sha256_hex, verify_session_token, SessionClaims},
     db::RefreshRotate,
-    secrets::{SecretProvider, SecretRef},
+    secrets::SecretRef,
 };
 
 use super::NodeState;

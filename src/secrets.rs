@@ -99,6 +99,10 @@ pub fn validate_provider_selection(selection: Option<&str>) -> Result<(), String
         ),
     }
 }
+mod provider_select;
+
+pub use provider_select::{provider_canary, provider_from_env, SelectedSecretProvider};
+
 #[cfg(feature = "encrypted-file-secrets")]
 const MASTER_KEY_LABEL: &[u8] = b"sweeproute:secret-provider:v2";
 
@@ -749,8 +753,9 @@ pub fn env_secret_or_plain(var: &str) -> Result<Option<String>, String> {
     if !needs_provider {
         return Ok(plain_value.map(|v| v.trim().to_string()));
     }
-    let provider = EncryptedFileSecretProvider::from_env()?;
-    env_secret(&provider, var).map(|value| value.map(|v| v.expose_secret().to_string()))
+    let provider = provider_from_env()?;
+    env_secret(provider.as_provider(), var)
+        .map(|value| value.map(|v| v.expose_secret().to_string()))
 }
 
 mod backup;
