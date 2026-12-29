@@ -457,7 +457,7 @@ fn stored_fx_for(invoice: &FiatInvoiceRecord) -> StoredFxRate {
 /// stored FX rate. The outcome is returned for the response:
 /// a pull that cannot be recorded (no funded main wallet) is
 /// reported, never silently dropped.
-pub(super) fn record_fee_pull_on_confirm(
+pub(crate) fn record_fee_pull_on_confirm(
     state: &NodeState,
     actor: &str,
     invoice: &FiatInvoiceRecord,

@@ -412,6 +412,27 @@ impl NodeDb {
     /// the only path into `operator_confirmed`. Returns `None`
     /// when the invoice is unknown in the scope or already in a
     /// terminal state.
+    /// The open (unconfirmed, uncancelled) fiat invoices of
+    /// one (tenant, scope): the candidate pool for detection
+    /// channel matching (Gmail alerts, packet G3).
+    pub async fn list_open_fiat_invoices(
+        &self,
+        tenant_id: Uuid,
+        project_scope: Option<Uuid>,
+    ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+             WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
+               AND status IN ('awaiting_payment', 'utr_reported')
+             ORDER BY created_at ASC"
+        ))
+        .bind(tenant_id)
+        .bind(project_scope)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(invoice_record).collect())
+    }
+
     pub async fn confirm_fiat_invoice(
         &self,
         tenant_id: Uuid,

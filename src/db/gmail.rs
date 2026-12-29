@@ -472,6 +472,42 @@ impl NodeDb {
         Ok(row.map(|r| alert_record(&r)))
     }
 
+    /// The verified alerts of one connection that have not
+    /// matched yet: the matcher's work list (packet G3).
+    pub async fn list_unmatched_gmail_alerts(
+        &self,
+        connection_id: Uuid,
+    ) -> Result<Vec<GmailAlertRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
+             WHERE connection_id = $1 AND verdict = 'verified'
+               AND outcome = 'unmatched'
+             ORDER BY created_at ASC"
+        ))
+        .bind(connection_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(alert_record).collect())
+    }
+
+    /// Record a matcher's outcome for one alert: `matched`
+    /// (with the confirmed invoice) or `review` (with the
+    /// candidate when there is one).
+    pub async fn set_gmail_alert_outcome(
+        &self,
+        id: Uuid,
+        outcome: &str,
+        invoice_id: Option<Uuid>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE fiat_mail_alerts SET outcome = $2, invoice_id = $3 WHERE id = $1")
+            .bind(id)
+            .bind(outcome)
+            .bind(invoice_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// The judged messages for one connection, newest first
     /// (merchant alert views and operator oversight counts
     /// read from here).

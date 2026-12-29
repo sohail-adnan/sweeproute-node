@@ -131,7 +131,11 @@ fn invoice_json(invoice: &FiatInvoiceRecord, account: &FiatRailAccountRecord) ->
              the account owner has not confirmed receipt in his bank account yet."
         }
         "operator_confirmed" => {
-            if invoice.confirmation_method.as_deref() == Some("merchant_manual_bank_app") {
+            if invoice.confirmation_method.as_deref() == Some("bank_alert_email") {
+                "A bank alert match confirmed this invoice: a bank alert \
+                 email passed sender authentication (SPF and DKIM) and its \
+                 reference matched. An alert is not a bank statement."
+            } else if invoice.confirmation_method.as_deref() == Some("merchant_manual_bank_app") {
                 "The merchant confirmed receipt in his own bank account. \
                  This was a manual confirmation, recorded with actor and time."
             } else {
@@ -234,10 +238,8 @@ pub(super) async fn list_rail_accounts(
 }
 
 /// Record the operator's attestation that the VPA is his own
-/// bank account. The response and the stored row both name
-/// the method `operator_attestation`: this packet ships no
-/// automated bank proof, and the attestation must not be
-/// readable as one.
+/// bank account. The stored method is `operator_attestation`:
+/// no automated bank proof ships in this packet.
 pub(super) async fn attest_rail_account(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -384,9 +386,8 @@ pub(super) async fn get_invoice(
 }
 
 /// Operator manual confirmation: the operator checked his
-/// own bank app, saw this payment, and confirms it here.
-/// The database records actor, time and method and writes
-/// the audit row in the same transaction.
+/// own bank app and confirms here; actor, time, method and
+/// the audit row are recorded in the same transaction.
 pub(super) async fn confirm_invoice(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -608,10 +609,9 @@ pub(super) async fn public_checkout_qr(
 }
 
 // ------------------------------------------------------------------
-// Merchant-scope native rail routes: the same rail accounts and
-// invoices, owned by one project (merchant). Every handler is
-// Casbin-gated in the project domain and every database call is
-// pinned to that scope: a merchant sees only his own rail identity.
+// Merchant-scope native rail routes: the same accounts and
+// invoices, owned by one project; every handler is project-gated
+// and every database call is pinned to that scope.
 // ------------------------------------------------------------------
 
 pub(super) async fn create_merchant_rail_account(
