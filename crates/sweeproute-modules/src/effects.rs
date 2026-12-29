@@ -391,6 +391,13 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // node's declared SMTP client.
     "src/db/email_outbox.rs",
     "src/email_outbox.rs",
+    // FX quotes (feature `fiat`): the provider adapters are
+    // the node's declared outbound clients to the ECB and
+    // Frankfurter daily feeds, and the fiat rails handlers
+    // build the short-lived fetch client.
+    "src/fx_quotes.rs",
+    "src/api/fiat/rails.rs",
+    "src/exchange_conversion.rs", // exchange conversion (fiat)
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -411,6 +418,16 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // Health handlers touch no effect directly either.
         ("src/api/health_routes.rs", &[Clock]),
         ("src/api/session.rs", &[Env, Clock]),
+        // FX quotes: the adapters fetch the ECB/Frankfurter
+        // daily feeds over HTTP and stamp fetched_at from
+        // the clock; the rate date itself comes from the
+        // payload, never the clock.
+        ("src/fx_quotes.rs", &[Network, Clock]),
+        // The FX fetch handler builds its own short-lived
+        // HTTP client; no other fiat handler touches an
+        // effect directly.
+        ("src/api/fiat/rails.rs", &[Network]),
+        ("src/exchange_conversion.rs", &[Network]),
         // Central configuration: the one place the node reads its
         // environment (Figment over env + the optional TOML file,
         // which Figment itself reads). Every other module consumes

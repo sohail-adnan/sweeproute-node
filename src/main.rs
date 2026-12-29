@@ -18,6 +18,10 @@ mod card_onramp;
 mod chains_alloy;
 #[cfg(feature = "chains-bitcoin")]
 mod chains_bitcoin;
+#[cfg(feature = "chains-solana")]
+mod chains_solana;
+#[cfg(feature = "chains-tron")]
+mod chains_tron;
 #[cfg(feature = "checkout-hosted")]
 mod checkout_hosted;
 #[cfg(feature = "checkout")]
@@ -35,12 +39,16 @@ mod email_outbox;
 mod emvco_rails;
 #[cfg(feature = "escrow")]
 mod escrow;
+#[cfg(feature = "fiat")]
+mod exchange_conversion;
 #[cfg(feature = "export")]
 mod export;
 #[cfg(feature = "fiat")]
 mod fiat;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
+#[cfg(feature = "fiat")]
+mod fx_quotes;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
