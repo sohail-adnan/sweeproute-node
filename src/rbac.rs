@@ -94,10 +94,15 @@ pub enum Resource {
     Fiat,
     Dashboard,
     Shopify,
+    Wallet,
+    RailIdentity,
+    FeeRecord,
+    Policy,
+    File,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 15] = [
+    pub const ALL: [Resource; 20] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -113,6 +118,11 @@ impl Resource {
         Resource::Fiat,
         Resource::Dashboard,
         Resource::Shopify,
+        Resource::Wallet,
+        Resource::RailIdentity,
+        Resource::FeeRecord,
+        Resource::Policy,
+        Resource::File,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -132,6 +142,11 @@ impl Resource {
             Resource::Fiat => "fiat",
             Resource::Dashboard => "dashboard",
             Resource::Shopify => "shopify",
+            Resource::Wallet => "wallet",
+            Resource::RailIdentity => "rail_identity",
+            Resource::FeeRecord => "fee_record",
+            Resource::Policy => "policy",
+            Resource::File => "file",
         }
     }
 }
@@ -156,6 +171,11 @@ impl FromStr for Resource {
             "fiat" => Ok(Resource::Fiat),
             "dashboard" => Ok(Resource::Dashboard),
             "shopify" => Ok(Resource::Shopify),
+            "wallet" => Ok(Resource::Wallet),
+            "rail_identity" => Ok(Resource::RailIdentity),
+            "fee_record" => Ok(Resource::FeeRecord),
+            "policy" => Ok(Resource::Policy),
+            "file" => Ok(Resource::File),
             _ => Err(UnknownRbacValue),
         }
     }
@@ -305,6 +325,12 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 // (membership-checked in `authorize`), never
                 // the operator's tenant-scope fiat surface.
                 Resource::Fiat,
+                // Item K: the wallet registry and rail
+                // identities are merchant-level resources too —
+                // a merchant admin manages his own inside his
+                // own project, never another merchant's.
+                Resource::Wallet,
+                Resource::RailIdentity,
             ] {
                 for action in [
                     Action::Read,
@@ -321,14 +347,53 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
             // payout (never their own; the book enforces that),
             // but Approve is not granted for any other resource.
             push_policy(Role::MerchantAdmin, Resource::Payout, Action::Approve);
+            // Files (own-project exports) are created and read
+            // by the merchant admin; policies are read-only for
+            // every project-scoped role — policy writes are an
+            // operator / signed-config channel concern only.
+            for action in [Action::Read, Action::Create] {
+                push_policy(Role::MerchantAdmin, Resource::File, action);
+            }
+            push_policy(Role::MerchantAdmin, Resource::Policy, Action::Read);
+            // Fee records are written by the system (fee pulls
+            // and fiat confirmations), never by a merchant: the
+            // merchant admin reads his own records only.
+            push_policy(Role::MerchantAdmin, Resource::FeeRecord, Action::Read);
             for (resource, action) in [
                 (Resource::Invoice, Action::Create),
                 (Resource::Invoice, Action::Read),
                 (Resource::Project, Action::Read),
+                (Resource::Fiat, Action::Read),
+                (Resource::Wallet, Action::Read),
+                (Resource::RailIdentity, Action::Read),
+                (Resource::FeeRecord, Action::Read),
+                (Resource::Policy, Action::Read),
             ] {
                 push_policy(Role::ProjectLead, resource, action);
             }
-            for resource in Resource::ALL {
+            // Item K fix: a viewer reads the project's business
+            // data only. The previous policy granted Read on
+            // EVERY resource in the project domain — including
+            // user administration, remote patch, secret rotation,
+            // collector, card onramp, smart bridge and shopify —
+            // which are operator/platform surfaces, not merchant
+            // business data. Unknown or unlisted resources fail
+            // closed, as before.
+            for resource in [
+                Resource::Merchant,
+                Resource::Project,
+                Resource::Invoice,
+                Resource::ApiKey,
+                Resource::Payout,
+                Resource::Sweep,
+                Resource::Fiat,
+                Resource::Dashboard,
+                Resource::Wallet,
+                Resource::RailIdentity,
+                Resource::FeeRecord,
+                Resource::File,
+                Resource::Policy,
+            ] {
                 push_policy(Role::Viewer, resource, Action::Read);
             }
         }
@@ -478,6 +543,28 @@ pub async fn authorize_project(
     authorize(db, claims, resource, action, &domain).await
 }
 
+/// Authorizes a merchant-only project action (item K).
+///
+/// Merchant routes act on the merchant's own money, so
+/// tenant-scoped operator roles are refused even though their
+/// tenant policy is broad: the decision is made here, inside
+/// the RBAC module, by demanding the project domain itself.
+/// A tenant-scoped role can never satisfy a project-domain
+/// request (its grouping lives in the tenant domain), and a
+/// project-scoped role still needs its membership row.
+/// Handlers must call this instead of checking role strings
+/// inline — permissions live only in this module.
+pub async fn authorize_project_merchant_only(
+    db: &NodeDb,
+    claims: &SessionClaims,
+    resource: Resource,
+    action: Action,
+    project_id: Uuid,
+) -> bool {
+    let domain = project_domain(claims.tenant_id, project_id);
+    authorize(db, claims, resource, action, &domain).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,6 +630,8 @@ mod tests {
             Resource::ApiKey,
             Resource::Payout,
             Resource::Fiat,
+            Resource::Wallet,
+            Resource::RailIdentity,
         ];
         let allowed_actions = [
             Action::Read,
@@ -556,7 +645,11 @@ mod tests {
             for action in Action::ALL {
                 let expected = (allowed_resources.contains(&resource)
                     && allowed_actions.contains(&action))
-                    || (resource == Resource::Payout && action == Action::Approve);
+                    || (resource == Resource::Payout && action == Action::Approve)
+                    || (resource == Resource::File
+                        && matches!(action, Action::Read | Action::Create))
+                    || (resource == Resource::Policy && action == Action::Read)
+                    || (resource == Resource::FeeRecord && action == Action::Read);
                 assert_eq!(
                     decide_strings(
                         "merchant_admin",
@@ -592,6 +685,11 @@ mod tests {
                     (resource, action),
                     (Resource::Invoice, Action::Create | Action::Read)
                         | (Resource::Project, Action::Read)
+                        | (Resource::Fiat, Action::Read)
+                        | (Resource::Wallet, Action::Read)
+                        | (Resource::RailIdentity, Action::Read)
+                        | (Resource::FeeRecord, Action::Read)
+                        | (Resource::Policy, Action::Read)
                 );
                 assert_eq!(
                     decide_strings(
@@ -606,7 +704,23 @@ mod tests {
                     resource.as_str(),
                     action.as_str()
                 );
-                let viewer_expected = action == Action::Read;
+                let viewer_expected = action == Action::Read
+                    && matches!(
+                        resource,
+                        Resource::Merchant
+                            | Resource::Project
+                            | Resource::Invoice
+                            | Resource::ApiKey
+                            | Resource::Payout
+                            | Resource::Sweep
+                            | Resource::Fiat
+                            | Resource::Dashboard
+                            | Resource::Wallet
+                            | Resource::RailIdentity
+                            | Resource::FeeRecord
+                            | Resource::File
+                            | Resource::Policy
+                    );
                 assert_eq!(
                     decide_strings("viewer", resource.as_str(), action.as_str(), Scope::Project)
                         .await,
