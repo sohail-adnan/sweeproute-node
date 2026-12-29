@@ -36,7 +36,7 @@ use super::session::{err, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::fiat::{FiatError, Money, SandboxTransaction};
-use crate::rbac::{authorize_project, authorize_tenant, Action, Resource};
+use crate::rbac::{authorize_tenant, Action, Resource};
 use uuid::Uuid;
 
 mod rails;
@@ -110,6 +110,16 @@ pub(super) fn mount_fiat_routes(
             "/api/fiat/merchant/emvco/accounts",
             axum::routing::post(rails::register_merchant_emvco_account),
         )
+        .route("/api/fiat/fx/info", axum::routing::get(rails::fx_info))
+        .route("/api/fiat/fx/fetch", axum::routing::post(rails::fx_fetch))
+        .route(
+            "/api/fiat/exchange/info",
+            axum::routing::get(rails::exchange_info),
+        )
+        .route(
+            "/api/fiat/exchange/convert",
+            axum::routing::post(rails::exchange_convert),
+        )
         .route(
             "/api/fiat/merchant/emvco/qr",
             axum::routing::post(rails::merchant_emvco_qr),
@@ -133,36 +143,37 @@ async fn gate(
     }
 }
 
-/// Merchant-scope gate for the DB-backed rails: Casbin in
-/// the project domain, which requires a project membership
-/// for project-scoped roles. Tenant-scoped operator roles
-/// are refused here even though their tenant policy would
-/// pass `authorize_project`: the merchant routes act on the
-/// merchant's own bank money, so only the merchant himself
-/// writes there. The operator's oversight is read-only,
-/// through his tenant-scope list and get views.
+/// Merchant-scope gate for the DB-backed rails: the merchant
+/// routes act on the merchant's own bank money, so only the
+/// merchant himself writes there. The operator's oversight is
+/// read-only, through his tenant-scope list and get views.
+/// The decision itself is Casbin's, in the project domain
+/// (`crate::rbac::authorize_project_merchant_only`).
 pub(super) async fn gate_project(
     state: &NodeState,
     claims: &SessionClaims,
     action: Action,
     project_id: Uuid,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    let project_scoped = claims
-        .role
-        .parse::<crate::rbac::Role>()
-        .map(|role| role.is_project_scoped())
-        .unwrap_or(false);
-    if !project_scoped {
-        return Err(err(
+    // Item K: the merchant-only rule lives in the RBAC module
+    // (`authorize_project_merchant_only`), not in an inline role
+    // check here — permissions only in Casbin/RBAC.
+    if crate::rbac::authorize_project_merchant_only(
+        &state.db,
+        claims,
+        Resource::Fiat,
+        action,
+        project_id,
+    )
+    .await
+    {
+        Ok(())
+    } else {
+        Err(err(
             StatusCode::FORBIDDEN,
             "merchant scope only: the operator manages merchant rails through his own tenant views"
                 .to_string(),
-        ));
-    }
-    if authorize_project(&state.db, claims, Resource::Fiat, action, project_id).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
+        ))
     }
 }
 

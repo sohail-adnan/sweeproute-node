@@ -56,6 +56,10 @@ ratelimit = ["dep:tower_governor", "dep:tower"]
 chains-alloy = ["dep:alloy-provider"]
 # chains-bitcoin: BDK watch-only Bitcoin boundary, off by default (not in `default`).
 chains-bitcoin = ["dep:bdk_wallet", "dep:bdk_esplora"]
+# chains-solana: Solana LIGHT provider boundary, off by default (not in `default`).
+chains-solana = ["dep:solana-rpc-client", "dep:solana-keypair", "dep:solana-signer", "dep:solana-pubkey", "dep:solana-instruction", "dep:solana-message", "dep:solana-transaction", "dep:solana-hash", "dep:solana-commitment-config", "dep:solana-signature"]
+# chains-tron: Tron TRC20 watch-only boundary (tronic), off by default (not in `default`).
+chains-tron = ["dep:tronic"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
 # card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
@@ -63,7 +67,7 @@ card-onramp = []
 # fiat: MVP2 operator fiat boundary (sandbox provider only), off by default (not in `default`).
 # Also carries the native rails: SEPA (sepa crate + qrcode), EMVCo and
 # the DB-backed UPI rail (rail accounts, invoices, public checkout).
-fiat = ["dep:sepa", "dep:qrcode"]
+fiat = ["dep:sepa", "dep:qrcode", "dep:rust_decimal"]
 # wallet-registry: MVP2 operator wallet registry (item H), off by default (not in `default`).
 wallet-registry = []
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
@@ -173,6 +177,11 @@ totp-rs = { version = "5", features = ["otpauth"] }
 # references and camt.052/053 statement parsing for the SEPA native
 # rail. Optional, compiled only under the default-off `fiat` feature.
 sepa = { version = "=0.12.0", optional = true }
+# rust_decimal (MIT OR Apache-2.0): exact decimal FX rates for
+# the FX quotes packet — parsed from provider text, never via
+# f64. Optional, compiled only under the default-off `fiat`
+# feature (FX quotes live there, default-off with it).
+rust_decimal = { version = "=1.43.0", optional = true }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -198,6 +207,26 @@ alloy-provider = { version = "=1.0.42", default-features = false, features = ["r
 # which also avoids a second SQLite stack beside sqlx.
 bdk_wallet = { version = "=3.2.1", optional = true }
 bdk_esplora = { version = "=0.22.3", default-features = false, features = ["std", "tokio", "async-https-rustls"], optional = true }
+# Solana LIGHT set (feature `chains-solana`, default-off), per the MVP2
+# library report: solana-rpc-client =4.5.2 with default-features off (no
+# pubsub/QUIC/TPU) plus the pinned component crates. solana-signature is
+# named directly only because get_signature_statuses takes Signature
+# values; it is the rpc client's own pinned transitive version.
+solana-rpc-client = { version = "=4.5.2", default-features = false, optional = true }
+solana-keypair = { version = "=4.0.1", optional = true }
+solana-signer = { version = "=4.0.0", optional = true }
+solana-pubkey = { version = "=4.4.0", optional = true }
+solana-instruction = { version = "=4.0.0", optional = true }
+solana-message = { version = "=6.0.0", optional = true }
+solana-transaction = { version = "=6.0.0", features = ["wincode", "verify"], optional = true }
+solana-hash = { version = "=4.7.0", optional = true }
+solana-commitment-config = { version = "=3.1.1", optional = true }
+solana-signature = { version = "=3.6.0", optional = true }
+# tronic 0.8.2 (MIT OR Apache-2.0, tonic-tls feature for https endpoints): async Tron gRPC client. Used
+# watch-only (feature `chains-tron`, default-off): GrpcProvider reads
+# (get_account, trigger_constant_contract, get_solid_block_number),
+# TronAddress parsing, typed TRC20 calls. No signer is constructed.
+tronic = { version = "=0.8.2", features = ["tonic-tls"], optional = true }
 url = "2"
 metrics = { version = "0.24", optional = true }
 metrics-exporter-prometheus = { version = "0.16", optional = true }
