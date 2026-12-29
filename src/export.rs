@@ -54,7 +54,7 @@ pub fn invoices_to_csv(rows: &[InvoiceExportRow]) -> Result<Vec<u8>, ExportError
     let mut writer = csv::Writer::from_writer(Vec::new());
     for row in rows {
         writer
-            .serialize(row)
+            .serialize(neutralised_row(row))
             .map_err(|err| ExportError::Csv(err.to_string()))?;
     }
     writer
@@ -102,6 +102,28 @@ pub fn invoice_to_pdf(row: &InvoiceExportRow) -> Result<Vec<u8>, ExportError> {
         return Err(ExportError::PdfEmpty);
     }
     Ok(bytes)
+}
+
+/// Spreadsheet formula-injection guard: a text cell whose first
+/// character is one of `=`, `+`, `-`, `@`, tab or carriage return
+/// is prefixed with a single quote, so spreadsheet applications
+/// show the literal text instead of evaluating it as a formula.
+/// `amount_minor` is an integer and is never touched.
+fn neutralise_cell(value: &str) -> String {
+    match value.chars().next() {
+        Some('=' | '+' | '-' | '@' | '\t' | '\r') => format!("'{value}"),
+        _ => value.to_string(),
+    }
+}
+
+fn neutralised_row(row: &InvoiceExportRow) -> InvoiceExportRow {
+    InvoiceExportRow {
+        invoice_id: neutralise_cell(&row.invoice_id),
+        status: neutralise_cell(&row.status),
+        currency: neutralise_cell(&row.currency),
+        amount_minor: row.amount_minor,
+        recipient: neutralise_cell(&row.recipient),
+    }
 }
 
 /// Why an export could not be produced. Every variant is a
