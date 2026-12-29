@@ -554,6 +554,7 @@ pub async fn authorize_project(
 /// project-scoped role still needs its membership row.
 /// Handlers must call this instead of checking role strings
 /// inline — permissions live only in this module.
+#[cfg(feature = "fiat")]
 pub async fn authorize_project_merchant_only(
     db: &NodeDb,
     claims: &SessionClaims,
