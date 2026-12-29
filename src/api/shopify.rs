@@ -185,7 +185,7 @@ async fn store_tokens(
     let (access_ref, access_fingerprint) = state
         .secrets
         .put(
-            &format!("shopify/{shop_domain}/access-token"),
+            &format!("shopify-{shop_domain}-access-token"),
             &SecretString::from(grant.access_token.clone()),
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -194,7 +194,7 @@ async fn store_tokens(
             state
                 .secrets
                 .put(
-                    &format!("shopify/{shop_domain}/refresh-token"),
+                    &format!("shopify-{shop_domain}-refresh-token"),
                     &SecretString::from(token.clone()),
                 )
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?,

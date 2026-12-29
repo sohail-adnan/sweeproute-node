@@ -111,7 +111,7 @@ async fn fixture(role: &str, shopify_base: &str) -> Fixture {
     let (secret_ref, _fingerprint) = state_mut
         .secrets
         .put(
-            "shopify/client-secret",
+            "shopify-client-secret",
             &SecretString::from(CLIENT_SECRET.to_string()),
         )
         .expect("store client secret");
