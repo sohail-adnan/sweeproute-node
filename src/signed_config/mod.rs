@@ -195,7 +195,7 @@ impl SignedConfigGate {
     }
 
     #[cfg(test)]
-    fn enabled(
+    pub(crate) fn enabled(
         operator_id: &str,
         key_id: String,
         public_key: [u8; 32],
