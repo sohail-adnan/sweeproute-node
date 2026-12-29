@@ -131,7 +131,7 @@ pub(super) fn mount_fiat_routes(
     upi_rails::mount_upi_rail_routes(router)
 }
 
-async fn gate(
+pub(super) async fn gate(
     state: &NodeState,
     claims: &SessionClaims,
     action: Action,

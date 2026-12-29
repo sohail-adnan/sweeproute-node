@@ -597,6 +597,10 @@ async fn main() {
         fiat: std::sync::Arc::new(std::sync::Mutex::new(fiat::FiatRouteState::new(
             fiat_webhook_secret,
         ))),
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        wallet_registry: std::sync::Arc::new(std::sync::Mutex::new(
+            wallet_registry::WalletRegistry::new(),
+        )),
         #[cfg(feature = "shopify")]
         shopify: shopify_app,
     });

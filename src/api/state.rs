@@ -36,6 +36,8 @@ pub struct NodeState {
     pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
     #[cfg(feature = "fiat")]
     pub fiat: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    pub wallet_registry: Arc<std::sync::Mutex<crate::wallet_registry::WalletRegistry>>,
     #[cfg(feature = "shopify")]
     pub shopify: Option<shopify::ShopifyAppConfig>,
 }

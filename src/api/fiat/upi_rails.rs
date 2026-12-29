@@ -320,6 +320,14 @@ async fn create_invoice_in_scope(
                 .to_string(),
         ));
     }
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    if super::super::wallet_registry::fiat_creation_paused(state) {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "fiat invoice creation is paused: the operator main wallet is paused or its fee allowance is exhausted"
+                .to_string(),
+        ));
+    }
     let invoice = state
         .db
         .create_fiat_invoice(
@@ -434,7 +442,23 @@ async fn confirm_invoice_in_scope(
                 "invoice rail account missing".to_string(),
             )
         })?;
-    Ok(Json(invoice_json(&invoice, &account)))
+    let mut value = invoice_json(&invoice, &account);
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    {
+        // The invoice has confirmed: record the fee pull against
+        // the operator's main wallet allowance in the registry
+        // ledger. The outcome travels in the response so a pull
+        // that could not be recorded is visible, never silent.
+        let pull = super::super::wallet_registry::record_fee_pull_on_confirm(
+            state,
+            &claims.email,
+            &invoice,
+        );
+        if let Some(fields) = value.as_object_mut() {
+            fields.insert("feePull".to_string(), pull);
+        }
+    }
+    Ok(Json(value))
 }
 
 pub(super) async fn cancel_invoice(
