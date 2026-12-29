@@ -153,10 +153,16 @@ replace it. What it actually contains:
   tools needed to prove that (see below) are not installed here.
 - `[sources]`: `unknown-registry = "deny"`, `unknown-git = "deny"`, and
   one allowed git source, the `sweeproute-core` repository.
-- `[advisories]`: version 2, with no extra keys. Behaviour for
-  vulnerabilities and yanked crates is therefore the cargo-deny
-  default for that configuration version; this file does not claim a
-  stricter setting than the file contains.
+- `[advisories]`: version 2. A later packet (supply-chain leftovers)
+  added one key: `yanked = "deny"`. A yanked crate version in the
+  lockfile now fails the deny check instead of passing with the
+  cargo-deny default warning. Behaviour for vulnerabilities is
+  unchanged. The same packet proved the stricter setting locally
+  before landing it: cargo-deny 0.22.3 ran
+  `cargo deny --locked check licenses advisories bans sources`
+  against this lockfile and passed (`advisories ok, bans ok,
+  licenses ok, sources ok`), so no yanked version is in the
+  current tree.
 
 Licences stay at the allow-list gate above, not at a blanket deny,
 because the histogram shows licence strings outside a simple
@@ -191,8 +197,20 @@ on each change; this document does not pre-judge that result.
   a key or identity decision. Workflow file changes are outside this
   packet, so this packet records the gap instead of claiming the
   control.
-- `cargo vet`: **NOT BUILT.** No `supply-chain` vetting directory or
-  configuration exists in this repository.
+- `cargo vet` audits: **BOOTSTRAP ONLY.** The supply-chain leftovers
+  packet created the store at `config/supply-chain/` (the path is
+  set in `[workspace.metadata.vet]` in `Cargo.toml`) by running the
+  real tool, cargo-vet 0.10.5: `cargo vet init` generated
+  `config.toml`, `audits.toml` and `imports.lock`, and
+  `cargo vet --locked` then reported `Vetting Succeeded
+  (883 exempted)`. That success means only that the store is
+  well-formed: **no crate has been audited or certified by anyone**
+  (`audits.toml` is empty), every third-party crate is carried as
+  an exemption in `config.toml`, no audit imports are configured,
+  and no CI job runs `cargo vet` yet. The exemptions are the
+  unaudited backlog, not a passing audit.
+  `scripts/supply-chain-check.sh` runs `cargo vet --locked`
+  locally and fails closed when the tool is missing.
 - Image scanning with Trivy or Grype: **NOT BUILT** in this
   repository's workflow; no such step appears in `ci.yml`.
 
@@ -202,6 +220,7 @@ on each change; this document does not pre-judge that result.
 scripts/supply-chain-check.sh
 ```
 
-The script runs `cargo deny check` and `cargo audit` when those tools
-are installed, and exits non-zero with a clear message when either
-tool is missing. It never reports success for a tool it did not run.
+The script runs `cargo deny check`, `cargo audit` and
+`cargo vet --locked` when those tools are installed, and exits
+non-zero with a clear message when any tool is missing. It never
+reports success for a tool it did not run.

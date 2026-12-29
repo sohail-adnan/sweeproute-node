@@ -29,3 +29,8 @@ allow-git = ["https://github.com/sohail-adnan/sweeproute-core"]
 
 [advisories]
 version = 2
+# Yanked crates are refused outright: a yanked version is one the
+# publisher withdrew, so a lockfile that still names it must fail
+# the check instead of passing silently (the cargo-deny default
+# for this key is only a warning).
+yanked = "deny"
