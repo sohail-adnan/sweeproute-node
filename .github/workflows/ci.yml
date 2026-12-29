@@ -359,8 +359,10 @@ jobs:
           cargo test --locked --features fiat fiat::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
-          # Shopify is default-off: prove its HMAC/mapping tests run.
-          cargo test --locked --features shopify shopify::
+          # Shopify is default-off: prove its boundary tests AND
+          # its handler tests run (the filter must also match the
+          # api::tests::shopify_tests module, not only shopify::).
+          cargo test --locked --features shopify shopify
           # Payouts is default-off: prove its maker-checker, OTP,
           # cross-tenant and testnet-only tests run.
           cargo test --locked --features payouts foundation_payouts::
