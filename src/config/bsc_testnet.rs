@@ -27,17 +27,6 @@ use sweeproute_core::constants::BSC_TESTNET_USDT;
 use super::mainnet::{check_address_field, check_token_pin};
 use super::Config;
 
-/// The rotation platform collector for BSC testnet: the address
-/// the chain-97 factory is deployed with and the value
-/// `PLATFORM_COLLECTOR_97` carries for the testnet deployment.
-/// Public testnet information (an address only, never a key);
-/// later collector changes follow the signed C30 flow, whose
-/// starting point is this pin. Referenced by the C32 tests, the
-/// runbook and `.env.example`; the node itself only reads the
-/// configured field, so no code path defaults to it.
-#[allow(dead_code)]
-pub const BSC_TESTNET_ROTATION_COLLECTOR: &str = "0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199";
-
 impl Config {
     /// C32 pin checks for the BSC testnet fields, called from
     /// `Config::validate` on every load: a set `BSC_TESTNET_USDT`

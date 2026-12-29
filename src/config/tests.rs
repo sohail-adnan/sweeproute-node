@@ -541,7 +541,7 @@ fn c32_bsc_testnet_factory_resolves_without_mainnet_flag() {
     assert!(!factories.contains_key(&56));
     assert_eq!(
         cfg.platform_collector(97).as_deref(),
-        Some(crate::config::bsc_testnet::BSC_TESTNET_ROTATION_COLLECTOR)
+        Some("0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199")
     );
     assert_eq!(cfg.bsc_testnet_confirmations(), 3);
     // The mainnet gate is not weakened: a BSC mainnet factory in
@@ -597,7 +597,7 @@ fn c32_bsc_testnet_collector_shape_and_plan() {
     assert_eq!(plan["chain_97.rpc_var"], "BSC_TESTNET_RPC_URL");
     assert_eq!(
         plan["chain_97.collector"],
-        crate::config::bsc_testnet::BSC_TESTNET_ROTATION_COLLECTOR
+        "0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199"
     );
 }
 
