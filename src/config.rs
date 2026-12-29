@@ -733,6 +733,10 @@ impl Config {
 }
 
 mod mainnet;
+mod plan;
+
+#[cfg(test)]
+pub use plan::plan_diff;
 
 #[cfg(test)]
 mod tests;

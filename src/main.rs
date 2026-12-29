@@ -178,6 +178,21 @@ async fn main() {
         };
         std::process::exit(run_secret_tool(file_provider, &args[1], &args[2]));
     }
+    // C31 config-swap proof surface: print the effective
+    // configuration plan (endpoint hosts only, never full RPC URLs,
+    // which may embed keys) and exit before any database work.
+    if args.len() == 2 && args[1] == "config-plan" {
+        let endpoints: std::collections::HashMap<u64, Vec<String>> = rpc::load_chain_rpcs()
+            .into_iter()
+            .map(|(chain_id, chain)| (chain_id, chain.rpc_urls))
+            .collect();
+        let plan = cfg.effective_plan(&endpoints);
+        match serde_json::to_string_pretty(&plan) {
+            Ok(text) => println!("{text}"),
+            Err(e) => fatal(format!("config plan render failed: {e}")),
+        }
+        std::process::exit(0);
+    }
     // Age envelope tools exist only in secret-backup-age builds; in
     // other builds the commands fall through to unknown-argument
     // failure, so runtime config can never enable an absent module.

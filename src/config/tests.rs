@@ -362,3 +362,136 @@ fn c31_safe_addresses_validated() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn c31_config_swap_only_configuration_differs() {
+    use std::collections::{BTreeSet, HashMap};
+    // Testnet-shaped boot: testnet factories and collectors set,
+    // mainnet gate off, public testnet RPC hosts.
+    let testnet = from_toml(&format!(
+        "base_sepolia_factory = \"0x1000000000000000000000000000000000000001\"\n\
+         bsc_testnet_factory = \"0x2000000000000000000000000000000000000002\"\n\
+         platform_collector_84532 = \"0x3000000000000000000000000000000000000003\"\n\
+         platform_collector_97 = \"0x3000000000000000000000000000000000000003\"\n\
+         bsc_testnet_usdt = \"{}\"\n\
+         relayer_url = \"https://relayer.example.test\"\n\
+         relayer_address = \"0x6000000000000000000000000000000000000006\"",
+        sweeproute_core::constants::BSC_TESTNET_USDT
+    ))
+    .unwrap();
+    let testnet_endpoints: HashMap<u64, Vec<String>> = HashMap::from([
+        (8453, vec!["https://mainnet.base.org".to_string()]),
+        (84532, vec!["https://sepolia.base.org".to_string()]),
+        (56, vec!["https://bsc-dataseed.binance.org".to_string()]),
+        (
+            97,
+            vec!["https://data-seed-prebsc-1-s1.binance.org".to_string()],
+        ),
+    ]);
+    // Mainnet-shaped boot: same binary, only configuration values
+    // changed — the gate on, the fork-predicted mainnet factories
+    // from the C31.E4 fork proof, the Safe addresses, and every RPC
+    // endpoint pointed at the local forks.
+    let mainnet = from_toml(
+        "mainnet_enabled = \"true\"\n\
+         base_factory = \"0x60265A5fC32Fd865EcdD00caeF33AD628B76c877\"\n\
+         bsc_factory = \"0xB65e1f6c4ED62Cd0b096082A2a61303C20c52328\"\n\
+         platform_collector_8453 = \"0x4000000000000000000000000000000000000004\"\n\
+         platform_collector_56 = \"0x4000000000000000000000000000000000000004\"\n\
+         platform_safe_collector = \"0x4000000000000000000000000000000000000004\"\n\
+         platform_treasury_safe = \"0x5000000000000000000000000000000000000005\"\n\
+         relayer_url = \"https://relayer.example.test\"\n\
+         relayer_address = \"0x6000000000000000000000000000000000000006\"",
+    )
+    .unwrap();
+    let fork_endpoints: HashMap<u64, Vec<String>> = HashMap::from([
+        (8453, vec!["http://127.0.0.1:18548".to_string()]),
+        (84532, vec!["http://127.0.0.1:18548".to_string()]),
+        (56, vec!["http://127.0.0.1:18549".to_string()]),
+        (97, vec!["http://127.0.0.1:18549".to_string()]),
+    ]);
+    let plan_testnet = testnet.effective_plan(&testnet_endpoints);
+    let plan_mainnet = mainnet.effective_plan(&fork_endpoints);
+    // Identical key sets: the swap introduces and removes nothing.
+    assert_eq!(
+        plan_testnet.keys().collect::<Vec<_>>(),
+        plan_mainnet.keys().collect::<Vec<_>>()
+    );
+    // The differing keys are exactly the configuration swap list.
+    let diff = plan_diff(&plan_testnet, &plan_mainnet);
+    let changed: BTreeSet<&str> = diff
+        .iter()
+        .map(|line| line.split(':').next().unwrap())
+        .collect();
+    let mut expected: BTreeSet<&str> = BTreeSet::from([
+        "mainnet_enabled",
+        "platform_safe_collector",
+        "platform_treasury_safe",
+    ]);
+    for prefix in ["chain_8453", "chain_56", "chain_84532", "chain_97"] {
+        for field in [
+            "state",
+            "factory",
+            "token",
+            "token_decimals",
+            "collector",
+            "rpc_hosts",
+        ] {
+            expected.insert(match (prefix, field) {
+                ("chain_8453", "state") => "chain_8453.state",
+                ("chain_8453", "factory") => "chain_8453.factory",
+                ("chain_8453", "token") => "chain_8453.token",
+                ("chain_8453", "token_decimals") => "chain_8453.token_decimals",
+                ("chain_8453", "collector") => "chain_8453.collector",
+                ("chain_8453", "rpc_hosts") => "chain_8453.rpc_hosts",
+                ("chain_56", "state") => "chain_56.state",
+                ("chain_56", "factory") => "chain_56.factory",
+                ("chain_56", "token") => "chain_56.token",
+                ("chain_56", "token_decimals") => "chain_56.token_decimals",
+                ("chain_56", "collector") => "chain_56.collector",
+                ("chain_56", "rpc_hosts") => "chain_56.rpc_hosts",
+                ("chain_84532", "state") => "chain_84532.state",
+                ("chain_84532", "factory") => "chain_84532.factory",
+                ("chain_84532", "token") => "chain_84532.token",
+                ("chain_84532", "token_decimals") => "chain_84532.token_decimals",
+                ("chain_84532", "collector") => "chain_84532.collector",
+                ("chain_84532", "rpc_hosts") => "chain_84532.rpc_hosts",
+                ("chain_97", "state") => "chain_97.state",
+                ("chain_97", "factory") => "chain_97.factory",
+                ("chain_97", "token") => "chain_97.token",
+                ("chain_97", "token_decimals") => "chain_97.token_decimals",
+                ("chain_97", "collector") => "chain_97.collector",
+                ("chain_97", "rpc_hosts") => "chain_97.rpc_hosts",
+                _ => unreachable!(),
+            });
+        }
+    }
+    assert_eq!(changed, expected, "full diff:\n{}", diff.join("\n"));
+    // Everything else is identical: confirmation counts, watcher
+    // start blocks, RPC variable names and the relayer identity do
+    // not move in a configuration swap.
+    assert_eq!(plan_testnet["chain_8453.confirmations"], "6");
+    assert_eq!(
+        plan_testnet["chain_8453.confirmations"],
+        plan_mainnet["chain_8453.confirmations"]
+    );
+    assert_eq!(
+        plan_testnet["relayer_url_host"],
+        plan_mainnet["relayer_url_host"]
+    );
+    // The states tell the story of the swap.
+    assert_eq!(plan_testnet["chain_8453.state"], "not-configured");
+    assert_eq!(plan_mainnet["chain_8453.state"], "enabled");
+    assert_eq!(plan_testnet["chain_84532.state"], "enabled");
+    assert_eq!(plan_mainnet["chain_84532.state"], "not-configured");
+    // The same mainnet shape with the gate off renders the refusal
+    // state instead of enabled.
+    let refused =
+        from_toml("base_factory = \"0x60265A5fC32Fd865EcdD00caeF33AD628B76c877\"").unwrap();
+    let plan_refused = refused.effective_plan(&fork_endpoints);
+    assert_eq!(plan_refused["chain_8453.state"], "refused-mainnet-disabled");
+    // Endpoint hosts never leak a full URL or a key: the fork URL's
+    // port and path stay out, and only the host is rendered.
+    assert_eq!(plan_mainnet["chain_8453.rpc_hosts"], "127.0.0.1");
+    assert_eq!(plan_testnet["chain_84532.rpc_hosts"], "sepolia.base.org");
+}
