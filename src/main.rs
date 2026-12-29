@@ -41,6 +41,8 @@ mod integrity;
 mod jobs;
 #[cfg(feature = "log-rotation")]
 mod log_rotation;
+#[cfg(feature = "mcp")]
+mod mcp_server;
 #[cfg(feature = "observability")]
 mod observability;
 #[cfg(feature = "onboarding")]

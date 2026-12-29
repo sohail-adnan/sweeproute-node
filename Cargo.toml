@@ -120,6 +120,10 @@ payouts = ["dep:garde", "sweeproute-modules/payouts"]
 # remote-patch: signed patch lifecycle (ed25519-dalek, already in
 # the lock tree via age), off by default (not in `default`).
 remote-patch = ["dep:ed25519-dalek", "sweeproute-modules/remote-patch"]
+# mcp: Model Context Protocol server (rmcp, official Rust SDK),
+# Streamable HTTP on Axum at /mcp, off by default (not in `default`).
+# Read-only tools by default; every tool is Casbin-checked.
+mcp = ["dep:rmcp", "dep:schemars"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -214,6 +218,15 @@ rustls-pki-types = { version = "=1.16.0", optional = true, features = ["std"] }
 # ed25519-dalek 3.0.0 (MIT OR Apache-2.0): Ed25519 verification for
 # remote-patch manifests. Already in Cargo.lock as a transitive dep.
 ed25519-dalek = { version = "=3.0.0", optional = true }
+# rmcp 3.17.1 (Apache-2.0): official Rust MCP SDK. Exact pin.
+# default-features = false drops the default chrono/uuid extras;
+# only the server + macros + Streamable HTTP server transport are
+# compiled. rmcp owns the MCP protocol; node code is tool glue only.
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "macros", "transport-streamable-http-server"], optional = true }
+# schemars 1.2.3 (MIT): rmcp's JsonSchema derive emits `schemars::`
+# paths, so the consumer crate must name it directly (already in
+# Cargo.lock at this exact version via rmcp). mcp feature only.
+schemars = { version = "=1.2.3", features = ["uuid1"], optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

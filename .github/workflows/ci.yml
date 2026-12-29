@@ -353,6 +353,9 @@ jobs:
           # checksum, downgrade, kill-switch, health-gate and
           # rollback tests run.
           cargo test --locked --features remote-patch remote_patch::
+          # MCP is default-off: prove its catalogue, Casbin tool
+          # specs and origin-host tests run.
+          cargo test --locked --features mcp mcp
 
 
   matrix-tests-age:
@@ -539,6 +542,10 @@ jobs:
           fi
           if cargo tree --locked -e normal | grep -E "axum-login|tower-sessions"; then
             echo "FAIL: sessions dependency present in default build (sessions is default-off)"
+            exit 1
+          fi
+          if cargo tree --locked -e normal | grep -E "rmcp"; then
+            echo "FAIL: rmcp dependency present in default build (mcp is default-off)"
             exit 1
           fi
           # Dashboard/invoice dependencies must leave the minimal tree.
