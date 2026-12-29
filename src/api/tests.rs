@@ -12,7 +12,7 @@ use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MIC
 #[path = "rbac_tests/tests.rs"]
 mod rbac_tests;
 #[cfg(feature = "shopify")]
-#[path = "shopify_tests.rs"]
+#[path = "shopify_tests/tests.rs"]
 mod shopify_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};
