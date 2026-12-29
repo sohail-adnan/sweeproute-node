@@ -18,6 +18,8 @@ mod card_onramp;
 mod chains_alloy;
 #[cfg(feature = "chains-bitcoin")]
 mod chains_bitcoin;
+#[cfg(feature = "chains-solana")]
+mod chains_solana;
 #[cfg(feature = "checkout-hosted")]
 mod checkout_hosted;
 #[cfg(feature = "checkout")]

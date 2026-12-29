@@ -389,6 +389,9 @@ jobs:
           # derivation, fail-closed config and caller-owned signing
           # tests run.
           cargo test --locked --features chains-bitcoin chains_bitcoin::
+          # Chains-solana is default-off: prove its wire-format,
+          # fail-closed config and offline signing tests run.
+          cargo test --locked --features chains-solana chains_solana::
 
 
   matrix-tests-age:
@@ -585,6 +588,10 @@ jobs:
             echo "FAIL: bitcoin dependency present in default build (chains-bitcoin is default-off)"
             exit 1
           fi
+          if cargo tree --locked -e normal | grep -E "solana-rpc-client|solana-keypair"; then
+            echo "FAIL: solana dependency present in default build (chains-solana is default-off)"
+            exit 1
+          fi
           # Dashboard/invoice dependencies must leave the minimal tree.
           # Age backup is opt-in: absent from the default tree.
           if cargo tree --locked -e normal | grep -E "age v0\."; then
@@ -642,7 +649,7 @@ jobs:
           - shard: web
             modules: "webhook dashboard escrow backup"
           - shard: ops
-            modules: "alerts config-sync jobs chains-bitcoin"
+            modules: "alerts config-sync jobs chains-bitcoin chains-solana"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
