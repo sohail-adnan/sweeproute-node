@@ -201,3 +201,128 @@ impl NodeDb {
         Ok(row.as_ref().map(shop_record))
     }
 }
+
+/// One order-to-invoice bridge outcome (migration 0019). Written
+/// before invoice creation, so duplicates are detected from this
+/// table and every outcome stays visible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopifyOrderLinkRecord {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub shop_domain: String,
+    pub shopify_order_id: i64,
+    pub payment_id: Option<Uuid>,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+const LINK_COLUMNS: &str = "id, tenant_id, shop_domain, shopify_order_id, \
+    payment_id, status, detail";
+
+fn link_record(row: &sqlx::postgres::PgRow) -> ShopifyOrderLinkRecord {
+    ShopifyOrderLinkRecord {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        shop_domain: row.get("shop_domain"),
+        shopify_order_id: row.get("shopify_order_id"),
+        payment_id: row.get("payment_id"),
+        status: row.get("status"),
+        detail: row.get("detail"),
+    }
+}
+
+impl NodeDb {
+    /// Claim one order for processing. Returns the new row, or
+    /// `None` when a row already exists for this order (the
+    /// caller then reads the recorded outcome instead of
+    /// processing twice).
+    pub async fn claim_shopify_order_link(
+        &self,
+        tenant_id: Uuid,
+        shop_domain: &str,
+        shopify_order_id: i64,
+    ) -> Result<Option<ShopifyOrderLinkRecord>, sqlx::Error> {
+        let row = sqlx::query(&format!(
+            "INSERT INTO shopify_order_links
+                 (id, tenant_id, shop_domain, shopify_order_id, status)
+             VALUES ($1, $2, $3, $4, 'processing')
+             ON CONFLICT (shop_domain, shopify_order_id) DO NOTHING
+             RETURNING {LINK_COLUMNS}"
+        ))
+        .bind(Uuid::new_v4())
+        .bind(tenant_id)
+        .bind(shop_domain)
+        .bind(shopify_order_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(link_record))
+    }
+
+    /// Record the final outcome of a claimed order.
+    pub async fn finish_shopify_order_link(
+        &self,
+        id: Uuid,
+        status: &str,
+        payment_id: Option<Uuid>,
+        detail: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE shopify_order_links
+             SET status = $2, payment_id = $3, detail = $4, updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(payment_id)
+        .bind(detail)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The recorded outcome for one order, if any.
+    pub async fn get_shopify_order_link(
+        &self,
+        shop_domain: &str,
+        shopify_order_id: i64,
+    ) -> Result<Option<ShopifyOrderLinkRecord>, sqlx::Error> {
+        let row = sqlx::query(&format!(
+            "SELECT {LINK_COLUMNS} FROM shopify_order_links
+             WHERE shop_domain = $1 AND shopify_order_id = $2"
+        ))
+        .bind(shop_domain)
+        .bind(shopify_order_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(link_record))
+    }
+
+    /// How many invoices the bridge created for one shop.
+    pub async fn count_shopify_invoices(&self, shop_domain: &str) -> Result<i64, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT COUNT(*) AS n FROM shopify_order_links
+             WHERE shop_domain = $1 AND status = 'invoice_created'",
+        )
+        .bind(shop_domain)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.get("n"))
+    }
+
+    /// Recent bridge outcomes for one shop, newest first.
+    pub async fn recent_shopify_order_links(
+        &self,
+        shop_domain: &str,
+        limit: i64,
+    ) -> Result<Vec<ShopifyOrderLinkRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {LINK_COLUMNS} FROM shopify_order_links
+             WHERE shop_domain = $1 ORDER BY created_at DESC LIMIT $2"
+        ))
+        .bind(shop_domain)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(link_record).collect())
+    }
+}
