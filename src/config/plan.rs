@@ -125,8 +125,7 @@ impl Config {
             "relayer_url_host".to_string(),
             self.relayer_url
                 .as_deref()
-                .map(url_host)
-                .unwrap_or_default(),
+                .map_or_else(String::new, url_host),
         );
         plan.insert(
             "relayer_address".to_string(),
@@ -179,19 +178,17 @@ impl Config {
             plan.insert(
                 format!("{prefix}.watcher_start_block"),
                 self.watcher_start_block(chain_id)
-                    .map(|block| block.to_string())
-                    .unwrap_or_default(),
+                    .map_or_else(String::new, |block| block.to_string()),
             );
             plan.insert(format!("{prefix}.rpc_var"), rpc_var.to_string());
             let hosts = rpc_endpoints
                 .get(&chain_id)
-                .map(|urls| {
+                .map_or_else(String::new, |urls| {
                     urls.iter()
                         .map(|url| url_host(url))
                         .collect::<Vec<_>>()
                         .join(",")
-                })
-                .unwrap_or_default();
+                });
             plan.insert(format!("{prefix}.rpc_hosts"), hosts);
         }
         plan
