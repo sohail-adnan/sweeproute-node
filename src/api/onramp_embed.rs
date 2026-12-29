@@ -316,7 +316,7 @@ async fn onramp_webhook(
     let signature = headers
         .get("x-transak-signature")
         .and_then(|value| value.to_str().ok());
-    let verified = provider.verify_webhook(&body, signature);
+    let verified = provider.verify_provider_webhook(&body, signature);
     // The partner order id is only a lookup key until the event
     // is verified or confirmed against the provider's API.
     let parsed = provider.parse_webhook(&body);

@@ -395,7 +395,7 @@ impl TransakClient {
         }
     }
 
-    fn verify_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool {
+    fn verify_provider_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool {
         let Ok(secret) = self.webhook_secret() else {
             return false;
         };
@@ -476,8 +476,8 @@ impl OnrampProvider for TransakClient {
         Box::pin(self.session_status_inner(partner_order_id))
     }
 
-    fn verify_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool {
-        TransakClient::verify_webhook(self, raw_body, signature)
+    fn verify_provider_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool {
+        TransakClient::verify_provider_webhook(self, raw_body, signature)
     }
 
     fn parse_webhook(&self, raw_body: &[u8]) -> Result<ProviderOrder, OnrampError> {

@@ -597,9 +597,7 @@ impl NodeDb {
             _ => None,
         };
         match classification {
-            Some(
-                PaymentClassification::Exact { .. } | PaymentClassification::Overpaid { .. },
-            ) => {
+            Some(PaymentClassification::Exact { .. } | PaymentClassification::Overpaid { .. }) => {
                 let excess = delivered.saturating_sub(expected);
                 sqlx::query(
                     "UPDATE onramp_sessions

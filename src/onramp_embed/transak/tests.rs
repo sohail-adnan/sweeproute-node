@@ -192,13 +192,13 @@ fn webhook_hmac_header_verifies_and_tampering_fails() {
     let mut mac = Hmac::<Sha256>::new_from_slice(WEBHOOK_SECRET.as_bytes()).unwrap();
     mac.update(body);
     let signature = hex::encode(mac.finalize().into_bytes());
-    assert!(client.verify_webhook(body, Some(&signature)));
-    assert!(!client.verify_webhook(body, Some("00".repeat(32).as_str())));
+    assert!(client.verify_provider_webhook(body, Some(&signature)));
+    assert!(!client.verify_provider_webhook(body, Some("00".repeat(32).as_str())));
     let mut tampered = body.to_vec();
     tampered[20] = b'X';
-    assert!(!client.verify_webhook(&tampered, Some(&signature)));
+    assert!(!client.verify_provider_webhook(&tampered, Some(&signature)));
     // No signature header and no JWT body: refused.
-    assert!(!client.verify_webhook(body, None));
+    assert!(!client.verify_provider_webhook(body, None));
 }
 
 fn jwt_for(payload: &serde_json::Value, secret: &str) -> String {
@@ -226,11 +226,11 @@ fn webhook_jwt_scheme_verifies_and_parses() {
     });
     let jwt = jwt_for(&payload, WEBHOOK_SECRET);
     let body = json!({ "data": jwt }).to_string();
-    assert!(client.verify_webhook(body.as_bytes(), None));
+    assert!(client.verify_provider_webhook(body.as_bytes(), None));
     // The same token signed with the wrong secret is refused.
     let forged = jwt_for(&payload, "some-other-secret");
     let forged_body = json!({ "data": forged }).to_string();
-    assert!(!client.verify_webhook(forged_body.as_bytes(), None));
+    assert!(!client.verify_provider_webhook(forged_body.as_bytes(), None));
 
     let order = client.parse_webhook(body.as_bytes()).unwrap();
     assert_eq!(order.status, ProviderOrderStatus::Settled);

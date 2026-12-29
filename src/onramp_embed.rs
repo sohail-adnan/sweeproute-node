@@ -353,7 +353,7 @@ pub trait OnrampProvider: Send + Sync {
     /// signature header when the delivery carries one; some
     /// providers sign inside the body instead. Constant-time
     /// comparison only.
-    fn verify_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool;
+    fn verify_provider_webhook(&self, raw_body: &[u8], signature: Option<&str>) -> bool;
 
     /// Parse one (already verified, or to-be-confirmed) webhook
     /// body into the normalised order shape.
