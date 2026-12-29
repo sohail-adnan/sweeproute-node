@@ -49,13 +49,15 @@ impl SelectedSecretProvider {
     }
 }
 
-/// Builds exactly the provider named by `SECRET_PROVIDER` (default:
-/// encrypted-file) through `validate_provider_selection`. This is the
-/// only construction path `main` uses for the live provider.
-pub fn provider_from_env() -> Result<SelectedSecretProvider, String> {
-    let selection = std::env::var("SECRET_PROVIDER").ok();
-    validate_provider_selection(selection.as_deref())?;
-    match selection.as_deref().map(str::trim) {
+/// Builds exactly the provider named by the `SECRET_PROVIDER`
+/// selection value (default: encrypted-file) through
+/// `validate_provider_selection`. This is the only construction path
+/// `main` uses for the live provider. The selection value is passed
+/// in by the caller (`secrets::provider_from_env`) so this module
+/// performs no direct environment access of its own.
+pub fn provider_from_selection(selection: Option<&str>) -> Result<SelectedSecretProvider, String> {
+    validate_provider_selection(selection)?;
+    match selection.map(str::trim) {
         Some("openbao") => {
             #[cfg(feature = "secret-openbao")]
             {

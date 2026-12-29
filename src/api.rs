@@ -1,8 +1,6 @@
 //! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
 #[cfg(feature = "escrow")]
 use crate::escrow::fetch_pending_escrow;
-#[cfg(test)]
-use crate::secrets::FileSecretProvider;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
 use crate::{
     auth::{

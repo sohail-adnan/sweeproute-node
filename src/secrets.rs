@@ -101,7 +101,13 @@ pub fn validate_provider_selection(selection: Option<&str>) -> Result<(), String
 }
 mod provider_select;
 
-pub use provider_select::{provider_canary, provider_from_env, SelectedSecretProvider};
+pub use provider_select::{provider_canary, SelectedSecretProvider};
+
+/// Builds the one live provider from the `SECRET_PROVIDER`
+/// environment selection; see `provider_select::provider_from_selection`.
+pub fn provider_from_env() -> Result<SelectedSecretProvider, String> {
+    provider_select::provider_from_selection(std::env::var("SECRET_PROVIDER").ok().as_deref())
+}
 
 #[cfg(feature = "encrypted-file-secrets")]
 const MASTER_KEY_LABEL: &[u8] = b"sweeproute:secret-provider:v2";
