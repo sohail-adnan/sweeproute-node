@@ -50,14 +50,23 @@ impl Fixture {
 }
 
 async fn fixture(role: &str, shopify_base: &str) -> Fixture {
-    fixture_inner(role, shopify_base, false).await
+    fixture_inner(role, shopify_base, false, false).await
 }
 
 async fn fixture_with_factory(role: &str, shopify_base: &str) -> Fixture {
-    fixture_inner(role, shopify_base, true).await
+    fixture_inner(role, shopify_base, true, false).await
 }
 
-async fn fixture_inner(role: &str, shopify_base: &str, with_factory: bool) -> Fixture {
+async fn fixture_paused_licence(role: &str, shopify_base: &str) -> Fixture {
+    fixture_inner(role, shopify_base, true, true).await
+}
+
+async fn fixture_inner(
+    role: &str,
+    shopify_base: &str,
+    with_factory: bool,
+    paused_licence: bool,
+) -> Fixture {
     let url = test_db_url();
     let suffix = format!("shopify_{}_{}", role, Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -120,6 +129,24 @@ async fn fixture_inner(role: &str, shopify_base: &str, with_factory: bool) -> Fi
             sweeproute_core::evm::parse_address("0x1000000000000000000000000000000000000001")
                 .expect("factory address"),
         );
+    }
+    if paused_licence {
+        // An enabled signed-config gate with no verified config
+        // applied pauses new invoice creation with a 503 — the
+        // transient refusal the webhook bridge must retry. The
+        // key below is the signed_config module's published test
+        // fixture key, not a real key.
+        let public_key: [u8; 32] =
+            hex::decode("ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c")
+                .expect("fixture public key hex")
+                .try_into()
+                .expect("fixture public key length");
+        state_mut.signed_config = Arc::new(crate::signed_config::SignedConfigGate::enabled(
+            "op-A",
+            "platform-test".to_string(),
+            public_key,
+            secrets_dir.join("signed-config-cache.json"),
+        ));
     }
     // The client secret value goes into the secret provider; the
     // app config carries only the returned reference.
@@ -494,14 +521,29 @@ async fn shopify_token_refresh_rotates_the_pair() {
         .expect("shop lookup")
         .expect("shop registered");
     let new_refresh_ref = shop.refresh_token_ref.clone().expect("new refresh ref");
-    assert_ne!(new_refresh_ref, old_refresh_ref);
-    // The retired refresh token secret is deleted, not left behind.
-    assert!(
-        fx.state
-            .secrets
-            .get(&crate::secrets::SecretRef::parse(&old_refresh_ref).expect("old ref parses"))
-            .is_err(),
-        "retired refresh token must be deleted"
+    // Secret names are deterministic per shop, so rotation stores
+    // the new pair under the same references: the reference stays
+    // stable and the stored values must be the rotated pair, with
+    // the retired values gone.
+    assert_eq!(new_refresh_ref, old_refresh_ref);
+    let stored_refresh = fx
+        .state
+        .secrets
+        .get(&crate::secrets::SecretRef::parse(&new_refresh_ref).expect("new ref parses"))
+        .expect("rotated refresh token readable");
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&stored_refresh),
+        "shprt_new"
+    );
+    let new_access_ref = shop.access_token_ref.clone().expect("new access ref");
+    let stored_access = fx
+        .state
+        .secrets
+        .get(&crate::secrets::SecretRef::parse(&new_access_ref).expect("access ref parses"))
+        .expect("rotated access token readable");
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&stored_access),
+        "shpua_refreshed"
     );
     fx.cleanup();
 
@@ -582,11 +624,28 @@ fn order_body(id: u64, total: &str, currency: &str, financial_status: &str) -> V
 }
 
 #[tokio::test]
-async fn shopify_webhook_records_transient_failure_without_a_factory() {
-    let (fx, project_id) = bridge_fixture().await;
-    // The served state has no factory for the chain, so invoice
-    // creation refuses with 503; the bridge must record that as
-    // a transient failure (and answer 503 so Shopify retries),
+async fn shopify_webhook_records_transient_failure_when_licence_paused() {
+    let mock = MockServer::start().await;
+    let fx = fixture_paused_licence("root", &mock.uri()).await;
+    let project_id = fx
+        .db
+        .create_project(
+            fx.tenant_id,
+            "Bridge Project",
+            "0x1000000000000000000000000000000000000003",
+            "merchant_absorbs",
+            None,
+            "secret://file/test-webhook-ref",
+            "test-webhook-fingerprint",
+            &crate::auth::sha256_hex(&format!("bridge-key-{}", fx.tenant_id)),
+            0,
+        )
+        .await
+        .expect("create bridge project")
+        .id;
+    // The factory exists, but the licence gate pauses new invoice
+    // creation with a 503; the bridge must record that as a
+    // transient failure (and answer 503 so Shopify retries),
     // never as a created invoice.
     seed_registered_shop(&fx, None).await;
     let link = client()
@@ -608,6 +667,28 @@ async fn shopify_webhook_records_transient_failure_without_a_factory() {
         .expect("link lookup")
         .expect("link recorded");
     assert_eq!(recorded.status, "failed_transient");
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn shopify_webhook_records_rejected_without_a_factory() {
+    let (fx, project_id) = bridge_fixture().await;
+    // No factory for the chain is a permanent configuration
+    // refusal (400), not a transient one: recorded rejected,
+    // answered 200 so Shopify does not retry forever.
+    seed_registered_shop(&fx, None).await;
+    let link = client()
+        .post(format!("{}/api/shopify/link", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "shop": SHOP, "projectId": project_id, "chainId": 84532 }))
+        .send()
+        .await
+        .expect("link response");
+    assert_eq!(link.status(), StatusCode::OK);
+    let body = order_body(987_655, "25.00", "USD", "paid");
+    let (status, value) = send_webhook(&fx, "orders/paid", &body, &webhook_signature(&body)).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["recorded"], "rejected");
     fx.cleanup();
 }
 
