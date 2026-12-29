@@ -2,7 +2,6 @@
 //! Rust quality-gate file-size ratchet; behaviour unchanged).
 
 use serde::Deserialize;
-use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 use sweeproute_core::evm::{Address, ZERO_ADDRESS};
 use uuid::Uuid;
 
@@ -72,8 +71,8 @@ pub(super) fn resolve_invoice_fees_with_signed(
             locked.terms.operator_markup_bps,
         ),
         None => (
-            MAX_PLATFORM_FLAT_USD_MICROS,
-            MAX_PLATFORM_FEE_BPS,
+            sweeproute_core::signedconfig::PLATFORM_DEFAULT_TERMS.flat_micros,
+            sweeproute_core::signedconfig::PLATFORM_DEFAULT_TERMS.platform_bps,
             operator_fee_bps.max(0) as u16,
         ),
     };
