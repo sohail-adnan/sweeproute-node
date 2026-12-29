@@ -444,11 +444,9 @@ async fn confirm_invoice_in_scope(
         })?;
     let mut value = invoice_json(&invoice, &account);
     {
-        // Unified checkout: confirming this fiat invoice closes
-        // the linked unified checkout (the fiat rail wins if it
-        // completes first). Already closed by the crypto rail
-        // means this completion is recorded as a duplicate by
-        // the close path, with no second webhook.
+        // Unified checkout: confirming this fiat invoice closes the
+        // linked unified checkout (fiat wins if it completes first);
+        // already closed by crypto records a duplicate, no second webhook.
         let outcome = state
             .db
             .close_unified_checkout_for_fiat_invoice(invoice.id, &claims.email)
@@ -465,10 +463,8 @@ async fn confirm_invoice_in_scope(
     }
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     {
-        // The invoice has confirmed: record the fee pull against
-        // the operator's main wallet allowance in the registry
-        // ledger. The outcome travels in the response so a pull
-        // that could not be recorded is visible, never silent.
+        // The invoice has confirmed: record the fee pull against the
+        // operator's main wallet allowance; the outcome travels in the response.
         let pull = super::super::wallet_registry::record_fee_pull_on_confirm(
             state,
             &claims.email,
@@ -612,12 +608,10 @@ pub(super) async fn public_checkout_qr(
 }
 
 // ------------------------------------------------------------------
-// Merchant-scope native rail routes: the same rail accounts
-// and invoices, owned by one project (merchant). Every
-// handler is Casbin-gated in the project domain and every
-// database call is pinned to that project scope, so a
-// merchant can only ever see or change his own rail
-// identity and his own invoices.
+// Merchant-scope native rail routes: the same rail accounts and
+// invoices, owned by one project (merchant). Every handler is
+// Casbin-gated in the project domain and every database call is
+// pinned to that scope: a merchant sees only his own rail identity.
 // ------------------------------------------------------------------
 
 pub(super) async fn create_merchant_rail_account(
