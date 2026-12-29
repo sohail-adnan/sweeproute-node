@@ -236,6 +236,25 @@ async fn load_all_watched_addresses(db: &NodeDb, chain_id: i64) -> Result<Vec<St
             break;
         }
     }
+    // Embedded on-ramp destinations (merchant contract wallets
+    // with a live card session) are watched on the same pass:
+    // `apply_deposit_event` is a clean no-op for them, and
+    // `record_onramp_arrival` is a clean no-op for deposits.
+    #[cfg(feature = "onramp-embed")]
+    {
+        let onramp_addrs = db
+            .list_onramp_watched_addresses(chain_id)
+            .await
+            .map_err(|e| format!("list_onramp_watched_addresses failed: {e}"))?;
+        for addr in onramp_addrs {
+            if !out
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&addr))
+            {
+                out.push(addr);
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -386,6 +405,22 @@ async fn sync_chain_once_on_endpoint(
                     )
                     .await
                     .map_err(|e| format!("apply_deposit_event failed: {e}"))?;
+                    // The same transfer may be an on-ramp
+                    // delivery to a merchant contract wallet;
+                    // recording is a no-op when it is not.
+                    #[cfg(feature = "onramp-embed")]
+                    db.record_onramp_arrival(
+                        cfg.chain_id as i64,
+                        &tx.to_address,
+                        &tx.token_address,
+                        tx.amount,
+                        &tx.tx_hash,
+                        tx.log_index as i64,
+                        tx.block_number as i64,
+                        tx.removed,
+                    )
+                    .await
+                    .map_err(|e| format!("record_onramp_arrival failed: {e}"))?;
                 }
 
                 // Reorg-absence reconciliation: active events recorded in [from_block, to_block]
@@ -424,6 +459,19 @@ async fn sync_chain_once_on_endpoint(
                         )
                         .await
                         .map_err(|e| format!("reorg apply_deposit_event failed: {e}"))?;
+                        #[cfg(feature = "onramp-embed")]
+                        db.record_onramp_arrival(
+                            cfg.chain_id as i64,
+                            to_addr,
+                            tok_addr,
+                            *amt,
+                            &abs_tx,
+                            abs_idx as i64,
+                            *blk as i64,
+                            true,
+                        )
+                        .await
+                        .map_err(|e| format!("reorg record_onramp_arrival failed: {e}"))?;
                     }
                 }
             }
@@ -437,6 +485,24 @@ async fn sync_chain_once_on_endpoint(
         )
         .await
         .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
+
+        // On-ramp arrivals settle on the same confirmation
+        // depth: confirmed arrivals close their checkouts
+        // through the unified close path, and sessions whose
+        // window lapsed with no arrival expire.
+        #[cfg(feature = "onramp-embed")]
+        {
+            db.reconcile_onramp_arrivals(
+                cfg.chain_id as i64,
+                latest_block as i64,
+                cfg.confirmations as i64,
+            )
+            .await
+            .map_err(|e| format!("reconcile_onramp_arrivals failed: {e}"))?;
+            db.expire_onramp_sessions()
+                .await
+                .map_err(|e| format!("expire_onramp_sessions failed: {e}"))?;
+        }
 
         if !span_errors.is_empty() {
             // Do NOT advance cursor when any chunk failed. A cycle that

@@ -18,6 +18,9 @@ mod gmail_poll_tests;
 #[cfg(feature = "fiat-gmail")]
 #[path = "gmail_tests/tests.rs"]
 mod gmail_tests;
+#[cfg(feature = "onramp-embed")]
+#[path = "onramp_embed_tests/tests.rs"]
+mod onramp_embed_tests;
 #[path = "owasp_tests/tests.rs"]
 mod owasp_tests;
 #[path = "rbac_tests/tests.rs"]
@@ -85,6 +88,12 @@ fn test_state(
         shopify: None,
         #[cfg(feature = "fiat-gmail")]
         gmail: None,
+        #[cfg(feature = "onramp-embed")]
+        onramp: Arc::new(crate::onramp_embed::OnrampRuntime {
+            provider: None,
+            fee_bearer: crate::onramp_embed::FeeBearer::Payer,
+            unconfigured_reason: Some("test state".to_string()),
+        }),
     };
     (Arc::new(state), secrets_dir)
 }

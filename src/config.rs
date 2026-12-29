@@ -316,6 +316,26 @@ pub struct Config {
     /// Raw `GMAIL_POLL_SECS` field; the accessor below owns the
     /// default and clamp, like the other poll intervals.
     pub gmail_poll_secs: Option<String>,
+    // Embedded card on-ramp (feature `onramp-embed`). The provider
+    // name selects the adapter; credentials are credentials, so
+    // only their `secret://` references live here, like the
+    // Shopify and Gmail secrets.
+    pub onramp_provider: Option<String>,
+    /// Reference only, like `gmail_oauth_client_secret_ref`.
+    pub onramp_api_key_ref: Option<String>,
+    /// Reference only.
+    pub onramp_webhook_secret_ref: Option<String>,
+    /// Provider API base override for staging and tests. Unset
+    /// means the provider's staging host; this build has no
+    /// production mode (see `crate::onramp_embed`).
+    pub onramp_api_base_url: Option<String>,
+    /// Who bears the provider fee: `payer` (the default) or
+    /// `merchant`. A raw field; the accessor in
+    /// `crate::onramp_embed` owns the parsing.
+    pub onramp_fee_bearer: Option<String>,
+    /// The referrer domain the provider has on file for this
+    /// operator; the provider's session API requires it.
+    pub onramp_referrer_domain: Option<String>,
 }
 
 impl Default for Config {
@@ -408,6 +428,12 @@ impl Default for Config {
             gmail_oauth_redirect_uri: None,
             gmail_api_base_url: None,
             gmail_poll_secs: None,
+            onramp_provider: None,
+            onramp_api_key_ref: None,
+            onramp_webhook_secret_ref: None,
+            onramp_api_base_url: None,
+            onramp_fee_bearer: None,
+            onramp_referrer_domain: None,
         }
     }
 }
@@ -577,6 +603,11 @@ impl Config {
         self.gmail_oauth_client_secret_ref = trimmed(self.gmail_oauth_client_secret_ref.take());
         self.gmail_oauth_redirect_uri = trimmed(self.gmail_oauth_redirect_uri.take());
         self.gmail_api_base_url = trimmed(self.gmail_api_base_url.take());
+        self.onramp_provider = trimmed(self.onramp_provider.take());
+        self.onramp_api_key_ref = trimmed(self.onramp_api_key_ref.take());
+        self.onramp_webhook_secret_ref = trimmed(self.onramp_webhook_secret_ref.take());
+        self.onramp_api_base_url = trimmed(self.onramp_api_base_url.take());
+        self.onramp_referrer_domain = trimmed(self.onramp_referrer_domain.take());
         // Blank becomes unset; the value itself is not trimmed.
         self.otlp_endpoint = non_blank(self.otlp_endpoint.take());
         self.sentry_dsn = non_blank(self.sentry_dsn.take());
@@ -595,6 +626,10 @@ impl Config {
         // `fiat-gmail` feature: re-assigned untouched, its
         // accessor owns the parsing, like the other raw fields.
         self.gmail_poll_secs = self.gmail_poll_secs.take();
+        // Raw field whose only reader sits behind the default-off
+        // `onramp-embed` feature: re-assigned untouched, its
+        // accessor owns the parsing, like the other raw fields.
+        self.onramp_fee_bearer = self.onramp_fee_bearer.take();
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -616,6 +651,15 @@ impl Config {
         if let Some(reference) = &self.gmail_oauth_client_secret_ref {
             crate::secrets::SecretRef::parse(reference).map_err(|_| {
                 "GMAIL_OAUTH_CLIENT_SECRET_REF is not a valid secret reference".to_string()
+            })?;
+        }
+        if let Some(reference) = &self.onramp_api_key_ref {
+            crate::secrets::SecretRef::parse(reference)
+                .map_err(|_| "ONRAMP_API_KEY_REF is not a valid secret reference".to_string())?;
+        }
+        if let Some(reference) = &self.onramp_webhook_secret_ref {
+            crate::secrets::SecretRef::parse(reference).map_err(|_| {
+                "ONRAMP_WEBHOOK_SECRET_REF is not a valid secret reference".to_string()
             })?;
         }
         self.validate_mainnet_fields()?;

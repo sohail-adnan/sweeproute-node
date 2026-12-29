@@ -391,6 +391,12 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/offramp/chain.rs",
     "src/api/offramp.rs",
     "src/api/offramp_connection.rs",
+    // Embedded card on-ramp (feature `onramp-embed`): session
+    // persistence, checkout handlers and the provider adapter.
+    "src/db/onramp.rs",
+    "src/api/onramp_embed.rs",
+    "src/onramp_embed.rs",
+    "src/onramp_embed/transak.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact effects allowed in it. The gate test enforces this table.
@@ -445,6 +451,18 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/offramp/chain.rs", &[Network, Chain]),
         ("src/api/offramp.rs", &[Network, Clock]),
         ("src/api/offramp_connection.rs", &[Clock]),
+        // On-ramp persistence: DB only; the checkout close and
+        // its webhook stay inside the unified close path.
+        ("src/db/onramp.rs", &[Db]),
+        // On-ramp handlers: DB via NodeDb, clock for the widget
+        // expiry check; provider calls stay in the adapter.
+        ("src/api/onramp_embed.rs", &[Db, Clock]),
+        // The Transak adapter: outbound HTTPS plus the widget
+        // expiry stamp.
+        ("src/onramp_embed/transak.rs", &[Network, Clock]),
+        // The on-ramp boundary itself: it constructs the
+        // provider client (like exchange_conversion.rs).
+        ("src/onramp_embed.rs", &[Network]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),

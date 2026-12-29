@@ -67,6 +67,8 @@ mod offramp;
 mod onboarding;
 #[cfg(feature = "onboarding-referral")]
 mod onboarding_referral;
+#[cfg(feature = "onramp-embed")]
+mod onramp_embed;
 #[cfg(feature = "secret-openbao")]
 mod openbao;
 #[cfg(feature = "invoice")]
@@ -534,6 +536,15 @@ async fn main() {
     };
     #[cfg(feature = "fiat-gmail")]
     let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
+    #[cfg(feature = "onramp-embed")]
+    let onramp_runtime = std::sync::Arc::new(onramp_embed::OnrampRuntime::from_config(
+        &cfg,
+        std::sync::Arc::new(onramp_embed::NodeSecretResolver(secret_provider.clone())),
+    ));
+    #[cfg(feature = "onramp-embed")]
+    if let Some(reason) = &onramp_runtime.unconfigured_reason {
+        tracing::warn!(%reason, "embedded on-ramp not configured; the card rail answers 503");
+    }
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -583,6 +594,8 @@ async fn main() {
         shopify: shopify_app,
         #[cfg(feature = "fiat-gmail")]
         gmail: gmail_app,
+        #[cfg(feature = "onramp-embed")]
+        onramp: onramp_runtime,
     });
 
     #[cfg(feature = "fiat-gmail")]

@@ -42,4 +42,6 @@ pub struct NodeState {
     pub shopify: Option<shopify::ShopifyAppConfig>,
     #[cfg(feature = "fiat-gmail")]
     pub gmail: Option<crate::fiat_gmail::GmailAppConfig>,
+    #[cfg(feature = "onramp-embed")]
+    pub onramp: std::sync::Arc<crate::onramp_embed::OnrampRuntime>,
 }
