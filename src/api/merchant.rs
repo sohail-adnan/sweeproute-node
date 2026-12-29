@@ -12,7 +12,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sweeproute_core::constants::MAX_OPERATOR_FEE_BPS;
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
     DepositTerms, ZERO_ADDRESS,
@@ -58,53 +57,22 @@ pub(super) struct CreateProjectReq {
     #[cfg_attr(feature = "validation", garde(skip))]
     recipient_address: String,
     #[serde(default = "default_fee_payer")]
-    #[cfg_attr(feature = "validation", garde(custom(valid_fee_payer_mode)))]
+    #[cfg_attr(
+        feature = "validation",
+        garde(custom(crate::validation::valid_fee_payer_mode))
+    )]
     fee_payer_mode: String,
     #[serde(default)]
     #[cfg_attr(feature = "validation", garde(skip))]
     webhook_url: Option<String>,
     #[serde(default)]
-    #[cfg_attr(feature = "validation", garde(custom(valid_operator_fee_bps)))]
+    #[cfg_attr(
+        feature = "validation",
+        garde(custom(crate::validation::valid_operator_fee_bps))
+    )]
     operator_fee_bps: i16,
 }
 
-/// garde rule: fee payer mode is one of the two wire values, with
-/// the exact error text the hand-rolled check returned.
-#[cfg(feature = "validation")]
-#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
-fn valid_fee_payer_mode(value: &str, _ctx: &()) -> garde::Result {
-    if matches!(value, "merchant_absorbs" | "customer_pays") {
-        Ok(())
-    } else {
-        Err(garde::Error::new(
-            "feePayerMode must be merchant_absorbs or customer_pays",
-        ))
-    }
-}
-
-/// garde rule: operator fee inside core's `MAX_OPERATOR_FEE_BPS`
-/// cap, with the exact error text the hand-rolled check returned.
-#[cfg(feature = "validation")]
-#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
-fn valid_operator_fee_bps(value: &i16, _ctx: &()) -> garde::Result {
-    if (0..=MAX_OPERATOR_FEE_BPS as i16).contains(value) {
-        Ok(())
-    } else {
-        Err(garde::Error::new(format!(
-            "operatorFeeBps must be 0..={MAX_OPERATOR_FEE_BPS}"
-        )))
-    }
-}
-
-/// First garde error message, so a failed request returns the same
-/// single error the hand-rolled checks returned, in field order.
-#[cfg(feature = "validation")]
-fn first_validation_error(report: garde::Report) -> String {
-    match report.iter().next() {
-        Some((_, e)) => e.to_string(),
-        None => "invalid request".to_string(),
-    }
-}
 pub(super) fn default_fee_payer() -> String {
     "merchant_absorbs".to_string()
 }
@@ -129,7 +97,10 @@ pub(super) async fn create_project(
     }
     #[cfg(feature = "validation")]
     if let Err(report) = garde::Validate::validate(&body) {
-        return Err(err(StatusCode::BAD_REQUEST, first_validation_error(report)));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            crate::validation::first_validation_error(report),
+        ));
     }
     if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty())
         && !is_safe_webhook_url(url)
@@ -298,133 +269,6 @@ pub(super) async fn get_project(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
     Ok(Json(json!({ "project": project })))
-}
-
-#[cfg(feature = "sweeper")]
-pub(super) async fn list_sweep_settings(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(project_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if state
-        .db
-        .get_project(claims.tenant_id, project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .is_none()
-    {
-        return Err(err(StatusCode::NOT_FOUND, "project not found"));
-    }
-    let settings = state
-        .db
-        .list_sweep_settings(project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "settings": settings })))
-}
-
-#[cfg(feature = "sweeper")]
-#[derive(Deserialize)]
-#[cfg_attr(feature = "validation", derive(garde::Validate))]
-#[serde(rename_all = "camelCase")]
-pub(super) struct UpsertSweepSettingReq {
-    #[cfg_attr(feature = "validation", garde(skip))]
-    chain_id: u64,
-    #[serde(default = "default_zero")]
-    #[cfg_attr(feature = "validation", garde(skip))]
-    address_activation_balance: String,
-    #[serde(default = "default_zero")]
-    #[cfg_attr(feature = "validation", garde(skip))]
-    min_sweep_amount: String,
-    #[serde(default = "default_wait")]
-    #[cfg_attr(feature = "validation", garde(skip))]
-    max_sweep_wait_secs: i32,
-    #[serde(default = "default_status")]
-    #[cfg_attr(feature = "validation", garde(custom(valid_fee_status)))]
-    fee_status: String,
-    #[serde(default = "default_rate")]
-    #[cfg_attr(feature = "validation", garde(skip))]
-    contract_rate_bps: i16,
-}
-
-/// garde rule: sweep fee status is one of the three wire values
-/// (trimmed, as the hand-rolled check did), with its exact error
-/// text.
-#[cfg(all(feature = "sweeper", feature = "validation"))]
-#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
-fn valid_fee_status(value: &str, _ctx: &()) -> garde::Result {
-    if matches!(value.trim(), "planned" | "pending" | "live") {
-        Ok(())
-    } else {
-        Err(garde::Error::new(
-            "feeStatus must be planned, pending, or live",
-        ))
-    }
-}
-pub(super) fn default_zero() -> String {
-    "0".to_string()
-}
-pub(super) fn default_wait() -> i32 {
-    21600
-}
-pub(super) fn default_status() -> String {
-    "planned".to_string()
-}
-pub(super) fn default_rate() -> i16 {
-    100
-}
-
-#[cfg(feature = "sweeper")]
-pub(super) async fn upsert_sweep_setting(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-    Path(project_id): Path<Uuid>,
-    Json(body): Json<UpsertSweepSettingReq>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_project(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Project,
-        crate::rbac::Action::Update,
-        project_id,
-    )
-    .await
-    {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
-    #[cfg(feature = "validation")]
-    if let Err(report) = garde::Validate::validate(&body) {
-        return Err(err(StatusCode::BAD_REQUEST, first_validation_error(report)));
-    }
-    if state
-        .db
-        .get_project(claims.tenant_id, project_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .is_none()
-    {
-        return Err(err(StatusCode::NOT_FOUND, "project not found"));
-    }
-    let (token_addr, token_sym, token_dec) = resolve_chain_token(&state, body.chain_id)?;
-    let rec = state
-        .db
-        .upsert_sweep_setting(
-            project_id,
-            body.chain_id as i64,
-            &token_addr,
-            token_sym,
-            i16::from(token_dec),
-            body.address_activation_balance.trim(),
-            body.min_sweep_amount.trim(),
-            body.max_sweep_wait_secs,
-            body.fee_status.trim(),
-            body.contract_rate_bps,
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "setting": rec })))
 }
 
 pub(super) async fn create_payment_inner(
