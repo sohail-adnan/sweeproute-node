@@ -1,0 +1,354 @@
+//! Tron TRC20 watch-only boundary, feature `chains-tron`, off by
+//! default.
+//!
+//! This module is the only `tronic` call site in the node. It is
+//! WATCH-ONLY by construction: it holds a `tronic` gRPC provider and
+//! uses only read methods of the `TronProvider` trait
+//! (`get_account`, `trigger_constant_contract`,
+//! `get_solid_block_number`). No signer exists in this module, no
+//! transaction is built for broadcast, and there is deliberately no
+//! sweep function: Tron sweeping is parked for a later packet that
+//! must design the caller-owned signing path first.
+//!
+//! Library-first: address parsing/validation is
+//! `tronic::domain::address::TronAddress`, the TRC20 balance call is
+//! the typed `Trc20Contract::<Usdt>::balance_of` call with
+//! `tronic`'s own ABI encoding, and chain reads
+//! go through the crate's `GrpcProvider`. The only hand-written
+//! pieces are this module's configuration validation, error mapping,
+//! and the `TriggerSmartContract` envelope assembly that `tronic`'s
+//! own read-contract builder also performs.
+//!
+//! Testnets only (Shasta and Nile). A mainnet network choice does
+//! not exist in [`TronNetwork`], and an endpoint naming mainnet is
+//! refused at configuration time. The endpoint may embed a
+//! credential, so it is never included in an error.
+
+use std::fmt;
+use std::str::FromStr;
+
+use tronic::contracts::token::usdt::Usdt;
+use tronic::contracts::trc20::Trc20Contract;
+use tronic::contracts::AbiEncode;
+use tronic::domain::address::TronAddress;
+use tronic::domain::contract::TriggerSmartContract;
+use tronic::provider::grpc::GrpcProvider;
+use tronic::provider::TronProvider;
+
+/// Tron testnets this boundary will operate on. There is no
+/// mainnet variant: mainnet use fails closed by construction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TronNetwork {
+    Shasta,
+    Nile,
+}
+
+/// Validated configuration for one Tron watch connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TronWatchConfig {
+    network: TronNetwork,
+    grpc_endpoint: String,
+}
+
+impl TronWatchConfig {
+    /// Build a configuration, failing closed on an empty or blank
+    /// endpoint, an endpoint naming mainnet, an endpoint that does
+    /// not parse as a URI, or a scheme other than `http` or `https`
+    /// (the `tronic` gRPC provider connects over HTTP/2 URIs). The
+    /// endpoint itself is never echoed in an error.
+    ///
+    /// # Errors
+    /// Returns the matching [`TronChainError`] variant.
+    pub fn new(network: TronNetwork, grpc_endpoint: &str) -> Result<Self, TronChainError> {
+        let trimmed = grpc_endpoint.trim();
+        if trimmed.is_empty() {
+            return Err(TronChainError::EmptyEndpoint);
+        }
+        if trimmed.to_ascii_lowercase().contains("mainnet") {
+            return Err(TronChainError::MainnetRefused);
+        }
+        let parsed: url::Url =
+            url::Url::parse(trimmed).map_err(|_| TronChainError::InvalidEndpoint)?;
+        if parsed.scheme() != "http" && parsed.scheme() != "https" {
+            return Err(TronChainError::UnsupportedEndpointScheme);
+        }
+        if parsed.host_str().is_none() {
+            return Err(TronChainError::InvalidEndpoint);
+        }
+        Ok(Self {
+            network,
+            grpc_endpoint: trimmed.to_string(),
+        })
+    }
+
+    #[must_use]
+    pub fn network(&self) -> TronNetwork {
+        self.network
+    }
+
+    /// The configured gRPC endpoint. Treat as sensitive, never log.
+    #[must_use]
+    pub fn grpc_endpoint(&self) -> &str {
+        &self.grpc_endpoint
+    }
+}
+
+/// Failures from the Tron watch boundary. No variant carries the
+/// endpoint or any provider-supplied text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TronChainError {
+    EmptyEndpoint,
+    InvalidEndpoint,
+    UnsupportedEndpointScheme,
+    MainnetRefused,
+    InvalidAddress,
+    ConnectFailed,
+    ProviderCallFailed,
+    AmountOverflow,
+}
+
+impl fmt::Display for TronChainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = match self {
+            Self::EmptyEndpoint => "gRPC endpoint is empty (fail-closed)",
+            Self::InvalidEndpoint => "gRPC endpoint is invalid (fail-closed)",
+            Self::UnsupportedEndpointScheme => {
+                "gRPC endpoint scheme is not http or https (fail-closed)"
+            }
+            Self::MainnetRefused => "mainnet endpoint refused: testnets only (fail-closed)",
+            Self::InvalidAddress => "tron address is invalid (fail-closed)",
+            Self::ConnectFailed => "tron gRPC connection failed (fail-closed)",
+            Self::ProviderCallFailed => "tron provider call failed (fail-closed)",
+            Self::AmountOverflow => "token amount does not fit in u128 (fail-closed)",
+        };
+        f.write_str(message)
+    }
+}
+
+impl std::error::Error for TronChainError {}
+
+/// Parse and validate a Tron address (base58check, `0x41` prefix)
+/// using `tronic`'s own parser.
+///
+/// # Errors
+/// Returns [`TronChainError::InvalidAddress`] for malformed input.
+pub fn parse_address(text: &str) -> Result<TronAddress, TronChainError> {
+    TronAddress::from_str(text.trim()).map_err(|_| TronChainError::InvalidAddress)
+}
+
+/// Build the typed TRC20 `balanceOf` call for a USDT contract using
+/// `tronic`'s contract wrapper. Exposed so the call construction
+/// can be proven without a network connection.
+#[must_use]
+pub fn trc20_balance_call(
+    contract: TronAddress,
+    account: TronAddress,
+) -> tronic::contracts::trc20::Trc20::balanceOfCall {
+    Trc20Contract::<Usdt>::new(contract).balance_of(account)
+}
+
+/// A connected watch-only Tron client: a `tronic` gRPC provider
+/// with read methods only. There is no signer and no broadcast
+/// path in this type.
+pub struct TronWatchClient {
+    config: TronWatchConfig,
+    provider: GrpcProvider,
+}
+
+impl std::fmt::Debug for TronWatchClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TronWatchClient")
+            .field("network", &self.config.network())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TronWatchClient {
+    /// Connect the gRPC provider for the configured testnet
+    /// endpoint. This performs the provider's channel setup; reads
+    /// happen on the methods below.
+    ///
+    /// # Errors
+    /// Returns [`TronChainError::ConnectFailed`] if the provider
+    /// cannot be constructed for the endpoint.
+    pub async fn connect(config: TronWatchConfig) -> Result<Self, TronChainError> {
+        let provider = GrpcProvider::builder()
+            .connect(config.grpc_endpoint())
+            .await
+            .map_err(|_| TronChainError::ConnectFailed)?;
+        Ok(Self { config, provider })
+    }
+
+    #[must_use]
+    pub fn network(&self) -> TronNetwork {
+        self.config.network()
+    }
+
+    /// TRX balance of an address, in sun (the smallest TRX unit),
+    /// from one `get_account` provider call.
+    ///
+    /// # Errors
+    /// Returns [`TronChainError::InvalidAddress`] for a malformed
+    /// address and [`TronChainError::ProviderCallFailed`] on a
+    /// provider failure. No balance is ever invented.
+    pub async fn trx_balance_sun(&self, address: &str) -> Result<i64, TronChainError> {
+        let address = parse_address(address)?;
+        let account = self
+            .provider
+            .get_account(address)
+            .await
+            .map_err(|_| TronChainError::ProviderCallFailed)?;
+        Ok(account.balance.to_sun())
+    }
+
+    /// TRC20 (USDT) balance of `account` at `contract`, as the raw
+    /// integer amount in the token's smallest unit, returned as a
+    /// decimal string so no float ever touches a money value. One
+    /// `trigger_constant_contract` provider call with `tronic`'s
+    /// typed call encoding; the returned ABI word is decoded the
+    /// same way `tronic`'s own balance builder decodes it.
+    ///
+    /// # Errors
+    /// Returns [`TronChainError::InvalidAddress`] for a malformed
+    /// address, [`TronChainError::ProviderCallFailed`] on a
+    /// provider failure, and [`TronChainError::AmountOverflow`] if
+    /// the decoded amount does not fit in `u128`.
+    pub async fn trc20_usdt_balance_raw(
+        &self,
+        contract: &str,
+        account: &str,
+    ) -> Result<String, TronChainError> {
+        let contract = parse_address(contract)?;
+        let account = parse_address(account)?;
+        let call = trc20_balance_call(contract, account);
+        let trigger = TriggerSmartContract {
+            owner_address: account,
+            contract_address: contract,
+            data: call.encode().into(),
+            ..Default::default()
+        };
+        let mut extension = self
+            .provider
+            .trigger_constant_contract(trigger)
+            .await
+            .map_err(|_| TronChainError::ProviderCallFailed)?;
+        // Decode exactly as tronic's own Trc20BalanceOf::get does:
+        // pop the constant result, require one 32-byte ABI word,
+        // and read it as a big-endian unsigned integer. The word is
+        // decoded by hand into u128 (refusing larger values) so
+        // this module needs no extra numeric dependency.
+        let word = extension
+            .constant_result
+            .pop()
+            .ok_or(TronChainError::ProviderCallFailed)?;
+        if word.len() != 32 || word[..16].iter().any(|byte| *byte != 0) {
+            return Err(TronChainError::AmountOverflow);
+        }
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&word[16..]);
+        Ok(u128::from_be_bytes(bytes).to_string())
+    }
+
+    /// The solidified block number reported by the node, from one
+    /// provider call. Used as the watcher's chain-tip signal.
+    ///
+    /// # Errors
+    /// Returns [`TronChainError::ProviderCallFailed`] on failure.
+    pub async fn solid_block_number(&self) -> Result<i64, TronChainError> {
+        self.provider
+            .get_solid_block_number()
+            .await
+            .map_err(|_| TronChainError::ProviderCallFailed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Well-known public test/example addresses (from the tronic
+    // crate's own test fixtures): no key material, no funds claimed.
+    const OWNER: &str = "TKGRE6oiU3rEzasue4MsB6sCXXSTx9BAe3";
+    const CONTRACT: &str = "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf";
+
+    #[test]
+    fn mainnet_and_bad_endpoints_fail_closed_without_echo() {
+        assert_eq!(
+            TronWatchConfig::new(TronNetwork::Nile, "https://mainnet.trongrid.io:50051"),
+            Err(TronChainError::MainnetRefused)
+        );
+        assert_eq!(
+            TronWatchConfig::new(TronNetwork::Shasta, ""),
+            Err(TronChainError::EmptyEndpoint)
+        );
+        assert_eq!(
+            TronWatchConfig::new(TronNetwork::Nile, "grpc://nile.example.invalid:50051"),
+            Err(TronChainError::UnsupportedEndpointScheme)
+        );
+        let error = TronWatchConfig::new(TronNetwork::Nile, "https://mainnet.trongrid.io:50051")
+            .unwrap_err();
+        assert!(!error.to_string().contains("trongrid"));
+    }
+
+    #[test]
+    fn testnet_config_keeps_exact_endpoint() {
+        let config =
+            TronWatchConfig::new(TronNetwork::Nile, " https://grpc.nile.trongrid.io:50051 ")
+                .unwrap();
+        assert_eq!(config.network(), TronNetwork::Nile);
+        assert_eq!(
+            config.grpc_endpoint(),
+            "https://grpc.nile.trongrid.io:50051"
+        );
+    }
+
+    #[test]
+    fn addresses_parse_with_tronic_validation() {
+        let owner = parse_address(OWNER).unwrap();
+        assert_eq!(owner.to_string(), OWNER);
+        assert_eq!(
+            parse_address("not-an-address"),
+            Err(TronChainError::InvalidAddress)
+        );
+        assert_eq!(parse_address(""), Err(TronChainError::InvalidAddress));
+        // A Bitcoin-style address must not parse as a Tron address.
+        assert_eq!(
+            parse_address("tb1q72xweewm4uvlkgzevmewy0dk3mmpymgr3n58qx"),
+            Err(TronChainError::InvalidAddress)
+        );
+    }
+
+    #[test]
+    fn trc20_balance_call_encodes_the_balance_of_selector() {
+        let contract = parse_address(CONTRACT).unwrap();
+        let account = parse_address(OWNER).unwrap();
+        let call = trc20_balance_call(contract, account);
+        let encoded = call.encode();
+        // ABI: 4-byte selector for balanceOf(address) is 0x70a08231,
+        // followed by the 32-byte left-padded address word.
+        assert_eq!(&encoded[..4], &[0x70, 0xa0, 0x82, 0x31]);
+        assert_eq!(encoded.len(), 36);
+    }
+
+    /// Live Nile testnet proof (not run in CI): connect to the
+    /// public Nile gRPC endpoint and read the solid block number
+    /// plus a TRX balance. No account, API key or faucet is used.
+    ///
+    /// Sandbox note (2026-12-29): from this build sandbox the
+    /// connect succeeds over http but the first call is cut at the
+    /// HTTP/2 layer (FRAME_SIZE_ERROR GOAWAY from the peer on Nile,
+    /// connection closed on Shasta), and https needs the tonic-tls
+    /// feature this module enables. The remaining proof step is to
+    /// run this ignored test once from a network whose egress does
+    /// not break HTTP/2 framing (operator machine or test host).
+    #[tokio::test]
+    #[ignore = "live Nile testnet call; run manually with --ignored"]
+    async fn live_nile_watch_reads_succeed() {
+        let config =
+            TronWatchConfig::new(TronNetwork::Nile, "https://grpc.nile.trongrid.io:50051").unwrap();
+        let client = TronWatchClient::connect(config).await.unwrap();
+        let block = client.solid_block_number().await.unwrap();
+        assert!(block > 0);
+        let _balance = client.trx_balance_sun(OWNER).await.unwrap();
+    }
+}

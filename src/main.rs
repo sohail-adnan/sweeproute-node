@@ -20,6 +20,8 @@ mod chains_alloy;
 mod chains_bitcoin;
 #[cfg(feature = "chains-solana")]
 mod chains_solana;
+#[cfg(feature = "chains-tron")]
+mod chains_tron;
 #[cfg(feature = "checkout-hosted")]
 mod checkout_hosted;
 #[cfg(feature = "checkout")]
