@@ -495,6 +495,8 @@ async fn main() {
                 &std::env::var("SWEEPROUTE_REMOTE_PATCH_PUBKEY_HEX").unwrap_or_default(),
             ),
         )),
+        #[cfg(feature = "card-onramp")]
+        card_onramp: std::sync::Arc::new(std::sync::Mutex::new(card_onramp::OnrampStore::new())),
     });
 
     let port = cfg.port;

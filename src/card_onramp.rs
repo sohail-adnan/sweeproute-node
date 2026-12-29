@@ -32,6 +32,8 @@
 //! this packet; the earlier lane's versions of those targeted an
 //! API surface that no longer exists on `main`.
 
+use std::collections::HashMap;
+
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -128,6 +130,12 @@ pub enum OnrampError {
     /// Event tried to move a session from a state that cannot
     /// accept it.
     InvalidTransition,
+    /// No session exists under the requested id.
+    SessionNotFound(String),
+    /// A session with this id already exists.
+    DuplicateSession(String),
+    /// Session amount was not positive or currency was empty.
+    InvalidSession,
 }
 
 impl std::fmt::Display for OnrampError {
@@ -152,6 +160,16 @@ impl std::fmt::Display for OnrampError {
                 f,
                 "card-onramp event not allowed from current session state"
             ),
+            Self::SessionNotFound(id) => write!(f, "card-onramp session not found: {id}"),
+            Self::DuplicateSession(id) => {
+                write!(f, "card-onramp session already exists: {id}")
+            }
+            Self::InvalidSession => {
+                write!(
+                    f,
+                    "card-onramp session amount must be positive with a currency"
+                )
+            }
         }
     }
 }
@@ -270,6 +288,17 @@ pub enum SessionStatus {
 }
 
 impl SessionStatus {
+    /// Stable wire name of the status.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::ChargebackRecorded => "chargeback_recorded",
+        }
+    }
+
     fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Failed)
     }
@@ -327,6 +356,96 @@ pub fn apply_webhook_event(
             Err(OnrampError::InvalidTransition)
         }
         (_, other) => Err(OnrampError::UnknownEventType(other.to_string())),
+    }
+}
+
+/// In-memory on-ramp store: the validated provider config plus
+/// sessions created through the HTTP routes. Nothing is persisted
+/// and no card data is ever stored — a session holds only an id,
+/// an amount, a currency and a status. The config is present only
+/// after [`ProviderConfig::build`] has accepted it, so a stored
+/// config is proof the fail-closed secret checks ran.
+#[derive(Debug, Default)]
+pub struct OnrampStore {
+    config: Option<ProviderConfig>,
+    sessions: HashMap<String, Session>,
+}
+
+impl OnrampStore {
+    /// An empty store with no provider configured.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Store a validated provider config, replacing any previous
+    /// one. Only reachable with a built [`ProviderConfig`].
+    pub fn configure(&mut self, config: ProviderConfig) {
+        self.config = Some(config);
+    }
+
+    /// The validated provider config, if one was stored.
+    #[must_use]
+    pub fn config(&self) -> Option<&ProviderConfig> {
+        self.config.as_ref()
+    }
+
+    /// Create a pending session under a caller-supplied id.
+    ///
+    /// # Errors
+    /// Returns [`OnrampError::DuplicateSession`] if the id is in
+    /// use, or [`OnrampError::InvalidSession`] if the amount is
+    /// not positive or the currency is empty.
+    pub fn create_session(
+        &mut self,
+        id: &str,
+        amount_cents: i64,
+        currency: &str,
+    ) -> Result<Session, OnrampError> {
+        if amount_cents <= 0 || currency.trim().is_empty() {
+            return Err(OnrampError::InvalidSession);
+        }
+        if self.sessions.contains_key(id) {
+            return Err(OnrampError::DuplicateSession(id.to_string()));
+        }
+        let session = Session {
+            amount_cents,
+            currency: currency.to_string(),
+            status: SessionStatus::Pending,
+        };
+        self.sessions.insert(id.to_string(), session.clone());
+        Ok(session)
+    }
+
+    /// Look up a session by id.
+    ///
+    /// # Errors
+    /// Returns [`OnrampError::SessionNotFound`] for an unknown id:
+    /// a status is never invented.
+    pub fn session(&self, id: &str) -> Result<Session, OnrampError> {
+        self.sessions
+            .get(id)
+            .cloned()
+            .ok_or_else(|| OnrampError::SessionNotFound(id.to_string()))
+    }
+
+    /// Apply a signature-verified webhook event to a stored
+    /// session and return the new status.
+    ///
+    /// # Errors
+    /// Returns [`OnrampError::SessionNotFound`] for an unknown id,
+    /// or the [`apply_webhook_event`] refusal unchanged.
+    pub fn apply_event(
+        &mut self,
+        id: &str,
+        event: &WebhookEvent,
+    ) -> Result<SessionStatus, OnrampError> {
+        let session = self.session(id)?;
+        let status = apply_webhook_event(&session, event)?;
+        if let Some(stored) = self.sessions.get_mut(id) {
+            stored.status = status;
+        }
+        Ok(status)
     }
 }
 
@@ -435,6 +554,51 @@ mod tests {
         assert!(!cfg.verify_webhook_signature(payload, &sign(GOOD_SECRET, b"other payload")));
         assert!(!cfg.verify_webhook_signature(payload, "not-hex"));
         assert!(!cfg.verify_webhook_signature(payload, ""));
+    }
+
+    #[test]
+    fn card_store_flow_config_session_and_signed_event() {
+        // The route flow at store level: no config means no
+        // session can be verified, a built config verifies only
+        // its own signatures, and only a verified event moves a
+        // stored session.
+        let mut store = OnrampStore::new();
+        assert!(store.config().is_none());
+        store.configure(config());
+        let session = store
+            .create_session("s1", 10_000, "USD")
+            .expect("create session");
+        assert_eq!(session.status, SessionStatus::Pending);
+        assert_eq!(
+            store.create_session("s1", 10_000, "USD"),
+            Err(OnrampError::DuplicateSession("s1".to_string()))
+        );
+        assert_eq!(
+            store.create_session("s2", 0, "USD"),
+            Err(OnrampError::InvalidSession)
+        );
+        assert_eq!(
+            store.session("missing"),
+            Err(OnrampError::SessionNotFound("missing".to_string()))
+        );
+        let payload = br#"{"id":"evt_1","type":"payment.completed"}"#;
+        let stored = store.config().expect("config");
+        assert!(stored.verify_webhook_signature(payload, &sign(GOOD_SECRET, payload)));
+        assert!(!stored.verify_webhook_signature(payload, &sign(GOOD_SECRET, b"forged")));
+        let event = WebhookEvent {
+            event_type: "payment.completed".to_string(),
+            amount_cents: 10_000,
+            currency: "USD".to_string(),
+        };
+        assert_eq!(
+            store.apply_event("s1", &event),
+            Ok(SessionStatus::Completed)
+        );
+        assert_eq!(
+            store.session("s1").expect("stored session").status,
+            SessionStatus::Completed
+        );
+        assert_eq!(SessionStatus::Completed.as_str(), "completed");
     }
 
     #[test]
