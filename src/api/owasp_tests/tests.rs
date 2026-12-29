@@ -43,7 +43,7 @@ async fn owasp_low_spa_fallback_security_headers_and_error_shape() {
         .expect("spa page route");
     assert_eq!(resp.status(), reqwest::StatusCode::OK);
     let text = resp.text().await.expect("spa body");
-    assert!(text.contains("<"), "SPA shell must still be served: {text}");
+    assert!(text.contains('<'), "SPA shell must still be served: {text}");
 
     let resp = client
         .post(format!("{base}/api/auth/login"))

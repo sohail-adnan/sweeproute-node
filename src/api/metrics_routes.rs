@@ -52,13 +52,12 @@ pub fn cors_layer(allowed_origin: Option<&str>) -> tower_http::cors::CorsLayer {
 /// carrying any of these is never sent to a client; it is
 /// replaced by the one shared error shape with a generic
 /// message, and the original is only logged server-side.
-const INTERNAL_LEAK_MARKERS: [&str; 6] = [
+const INTERNAL_LEAK_MARKERS: [&str; 5] = [
     "Failed to deserialize",
     "Failed to parse",
     "at line ",
     "at column",
     "error returned from database",
-    "sqlx::",
 ];
 
 pub fn leaks_internals(text: &str) -> bool {
@@ -86,15 +85,12 @@ async fn sanitize_error_body(resp: Response) -> Response {
         .to_string();
     let is_plain = content_type.starts_with("text/plain");
     let is_json = content_type.contains("json");
-    if !is_plain && !(is_json && status.is_server_error()) {
+    if !(is_plain || is_json && status.is_server_error()) {
         return resp;
     }
     let (parts, body) = resp.into_parts();
-    let bytes = match axum::body::to_bytes(body, 64 * 1024).await {
-        Ok(b) => b,
-        Err(_) => {
-            return shared_error_response(status, "invalid request body");
-        }
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return shared_error_response(status, "invalid request body");
     };
     let text = String::from_utf8_lossy(&bytes);
     if is_plain && leaks_internals(&text) {
