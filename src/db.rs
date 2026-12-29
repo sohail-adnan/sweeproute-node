@@ -25,7 +25,7 @@ pub use email_outbox::EmailOutboxRecord;
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
 #[cfg(feature = "fiat-gmail")]
-pub use gmail::GmailConnectionRecord;
+pub use gmail::{GmailAlertRecord, GmailConnectionRecord};
 pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "shopify")]

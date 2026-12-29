@@ -76,7 +76,7 @@ fiat = ["dep:sepa", "dep:qrcode", "dep:rust_decimal"]
 # connect, polling, trust gate, matching), off by default (not in
 # `default`). Builds on the fiat rails; the OAuth flow itself is
 # the oauth2 library, the Gmail API is reqwest + serde models.
-fiat-gmail = ["fiat", "dep:oauth2"]
+fiat-gmail = ["fiat", "dep:oauth2", "dep:mail-parser", "dep:email-headers", "dep:html2text", "dep:regex"]
 # wallet-registry: MVP2 operator wallet registry (item H), off by default (not in `default`).
 wallet-registry = []
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
@@ -202,6 +202,13 @@ rust_decimal = { version = "=1.43.0", optional = true }
 # default-off `fiat-gmail` feature. Its reqwest adapter reuses
 # this crate's reqwest 0.12, so no second HTTP stack is added.
 oauth2 = { version = "=5.1.0", default-features = false, features = ["reqwest", "rustls-tls"], optional = true }
+# Gmail alert parsing (feature `fiat-gmail`): mail-parser is the
+# MIME parser, email-headers reads Authentication-Results
+# (SPF/DKIM) on top of it, html2text flattens HTML-only alerts.
+mail-parser = { version = "=1.1.2", default-features = false, features = ["serde"], optional = true }
+email-headers = { version = "=0.1.1", optional = true }
+html2text = { version = "=0.17.5", default-features = false, optional = true }
+regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode"], optional = true }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

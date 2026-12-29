@@ -13,6 +13,9 @@ use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MIC
 #[path = "fiat_tests/tests.rs"]
 mod fiat_tests;
 #[cfg(feature = "fiat-gmail")]
+#[path = "gmail_poll_tests/tests.rs"]
+mod gmail_poll_tests;
+#[cfg(feature = "fiat-gmail")]
 #[path = "gmail_tests/tests.rs"]
 mod gmail_tests;
 #[path = "owasp_tests/tests.rs"]

@@ -524,6 +524,95 @@ async fn gmail_merchant_project_scope_flow_and_isolation() {
 }
 
 #[tokio::test]
+async fn gmail_allowlist_update_validates_and_canonicalises() {
+    let fx = fixture("https://www.googleapis.com/auth/gmail.readonly").await;
+    let http = client();
+    let connect = http
+        .post(format!("{}/api/fiat/gmail/connect", fx.base))
+        .bearer_auth(&fx.operator_token)
+        .send()
+        .await
+        .expect("connect");
+    let connect_body: serde_json::Value = connect.json().await.expect("connect json");
+    let nonce = state_param(
+        connect_body["authorizeUrl"]
+            .as_str()
+            .expect("authorize url"),
+    );
+    let callback = http
+        .get(format!(
+            "{}/api/fiat/gmail/callback?code=test-code&state={nonce}",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("callback");
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
+
+    // A malformed entry is refused, not silently dropped.
+    let invalid = http
+        .put(format!("{}/api/fiat/gmail/allowlist", fx.base))
+        .bearer_auth(&fx.operator_token)
+        .json(&serde_json::json!({
+            "allowlist": [{ "sender": "not-an-address", "dkimDomain": "hdfcbank.com" }]
+        }))
+        .send()
+        .await
+        .expect("invalid allowlist");
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A valid entry is stored in canonical (lowercase) form.
+    let updated = http
+        .put(format!("{}/api/fiat/gmail/allowlist", fx.base))
+        .bearer_auth(&fx.operator_token)
+        .json(&serde_json::json!({
+            "allowlist": [{ "sender": "Alerts@HDFCBank.com", "dkimDomain": "HDFCBank.com" }]
+        }))
+        .send()
+        .await
+        .expect("update allowlist");
+    assert_eq!(updated.status(), StatusCode::OK);
+    let updated_body: serde_json::Value = updated.json().await.expect("updated json");
+    assert_eq!(
+        updated_body["connection"]["allowlist"],
+        serde_json::json!([{ "sender": "alerts@hdfcbank.com", "dkimDomain": "hdfcbank.com" }])
+    );
+
+    // The merchant-scope route does not exist for the
+    // operator's own connection: configuring a merchant's
+    // allowlist is the merchant's job alone. The member
+    // merchant has no connection yet, so his own update
+    // reads 404, and the outsider is refused at the gate.
+    let merchant_update = http
+        .put(format!(
+            "{}/api/projects/{}/fiat/gmail/allowlist",
+            fx.base, fx.project_id
+        ))
+        .bearer_auth(&fx.merchant_token)
+        .json(&serde_json::json!({
+            "allowlist": [{ "sender": "alerts@hdfcbank.com", "dkimDomain": "hdfcbank.com" }]
+        }))
+        .send()
+        .await
+        .expect("merchant allowlist without connection");
+    assert_eq!(merchant_update.status(), StatusCode::NOT_FOUND);
+    let outsider_update = http
+        .put(format!(
+            "{}/api/projects/{}/fiat/gmail/allowlist",
+            fx.base, fx.project_id
+        ))
+        .bearer_auth(&fx.outsider_token)
+        .json(&serde_json::json!({
+            "allowlist": [{ "sender": "alerts@hdfcbank.com", "dkimDomain": "hdfcbank.com" }]
+        }))
+        .send()
+        .await
+        .expect("outsider allowlist");
+    assert_eq!(outsider_update.status(), StatusCode::FORBIDDEN);
+    fx.cleanup();
+}
+
+#[tokio::test]
 async fn gmail_callback_with_wrong_scope_grant_is_refused() {
     let fx = fixture("openid profile").await;
     let http = client();

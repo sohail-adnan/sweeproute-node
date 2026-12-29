@@ -374,6 +374,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/fiat/gmail_rails.rs",
     "src/fiat_gmail/oauth.rs",
     "src/fiat_gmail/client.rs",
+    "src/fiat_gmail/poller.rs",
     // Email outbox (feature `email-outbox`): shared database
     // layer plus the node's declared SMTP client.
     "src/db/email_outbox.rs",
@@ -442,6 +443,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/fiat/gmail_rails.rs", &[Db]),
         ("src/fiat_gmail/oauth.rs", &[Network]),
         ("src/fiat_gmail/client.rs", &[Network]),
+        ("src/fiat_gmail/poller.rs", &[Clock, Db, Network]),
         ("src/db/email_outbox.rs", &[Db]),
         ("src/email_outbox.rs", &[Network]),
         ("src/db/unified_checkout.rs", &[Db, Webhook]),

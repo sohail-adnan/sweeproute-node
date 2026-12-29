@@ -115,10 +115,8 @@ use sweeproute_core::evm::{format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-// Environment settings are centralized in `config`: every
-// variable is declared once there as a typed field and consumed
-// through `config::settings()`. No module reads the environment
-// directly (the `env_centralization_gate` test enforces this).
+// Environment settings are centralized in `config`, consumed
+// through `config::settings()` (the env gate enforces it).
 
 /// Fail-closed startup exit without a new panic path (quality ratchet).
 fn fatal(message: String) -> ! {
@@ -135,11 +133,8 @@ async fn main() {
         )
         .init();
 
-    // Typed startup configuration (Figment: env over CONFIG_FILE TOML
-    // over defaults). Invalid values fail closed here. The snapshot
-    // is installed first so every consumer below — observability,
-    // the secret provider, every worker — reads settings from this
-    // one load and nowhere else.
+    // Typed startup configuration (Figment: env over CONFIG_FILE
+    // TOML over defaults); invalid values fail closed here.
     let cfg = config::Config::load()
         .unwrap_or_else(|e| fatal(format!("configuration load failed (fail-closed): {e}")));
     config::init(cfg.clone());
@@ -171,8 +166,7 @@ async fn main() {
     let secret_provider: std::sync::Arc<dyn secrets::SecretProvider> =
         selected_provider.trait_object();
     // Operator secret tools (never print values): secret-backup,
-    // secret-restore, and the age variants under their feature.
-    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only.
+    // secret-restore; passphrase from SECRET_BACKUP_PASSPHRASE_FILE.
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
         // Backup/restore tools operate on encrypted secret files; when
@@ -277,10 +271,8 @@ async fn main() {
         )),
     };
 
-    // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
-    // C31: resolution lives in the central config; a configured
-    // mainnet factory is refused outright while MAINNET_ENABLED is
-    // not true (fail-closed).
+    // Refuse zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
+    // C31: mainnet factories are refused while MAINNET_ENABLED is not true.
     let allow_dev = cfg.allow_dev_defaults;
     let mut factories = cfg
         .resolve_factories()
@@ -540,6 +532,15 @@ async fn main() {
     };
     #[cfg(feature = "fiat-gmail")]
     let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
+    #[cfg(feature = "fiat-gmail")]
+    if let Some(app) = gmail_app.clone() {
+        worker_handles.push(tokio::spawn(fiat_gmail::poller::run_gmail_poll_loop(
+            db.clone(),
+            secret_provider.clone(),
+            app,
+            shutdown_rx.clone(),
+        )));
+    }
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -706,10 +707,8 @@ fn run_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: 
 }
 
 /// Age-envelope secret backup/restore tool (feature
-/// `secret-backup-age`, default off). Wraps the same passphrase-sealed
-/// archive as `run_secret_tool` in an age X25519 envelope; restore
-/// needs both the passphrase file and the age identity file. Values
-/// are never printed; the manifest line carries ciphertext hash only.
+/// `secret-backup-age`, default off): restore needs both the
+/// passphrase file and the age identity file. Values never print.
 #[cfg(feature = "secret-backup-age")]
 fn run_age_secret_tool(provider: &secrets::FileSecretProvider, command: &str, path: &str) -> i32 {
     let passphrase = match secrets::backup_passphrase_from_env() {

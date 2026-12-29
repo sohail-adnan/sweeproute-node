@@ -736,6 +736,10 @@ criteria = "safe-to-deploy"
 version = "0.10.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.chardetng]]
+version = "1.0.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.chrono]]
 version = "0.4.46"
 criteria = "safe-to-deploy"
@@ -1076,6 +1080,10 @@ criteria = "safe-to-deploy"
 version = "0.4.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.email-headers]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.email_address]]
 version = "0.3.1"
 criteria = "safe-to-deploy"
@@ -1083,6 +1091,10 @@ criteria = "safe-to-deploy"
 [[exemptions.encode_unicode]]
 version = "1.0.0"
 criteria = "safe-to-run"
+
+[[exemptions.encodify]]
+version = "1.0.4"
+criteria = "safe-to-deploy"
 
 [[exemptions.encoding_rs]]
 version = "0.8.44"
@@ -1476,6 +1488,14 @@ criteria = "safe-to-deploy"
 version = "0.4.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.html2text]]
+version = "0.17.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.html5ever]]
+version = "0.40.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.htmlescape]]
 version = "0.3.1"
 criteria = "safe-to-deploy"
@@ -1864,6 +1884,14 @@ criteria = "safe-to-deploy"
 version = "0.3.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.mail-parser]]
+version = "1.1.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.markup5ever]]
+version = "0.40.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.matchers]]
 version = "0.2.0"
 criteria = "safe-to-deploy"
@@ -1966,6 +1994,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.native-tls]]
 version = "0.2.18"
+criteria = "safe-to-deploy"
+
+[[exemptions.new_debug_unreachable]]
+version = "1.0.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.nix]]
@@ -2288,6 +2320,14 @@ criteria = "safe-to-deploy"
 version = "0.14.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.phf_codegen]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.phf_generator]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.phf_shared]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -2350,6 +2390,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.ppv-lite86]]
 version = "0.2.21"
+criteria = "safe-to-deploy"
+
+[[exemptions.precomputed-hash]]
+version = "0.1.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.prettyplease]]
@@ -3500,6 +3544,14 @@ criteria = "safe-to-deploy"
 version = "1.1.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.string_cache]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.string_cache_codegen]]
+version = "0.11.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.stringprep]]
 version = "0.1.5"
 criteria = "safe-to-deploy"
@@ -3614,6 +3666,10 @@ criteria = "safe-to-run"
 
 [[exemptions.tempfile]]
 version = "3.27.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.tendril]]
+version = "0.5.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.testcontainers]]
@@ -3892,6 +3948,10 @@ criteria = "safe-to-deploy"
 version = "1.14.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.unicode-width]]
+version = "0.2.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.unicode-xid]]
 version = "0.2.6"
 criteria = "safe-to-deploy"
@@ -4022,6 +4082,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.web-time]]
 version = "1.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.web_atoms]]
+version = "0.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.webpki-root-certs]]

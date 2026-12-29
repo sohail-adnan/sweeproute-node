@@ -34,7 +34,10 @@
 //! (both land with the polling packet).
 
 pub mod client;
+pub mod extract;
 pub mod oauth;
+pub mod poller;
+pub mod trust;
 
 /// The one and only scope this channel ever requests:
 /// read-only mail access. No send scope, no full-account

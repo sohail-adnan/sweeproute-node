@@ -377,6 +377,7 @@ jobs:
           # (stubbed Google) and the boundary under fiat_gmail.
           cargo test --locked --features fiat,fiat-gmail fiat_gmail
           cargo test --locked --features fiat,fiat-gmail gmail_tests
+          cargo test --locked --features fiat,fiat-gmail gmail_poll_tests
           # Unified checkout: one link, rail choice, close-once.
           cargo test --locked --features fiat unified_checkout
           cargo test --locked --features fiat fx_quotes::
