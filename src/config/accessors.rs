@@ -1,5 +1,5 @@
-//! Typed accessors for the alert, backup and watcher
-//! intervals: each owns the default, clamp and fallback its
+//! Typed accessors for the alert, backup, watcher and
+//! off-ramp values: each owns the default, clamp and fallback its
 //! legacy call-site reader applied, so consumers read a
 //! finished value and never re-implement parsing. Split out of
 //! `config.rs` for the file line cap, following the
@@ -34,6 +34,23 @@ impl Config {
     #[cfg_attr(not(feature = "fiat-gmail"), allow(dead_code))]
     pub fn gmail_poll_secs(&self) -> u64 {
         env_number_or_value(self.gmail_poll_secs.clone(), 60).clamp(15, 3600)
+    }
+
+    /// `OFFRAMP_DAILY_CAP_MINOR`: the per-merchant daily cap on one-click
+    /// conversions, in token minor units. Unset or non-positive means no
+    /// config cap (a per-connection cap can still apply); the lower wins.
+    #[cfg_attr(not(feature = "offramp"), allow(dead_code))]
+    pub fn offramp_daily_cap_minor(&self) -> Option<i64> {
+        let raw: i64 = env_number_or_value(self.offramp_daily_cap_minor.clone(), 0);
+        (raw > 0).then_some(raw)
+    }
+
+    /// `OFFRAMP_CHANGE_COOLING_SECS`: cooling period after a second member
+    /// approves a merchant's bank or key change, default 86400 (24h),
+    /// clamped to 0..=604800 (7 days).
+    #[cfg_attr(not(feature = "offramp"), allow(dead_code))]
+    pub fn offramp_change_cooling_secs(&self) -> u64 {
+        env_number_or_value(self.offramp_change_cooling_secs.clone(), 86_400).clamp(0, 604_800)
     }
 
     /// `WATCHER_POLL_SECS`: default 10, clamped to 3..=300.

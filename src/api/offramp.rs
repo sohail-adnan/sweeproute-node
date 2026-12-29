@@ -69,6 +69,18 @@ pub(super) fn mount_offramp_routes(
                 .put(super::offramp_connection::put_connection),
         )
         .route(
+            "/api/projects/{projectId}/offramp/connection/approve-change",
+            axum::routing::post(super::offramp_connection::approve_change),
+        )
+        .route(
+            "/api/projects/{projectId}/offramp/connection/cancel-change",
+            axum::routing::post(super::offramp_connection::cancel_change),
+        )
+        .route(
+            "/api/offramp/connections/{connectionId}/approve-change",
+            axum::routing::post(super::offramp_connection::operator_approve_change),
+        )
+        .route(
             "/api/projects/{projectId}/offramp/jobs",
             axum::routing::post(create_job).get(list_jobs),
         )
@@ -431,6 +443,37 @@ async fn create_job(
             ));
         }
     };
+    // Daily cap (design click check 1): the central config
+    // cap and the per-connection cap both apply; the lower
+    // wins. Committed means conversions whose transfer was
+    // submitted today (UTC) — unsigned jobs do not consume
+    // cap, and a halted job's amount stays counted, because
+    // the money did move.
+    let caps: Vec<i64> = [
+        crate::config::settings().offramp_daily_cap_minor(),
+        connection.daily_cap_minor,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(cap) = caps.into_iter().min() {
+        let day_start_unix = now_unix().div_euclid(86_400) * 86_400;
+        let day_start = time::OffsetDateTime::from_unix_timestamp(day_start_unix)
+            .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+        let committed = state
+            .db
+            .offramp_daily_committed_minor(project_id, day_start)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if committed + amount_minor > cap {
+            return Err(err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!(
+                    "the daily conversion cap would be exceeded: cap {cap}, already converted {committed} today, this conversion {amount_minor} (smallest units)"
+                ),
+            ));
+        }
+    }
     let drv = driver(&state, &connection)?;
     let input = CreateJob {
         id: Uuid::new_v4(),

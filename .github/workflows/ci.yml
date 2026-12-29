@@ -389,6 +389,10 @@ jobs:
           # Off-ramp is default-off: prove its job state machine
           # (stub venue) and its adapter fixture tests run.
           cargo test --locked --features offramp offramp::
+          # Off-ramp scope proofs (DB-backed, this job's Postgres):
+          # operator cannot click, cross-merchant isolation,
+          # maker-checker approval + cooling.
+          cargo test --locked --features offramp offramp_tests::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND

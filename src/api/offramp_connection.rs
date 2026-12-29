@@ -27,12 +27,6 @@ use crate::offramp::OfframpStore;
 use crate::rbac::Action;
 use crate::wallet_registry::WalletKind;
 
-/// Cooling period for a bank or key change before the
-/// one-click may use the new values. Packet 3 moves this to
-/// central config (`offramp_change_cooling_secs`); the value
-/// here is the design's default of 24 hours.
-const CHANGE_COOLING_SECS: i64 = 86_400;
-
 fn connection_json(record: &OfframpConnectionRecord) -> Value {
     json!({
         "id": record.id.to_string(),
@@ -64,7 +58,7 @@ pub(super) async fn load_connection(
     state: &NodeState,
     project_id: Uuid,
 ) -> Result<OfframpConnectionRecord, ApiError> {
-    state
+    let mut record = state
         .db
         .offramp_connection_by_project(project_id)
         .await
@@ -74,7 +68,193 @@ pub(super) async fn load_connection(
                 StatusCode::NOT_FOUND,
                 "no exchange connection is set up for this merchant yet",
             )
-        })
+        })?;
+    apply_cooled_change(state, &mut record).await?;
+    Ok(record)
+}
+
+/// Apply a pending bank or key change whose cooling period
+/// has passed: the pending values become current, the
+/// proposal clears, and the application is audited. Called
+/// on every connection load, so a change takes effect at
+/// the first use after its effective time — never before.
+async fn apply_cooled_change(
+    state: &NodeState,
+    record: &mut OfframpConnectionRecord,
+) -> Result<(), ApiError> {
+    let Some(effective_at) = record.pending_effective_at else {
+        return Ok(());
+    };
+    if effective_at.unix_timestamp() > now_unix() {
+        return Ok(());
+    }
+    let (Some(bank_entry), Some(bank_id), Some(key_ref)) = (
+        record.pending_bank_wallet_entry_id.take(),
+        record.pending_exchange_bank_id.take(),
+        record.pending_api_key_ref.take(),
+    ) else {
+        return Ok(());
+    };
+    record.bank_wallet_entry_id = bank_entry;
+    record.exchange_bank_id = bank_id;
+    record.api_key_ref = key_ref;
+    record.pending_proposed_by = None;
+    record.pending_proposed_at = None;
+    record.pending_effective_at = None;
+    state
+        .db
+        .upsert_offramp_connection(record)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .offramp_store()
+        .audit(
+            record.tenant_id,
+            "offramp.connection.change_applied",
+            json!({ "projectId": record.project_id.to_string(), "actor": "system:cooling-complete" }),
+        )
+        .await
+        .map_err(offramp_error)?;
+    Ok(())
+}
+
+/// Shared approval step for both approval routes (merchant
+/// second member, or the operator fallback for a
+/// single-member project): the approver must not be the
+/// proposer, and approval starts the cooling period from
+/// central config — it does not apply the change.
+async fn approve_pending(
+    state: &NodeState,
+    record: &mut OfframpConnectionRecord,
+    claims: &SessionClaims,
+    via: &str,
+) -> Result<(), ApiError> {
+    let Some(proposed_by) = record.pending_proposed_by.clone() else {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "there is no pending bank or key change to approve",
+        ));
+    };
+    if record.pending_effective_at.is_some() {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "this change is already approved and is cooling; it applies when the cooling period ends",
+        ));
+    }
+    if proposed_by == claims.user_id.to_string() {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "the member who proposed a bank or key change cannot approve it; a second member must approve",
+        ));
+    }
+    let cooling = crate::config::settings().offramp_change_cooling_secs();
+    let now = time::OffsetDateTime::from_unix_timestamp(now_unix())
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    record.pending_effective_at =
+        Some(now + time::Duration::seconds(i64::try_from(cooling).unwrap_or(86_400)));
+    state
+        .db
+        .upsert_offramp_connection(record)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .offramp_store()
+        .audit(
+            record.tenant_id,
+            "offramp.connection.change_approved",
+            json!({
+                "projectId": record.project_id.to_string(),
+                "actor": claims.email,
+                "proposedBy": proposed_by,
+                "via": via,
+                "coolingSecs": cooling,
+            }),
+        )
+        .await
+        .map_err(offramp_error)?;
+    Ok(())
+}
+
+/// Merchant route: a SECOND member of the project approves
+/// the pending bank or key change.
+pub(super) async fn approve_change(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Update, project_id).await?;
+    let mut record = load_connection(&state, project_id).await?;
+    approve_pending(&state, &mut record, &claims, "project_member").await?;
+    Ok(Json(json!({ "connection": connection_json(&record) })))
+}
+
+/// Operator fallback route: a project with a single member
+/// cannot self-approve, so the operator (tenant gate, a
+/// different person from the proposer) gives the second
+/// approval. The operator approves a CHANGE here; he still
+/// cannot create or run a conversion.
+pub(super) async fn operator_approve_change(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(connection_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let claims = require_auth(&state, &headers).await?;
+    super::fiat::gate(&state, &claims, Action::Update).await?;
+    let mut record = state
+        .db
+        .offramp_connection_by_id(connection_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "exchange connection not found"))?;
+    if record.tenant_id != claims.tenant_id {
+        return Err(err(StatusCode::NOT_FOUND, "exchange connection not found"));
+    }
+    apply_cooled_change(&state, &mut record).await?;
+    approve_pending(&state, &mut record, &claims, "operator").await?;
+    Ok(Json(json!({ "connection": connection_json(&record) })))
+}
+
+/// Merchant route: cancel the pending change. The current
+/// bank and key stay in force.
+pub(super) async fn cancel_change(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Update, project_id).await?;
+    let mut record = load_connection(&state, project_id).await?;
+    if record.pending_proposed_at.is_none() {
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "there is no pending bank or key change to cancel",
+        ));
+    }
+    record.pending_bank_wallet_entry_id = None;
+    record.pending_exchange_bank_id = None;
+    record.pending_api_key_ref = None;
+    record.pending_proposed_by = None;
+    record.pending_proposed_at = None;
+    record.pending_effective_at = None;
+    state
+        .db
+        .upsert_offramp_connection(&record)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .offramp_store()
+        .audit(
+            claims.tenant_id,
+            "offramp.connection.change_cancelled",
+            json!({ "projectId": project_id.to_string(), "actor": claims.email }),
+        )
+        .await
+        .map_err(offramp_error)?;
+    Ok(Json(json!({ "connection": connection_json(&record) })))
 }
 
 pub(super) async fn get_connection(
@@ -228,15 +408,17 @@ pub(super) async fn put_connection(
             }
             if sensitive_change {
                 // Bank or key: maker-checker + cooling. The
-                // proposal is stored, never applied here; the
-                // approval step lands in packet 3.
+                // proposal is stored, never applied here. A
+                // second member approves it (approve-change),
+                // and only then does the cooling period from
+                // central config start; the change applies
+                // lazily once the cooling time has passed.
                 record.pending_bank_wallet_entry_id = Some(body.bank_wallet_entry_id);
                 record.pending_exchange_bank_id = Some(body.exchange_bank_id);
                 record.pending_api_key_ref = Some(body.api_key_ref);
                 record.pending_proposed_by = Some(claims.user_id.to_string());
                 record.pending_proposed_at = Some(now);
-                record.pending_effective_at =
-                    Some(now + time::Duration::seconds(CHANGE_COOLING_SECS));
+                record.pending_effective_at = None;
                 state
                     .db
                     .upsert_offramp_connection(&record)

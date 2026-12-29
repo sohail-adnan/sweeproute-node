@@ -41,7 +41,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::auth::{issue_session_token, SessionClaims};
 
-fn test_state(
+pub(super) fn test_state(
     rate_limiter: RateLimiter,
     sensitive_auth_rate_limiter: RateLimiter,
     session_secret: Vec<u8>,
@@ -100,7 +100,9 @@ fn test_state(
     (Arc::new(state), secrets_dir)
 }
 
-async fn start_test_server(state: Arc<NodeState>) -> (String, tokio::task::JoinHandle<()>) {
+pub(super) async fn start_test_server(
+    state: Arc<NodeState>,
+) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("test listener");
@@ -629,14 +631,9 @@ fn c29_signed_fee_policy_overrides_invoice_fee_terms() {
 #[cfg(feature = "card-onramp")]
 #[tokio::test]
 async fn card_onramp_routes_are_mounted_and_auth_first() {
-    // require_auth needs a live session family in the database,
-    // which this lazy-pool state does not have, so the positive
-    // flow is proven at the store level in `card_onramp::tests`.
-    // Here the mounted routes are proven over HTTP: every
-    // session route refuses an anonymous caller with 401 (an
-    // unmounted path would fall through to the SPA fallback),
-    // and the provider webhook fails closed with 503 while no
-    // validated config is stored.
+    // require_auth needs a live session family in the database, which this lazy-pool state does not have, so the positive flow is proven at
+    // the store level in `card_onramp::tests`. Here the mounted routes are proven over HTTP: every session route refuses an anonymous caller with 401 (an
+    // unmounted path would fall through to the SPA fallback), and the provider webhook fails closed with 503 while no validated config is stored.
     let session_secret = b"card-onramp-route-test-secret-0123456789".to_vec();
     let (state, secrets_dir) = test_state(
         RateLimiter::new(100, 60),

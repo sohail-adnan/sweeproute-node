@@ -68,6 +68,9 @@ mod foundation_payouts;
 mod offramp;
 #[cfg(feature = "offramp")]
 mod offramp_connection;
+#[cfg(all(test, feature = "offramp"))]
+#[path = "api/offramp_tests/tests.rs"]
+mod offramp_tests;
 #[cfg(feature = "onramp-embed")]
 mod onramp_embed;
 #[cfg(feature = "remote-patch")]
