@@ -140,6 +140,11 @@ const ENV_KEYS: &[&str] = &[
     "SECRET_BACKUP_AGE_RECIPIENT",
     "SECRET_BACKUP_AGE_IDENTITY_FILE",
     "FIAT_WEBHOOK_SECRET_REF",
+    "MAINNET_ENABLED",
+    "BASE_MAINNET_TOKEN",
+    "BSC_MAINNET_TOKEN",
+    "PLATFORM_SAFE_COLLECTOR",
+    "PLATFORM_TREASURY_SAFE",
     "SHOPIFY_CLIENT_ID",
     "SHOPIFY_CLIENT_SECRET_REF",
     "SHOPIFY_REDIRECT_URI",
@@ -254,6 +259,26 @@ pub struct Config {
     pub secret_backup_age_identity_file: Option<String>,
     /// Reference only, like `setup_token_ref`.
     pub fiat_webhook_secret_ref: Option<String>,
+    // Mainnet readiness (C31): the mainnet switch and the mainnet
+    // address set live here, in the central config, so the move
+    // from testnet to mainnet is a configuration change only.
+    /// Raw exact-`true` opt-in: mainnet chains (8453, 56) stay
+    /// refused while this is anything else, however they are
+    /// configured (see `resolve_factories` in `config::mainnet`).
+    pub mainnet_enabled: Option<String>,
+    /// Optional deployment pins for the mainnet tokens. The token
+    /// addresses themselves are pinned once in `sweeproute-core`
+    /// constants; a set field must equal that pin or startup fails
+    /// closed (see `validate`).
+    pub base_mainnet_token: Option<String>,
+    pub bsc_mainnet_token: Option<String>,
+    /// Platform collector Safe (2-of-3) address for mainnet day.
+    /// An address only, never a key; on mainnet it is also the
+    /// value the `PLATFORM_COLLECTOR_<chainId>` pins carry.
+    pub platform_safe_collector: Option<String>,
+    /// Platform treasury Safe (3-of-5) address for mainnet day.
+    /// An address only; the node never transacts with it.
+    pub platform_treasury_safe: Option<String>,
     // Shopify product integration (feature `shopify`). The client
     // secret is a credential, so only its `secret://` reference
     // lives here; the value stays with the secret provider.
@@ -343,6 +368,11 @@ impl Default for Config {
             secret_backup_age_recipient: None,
             secret_backup_age_identity_file: None,
             fiat_webhook_secret_ref: None,
+            mainnet_enabled: None,
+            base_mainnet_token: None,
+            bsc_mainnet_token: None,
+            platform_safe_collector: None,
+            platform_treasury_safe: None,
             shopify_client_id: None,
             shopify_client_secret_ref: None,
             shopify_redirect_uri: None,
@@ -504,6 +534,13 @@ impl Config {
         self.secret_backup_age_recipient = trimmed(self.secret_backup_age_recipient.take());
         self.secret_backup_age_identity_file = trimmed(self.secret_backup_age_identity_file.take());
         self.fiat_webhook_secret_ref = trimmed(self.fiat_webhook_secret_ref.take());
+        self.base_mainnet_token = trimmed(self.base_mainnet_token.take());
+        self.bsc_mainnet_token = trimmed(self.bsc_mainnet_token.take());
+        self.platform_safe_collector = trimmed(self.platform_safe_collector.take());
+        self.platform_treasury_safe = trimmed(self.platform_treasury_safe.take());
+        // Raw exact-`true` opt-in: re-assigned untouched, like the
+        // other raw opt-ins; the accessor owns the comparison.
+        self.mainnet_enabled = self.mainnet_enabled.take();
         self.shopify_client_id = trimmed(self.shopify_client_id.take());
         self.shopify_client_secret_ref = trimmed(self.shopify_client_secret_ref.take());
         self.shopify_redirect_uri = trimmed(self.shopify_redirect_uri.take());
@@ -536,7 +573,7 @@ impl Config {
                 "SHOPIFY_CLIENT_SECRET_REF is not a valid secret reference".to_string()
             })?;
         }
-        Ok(())
+        self.validate_mainnet_fields()
     }
 
     // Typed accessors: each owns the default, clamp and fallback
@@ -694,6 +731,8 @@ impl Config {
         }
     }
 }
+
+mod mainnet;
 
 #[cfg(test)]
 mod tests;

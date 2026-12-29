@@ -40,6 +40,7 @@ without being classified here and put behind a reference.
 | `SECRET_MASTER_KEY`, `SECRET_MASTER_KEY_FILE`, `SECRET_MASTER_KEY_OLD`, `SECRET_MASTER_KEY_OLD_FILE` | bootstrap / rotation window, see above |
 | `OPERATOR_KEY_SECRET_REF` | reference only; plaintext key refused (C29) |
 | `CLOUD_CONFIG_PUBLIC_KEY_HEX` | public key only, not a secret |
+| `BASE_MAINNET_TOKEN`, `BSC_MAINNET_TOKEN` | public mainnet token address pins (C31); must equal the `sweeproute-core` pinned addresses or startup fails closed; not secret values |
 | `SECRET_PROVIDER` | provider selection; only compiled-in `encrypted-file` may be named |
 | `SECRET_BACKUP_PASSPHRASE_FILE` | owner-only passphrase file for the encrypted backup tool |
 | `SECRET_BACKUP_AGE_RECIPIENT` | age public key (`age1...`), not a secret; age backup tool only |
