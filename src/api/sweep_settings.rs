@@ -2,20 +2,25 @@
 //! `api/merchant.rs` for the C16 module-size ratchet; behaviour
 //! unchanged, routes and wire shapes identical).
 
-#![cfg(feature = "sweeper")]
-
+#[cfg(feature = "sweeper")]
 use std::sync::Arc;
 
+#[cfg(feature = "sweeper")]
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
+#[cfg(feature = "sweeper")]
 use serde::Deserialize;
+#[cfg(feature = "sweeper")]
 use serde_json::{json, Value};
+#[cfg(feature = "sweeper")]
 use uuid::Uuid;
 
+#[cfg(feature = "sweeper")]
 use super::session::{err, require_auth, resolve_chain_token};
+#[cfg(feature = "sweeper")]
 use super::NodeState;
 
 #[cfg(feature = "sweeper")]

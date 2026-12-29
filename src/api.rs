@@ -21,7 +21,7 @@ use axum::{
 #[cfg(test)]
 use merchant::{create_payment_inner, default_fee_payer, ApiInvoiceReq};
 use std::{collections::HashMap, sync::Arc};
-#[cfg(all(test, feature = "sweeper"))]
+#[cfg(test)]
 use sweep_settings::{default_rate, default_status, default_wait, default_zero};
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
