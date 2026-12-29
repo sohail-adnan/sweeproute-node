@@ -291,6 +291,15 @@ impl CollectorGate {
         self.commit(chain_id, snapshot, &entries)
     }
 
+    /// The signed change currently in its notice period for a
+    /// chain, if any (C31: input to the Safe proposal packet).
+    pub fn pending_change(
+        &self,
+        chain_id: u64,
+    ) -> Option<sweeproute_core::signedconfig::collector::PlatformCollectorChange> {
+        self.policies.get(&chain_id)?.pending().cloned()
+    }
+
     /// Operator veto during the notice period.
     pub fn veto(
         &mut self,
@@ -498,6 +507,49 @@ impl super::SignedConfigGate {
                 .as_mut()
                 .ok_or_else(|| "no collector target configured (fail-closed)".to_string())?;
             gate.veto(chain_id, epoch, vetoed_by, now)
+        }
+    }
+
+    /// C31: render the pending (signed, second-approved) collector
+    /// change for a chain as a Safe Transaction Builder bundle for
+    /// the platform collector Safe named by the caller (the value
+    /// comes from the central config at the composition root). The
+    /// bundle is verified against the change before it is returned,
+    /// so a caller can never receive a packet that does not bind
+    /// the exact signed change. `Ok(None)` when no change is in its
+    /// notice period for the chain.
+    pub fn safe_proposal_for_pending(
+        &self,
+        chain_id: u64,
+        safe_address: &str,
+        created_at_ms: u64,
+    ) -> Result<Option<serde_json::Value>, String> {
+        #[cfg(not(feature = "config-sync"))]
+        {
+            let _ = (chain_id, safe_address, created_at_ms);
+            Err("platform collector change module is not compiled in (config-sync off)".to_string())
+        }
+        #[cfg(feature = "config-sync")]
+        {
+            let safe = sweeproute_core::evm::parse_address(safe_address)
+                .map_err(|e| format!("invalid Safe address: {e}"))?;
+            let inner = self
+                .inner
+                .as_ref()
+                .ok_or_else(|| "signed config gate is disabled".to_string())?;
+            let state = inner
+                .state
+                .lock()
+                .map_err(|_| "signed config lock poisoned".to_string())?;
+            let Some(gate) = state.collector.as_ref() else {
+                return Ok(None);
+            };
+            let Some(change) = gate.pending_change(chain_id) else {
+                return Ok(None);
+            };
+            let bundle = super::safe_proposal::build_safe_proposal(&change, &safe, created_at_ms);
+            super::safe_proposal::verify_safe_proposal(&bundle, &change, &safe)?;
+            Ok(Some(bundle))
         }
     }
 

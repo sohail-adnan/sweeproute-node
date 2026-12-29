@@ -6,7 +6,7 @@ use super::*;
 // issued 1000, effective 605800). Node holds no signing key.
 const SIG_COLLECTOR_EPOCH3: &str = "8bbf654e7a4b15319929c680a5c463c70933991800538898cf48404c0ce55e4d3846eadd5cc279bd26cf4b865b0dcf0c28fe6df70fff7ec5cbb726ebe811fa02";
 
-fn collector_wire() -> crate::signed_config::WireCollectorChange {
+pub(super) fn collector_wire() -> crate::signed_config::WireCollectorChange {
     crate::signed_config::WireCollectorChange {
         key_id: KEY_ID.to_string(),
         operator_id: OPERATOR_ID.to_string(),
@@ -37,7 +37,7 @@ fn locked(
     }
 }
 
-fn collector_gate(tag: &str) -> SignedConfigGate {
+pub(super) fn collector_gate(tag: &str) -> SignedConfigGate {
     let gate = test_gate(temp_cache_path(tag));
     gate.init_collector_targets(&[(84532, [0x11; 20], [0x22; 20])])
         .expect("collector targets");

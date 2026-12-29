@@ -9,6 +9,7 @@
 //! pre-signed fixture configs against a fixed test public key.
 
 mod collector;
+pub(crate) mod safe_proposal;
 mod sync;
 
 use sync::{parse_sync_body, validate_sync_endpoint};

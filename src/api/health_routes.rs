@@ -185,8 +185,62 @@ pub(super) async fn platform_collector_audit(
     Ok(Json(json!({ "entries": entries })))
 }
 
-/// Config-sync routes (cloud status plus C30 collector veto/audit),
-/// mounted only with the config-sync module.
+/// C31: Safe Transaction Builder bundle for the pending collector
+/// change. Root/operator-admin session only. The Safe address comes
+/// from the central config (`PLATFORM_SAFE_COLLECTOR`); the node
+/// never talks to a Safe API and holds no Safe key.
+#[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
+pub(super) async fn platform_collector_safe_proposal(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !crate::rbac::authorize_tenant(
+        &state.db,
+        &claims,
+        crate::rbac::Resource::Collector,
+        crate::rbac::Action::Read,
+    )
+    .await
+    {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "platform collector safe proposal requires root or operator_admin",
+        ));
+    }
+    let chain_id = body
+        .get("chainId")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "chainId is required"))?;
+    let safe = crate::config::settings()
+        .platform_safe_collector
+        .clone()
+        .ok_or_else(|| {
+            err(
+                StatusCode::CONFLICT,
+                "PLATFORM_SAFE_COLLECTOR is not configured",
+            )
+        })?;
+    let created_at_ms = crate::signed_config::unix_now().saturating_mul(1000);
+    let bundle = state
+        .signed_config
+        .safe_proposal_for_pending(chain_id, &safe, created_at_ms)
+        .map_err(|e| err(StatusCode::CONFLICT, e))?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                "no pending collector change for this chain",
+            )
+        })?;
+    Ok(Json(
+        json!({ "chainId": chain_id, "safe": safe, "proposal": bundle }),
+    ))
+}
+
+/// Config-sync routes (cloud status plus C30 collector veto/audit
+/// and the C31 Safe proposal), mounted only with the config-sync
+/// module.
 pub(super) fn mount_config_sync_routes(
     router: axum::Router<std::sync::Arc<NodeState>>,
 ) -> axum::Router<std::sync::Arc<NodeState>> {
@@ -200,6 +254,10 @@ pub(super) fn mount_config_sync_routes(
         .route(
             "/api/platform-collector/audit",
             get(platform_collector_audit),
+        )
+        .route(
+            "/api/platform-collector/safe-proposal",
+            post(platform_collector_safe_proposal),
         )
 }
 
