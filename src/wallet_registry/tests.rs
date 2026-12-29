@@ -670,6 +670,8 @@ fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
             limit_minor: Some(500),
             paused: true,
             epoch: 1,
+            fee_sweep_threshold_minor: None,
+            fee_sweep_hard_cap_minor: None,
         },
         20,
     )
