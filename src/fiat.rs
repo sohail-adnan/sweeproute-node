@@ -193,6 +193,7 @@ pub struct FiatRouteState {
     sepa_accounts: Vec<crate::sepa_rail::OperatorBankAccount>,
     emvco_registrations: Vec<crate::emvco_rails::EmvcoRegistration>,
     emvco_payments: HashMap<String, EmvcoPaymentRecord>,
+    rail_invoice_accounts: HashMap<String, RailInvoiceAccount>,
 }
 
 impl FiatRouteState {
@@ -206,7 +207,48 @@ impl FiatRouteState {
             sepa_accounts: Vec::new(),
             emvco_registrations: Vec::new(),
             emvco_payments: HashMap::new(),
+            rail_invoice_accounts: HashMap::new(),
         }
+    }
+
+    /// Register a SEPA receiving account at a scope (starts
+    /// unverified). Merchant scope is keyed by the merchant's
+    /// tenant id from the caller's session claims.
+    ///
+    /// # Errors
+    /// Returns [`crate::sepa_rail::SepaError`] for an invalid
+    /// IBAN or holder name.
+    pub fn register_sepa_account_scoped(
+        &mut self,
+        iban: &str,
+        holder_name: &str,
+        bic: Option<&str>,
+        scope: crate::sepa_rail::RailAccountScope,
+    ) -> Result<&crate::sepa_rail::OperatorBankAccount, crate::sepa_rail::SepaError> {
+        let account =
+            crate::sepa_rail::OperatorBankAccount::register_scoped(iban, holder_name, bic, scope)?;
+        let index = self.sepa_accounts.len();
+        self.sepa_accounts.push(account);
+        Ok(&self.sepa_accounts[index])
+    }
+
+    /// All registered SEPA accounts, for scope selection.
+    #[must_use]
+    pub fn sepa_accounts(&self) -> &[crate::sepa_rail::OperatorBankAccount] {
+        &self.sepa_accounts
+    }
+
+    /// Record which rail account an invoice pays. Written when
+    /// the rail QR is issued; read back on the invoice record.
+    pub fn record_invoice_rail_account(&mut self, invoice_id: &str, record: RailInvoiceAccount) {
+        self.rail_invoice_accounts
+            .insert(invoice_id.to_string(), record);
+    }
+
+    /// The rail account recorded for an invoice, if any.
+    #[must_use]
+    pub fn invoice_rail_account(&self, invoice_id: &str) -> Option<&RailInvoiceAccount> {
+        self.rail_invoice_accounts.get(invoice_id)
     }
 
     /// Register a SEPA receiving account (starts unverified).
@@ -301,12 +343,15 @@ impl FiatRouteState {
     /// account the invoice pays, so a later confirmation record
     /// can name merchant + invoice for the operator fee-wallet
     /// deduction.
+    #[allow(clippy::too_many_arguments)]
     pub fn start_emvco_payment(
         &mut self,
         invoice_id: &str,
         rail: crate::emvco_rails::EmvcoRail,
         merchant_id: Option<String>,
         account_scope: crate::sepa_rail::RailAccountScope,
+        amount_minor: Option<i64>,
+        fx_rate_ref: Option<String>,
     ) {
         self.emvco_payments.insert(
             invoice_id.to_string(),
@@ -314,6 +359,9 @@ impl FiatRouteState {
                 rail,
                 merchant_id,
                 account_scope,
+                amount_minor,
+                currency: rail.currency_alpha(),
+                fx_rate_ref,
                 state: crate::emvco_rails::RailPaymentState::Awaiting,
             },
         );
@@ -386,8 +434,35 @@ pub struct EmvcoPaymentRecord {
     /// The scope of the rail account chosen for this invoice
     /// (merchant's own if registered, otherwise operator's).
     pub account_scope: crate::sepa_rail::RailAccountScope,
+    /// Fiat amount in minor units, when the payload carried
+    /// one. Carried into the confirmation record for the
+    /// operator fee pull.
+    pub amount_minor: Option<i64>,
+    /// ISO 4217 alphabetic currency of the payment.
+    pub currency: &'static str,
+    /// Reference to the stored FX rate for this invoice, when
+    /// one was stored. The fiat fee is pulled at this stored
+    /// rate, never at a live rate.
+    pub fx_rate_ref: Option<String>,
     /// The confirmation state machine.
     pub state: crate::emvco_rails::RailPaymentState,
+}
+
+/// Which rail account an invoice pays, recorded when its
+/// rail QR is issued: the rail, the account's scope, the
+/// account identifier, and the merchant the invoice belongs
+/// to (when any). A merchant-scope invoice pays the
+/// merchant's own bank account directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RailInvoiceAccount {
+    /// Rail wire name (`sepa`, `upi`, or an EMVCo rail name).
+    pub rail: String,
+    /// The chosen account's scope.
+    pub scope: crate::sepa_rail::RailAccountScope,
+    /// The chosen account identifier (IBAN or rail identity).
+    pub account_id: String,
+    /// The merchant the invoice belongs to, when any.
+    pub merchant_id: Option<String>,
 }
 
 /// One recorded sandbox transaction.

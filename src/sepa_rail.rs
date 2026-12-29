@@ -155,6 +155,7 @@ pub struct OperatorBankAccount {
     iban: String,
     holder_name: String,
     bic: Option<String>,
+    scope: RailAccountScope,
     verification: VerificationState,
 }
 
@@ -166,6 +167,23 @@ impl OperatorBankAccount {
     /// # Errors
     /// Returns [`SepaError`] for an invalid IBAN or holder name.
     pub fn register(iban: &str, holder_name: &str, bic: Option<&str>) -> Result<Self, SepaError> {
+        Self::register_scoped(iban, holder_name, bic, RailAccountScope::Operator)
+    }
+
+    /// Register an account at an explicit scope: the operator's
+    /// own, or one merchant's own IBAN (merchant scope pays the
+    /// merchant's bank account directly; the operator's account
+    /// is not in that payment path). Starts `unverified` at
+    /// both scopes.
+    ///
+    /// # Errors
+    /// Returns [`SepaError`] for an invalid IBAN or holder name.
+    pub fn register_scoped(
+        iban: &str,
+        holder_name: &str,
+        bic: Option<&str>,
+        scope: RailAccountScope,
+    ) -> Result<Self, SepaError> {
         let parsed =
             sepa::validate_iban(iban).map_err(|e| SepaError::InvalidIban(e.to_string()))?;
         let name = holder_name.trim();
@@ -176,6 +194,7 @@ impl OperatorBankAccount {
             iban: parsed.as_str().replace(' ', ""),
             holder_name: name.to_string(),
             bic: bic.map(|b| b.trim().to_ascii_uppercase()),
+            scope,
             verification: VerificationState::Unverified,
         })
     }
@@ -205,11 +224,37 @@ impl OperatorBankAccount {
         self.bic.as_deref()
     }
 
+    /// The scope this registration belongs to.
+    #[must_use]
+    pub fn scope(&self) -> &RailAccountScope {
+        &self.scope
+    }
+
     /// The current honest verification state.
     #[must_use]
     pub fn verification(&self) -> VerificationState {
         self.verification
     }
+}
+
+/// Choose the SEPA account an invoice pays: the merchant's
+/// own IBAN registration when he has one, otherwise the
+/// operator's. The chosen account (and its scope) is what the
+/// caller records on the invoice.
+#[must_use]
+pub fn select_sepa_account<'a>(
+    accounts: &'a [OperatorBankAccount],
+    merchant_id: Option<&str>,
+) -> Option<&'a OperatorBankAccount> {
+    if let Some(merchant_id) = merchant_id {
+        let merchant_scope = RailAccountScope::Merchant(merchant_id.to_string());
+        if let Some(found) = accounts.iter().find(|a| a.scope() == &merchant_scope) {
+            return Some(found);
+        }
+    }
+    accounts
+        .iter()
+        .find(|a| a.scope() == &RailAccountScope::Operator)
 }
 
 /// The structured RF creditor reference for an invoice id,
@@ -381,6 +426,18 @@ pub struct SepaInvoiceExpectation {
     pub rf_reference: String,
     /// Exact expected amount in euro cents.
     pub amount_minor: i64,
+    /// The merchant the invoice belongs to, when it is a
+    /// merchant-scope invoice. Carried into the confirmation
+    /// record so the operator fee pull can name merchant +
+    /// invoice exactly.
+    pub merchant_id: Option<String>,
+    /// Reference to the stored FX rate used for this invoice
+    /// (provider + rate date + pair, as recorded by the FX
+    /// quotes packet), when one was stored. The fiat fee is
+    /// pulled from the operator's main stablecoin wallet via
+    /// its capped allowance at this stored rate — never at a
+    /// fetch-time or live rate.
+    pub fx_rate_ref: Option<String>,
 }
 
 /// The outcome of matching one statement entry.
@@ -393,6 +450,16 @@ pub enum MatchOutcome {
     Confirmed {
         /// The confirmed invoice.
         invoice_id: String,
+        /// The merchant the invoice belongs to, when any.
+        merchant_id: Option<String>,
+        /// Confirmed fiat amount in minor units, from the
+        /// statement entry itself.
+        amount_minor: i64,
+        /// Confirmed fiat currency (always `EUR` on this rail).
+        currency: &'static str,
+        /// The stored FX rate reference carried from the
+        /// invoice expectation, when one was stored.
+        fx_rate_ref: Option<String>,
         /// Always [`CONFIRMATION_SOURCE_BANK_STATEMENT_MATCH`].
         confirmation_source: &'static str,
     },
@@ -435,6 +502,10 @@ pub fn match_entries(
             match entry.signed_amount_minor {
                 Some(amount) if amount == expected.amount_minor => MatchOutcome::Confirmed {
                     invoice_id: expected.invoice_id.clone(),
+                    merchant_id: expected.merchant_id.clone(),
+                    amount_minor: amount,
+                    currency: "EUR",
+                    fx_rate_ref: expected.fx_rate_ref.clone(),
                     confirmation_source: CONFIRMATION_SOURCE_BANK_STATEMENT_MATCH,
                 },
                 Some(amount) if amount > 0 => MatchOutcome::Review {
@@ -481,6 +552,25 @@ mod tests {
         let mut account = account;
         account.mark_verified_by_operator();
         assert_eq!(account.verification().as_str(), "verified");
+    }
+
+    #[test]
+    fn merchant_sepa_account_wins_over_operator_for_an_invoice() {
+        let operator = account();
+        let merchant = OperatorBankAccount::register_scoped(
+            "NL91ABNA0417164300",
+            "Merchant Holder",
+            None,
+            RailAccountScope::Merchant("tenant-7".to_string()),
+        )
+        .expect("merchant registration");
+        assert_eq!(merchant.verification().as_str(), "unverified");
+        let all = [operator, merchant];
+        let chosen = select_sepa_account(&all, Some("tenant-7")).expect("chosen");
+        assert_eq!(chosen.iban(), "NL91ABNA0417164300");
+        let fallback = select_sepa_account(&all, Some("tenant-9")).expect("fallback");
+        assert_eq!(fallback.iban(), IBAN);
+        assert_eq!(fallback.scope().as_str(), "operator");
     }
 
     #[test]
@@ -547,12 +637,18 @@ mod tests {
                 invoice_id: "INV20260042".to_string(),
                 rf_reference: reference,
                 amount_minor: 15_542,
+                merchant_id: Some("tenant-7".to_string()),
+                fx_rate_ref: Some("ecb:2026-07-14:EUR/USD".to_string()),
             }],
         );
         assert_eq!(
             outcomes,
             vec![MatchOutcome::Confirmed {
                 invoice_id: "INV20260042".to_string(),
+                merchant_id: Some("tenant-7".to_string()),
+                amount_minor: 15_542,
+                currency: "EUR",
+                fx_rate_ref: Some("ecb:2026-07-14:EUR/USD".to_string()),
                 confirmation_source: "bank statement match",
             }]
         );
@@ -565,6 +661,8 @@ mod tests {
             invoice_id: "INV20260042".to_string(),
             rf_reference: reference.clone(),
             amount_minor: 15_542,
+            merchant_id: None,
+            fx_rate_ref: None,
         }];
         // Partial amount: review, never confirmed.
         let xml = camt053_with(&reference, "100.00", "CRDT");

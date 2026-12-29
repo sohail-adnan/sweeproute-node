@@ -118,6 +118,21 @@ impl EmvcoRail {
         }
     }
 
+    /// ISO 4217 alphabetic currency code, for confirmation
+    /// and fee records (the payload itself uses the numeric
+    /// code in field 53).
+    #[must_use]
+    pub fn currency_alpha(self) -> &'static str {
+        match self {
+            Self::PromptPay => "THB",
+            Self::VietQr => "VND",
+            Self::PayNow => "SGD",
+            Self::DuitNow => "MYR",
+            Self::QrPh => "PHP",
+            Self::Qris => "IDR",
+        }
+    }
+
     /// ISO country code (EMVCo field 58).
     #[must_use]
     fn country(self) -> &'static str {
