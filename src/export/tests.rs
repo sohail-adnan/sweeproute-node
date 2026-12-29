@@ -51,3 +51,36 @@ fn pdf_starts_with_the_pdf_magic_and_is_not_empty() {
     assert!(bytes.len() > 200, "pdf too small: {}", bytes.len());
     assert_eq!(&bytes[..5], b"%PDF-");
 }
+
+#[test]
+fn csv_neutralises_formula_trigger_characters() {
+    for trigger in ['=', '+', '-', '@', '\t', '\r'] {
+        let mut evil = row();
+        evil.status = format!("{trigger}2+2");
+        evil.recipient = format!("{trigger}cmd");
+        let bytes = invoices_to_csv(&[evil]).expect("csv must render");
+        let text = String::from_utf8(bytes).expect("csv is utf-8");
+        let line = text.lines().nth(1).expect("one data line");
+        assert!(
+            line.contains(&format!("'{trigger}")),
+            "trigger {trigger:?} must be quote-prefixed: {line}"
+        );
+        assert!(
+            !line.contains(&format!(",{trigger}")),
+            "no raw trigger cell may remain: {line}"
+        );
+    }
+}
+
+#[test]
+fn csv_leaves_amounts_and_plain_text_unchanged() {
+    let mut neg = row();
+    neg.amount_minor = -500;
+    let bytes = invoices_to_csv(&[neg]).expect("csv must render");
+    let text = String::from_utf8(bytes).expect("csv is utf-8");
+    assert!(text.contains(",-500,"), "integer amount untouched: {text}");
+    assert!(
+        text.contains("inv-1001,paid,USD"),
+        "plain cells untouched: {text}"
+    );
+}
