@@ -79,10 +79,7 @@ pub async fn run_watcher_loop(
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                // Expiry runs through the shared job vocabulary: the
-                // apalis worker (feature `jobs`) and this tick execute
-                // the identical `NodeJob::ExpireStalePayments` handler.
-                if let Err(e) = crate::jobs::NodeJob::ExpireStalePayments.execute(&db).await {
+                if let Err(e) = db.expire_stale_payments().await {
                     warn!("failed expiring stale payments: {e}");
                 }
                 for cfg in rpcs.values() {

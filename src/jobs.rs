@@ -1,11 +1,6 @@
-//! Background job vocabulary, plus the apalis worker that runs it
-//! on a Postgres queue (feature `jobs`, off by default: no worker,
-//! no routes and no apalis dependency in a default or minimal
-//! build). The vocabulary — [`NodeJob`] and its `execute` handler —
-//! is always compiled, so every scheduler runs the identical
-//! handler: the apalis worker under the feature, and the watcher
-//! tick in a default build. Only the queue, the worker and the
-//! apalis dependency are feature-gated.
+//! Background jobs on apalis with Postgres storage (feature `jobs`,
+//! off by default: no worker, no routes and no apalis dependency in
+//! a default or minimal build).
 //!
 //! Library: apalis `=0.6.2` plus apalis-sql `=0.6.2` with the
 //! `postgres` feature, MIT licence
@@ -34,19 +29,13 @@
 //! database error is returned to apalis as a failed job, never
 //! reported as success.
 
-#[cfg(feature = "jobs")]
 use apalis::prelude::*;
-#[cfg(feature = "jobs")]
 use apalis_sql::postgres::PostgresStorage;
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "jobs")]
 use std::sync::Arc;
 
-#[cfg(feature = "jobs")]
 use sqlx::PgPool;
-#[cfg(feature = "jobs")]
 use tokio::sync::watch;
-#[cfg(feature = "jobs")]
 use tracing::{error, info};
 
 use crate::db::NodeDb;
@@ -73,7 +62,6 @@ impl NodeJob {
 
 /// Apalis handler: a plain async function (apalis 0.6 model), with
 /// the database injected as worker data.
-#[cfg(feature = "jobs")]
 async fn handle(job: NodeJob, db: Data<NodeDb>) -> Result<(), Error> {
     match job.execute(&db).await {
         Ok(expired) => {
@@ -87,7 +75,6 @@ async fn handle(job: NodeJob, db: Data<NodeDb>) -> Result<(), Error> {
 /// Enqueue one expiry job. The caller owns retry policy; enqueueing
 /// is a single insert into the apalis queue table, so it is safe to
 /// call from any producer that already holds the pool.
-#[cfg(feature = "jobs")]
 pub async fn enqueue_expire_stale_payments(pool: &PgPool) -> Result<(), sqlx::Error> {
     let mut storage = PostgresStorage::<NodeJob>::new(pool.clone());
     storage.push(NodeJob::ExpireStalePayments).await.map(|_| ())
@@ -96,7 +83,6 @@ pub async fn enqueue_expire_stale_payments(pool: &PgPool) -> Result<(), sqlx::Er
 /// Worker loop spawned by `main` only while the `jobs` module is
 /// enabled. Sets up the apalis schema, enqueues the startup expiry
 /// job, then runs the worker until the shutdown signal.
-#[cfg(feature = "jobs")]
 pub async fn run_jobs_loop(db: NodeDb, mut shutdown_rx: watch::Receiver<bool>) {
     let pool = db.pool();
     if let Err(err) = PostgresStorage::<()>::setup(&pool).await {

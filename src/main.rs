@@ -37,6 +37,7 @@ mod fiat;
 mod foundation_payouts;
 mod health;
 mod integrity;
+#[cfg(feature = "jobs")]
 mod jobs;
 #[cfg(feature = "log-rotation")]
 mod log_rotation;
