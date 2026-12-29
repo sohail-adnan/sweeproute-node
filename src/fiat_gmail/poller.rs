@@ -218,18 +218,23 @@ async fn access_token(
     Ok(grant.access_token)
 }
 
-/// Poll one connection once. Generic over the alert source
-/// so the same cycle runs against the Gmail adapter in
-/// production and a stubbed source in tests.
+/// Poll one connection once: record new judgements, then
+/// run the matcher over the connection's unmatched verified
+/// alerts. Returns the cycle summary and the invoices this
+/// cycle confirmed (the caller applies the fee-pull effect,
+/// which lives in the API layer's wallet registry).
+/// Generic over the alert source so the same cycle runs
+/// against the Gmail adapter in production and a stubbed
+/// source in tests.
 pub async fn poll_connection<S: MailAlertSource>(
     db: &NodeDb,
     secrets: &Arc<dyn SecretProvider>,
     app: &GmailAppConfig,
     source: &S,
     connection: &GmailConnectionRecord,
-) -> Result<PollSummary, String> {
+) -> Result<(PollSummary, Vec<crate::db::FiatInvoiceRecord>), String> {
     match poll_cycle(db, secrets, app, source, connection).await {
-        Ok(summary) => Ok(summary),
+        Ok(outcome) => Ok(outcome),
         Err(failure) => {
             let _ = db
                 .set_gmail_poll_error(connection.id, &failure.message, failure.broken)
@@ -239,96 +244,151 @@ pub async fn poll_connection<S: MailAlertSource>(
     }
 }
 
+/// Run the matcher over one connection's unmatched verified
+/// alerts: confirm through the existing fiat confirmation
+/// path (method `bank_alert_email`, the design's evidence
+/// label), close any linked unified checkout, and record
+/// the alert outcomes.
+async fn match_connection_alerts(
+    db: &NodeDb,
+    connection: &GmailConnectionRecord,
+) -> Result<Vec<crate::db::FiatInvoiceRecord>, PollFailure> {
+    let alerts = db
+        .list_unmatched_gmail_alerts(connection.id)
+        .await
+        .map_err(|e| PollFailure::transient(e.to_string()))?;
+    if alerts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut remaining = db
+        .list_open_fiat_invoices(connection.tenant_id, connection.project_id)
+        .await
+        .map_err(|e| PollFailure::transient(e.to_string()))?;
+    let mut confirmed = Vec::new();
+    for alert in &alerts {
+        match super::matcher::decide(alert, &remaining) {
+            super::matcher::MatchDecision::Confirm(invoice_id) => {
+                let record = db
+                    .confirm_fiat_invoice(
+                        connection.tenant_id,
+                        connection.project_id,
+                        invoice_id,
+                        "gmail-poller",
+                        "bank_alert_email",
+                        "fiat.invoice.bank_alert_confirmed",
+                    )
+                    .await
+                    .map_err(|e| PollFailure::transient(e.to_string()))?;
+                if let Some(record) = record {
+                    db.close_unified_checkout_for_fiat_invoice(invoice_id, "gmail-poller")
+                        .await
+                        .map_err(|e| PollFailure::transient(e.to_string()))?;
+                    db.set_gmail_alert_outcome(alert.id, "matched", Some(invoice_id))
+                        .await
+                        .map_err(|e| PollFailure::transient(e.to_string()))?;
+                    remaining.retain(|invoice| invoice.id != invoice_id);
+                    confirmed.push(record);
+                }
+            }
+            super::matcher::MatchDecision::Review(candidate) => {
+                db.set_gmail_alert_outcome(alert.id, "review", candidate)
+                    .await
+                    .map_err(|e| PollFailure::transient(e.to_string()))?;
+            }
+            super::matcher::MatchDecision::NoMatch => {}
+        }
+    }
+    Ok(confirmed)
+}
+
 async fn poll_cycle<S: MailAlertSource>(
     db: &NodeDb,
     secrets: &Arc<dyn SecretProvider>,
     app: &GmailAppConfig,
     source: &S,
     connection: &GmailConnectionRecord,
-) -> Result<PollSummary, PollFailure> {
+) -> Result<(PollSummary, Vec<crate::db::FiatInvoiceRecord>), PollFailure> {
     let token = access_token(db, secrets, app, connection).await?;
     let profile = source.profile(&token).await.map_err(|e| api_failure(&e))?;
-    if connection.history_id.as_deref() == Some(profile.history_id.as_str()) {
-        db.set_gmail_watermark(connection.id, &profile.history_id)
-            .await
-            .map_err(|e| PollFailure::transient(e.to_string()))?;
-        return Ok(PollSummary::default());
-    }
-    let allowlist = parse_allowlist(&connection.allowlist);
     let mut summary = PollSummary::default();
-    if let Some(query) = list_query(&allowlist, connection.last_polled_at) {
-        let mut page_token: Option<String> = None;
-        for _page in 0..5 {
-            let page = source
-                .list_message_ids(&token, &query, page_token.as_deref())
-                .await
-                .map_err(|e| api_failure(&e))?;
-            for message_id in &page.message_ids {
-                let raw = source
-                    .get_raw_message(&token, message_id)
+    if connection.history_id.as_deref() != Some(profile.history_id.as_str()) {
+        let allowlist = parse_allowlist(&connection.allowlist);
+        if let Some(query) = list_query(&allowlist, connection.last_polled_at) {
+            let mut page_token: Option<String> = None;
+            for _page in 0..5 {
+                let page = source
+                    .list_message_ids(&token, &query, page_token.as_deref())
                     .await
                     .map_err(|e| api_failure(&e))?;
-                let judged = judge(&raw, &allowlist);
-                let (amount_minor, currency, payer_name, payment_ref, outcome) = match judged
-                    .verdict
-                {
-                    Verdict::Verified => {
-                        let fields = judged.body_text.as_deref().map(extract).unwrap_or_default();
-                        (
-                            fields.amount_minor,
-                            fields.currency,
-                            fields.payer_name,
-                            fields.payment_ref,
-                            "unmatched",
+                for message_id in &page.message_ids {
+                    let raw = source
+                        .get_raw_message(&token, message_id)
+                        .await
+                        .map_err(|e| api_failure(&e))?;
+                    let judged = judge(&raw, &allowlist);
+                    let (amount_minor, currency, payer_name, payment_ref, outcome) =
+                        match judged.verdict {
+                            Verdict::Verified => {
+                                let fields =
+                                    judged.body_text.as_deref().map(extract).unwrap_or_default();
+                                (
+                                    fields.amount_minor,
+                                    fields.currency,
+                                    fields.payer_name,
+                                    fields.payment_ref,
+                                    "unmatched",
+                                )
+                            }
+                            Verdict::Rejected => (None, None, None, None, "rejected"),
+                        };
+                    let inserted = db
+                        .record_gmail_alert(
+                            connection.id,
+                            message_id,
+                            &judged.sender,
+                            judged.dkim_domain.as_deref(),
+                            judged.spf_result.as_deref(),
+                            judged.dkim_result.as_deref(),
+                            judged.verdict.as_str(),
+                            judged.reject_reason,
+                            amount_minor,
+                            currency.as_deref(),
+                            payer_name.as_deref(),
+                            payment_ref.as_deref(),
+                            outcome,
+                            None,
                         )
+                        .await
+                        .map_err(|e| PollFailure::transient(e.to_string()))?;
+                    match (inserted, judged.verdict) {
+                        (Some(_), Verdict::Verified) => summary.verified += 1,
+                        (Some(_), Verdict::Rejected) => summary.rejected += 1,
+                        (None, _) => summary.already_recorded += 1,
                     }
-                    Verdict::Rejected => (None, None, None, None, "rejected"),
-                };
-                let inserted = db
-                    .record_gmail_alert(
-                        connection.id,
-                        message_id,
-                        &judged.sender,
-                        judged.dkim_domain.as_deref(),
-                        judged.spf_result.as_deref(),
-                        judged.dkim_result.as_deref(),
-                        judged.verdict.as_str(),
-                        judged.reject_reason,
-                        amount_minor,
-                        currency.as_deref(),
-                        payer_name.as_deref(),
-                        payment_ref.as_deref(),
-                        outcome,
-                        None,
-                    )
-                    .await
-                    .map_err(|e| PollFailure::transient(e.to_string()))?;
-                match (inserted, judged.verdict) {
-                    (Some(_), Verdict::Verified) => summary.verified += 1,
-                    (Some(_), Verdict::Rejected) => summary.rejected += 1,
-                    (None, _) => summary.already_recorded += 1,
                 }
-            }
-            page_token = page.next_page_token;
-            if page_token.is_none() {
-                break;
+                page_token = page.next_page_token;
+                if page_token.is_none() {
+                    break;
+                }
             }
         }
     }
+    let confirmed = match_connection_alerts(db, connection).await?;
     db.set_gmail_watermark(connection.id, &profile.history_id)
         .await
         .map_err(|e| PollFailure::transient(e.to_string()))?;
-    Ok(summary)
+    Ok((summary, confirmed))
 }
 
-/// Poll every connected connection once.
-pub async fn poll_all(
-    db: &NodeDb,
-    secrets: &Arc<dyn SecretProvider>,
-    app: &GmailAppConfig,
-    source: &GmailClient,
-) {
-    let connections = match db.list_connected_gmail_connections().await {
+/// Poll every connected connection once, applying the
+/// fee-pull effect for each invoice a cycle confirms (the
+/// same shared function the HTTP confirmation handler uses,
+/// so a bank-alert confirmation accrues the fee identically).
+pub async fn poll_all(state: &crate::api::NodeState, source: &GmailClient) {
+    let Some(app) = state.gmail.clone() else {
+        return;
+    };
+    let connections = match state.db.list_connected_gmail_connections().await {
         Ok(connections) => connections,
         Err(error) => {
             warn!(%error, "gmail poll: connection list failed");
@@ -336,14 +396,23 @@ pub async fn poll_all(
         }
     };
     for connection in &connections {
-        match poll_connection(db, secrets, app, source, connection).await {
-            Ok(summary) => {
-                if summary.verified > 0 || summary.rejected > 0 {
+        match poll_connection(&state.db, &state.secrets, &app, source, connection).await {
+            Ok((summary, confirmed)) => {
+                #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+                for invoice in &confirmed {
+                    let _ = crate::api::wallet_registry::record_fee_pull_on_confirm(
+                        state,
+                        "gmail-poller",
+                        invoice,
+                    );
+                }
+                if summary.verified > 0 || summary.rejected > 0 || !confirmed.is_empty() {
                     info!(
                         connection = %connection.id,
                         verified = summary.verified,
                         rejected = summary.rejected,
-                        "gmail poll recorded alerts"
+                        confirmed = confirmed.len(),
+                        "gmail poll cycle complete"
                     );
                 }
             }
@@ -359,11 +428,12 @@ pub async fn poll_all(
 /// configured; with the feature off, or unconfigured, no
 /// worker exists (the design's feature-off rule).
 pub async fn run_gmail_poll_loop(
-    db: NodeDb,
-    secrets: Arc<dyn SecretProvider>,
-    app: GmailAppConfig,
+    state: Arc<crate::api::NodeState>,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    let Some(app) = state.gmail.clone() else {
+        return;
+    };
     let poll_secs = crate::config::settings().gmail_poll_secs();
     info!(poll_secs, "gmail alert poll worker started");
     let source = match GmailClient::new(app.api_base()) {
@@ -377,7 +447,7 @@ pub async fn run_gmail_poll_loop(
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                poll_all(&db, &secrets, &app, &source).await;
+                poll_all(&state, &source).await;
             }
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {

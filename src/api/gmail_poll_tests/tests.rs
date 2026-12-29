@@ -66,6 +66,10 @@ impl Fixture {
 }
 
 async fn fixture(history_id: u64) -> Fixture {
+    fixture_with_messages(&[("m1", VERIFIED_EML), ("m2", FORGED_EML)], history_id).await
+}
+
+async fn fixture_with_messages(messages: &[(&str, &str)], history_id: u64) -> Fixture {
     let url = test_db_url();
     let suffix = format!("gmailpoll_{}", Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -108,24 +112,25 @@ async fn fixture(history_id: u64) -> Fixture {
         })))
         .mount(&google)
         .await;
+    let listed: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|(id, _)| serde_json::json!({ "id": id }))
+        .collect();
     Mock::given(method("GET"))
         .and(path("/gmail/v1/users/me/messages"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "messages": [{ "id": "m1" }, { "id": "m2" }],
-            "resultSizeEstimate": 2,
+            "messages": listed,
+            "resultSizeEstimate": messages.len(),
         })))
         .mount(&google)
         .await;
-    Mock::given(method("GET"))
-        .and(path("/gmail/v1/users/me/messages/m1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(raw_body(VERIFIED_EML)))
-        .mount(&google)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/gmail/v1/users/me/messages/m2"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(raw_body(FORGED_EML)))
-        .mount(&google)
-        .await;
+    for (id, eml) in messages {
+        Mock::given(method("GET"))
+            .and(path(format!("/gmail/v1/users/me/messages/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(raw_body(eml)))
+            .mount(&google)
+            .await;
+    }
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -153,6 +158,72 @@ async fn fixture(history_id: u64) -> Fixture {
         app,
         client,
         tenant_id: tenant.id,
+        _google: google,
+    }
+}
+
+/// Rebuild a fixture's stubbed Google with a different
+/// message set (the invoice-dependent tests know their
+/// message bodies only after seeding an invoice). The
+/// database, secret provider and tenant carry over; the app
+/// config and client are re-pointed at the new mock.
+async fn rebuild_with_messages(fx: Fixture, messages: &[(&str, &str)], history_id: u64) -> Fixture {
+    let google = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "emailAddress": "bank-alerts@gmail.com",
+            "messagesTotal": messages.len(),
+            "threadsTotal": messages.len(),
+            "historyId": history_id,
+        })))
+        .mount(&google)
+        .await;
+    let listed: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|(id, _)| serde_json::json!({ "id": id }))
+        .collect();
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "messages": listed,
+            "resultSizeEstimate": messages.len(),
+        })))
+        .mount(&google)
+        .await;
+    for (id, eml) in messages {
+        Mock::given(method("GET"))
+            .and(path(format!("/gmail/v1/users/me/messages/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(raw_body(eml)))
+            .mount(&google)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": "access-token-2",
+            "refresh_token": "refresh-token-2",
+            "expires_in": 3600,
+            "scope": "https://www.googleapis.com/auth/gmail.readonly",
+            "token_type": "Bearer",
+        })))
+        .mount(&google)
+        .await;
+    let app = GmailAppConfig {
+        client_id: fx.app.client_id.clone(),
+        client_secret_ref: fx.app.client_secret_ref.clone(),
+        redirect_uri: fx.app.redirect_uri.clone(),
+        api_base_url: Some(google.uri()),
+        token_base_url: Some(google.uri()),
+    };
+    let client = GmailClient::new(&google.uri()).expect("gmail client");
+    Fixture {
+        db: fx.db,
+        secrets: fx.secrets,
+        secrets_dir: fx.secrets_dir,
+        app,
+        client,
+        tenant_id: fx.tenant_id,
         _google: google,
     }
 }
@@ -205,12 +276,14 @@ async fn poll_records_verified_and_rejected_and_never_twice() {
     let fx = fixture(9001).await;
     let connection = seed_connection(&fx, false).await;
 
-    let summary = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-        .await
-        .expect("poll succeeds");
+    let (summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+            .await
+            .expect("poll succeeds");
     assert_eq!(summary.verified, 1);
     assert_eq!(summary.rejected, 1);
     assert_eq!(summary.already_recorded, 0);
+    assert!(confirmed.is_empty(), "no invoices exist to confirm");
 
     let alerts = fx
         .db
@@ -251,11 +324,11 @@ async fn poll_records_verified_and_rejected_and_never_twice() {
     // no-op, and replaying the ORIGINAL connection snapshot
     // (stale watermark) still records nothing twice: the
     // message-id unique constraint absorbs the replay.
-    let again = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after)
+    let (again, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after)
         .await
         .expect("second poll succeeds");
     assert_eq!(again, crate::fiat_gmail::poller::PollSummary::default());
-    let replay = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+    let (replay, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
         .await
         .expect("replay poll succeeds");
     assert_eq!(replay.already_recorded, 2);
@@ -268,6 +341,127 @@ async fn poll_records_verified_and_rejected_and_never_twice() {
     fx.cleanup();
 }
 
+fn eml_with_ref(reference: &str, amount: &str, include_ref: bool) -> String {
+    let ref_line = if include_ref {
+        format!(" UTR: {reference}")
+    } else {
+        String::new()
+    };
+    format!(
+        "Authentication-Results: mx.google.com; \
+         spf=pass smtp.mailfrom=hdfcbank.com; dkim=pass header.d=hdfcbank.com\r\n\
+         From: HDFC Bank <alerts@hdfcbank.com>\r\n\
+         Subject: Payment received\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\n\
+         You received INR {amount} from TEST PAYER.{ref_line}\r\n"
+    )
+}
+
+/// Seed one open operator-scope fiat invoice for the
+/// fixture's tenant; returns the created record (its
+/// generated transaction reference is the match key).
+async fn seed_invoice(fx: &Fixture, amount_minor: i64) -> crate::db::FiatInvoiceRecord {
+    let account = fx
+        .db
+        .create_fiat_rail_account(fx.tenant_id, None, "upi", "pilot@okhdfcbank", "Pilot Shop")
+        .await
+        .expect("create rail account");
+    fx.db
+        .create_fiat_invoice(
+            fx.tenant_id,
+            account.id,
+            "order-gmail-1",
+            amount_minor,
+            "INR",
+            1_200_000,
+        )
+        .await
+        .expect("create fiat invoice")
+}
+
+#[tokio::test]
+async fn poll_matches_alert_to_invoice_and_confirms_with_bank_alert_evidence() {
+    // The invoice must exist before the mock is built: the
+    // alert body carries the invoice's own reference.
+    let fx = fixture_with_messages(&[], 9001).await;
+    let invoice = seed_invoice(&fx, 100_000).await;
+    // Rebuild the Google stub with the real reference in the
+    // alert body.
+    let eml = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
+    let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
+    let connection = seed_connection(&fx, false).await;
+
+    let (summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+            .await
+            .expect("poll succeeds");
+    assert_eq!(summary.verified, 1);
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(confirmed[0].id, invoice.id);
+    assert_eq!(confirmed[0].status, "operator_confirmed");
+    assert_eq!(
+        confirmed[0].confirmation_method.as_deref(),
+        Some("bank_alert_email")
+    );
+    assert_eq!(confirmed[0].confirmed_by.as_deref(), Some("gmail-poller"));
+
+    let alerts = fx
+        .db
+        .list_gmail_alerts(connection.id, 10)
+        .await
+        .expect("list alerts");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].outcome, "matched");
+    assert_eq!(alerts[0].invoice_id, Some(invoice.id));
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn poll_sends_partial_evidence_to_review_and_confirms_nothing() {
+    let fx = fixture_with_messages(&[], 9001).await;
+    // The alert will quote this invoice's reference but the
+    // WRONG amount (invoice is 90_000, alert says 1,000.00),
+    // and a second invoice will match an amount-only alert.
+    let invoice = seed_invoice(&fx, 90_000).await;
+    let eml_ref_wrong_amount = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
+    let eml_amount_only = eml_with_ref("", "900.00", false);
+    let fx = rebuild_with_messages(
+        fx,
+        &[("m1", &eml_ref_wrong_amount), ("m2", &eml_amount_only)],
+        9002,
+    )
+    .await;
+    let connection = seed_connection(&fx, false).await;
+
+    let (summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+            .await
+            .expect("poll succeeds");
+    assert_eq!(summary.verified, 2);
+    assert!(confirmed.is_empty(), "partial evidence confirms nothing");
+
+    let alerts = fx
+        .db
+        .list_gmail_alerts(connection.id, 10)
+        .await
+        .expect("list alerts");
+    assert_eq!(alerts.len(), 2);
+    for alert in &alerts {
+        assert_eq!(
+            alert.outcome, "review",
+            "alert {} must be review",
+            alert.gmail_message_id
+        );
+    }
+    let still_open = fx
+        .db
+        .list_open_fiat_invoices(fx.tenant_id, None)
+        .await
+        .expect("list open invoices");
+    assert_eq!(still_open.len(), 1, "the invoice stays open");
+    fx.cleanup();
+}
+
 #[tokio::test]
 async fn poll_with_expired_token_refreshes_and_rotates() {
     let fx = fixture(9001).await;
@@ -277,7 +471,7 @@ async fn poll_with_expired_token_refreshes_and_rotates() {
         .clone()
         .expect("seeded access ref");
 
-    let summary = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+    let (summary, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
         .await
         .expect("poll with refresh succeeds");
     assert_eq!(summary.verified, 1);

@@ -35,6 +35,7 @@
 
 pub mod client;
 pub mod extract;
+pub mod matcher;
 pub mod oauth;
 pub mod poller;
 pub mod trust;

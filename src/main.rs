@@ -532,15 +532,6 @@ async fn main() {
     };
     #[cfg(feature = "fiat-gmail")]
     let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
-    #[cfg(feature = "fiat-gmail")]
-    if let Some(app) = gmail_app.clone() {
-        worker_handles.push(tokio::spawn(fiat_gmail::poller::run_gmail_poll_loop(
-            db.clone(),
-            secret_provider.clone(),
-            app,
-            shutdown_rx.clone(),
-        )));
-    }
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -591,6 +582,14 @@ async fn main() {
         #[cfg(feature = "fiat-gmail")]
         gmail: gmail_app,
     });
+
+    #[cfg(feature = "fiat-gmail")]
+    if state.gmail.is_some() {
+        worker_handles.push(tokio::spawn(fiat_gmail::poller::run_gmail_poll_loop(
+            Arc::clone(&state),
+            shutdown_rx.clone(),
+        )));
+    }
 
     let port = cfg.port;
     let bind = format!("0.0.0.0:{port}");
