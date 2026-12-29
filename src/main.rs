@@ -66,6 +66,8 @@ mod smart_bridge;
 mod ssrf;
 #[cfg(feature = "sweeper")]
 mod sweeper;
+#[cfg(feature = "tls-acme")]
+mod tls_acme;
 #[cfg(feature = "validation")]
 mod validation;
 #[cfg(feature = "watcher")]

@@ -102,6 +102,9 @@ checkout-partial = []
 # (sha2/uuid, both already always compiled), off by default.
 # No DB, no provider call, no money movement.
 onboarding-referral = []
+# tls-acme: ACME certificate issuance via instant-acme + rustls
+# server config from PEM bytes, off by default (not in `default`).
+tls-acme = ["dep:instant-acme", "dep:rustls", "dep:rustls-pki-types"]
 # payouts: testnet payout lifecycle, maker-checker + one-time code
 # (garde, shared with the validation feature), off by default.
 # No chain submission is wired: submit refuses honestly.
@@ -187,6 +190,16 @@ printpdf = { version = "=0.14.0", default-features = false, optional = true }
 # csv 1.4.0 (MIT OR Unlicense): Writer over an in-memory Vec<u8>,
 # serde row serialisation with the library's own escaping. Exact pin.
 csv = { version = "=1.4.0", optional = true }
+# instant-acme 0.8.6 (Apache-2.0): real ACME account/order/challenge
+# client. Exact pin, Rust 1.101 compatible (crate MSRV 1.70).
+instant-acme = { version = "=0.8.6", optional = true }
+# rustls 0.23 (Apache-2.0 OR ISC OR MIT): TLS server config built
+# from caller-supplied PEM bytes only.
+rustls = { version = "=0.23.49", optional = true }
+# rustls-pki-types 1.16 (Apache-2.0 OR ISC OR MIT): maintained PEM
+# parsing for certs/keys. rustls-pemfile is unmaintained
+# (RUSTSEC) and must not be used.
+rustls-pki-types = { version = "=1.16.0", optional = true, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
