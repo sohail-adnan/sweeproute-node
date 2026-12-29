@@ -391,12 +391,6 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/exchange_conversion/wire.rs", // exchange conversion wire impl (fiat)
     // Merchant off-ramp (feature `offramp`): jobs + connections.
     "src/db/offramp.rs",
-    // Embedded card on-ramp (feature `onramp-embed`): session
-    // persistence, checkout handlers and the provider adapter.
-    "src/db/onramp.rs",
-    "src/api/onramp_embed.rs",
-    "src/onramp_embed.rs",
-    "src/onramp_embed/transak.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -420,6 +414,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // The FX fetch handler builds its own short-lived HTTP client.
         ("src/api/fiat/rails.rs", &[Network]),
         ("src/exchange_conversion.rs", &[Network]),
+        ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its
         // environment; every other module uses the typed snapshot.
         ("src/config.rs", &[Env]),
@@ -448,19 +443,6 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
         ("src/db/offramp.rs", &[Db, Clock]),
-        // On-ramp persistence: DB only; the checkout close and
-        // its webhook stay inside the unified close path.
-        ("src/db/onramp.rs", &[Db]),
-        // On-ramp handlers: DB via NodeDb, clock for the widget
-        // expiry check; provider calls stay in the adapter.
-        ("src/api/onramp_embed.rs", &[Db, Clock]),
-        // The Transak adapter: outbound HTTPS plus the widget
-        // expiry stamp.
-        ("src/onramp_embed/transak.rs", &[Network, Clock]),
-        // The on-ramp boundary itself: it constructs the
-        // provider client (like exchange_conversion.rs).
-        ("src/onramp_embed.rs", &[Network]),
-        ("src/exchange_conversion/wire.rs", &[Network]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),
