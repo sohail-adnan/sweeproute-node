@@ -33,7 +33,7 @@
 //! for an ID the operator already holds; it cannot issue one,
 //! and the acquirer's fee applies whatever payload we build.
 
-use crate::sepa_rail::VerificationState;
+use crate::sepa_rail::{RailAccountScope, VerificationState};
 
 /// Exact label for the payer-reference step. A submitted
 /// reference is a claim that can be checked later; it is not
@@ -159,7 +159,7 @@ pub enum EmvcoError {
     /// Amount was not positive minor units.
     InvalidAmount,
     /// A TLV field value exceeds the two-digit length format.
-    FieldTooLong(&'static str),
+    FieldTooLong(String),
     /// Payload could not be parsed as EMVCo TLV.
     MalformedPayload(String),
     /// State transition not allowed from the current state.
@@ -187,7 +187,7 @@ impl std::error::Error for EmvcoError {}
 /// One TLV field: two-digit id, two-digit length, value.
 fn tlv(id: &str, value: &str) -> Result<String, EmvcoError> {
     if value.len() > 99 {
-        return Err(EmvcoError::FieldTooLong(id));
+        return Err(EmvcoError::FieldTooLong(id.to_string()));
     }
     Ok(format!("{id}{:02}{value}", value.len()))
 }
@@ -357,7 +357,7 @@ pub fn build_payload(payment: &EmvcoPayment) -> Result<String, EmvcoError> {
         return Err(EmvcoError::InvalidName);
     }
     if payment.reference.trim().is_empty() || payment.reference.len() > 25 {
-        return Err(EmvcoError::FieldTooLong("62/01"));
+        return Err(EmvcoError::FieldTooLong("62/01".to_string()));
     }
     let mut body = String::new();
     body.push_str(&tlv("00", "01")?);
@@ -483,6 +483,30 @@ pub fn qris_static_to_dynamic(
     Ok(with_crc(&body))
 }
 
+/// Choose the registration an invoice pays: the merchant's
+/// own registration for the rail when he has one, otherwise
+/// the operator's. The chosen registration's scope is what the
+/// caller records on the invoice.
+#[must_use]
+pub fn select_registration<'a>(
+    registrations: &'a [EmvcoRegistration],
+    rail: EmvcoRail,
+    merchant_id: Option<&str>,
+) -> Option<&'a EmvcoRegistration> {
+    if let Some(merchant_id) = merchant_id {
+        let merchant_scope = RailAccountScope::Merchant(merchant_id.to_string());
+        if let Some(found) = registrations
+            .iter()
+            .find(|r| r.rail() == rail && r.scope() == &merchant_scope)
+        {
+            return Some(found);
+        }
+    }
+    registrations
+        .iter()
+        .find(|r| r.rail() == rail && r.scope() == &RailAccountScope::Operator)
+}
+
 /// An operator's registration on one EMVCo rail: the rail
 /// identifier plus the honest verification state. For
 /// acquirer-ID rails this records an ID the operator already
@@ -491,6 +515,7 @@ pub fn qris_static_to_dynamic(
 pub struct EmvcoRegistration {
     rail: EmvcoRail,
     account_id: String,
+    scope: RailAccountScope,
     verification: VerificationState,
 }
 
@@ -500,6 +525,21 @@ impl EmvcoRegistration {
     /// # Errors
     /// Returns [`EmvcoError`] for an empty identifier.
     pub fn register(rail: EmvcoRail, account_id: &str) -> Result<Self, EmvcoError> {
+        Self::register_scoped(rail, account_id, RailAccountScope::Operator)
+    }
+
+    /// Register an identifier at an explicit scope: the
+    /// operator's own, or one merchant's own (merchant scope
+    /// pays the merchant's bank account directly; the
+    /// operator's account is not in that payment path).
+    ///
+    /// # Errors
+    /// Returns [`EmvcoError`] for an empty identifier.
+    pub fn register_scoped(
+        rail: EmvcoRail,
+        account_id: &str,
+        scope: RailAccountScope,
+    ) -> Result<Self, EmvcoError> {
         if account_id.trim().is_empty() {
             return Err(EmvcoError::InvalidAccountId(
                 "identifier must not be empty".to_string(),
@@ -508,6 +548,7 @@ impl EmvcoRegistration {
         Ok(Self {
             rail,
             account_id: account_id.trim().to_string(),
+            scope,
             verification: VerificationState::Unverified,
         })
     }
@@ -521,6 +562,12 @@ impl EmvcoRegistration {
     #[must_use]
     pub fn rail(&self) -> EmvcoRail {
         self.rail
+    }
+
+    /// The scope this registration belongs to.
+    #[must_use]
+    pub fn scope(&self) -> &RailAccountScope {
+        &self.scope
     }
 
     /// The registered identifier.
@@ -554,6 +601,11 @@ pub enum RailPaymentState {
     Confirmed {
         /// The payer reference on record, when one was claimed.
         payer_reference: Option<String>,
+        /// The merchant this payment belongs to, when it was a
+        /// merchant-scope payment. Confirmation records carry
+        /// merchant id + invoice id so the operator fee-wallet
+        /// deduction (a separate packet) can name both.
+        merchant_id: Option<String>,
         /// Always [`CONFIRMATION_SOURCE_OPERATOR`].
         confirmation_source: &'static str,
     },
@@ -616,10 +668,27 @@ impl RailPaymentState {
     /// Returns [`EmvcoError::InvalidTransition`] when already
     /// confirmed.
     pub fn confirm_by_operator(&mut self) -> Result<(), EmvcoError> {
+        self.confirm_by_account_owner(None)
+    }
+
+    /// Confirm by the account owner: the operator for an
+    /// operator-scope payment, the MERCHANT himself for a
+    /// merchant-scope payment (the merchant confirms, not the
+    /// operator). `merchant_id` is recorded on the confirmed
+    /// state for merchant-scope payments.
+    ///
+    /// # Errors
+    /// Returns [`EmvcoError::InvalidTransition`] when already
+    /// confirmed.
+    pub fn confirm_by_account_owner(
+        &mut self,
+        merchant_id: Option<String>,
+    ) -> Result<(), EmvcoError> {
         match self {
             Self::Awaiting => {
                 *self = Self::Confirmed {
                     payer_reference: None,
+                    merchant_id,
                     confirmation_source: CONFIRMATION_SOURCE_OPERATOR,
                 };
                 Ok(())
@@ -628,6 +697,7 @@ impl RailPaymentState {
                 let reference = payer_reference.clone();
                 *self = Self::Confirmed {
                     payer_reference: Some(reference),
+                    merchant_id,
                     confirmation_source: CONFIRMATION_SOURCE_OPERATOR,
                 };
                 Ok(())
@@ -640,115 +710,4 @@ impl RailPaymentState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn payment(rail: EmvcoRail) -> EmvcoPayment {
-        EmvcoPayment {
-            rail,
-            account_id: match rail {
-                EmvcoRail::PromptPay => "0066812345678".to_string(),
-                EmvcoRail::VietQr => "1234567890".to_string(),
-                EmvcoRail::PayNow => "200012345X".to_string(),
-                _ => "MERCHANT-001".to_string(),
-            },
-            bank_bin: (rail == EmvcoRail::VietQr).then(|| "970436".to_string()),
-            merchant_name: "SweepRoute Op".to_string(),
-            merchant_city: "Bangkok".to_string(),
-            amount_minor: Some(10_000),
-            reference: "INV20260042".to_string(),
-        }
-    }
-
-    #[test]
-    fn crc16_matches_the_standard_check_value() {
-        // CRC-16/CCITT-FALSE (the EMVCo checksum variant) has
-        // the published check value 0x29B1 for "123456789".
-        assert_eq!(crc16_ccitt(b"123456789"), 0x29B1);
-    }
-
-    #[test]
-    fn every_rail_builds_a_crc_valid_payload() {
-        for rail in EmvcoRail::all() {
-            let payload = build_payload(&payment(rail)).expect("payload");
-            assert!(verify_crc(&payload), "{} payload CRC", rail.as_str());
-            assert!(payload.starts_with("000201010212"), "{}", rail.as_str());
-            assert!(
-                payload.contains(rail.currency_numeric()),
-                "{}",
-                rail.as_str()
-            );
-        }
-    }
-
-    #[test]
-    fn promptpay_proxy_shapes_and_rejections() {
-        let mut p = payment(EmvcoRail::PromptPay);
-        p.account_id = "1234567890123".to_string();
-        assert!(build_payload(&p).is_ok());
-        p.account_id = "12345".to_string();
-        assert!(build_payload(&p).is_err());
-        let mut v = payment(EmvcoRail::VietQr);
-        v.bank_bin = None;
-        assert!(build_payload(&v).is_err());
-    }
-
-    #[test]
-    fn fee_labels_never_call_paid_rails_free() {
-        for rail in [EmvcoRail::DuitNow, EmvcoRail::QrPh, EmvcoRail::Qris] {
-            assert!(
-                rail.fee_reality().contains("NOT free"),
-                "{} label must state NOT free",
-                rail.as_str()
-            );
-        }
-        assert!(EmvcoRail::Qris.fee_reality().contains("0.7%"));
-        assert!(EmvcoRail::DuitNow.fee_reality().contains("0.35%"));
-        assert!(EmvcoRail::QrPh.fee_reality().contains("1.34%"));
-        assert!(EmvcoRail::PayNow.fee_reality().contains("31 December 2028"));
-    }
-
-    #[test]
-    fn qris_static_to_dynamic_sets_amount_reference_and_crc() {
-        let mut p = payment(EmvcoRail::Qris);
-        p.amount_minor = None;
-        let static_payload = build_payload(&p).expect("static");
-        assert!(static_payload.contains("010211"));
-        let dynamic = qris_static_to_dynamic(&static_payload, 25_000, "INV9").expect("dynamic");
-        assert!(verify_crc(&dynamic));
-        assert!(dynamic.contains("010212"));
-        assert!(dynamic.contains("5406250.00"));
-        assert!(dynamic.contains("INV9"));
-        assert!(qris_static_to_dynamic("not-a-payload", 100, "INV9").is_err());
-    }
-
-    #[test]
-    fn claim_never_confirms_and_operator_confirmation_is_labelled() {
-        let mut state = RailPaymentState::Awaiting;
-        assert_eq!(state.source_label(), None);
-        state.submit_payer_reference("SLIP-123").expect("claim");
-        assert_eq!(state.as_str(), "claimed");
-        assert_eq!(
-            state.source_label(),
-            Some("payer-submitted reference (claim, not proof)")
-        );
-        state.confirm_by_operator().expect("confirm");
-        assert_eq!(state.as_str(), "confirmed");
-        assert_eq!(
-            state.source_label(),
-            Some("operator confirmation (operator's own bank app)")
-        );
-        assert!(state.confirm_by_operator().is_err());
-        assert!(state.submit_payer_reference("X").is_err());
-    }
-
-    #[test]
-    fn registration_starts_unverified() {
-        let mut registration =
-            EmvcoRegistration::register(EmvcoRail::DuitNow, "MID-1").expect("register");
-        assert_eq!(registration.verification().as_str(), "unverified");
-        registration.mark_verified_by_operator();
-        assert_eq!(registration.verification().as_str(), "verified");
-        assert!(EmvcoRegistration::register(EmvcoRail::Qris, " ").is_err());
-    }
-}
+mod tests;

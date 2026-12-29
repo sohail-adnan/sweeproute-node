@@ -48,6 +48,46 @@ pub const CONFIRMATION_SOURCE_BANK_STATEMENT_MATCH: &str = "bank statement match
 /// claim that SEPA is "free" without the bank-tariff clause.
 pub const SEPA_FEE_REALITY: &str = "No scheme fee and no MDR: the EPC QR is data capture only and the transfer is a SEPA credit transfer between bank accounts. Any charge is the operator's own bank account tariff, not a percentage taken from the payment; nothing is deducted in transit.";
 
+/// Which scope a native-rail account registration belongs to.
+///
+/// Native rails exist at BOTH scopes (Sohail, 2026-12-29):
+/// the operator registers his own bank account, and each
+/// merchant inside the operator can register his OWN rail
+/// identity (his own IBAN here, his own EMVCo identifier in
+/// `crate::emvco_rails`, a VPA on the UPI pattern). A merchant
+/// rail invoice pays the merchant's own bank account directly;
+/// the operator's account is not in that payment path. The
+/// merchant id is the merchant's tenant id, taken from the
+/// caller's session claims by the API layer — never from a
+/// request body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RailAccountScope {
+    /// The operator's own account.
+    Operator,
+    /// A merchant's own account, keyed by merchant (tenant) id.
+    Merchant(String),
+}
+
+impl RailAccountScope {
+    /// Stable wire name of the scope kind.
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Merchant(_) => "merchant",
+        }
+    }
+
+    /// The merchant id for a merchant-scope registration.
+    #[must_use]
+    pub fn merchant_id(&self) -> Option<&str> {
+        match self {
+            Self::Operator => None,
+            Self::Merchant(id) => Some(id),
+        }
+    }
+}
+
 /// Honest verification state of an operator bank registration,
 /// mirroring the UPI packet's states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
