@@ -299,6 +299,12 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 Resource::Invoice,
                 Resource::ApiKey,
                 Resource::Payout,
+                // Native fiat rails are merchant-level too: a
+                // merchant admin manages his own rail accounts
+                // and fiat invoices inside his own project
+                // (membership-checked in `authorize`), never
+                // the operator's tenant-scope fiat surface.
+                Resource::Fiat,
             ] {
                 for action in [
                     Action::Read,
@@ -536,6 +542,7 @@ mod tests {
             Resource::Invoice,
             Resource::ApiKey,
             Resource::Payout,
+            Resource::Fiat,
         ];
         let allowed_actions = [
             Action::Read,
