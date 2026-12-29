@@ -277,10 +277,7 @@ impl PatchBook {
         self.kill_switch_engaged = false;
     }
 
-    /// Enforcement check for module gating callers; exercised
-    /// by the tests until a route-level caller is wired.
     #[must_use]
-    #[allow(dead_code)]
     pub fn is_module_disabled(&self, name: &str) -> bool {
         self.current
             .as_ref()
@@ -386,7 +383,7 @@ impl PatchBook {
             self.set_status(id, PatchStatus::Refused);
             return Err(PatchError::BadSignature);
         }
-        if self.kill_switch_engaged {
+        if self.kill_switch_engaged || self.is_module_disabled("remote-patch") {
             return Err(PatchError::KillSwitchEngaged);
         }
         let health = crate::health::public_health_body(db_ok);
