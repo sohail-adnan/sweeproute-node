@@ -21,12 +21,27 @@ use super::{err, require_auth, NodeState};
 #[cfg(feature = "escrow")]
 use super::{fetch_pending_escrow, format_eip55, parse_address, resolve_chain_token};
 
+/// One dashboard authorization decision for both read handlers:
+/// the rbac dashboard rule (operator grant, or a recognized
+/// tenant role reading its own tenant's data), else 403.
+async fn require_dashboard_read(
+    state: &NodeState,
+    claims: &crate::auth::SessionClaims,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if crate::rbac::authorize_dashboard_read(&state.db, claims).await {
+        Ok(())
+    } else {
+        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
+    }
+}
+
 #[cfg_attr(not(feature = "dashboard"), allow(dead_code))]
 pub(super) async fn overview(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    require_dashboard_read(&state, &claims).await?;
     let tenant = state
         .db
         .get_tenant(claims.tenant_id)
@@ -72,6 +87,7 @@ pub(super) async fn escrow_rows(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    require_dashboard_read(&state, &claims).await?;
     let tenant = state
         .db
         .get_tenant(claims.tenant_id)
