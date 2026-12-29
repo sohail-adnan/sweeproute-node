@@ -291,11 +291,8 @@ impl Module {
             },
             Self::Payouts => ModuleManifest {
                 module: self,
-                // Payout records reach the database and the clock
-                // only through shared adapters (the Casbin gate in
-                // src/rbac.rs and the API layer); the payout files
-                // themselves touch no effect directly except the
-                // API layer's clock read for code expiry.
+                // Payout records reach the database and the clock only through
+                // shared adapters; payout files touch no effect directly.
                 needs: &[Db, Clock],
                 indirect: &[Db],
                 failures: &[
@@ -309,11 +306,8 @@ impl Module {
             },
             Self::RemotePatch => ModuleManifest {
                 module: self,
-                // Patch records reach the database and the clock
-                // only through shared adapters (the Casbin gate in
-                // src/rbac.rs and the API layer); the patch files
-                // themselves touch no effect directly except the
-                // API layer's clock-free health read.
+                // Patch records reach the database and the clock only through
+                // shared adapters; patch files touch no effect directly.
                 needs: &[Db],
                 indirect: &[],
                 failures: &[InvalidInput, Unauthorized, Conflict, DbUnavailable],
@@ -386,15 +380,13 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
-    // Unified checkout (feature `fiat`): the close-once table is
-    // part of the shared database layer; its handlers are the
-    // public checkout surface.
+    // Unified checkout (feature `fiat`): close-once table and public checkout handlers.
     "src/db/unified_checkout.rs",
     "src/api/unified_checkout.rs",
-    // FX quotes (feature `fiat`): the provider adapters are
-    // the node's declared outbound clients to the ECB and
-    // Frankfurter daily feeds, and the fiat rails handlers
-    // build the short-lived fetch client.
+    // Wallet-registry wiring (`fiat` + `wallet-registry`): registry routes, fee-pull wiring.
+    "src/api/wallet_registry.rs",
+    // FX quotes (`fiat`): declared outbound clients to the ECB and
+    // Frankfurter daily feeds; the rails handlers build the fetch client.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
     "src/exchange_conversion.rs", // exchange conversion (fiat)
@@ -462,6 +454,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/fiat.rs", &[Db]),
         ("src/db/unified_checkout.rs", &[Db, Webhook]),
         ("src/api/unified_checkout.rs", &[Db]),
+        ("src/api/wallet_registry.rs", &[Clock]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

@@ -33,13 +33,13 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
-    fn cleanup(self) {
+    pub(super) fn cleanup(self) {
         self.server.abort();
         let _ = std::fs::remove_dir_all(self.secrets_dir);
     }
 }
 
-async fn fixture(role: &str) -> Fixture {
+pub(super) async fn fixture(role: &str) -> Fixture {
     let url = test_db_url();
     let suffix = format!("fiat_{}_{}", role, Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -720,6 +720,46 @@ async fn upi_rail_accounts_are_tenant_scoped() {
 
     fx.cleanup();
     other.cleanup();
+}
+
+/// Feature-off proof for the wallet-registry wiring packet:
+/// with `fiat` on but `wallet-registry` off, the registry
+/// routes do not exist. The router runs with every optional
+/// module off, so no SPA fallback can mask a missing route
+/// behind an index page (the shopify proof pattern).
+#[cfg(not(feature = "wallet-registry"))]
+#[tokio::test]
+async fn wallet_registry_routes_absent_when_feature_off() {
+    let (mut state, secrets_dir) = super::test_state(
+        crate::api::RateLimiter::new(60, 60),
+        crate::api::RateLimiter::new(
+            crate::api::SENSITIVE_AUTH_MAX_ATTEMPTS,
+            crate::api::SENSITIVE_AUTH_WINDOW_SECS,
+        ),
+        vec![0; 32],
+    );
+    let state_mut = Arc::get_mut(&mut state).expect("unique test state");
+    state_mut.modules = sweeproute_modules::ModuleSet::minimal();
+    let (base, server) = super::start_test_server(state).await;
+    let http = client();
+    for path in [
+        "/api/wallet-registry/wallets",
+        "/api/wallet-registry/fee-pulls",
+        "/api/wallet-registry/audit",
+    ] {
+        let response = http
+            .get(format!("{base}{path}"))
+            .send()
+            .await
+            .expect("feature-off probe");
+        assert_eq!(
+            response.status(),
+            StatusCode::NOT_FOUND,
+            "{path} must not exist without the wallet-registry feature"
+        );
+    }
+    server.abort();
+    let _ = std::fs::remove_dir_all(secrets_dir);
 }
 
 #[path = "isolation/tests.rs"]

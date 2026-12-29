@@ -20,6 +20,9 @@ mod shopify_tests;
 #[cfg(feature = "fiat")]
 #[path = "unified_checkout_tests/tests.rs"]
 mod unified_checkout_tests;
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+#[path = "wallet_registry_tests/tests.rs"]
+mod wallet_registry_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -66,6 +69,10 @@ fn test_state(
         fiat: Arc::new(std::sync::Mutex::new(crate::fiat::FiatRouteState::new(
             None,
         ))),
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        wallet_registry: Arc::new(std::sync::Mutex::new(
+            crate::wallet_registry::WalletRegistry::new(),
+        )),
         #[cfg(feature = "shopify")]
         shopify: None,
     };
