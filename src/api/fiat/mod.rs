@@ -113,6 +113,14 @@ pub(super) fn mount_fiat_routes(
         .route("/api/fiat/fx/info", axum::routing::get(rails::fx_info))
         .route("/api/fiat/fx/fetch", axum::routing::post(rails::fx_fetch))
         .route(
+            "/api/fiat/exchange/info",
+            axum::routing::get(rails::exchange_info),
+        )
+        .route(
+            "/api/fiat/exchange/convert",
+            axum::routing::post(rails::exchange_convert),
+        )
+        .route(
             "/api/fiat/merchant/emvco/qr",
             axum::routing::post(rails::merchant_emvco_qr),
         )
