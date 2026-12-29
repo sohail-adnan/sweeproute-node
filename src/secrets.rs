@@ -105,6 +105,14 @@ pub use provider_select::{provider_canary, SelectedSecretProvider};
 
 /// Builds the one live provider from the `SECRET_PROVIDER`
 /// environment selection; see `provider_select::provider_from_selection`.
+///
+/// Bootstrap read: the provider selection cannot come from the
+/// central config snapshot, because the provider is what resolves
+/// the snapshot's secret references. This module's remaining
+/// environment reads are the same kind of bootstrap — the master
+/// key import (`master_from_named_env`) and the by-name secret
+/// resolver (`env_secret`, `env_secret_or_plain`) — and the
+/// `env_centralization_gate` test names every one of them.
 pub fn provider_from_env() -> Result<SelectedSecretProvider, String> {
     provider_select::provider_from_selection(std::env::var("SECRET_PROVIDER").ok().as_deref())
 }
@@ -333,18 +341,16 @@ fn master_from_named_values(
     }
 }
 
-/// Default secret directory: `$SECRET_DIR`, else `$DATA_DIR/secrets`,
-/// else `./secrets`. One definition for every caller.
+/// Default secret directory: the central `SECRET_DIR` setting,
+/// else `DATA_DIR/secrets`, else `./secrets`. One definition for
+/// every caller.
 pub fn default_secret_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SECRET_DIR")
-        && !dir.trim().is_empty()
-    {
-        return PathBuf::from(dir.trim());
+    let settings = crate::config::settings();
+    if let Some(dir) = &settings.secret_dir {
+        return PathBuf::from(dir);
     }
-    if let Ok(data) = std::env::var("DATA_DIR")
-        && !data.trim().is_empty()
-    {
-        return PathBuf::from(data.trim()).join("secrets");
+    if let Some(data) = &settings.data_dir {
+        return PathBuf::from(data).join("secrets");
     }
     PathBuf::from("secrets")
 }

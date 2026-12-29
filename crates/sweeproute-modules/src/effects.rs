@@ -347,6 +347,7 @@ impl Module {
 /// direct effects are visible in the same place as module effects.
 pub const CORE_ADAPTERS: &[&str] = &[
     "src/main.rs",
+    "src/config.rs",
     "src/api.rs",
     "src/api/account.rs",
     "src/api/health_routes.rs",
@@ -394,6 +395,11 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // Health handlers touch no effect directly either.
         ("src/api/health_routes.rs", &[Clock]),
         ("src/api/session.rs", &[Env, Clock]),
+        // Central configuration: the one place the node reads its
+        // environment (Figment over env + the optional TOML file,
+        // which Figment itself reads). Every other module consumes
+        // the typed snapshot and declares no Env effect for it.
+        ("src/config.rs", &[Env]),
         ("src/api/sweep.rs", &[Network]),
         (
             "src/api/rbac_tests/tests.rs",

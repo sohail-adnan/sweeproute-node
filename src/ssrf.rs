@@ -8,7 +8,7 @@
 use sweeproute_core::ssrf::validate_webhook_url_with_policy;
 
 pub fn allow_insecure_http_webhooks() -> bool {
-    crate::env_bool_true("ALLOW_INSECURE_HTTP_WEBHOOKS")
+    crate::config::settings().allow_insecure_http_webhooks()
 }
 
 /// Validates a webhook URL against SSRF, credentials-in-URL, and

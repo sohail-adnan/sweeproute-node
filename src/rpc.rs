@@ -37,21 +37,20 @@ pub struct ChainRpcConfig {
 }
 
 pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
+    let settings = crate::config::settings();
     let mut map = HashMap::new();
-    for (chain_id, url_var, conf_var, default_conf) in [
-        (8453u64, "BASE_RPC_URL", "BASE_CONFIRMATIONS", 6u64),
+    for (chain_id, url_var, confirmations) in [
+        (8453u64, "BASE_RPC_URL", settings.base_confirmations()),
         (
             84532u64,
             "BASE_SEPOLIA_RPC_URL",
-            "BASE_SEPOLIA_CONFIRMATIONS",
-            2u64,
+            settings.base_sepolia_confirmations(),
         ),
-        (56u64, "BSC_RPC_URL", "BSC_CONFIRMATIONS", 12u64),
+        (56u64, "BSC_RPC_URL", settings.bsc_confirmations()),
         (
             97u64,
             "BSC_TESTNET_RPC_URL",
-            "BSC_TESTNET_CONFIRMATIONS",
-            3u64,
+            settings.bsc_testnet_confirmations(),
         ),
     ] {
         // RPC URLs may embed API keys: `<VAR>_REF=secret://file/...`
@@ -68,7 +67,6 @@ pub fn load_chain_rpcs() -> HashMap<u64, ChainRpcConfig> {
         if let Some(raw_urls) = raw_urls {
             let rpc_urls = parse_rpc_urls(&raw_urls);
             if !rpc_urls.is_empty() {
-                let confirmations = crate::env_number_or(conf_var, default_conf).max(1);
                 map.insert(
                     chain_id,
                     ChainRpcConfig {

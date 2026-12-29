@@ -24,7 +24,6 @@ pub use sweeproute_core::signedconfig::wire::WireConfig;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::{
-    env,
     fs::OpenOptions,
     io::Write,
     path::{Path, PathBuf},
@@ -233,14 +232,15 @@ impl SignedConfigGate {
         secret_provider: &Arc<dyn SecretProvider>,
         sync_will_run: bool,
     ) -> Result<Self, String> {
+        let settings = crate::config::settings();
         let pin = parse_pin_inputs(
-            env::var("OPERATOR_ID").ok(),
-            env::var("CLOUD_CONFIG_KEY_ID").ok(),
-            env::var("CLOUD_CONFIG_PUBLIC_KEY_HEX").ok(),
+            settings.operator_id.clone(),
+            settings.cloud_config_key_id.clone(),
+            settings.cloud_config_public_key_hex.clone(),
         )?;
         let operator_key = parse_operator_key_inputs(
-            env::var("OPERATOR_KEY_ID").ok(),
-            env::var("OPERATOR_KEY_SECRET_REF").ok(),
+            settings.operator_key_id.clone(),
+            settings.operator_key_secret_ref.clone(),
         )?;
         let Some(pin) = pin else {
             if operator_key.is_some() {
@@ -280,10 +280,14 @@ impl SignedConfigGate {
             }
             None => None,
         };
-        let cache_path = crate::env_non_empty("SIGNED_CONFIG_CACHE_PATH")
+        let cache_path = settings
+            .signed_config_cache_path
+            .clone()
             .map(PathBuf::from)
             .or_else(|| {
-                crate::env_non_empty("DATA_DIR")
+                settings
+                    .data_dir
+                    .clone()
                     .map(|dir| PathBuf::from(dir).join("signed-config.json"))
             })
             .unwrap_or_else(|| PathBuf::from("signed-config.json"));

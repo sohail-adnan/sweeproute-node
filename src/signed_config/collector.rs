@@ -29,28 +29,29 @@ struct PersistedChain {
     pending: Option<WireCollectorChange>,
 }
 
-/// Operator limits from the node environment. These are the
+/// Operator limits from the central configuration. These are the
 /// operator's own caps, notice and veto; a signed change can never
 /// widen them. Invalid values fail closed.
 #[cfg_attr(not(feature = "config-sync"), allow(dead_code))]
 pub fn limits_from_env() -> Result<OperatorCollectorLimits, String> {
+    let settings = crate::config::settings();
     let mut limits = OperatorCollectorLimits::default();
-    if let Some(raw) = crate::env_non_empty("OPERATOR_MAX_PLATFORM_FLAT_MICROS") {
+    if let Some(raw) = &settings.operator_max_platform_flat_micros {
         limits.max_flat_micros = raw
             .parse()
             .map_err(|_| "OPERATOR_MAX_PLATFORM_FLAT_MICROS is not a number".to_string())?;
     }
-    if let Some(raw) = crate::env_non_empty("OPERATOR_MAX_PLATFORM_BPS") {
+    if let Some(raw) = &settings.operator_max_platform_bps {
         limits.max_platform_bps = raw
             .parse()
             .map_err(|_| "OPERATOR_MAX_PLATFORM_BPS is not a number".to_string())?;
     }
-    if let Some(raw) = crate::env_non_empty("OPERATOR_COLLECTOR_MIN_NOTICE_SECS") {
+    if let Some(raw) = &settings.operator_collector_min_notice_secs {
         limits.min_notice_secs = raw
             .parse()
             .map_err(|_| "OPERATOR_COLLECTOR_MIN_NOTICE_SECS is not a number".to_string())?;
     }
-    if let Some(raw) = crate::env_non_empty("OPERATOR_COLLECTOR_VETO") {
+    if let Some(raw) = &settings.operator_collector_veto {
         limits.veto_allowed = match raw.as_str() {
             "true" => true,
             "false" => false,
@@ -417,7 +418,7 @@ impl super::SignedConfigGate {
     }
 
     /// C30: builds collector targets from the configured factories
-    /// plus `PLATFORM_COLLECTOR_<chainId>` environment pins. A chain
+    /// plus the central `PLATFORM_COLLECTOR_<chainId>` pins. A chain
     /// without a collector pin keeps standalone behaviour; an
     /// invalid pin fails startup closed.
     pub fn init_collector_from_env(
@@ -426,7 +427,7 @@ impl super::SignedConfigGate {
     ) -> Result<(), String> {
         let mut targets = Vec::new();
         for (&chain_id, &factory) in factories {
-            if let Some(raw) = crate::env_non_empty(&format!("PLATFORM_COLLECTOR_{chain_id}")) {
+            if let Some(raw) = crate::config::settings().platform_collector(chain_id) {
                 let collector = sweeproute_core::evm::parse_address(&raw)
                     .map_err(|e| format!("PLATFORM_COLLECTOR_{chain_id} invalid: {e}"))?;
                 targets.push((chain_id, factory, collector));

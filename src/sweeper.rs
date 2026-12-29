@@ -490,13 +490,13 @@ pub async fn run_sweeper_loop(
     chain_rpcs: HashMap<u64, crate::rpc::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let interval_secs: u64 = crate::env_number_or("SWEEPER_INTERVAL_SECS", 60).clamp(10, 3600);
-    let stuck_alert_secs: i64 = crate::env_number_or("SWEEP_STUCK_ALERT_SECS", 900).max(60);
+    let settings = crate::config::settings();
+    let interval_secs: u64 = settings.sweeper_interval_secs();
+    let stuck_alert_secs: i64 = settings.sweep_stuck_alert_secs();
     // C8.E4 reconciliation of stuck batches; SWEEP_RECONCILE=0 disables.
-    let reconcile_enabled = crate::env_non_empty("SWEEP_RECONCILE").as_deref() != Some("0");
-    let reconcile_after_secs: i64 =
-        crate::env_number_or("SWEEP_RECONCILE_AFTER_SECS", stuck_alert_secs).max(60);
-    let relayer_url = crate::env_non_empty("RELAYER_URL");
+    let reconcile_enabled = settings.sweep_reconcile_enabled();
+    let reconcile_after_secs: i64 = settings.sweep_reconcile_after_secs();
+    let relayer_url = settings.relayer_url.clone();
     // Relayer bearer token behind a secret:// reference when
     // configured that way; an unresolved reference disables relayer
     // submission rather than sending unauthenticated (fail-closed).
@@ -522,11 +522,8 @@ pub async fn run_sweeper_loop(
              deployment variable name first"
         );
     }
-    let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
-    let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(1_000_000_000_000_000);
+    let relayer_address = settings.relayer_address.clone();
+    let relayer_min_gas_wei: u128 = settings.relayer_min_gas_wei();
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()

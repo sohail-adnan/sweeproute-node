@@ -67,7 +67,7 @@ pub async fn run_watcher_loop(
         .build()
         .expect("watcher http client");
 
-    let poll_secs: u64 = crate::env_number_or("WATCHER_POLL_SECS", 10).clamp(3, 300);
+    let poll_secs: u64 = crate::config::settings().watcher_poll_secs();
 
     info!(
         chains = rpcs.len(),
@@ -310,11 +310,9 @@ async fn sync_chain_once_on_endpoint(
     let latest_hex = rpc::call_single(http, rpc_url, "eth_blockNumber", json!([])).await?;
     let latest_block = rpc::parse_hex_u64(latest_hex.as_str().unwrap_or("0x0"))?;
 
-    let initial_lookback: u64 = crate::env_number_or("WATCHER_INITIAL_LOOKBACK_BLOCKS", 2000);
-    let start_block_override: Option<u64> =
-        std::env::var(format!("WATCHER_START_BLOCK_{}", cfg.chain_id))
-            .ok()
-            .and_then(|v| v.parse().ok());
+    let settings = crate::config::settings();
+    let initial_lookback: u64 = settings.watcher_initial_lookback_blocks();
+    let start_block_override: Option<u64> = settings.watcher_start_block(cfg.chain_id);
     let overlap = cfg.confirmations.max(20);
 
     let addrs = load_all_watched_addresses(db, cfg.chain_id as i64).await?;

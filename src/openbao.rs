@@ -50,26 +50,36 @@ pub struct OpenBaoProviderConfig {
 }
 
 impl OpenBaoProviderConfig {
-    /// Load from `OPENBAO_*` (falling back to `BAO_*` / `VAULT_*`)
-    /// environment variables. Fails closed when the address or token
-    /// is missing, and when `OPENBAO_SKIP_VERIFY` is present: TLS
-    /// verification cannot be disabled with this SDK.
+    /// Load from the central configuration (`OPENBAO_*`, falling
+    /// back to `BAO_*` / `VAULT_*`, declared once in `config`).
+    /// Fails closed when the address or token is missing, and when
+    /// `OPENBAO_SKIP_VERIFY` is present: TLS verification cannot be
+    /// disabled with this SDK.
+    ///
+    /// Bootstrap exception: the token itself is read here, by name.
+    /// It is this provider's own credential — a provider cannot
+    /// fetch its own token through itself, and the central config
+    /// holds no plaintext secret values by design. The
+    /// `env_centralization_gate` test names this read.
     pub fn from_env() -> Result<Self, String> {
-        if std::env::var_os("OPENBAO_SKIP_VERIFY").is_some() {
+        let settings = crate::config::settings();
+        if settings.openbao_skip_verify.is_some() {
             return Err(
                 "OPENBAO_SKIP_VERIFY is not supported: TLS verification is always on (fail-closed)"
                     .to_string(),
             );
         }
-        let address = std::env::var("OPENBAO_ADDR")
-            .or_else(|_| std::env::var("BAO_ADDR"))
-            .or_else(|_| std::env::var("VAULT_ADDR"))
-            .map_err(|_| "OPENBAO_ADDR environment variable not set".to_string())?;
+        let address = settings
+            .openbao_address()
+            .ok_or_else(|| "OPENBAO_ADDR environment variable not set".to_string())?;
         let token = std::env::var("OPENBAO_TOKEN")
             .or_else(|_| std::env::var("BAO_TOKEN"))
             .or_else(|_| std::env::var("VAULT_TOKEN"))
             .map_err(|_| "OPENBAO_TOKEN environment variable not set".to_string())?;
-        let mount = std::env::var("OPENBAO_MOUNT").unwrap_or_else(|_| KV2_MOUNT.to_string());
+        let mount = settings
+            .openbao_mount
+            .clone()
+            .unwrap_or_else(|| KV2_MOUNT.to_string());
         Ok(Self {
             address,
             token,

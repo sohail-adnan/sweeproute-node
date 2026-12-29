@@ -219,13 +219,13 @@ pub fn write_encrypted_backup(path: &Path, ciphertext: &[u8]) -> Result<(), Erro
     Ok(())
 }
 
-/// Public recipient from `SECRET_BACKUP_AGE_RECIPIENT` (a public key,
-/// safe as a plain environment value). Missing means fail closed.
+/// Public recipient from the central `SECRET_BACKUP_AGE_RECIPIENT`
+/// setting (a public key, safe as a plain value). Missing means
+/// fail closed.
 pub fn recipient_from_env() -> Result<String, Error> {
-    std::env::var("SECRET_BACKUP_AGE_RECIPIENT")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    crate::config::settings()
+        .secret_backup_age_recipient
+        .clone()
         .ok_or_else(|| {
             Error::Config(
                 "set SECRET_BACKUP_AGE_RECIPIENT to an age1... recipient (fail-closed)".to_string(),
@@ -233,13 +233,13 @@ pub fn recipient_from_env() -> Result<String, Error> {
         })
 }
 
-/// Identity from the owner-only file named by
-/// `SECRET_BACKUP_AGE_IDENTITY_FILE`. Never a plain environment value.
+/// Identity from the owner-only file named by the central
+/// `SECRET_BACKUP_AGE_IDENTITY_FILE` setting. Never a plain
+/// environment value.
 pub fn identity_from_env_file() -> Result<Zeroizing<String>, Error> {
-    let path = std::env::var("SECRET_BACKUP_AGE_IDENTITY_FILE")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    let path = crate::config::settings()
+        .secret_backup_age_identity_file
+        .clone()
         .ok_or_else(|| {
             Error::Config(
                 "set SECRET_BACKUP_AGE_IDENTITY_FILE to an owner-only identity file (fail-closed)"

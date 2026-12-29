@@ -95,29 +95,10 @@ use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-pub(crate) fn env_non_empty(key: &str) -> Option<String> {
-    env_non_empty_value(env::var(key).ok())
-}
-
-fn env_non_empty_value(raw: Option<String>) -> Option<String> {
-    raw.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
-
-pub(crate) fn env_number_or<T: std::str::FromStr>(key: &str, default: T) -> T {
-    env_number_or_value(env::var(key).ok(), default)
-}
-
-fn env_number_or_value<T: std::str::FromStr>(raw: Option<String>, default: T) -> T {
-    raw.and_then(|v| v.parse().ok()).unwrap_or(default)
-}
-
-pub(crate) fn env_bool_true(key: &str) -> bool {
-    env_bool_true_value(env::var(key).ok())
-}
-
-fn env_bool_true_value(raw: Option<String>) -> bool {
-    raw.is_some_and(|v| v == "true")
-}
+// Environment settings are centralized in `config`: every
+// variable is declared once there as a typed field and consumed
+// through `config::settings()`. No module reads the environment
+// directly (the `env_centralization_gate` test enforces this).
 
 /// Fail-closed startup exit without a new panic path (quality ratchet).
 fn fatal(message: String) -> ! {
@@ -134,11 +115,20 @@ async fn main() {
         )
         .init();
 
+    // Typed startup configuration (Figment: env over CONFIG_FILE TOML
+    // over defaults). Invalid values fail closed here. The snapshot
+    // is installed first so every consumer below — observability,
+    // the secret provider, every worker — reads settings from this
+    // one load and nowhere else.
+    let cfg = config::Config::load()
+        .unwrap_or_else(|e| fatal(format!("configuration load failed (fail-closed): {e}")));
+    config::init(cfg.clone());
+
     // Observability (default-off feature): the Sentry guard must stay
     // bound for the whole process; dropping it closes the client.
     #[cfg(feature = "observability")]
     let _observability_guard = {
-        let telemetry_config = observability::TelemetryConfig::from_env();
+        let telemetry_config = observability::TelemetryConfig::from_config(&cfg);
         let guard = observability::init_observability(&telemetry_config);
         #[cfg(feature = "telemetry-export")]
         if telemetry_config.telemetry_enabled {
@@ -150,11 +140,6 @@ async fn main() {
     };
     #[cfg(feature = "cache")]
     cache::init_cache();
-
-    // Typed startup configuration (Figment: env over CONFIG_FILE TOML
-    // over defaults). Invalid values fail closed here.
-    let cfg = config::Config::load()
-        .unwrap_or_else(|e| fatal(format!("configuration load failed (fail-closed): {e}")));
 
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the ONE selected provider
@@ -491,7 +476,9 @@ async fn main() {
     }
 
     #[cfg(feature = "fiat")]
-    let fiat_webhook_secret = env_non_empty("FIAT_WEBHOOK_SECRET_REF")
+    let fiat_webhook_secret = cfg
+        .fiat_webhook_secret_ref
+        .clone()
         .and_then(|raw| secrets::SecretRef::parse(&raw).ok())
         .and_then(|reference| secrets::SecretProvider::get(&*secret_provider, &reference).ok())
         .map(|value| secrecy::ExposeSecret::expose_secret(&value).to_string());
@@ -501,7 +488,7 @@ async fn main() {
         setup_token: cfg
             .setup_token_ref
             .clone()
-            .or_else(|| env_non_empty("SETUP_TOKEN")),
+            .or_else(config::legacy_setup_token),
         allowed_origin: cfg.allowed_origin.clone(),
         session_secret,
         init_code_hash,
@@ -525,7 +512,9 @@ async fn main() {
         #[cfg(feature = "remote-patch")]
         remote_patch: std::sync::Arc::new(std::sync::Mutex::new(
             remote_patch::PatchBook::from_public_key_hex(
-                &std::env::var("SWEEPROUTE_REMOTE_PATCH_PUBKEY_HEX").unwrap_or_default(),
+                cfg.sweeproute_remote_patch_pubkey_hex
+                    .as_deref()
+                    .unwrap_or_default(),
             ),
         )),
         #[cfg(feature = "card-onramp")]
@@ -581,52 +570,6 @@ async fn shutdown_signal(shutdown_tx: watch::Sender<bool>) {
     tokio::select! { () = ctrl_c => {}, () = terminate => {} }
     let _ = shutdown_tx.send(true);
     info!("graceful shutdown signal broadcast to workers");
-}
-
-#[cfg(test)]
-mod env_non_empty_tests {
-    use super::env_non_empty_value;
-
-    #[test]
-    fn env_non_empty_trims_and_rejects_blank() {
-        assert_eq!(env_non_empty_value(None), None);
-        assert_eq!(env_non_empty_value(Some("   ".to_string())), None);
-        assert_eq!(
-            env_non_empty_value(Some("  value  ".to_string())),
-            Some("value".to_string())
-        );
-    }
-}
-
-#[cfg(test)]
-mod env_number_or_tests {
-    use super::env_number_or_value;
-
-    #[test]
-    fn env_number_or_parses_or_falls_back() {
-        assert_eq!(env_number_or_value::<u64>(None, 60), 60);
-        assert_eq!(
-            env_number_or_value::<u64>(Some("not-a-number".to_string()), 60),
-            60
-        );
-        assert_eq!(env_number_or_value::<u64>(Some("42".to_string()), 60), 42);
-        assert_eq!(env_number_or_value::<i64>(Some("-5".to_string()), 900), -5);
-    }
-}
-
-#[cfg(test)]
-mod env_bool_true_tests {
-    use super::env_bool_true_value;
-
-    #[test]
-    fn env_bool_true_only_exact_true() {
-        assert!(!env_bool_true_value(None));
-        assert!(env_bool_true_value(Some("true".to_string())));
-        assert!(!env_bool_true_value(Some("True".to_string())));
-        assert!(!env_bool_true_value(Some(" true".to_string())));
-        assert!(!env_bool_true_value(Some("1".to_string())));
-        assert!(!env_bool_true_value(Some("false".to_string())));
-    }
 }
 
 /// Encrypted secret backup/restore tool. Returns a process exit code;

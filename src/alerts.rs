@@ -76,7 +76,7 @@ pub fn backup_alert(fresh: bool, verified: bool, detail: &str) -> Option<Alert> 
 /// Periodic alert evaluation over live chain integrity. Log-only:
 /// settlement workers never consult this loop.
 pub async fn run_alerts_loop(integrity: ChainIntegrityMap, mut shutdown: watch::Receiver<bool>) {
-    let check_secs: u64 = crate::env_number_or("ALERT_CHECK_SECS", 300).clamp(30, 3600);
+    let check_secs: u64 = crate::config::settings().alert_check_secs();
     info!(check_secs, "alerts worker started");
     let mut ticker = tokio::time::interval(Duration::from_secs(check_secs));
     loop {
@@ -97,14 +97,11 @@ pub async fn run_alerts_loop(integrity: ChainIntegrityMap, mut shutdown: watch::
     }
 }
 
-/// Stuck-sweep alert threshold from `STUCK_SWEEP_ALERT_SECS`
-/// (default one hour).
+/// Stuck-sweep alert threshold from the central
+/// `STUCK_SWEEP_ALERT_SECS` setting (default one hour).
 #[cfg_attr(not(feature = "sweeper"), allow(dead_code))]
 pub fn stuck_sweep_threshold_secs() -> i64 {
-    std::env::var("STUCK_SWEEP_ALERT_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(3600)
+    crate::config::settings().stuck_sweep_alert_secs()
 }
 
 #[cfg(test)]
