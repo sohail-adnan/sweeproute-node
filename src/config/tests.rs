@@ -141,6 +141,7 @@ fn accessor_defaults_match_legacy_call_sites() {
     assert_eq!(cfg.stuck_sweep_alert_secs(), 3600);
     assert_eq!(cfg.backup_max_age_secs(), 26 * 3600);
     assert_eq!(cfg.backup_check_secs(), 3600);
+    assert_eq!(cfg.gmail_poll_secs(), 60);
     assert_eq!(cfg.watcher_poll_secs(), 10);
     assert_eq!(cfg.watcher_initial_lookback_blocks(), 2000);
     assert_eq!(cfg.sweeper_interval_secs(), 60);

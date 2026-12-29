@@ -362,20 +362,20 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/metrics_routes.rs",
     "src/openbao.rs",
     "src/analytics.rs",
-    // Shopify product integration (feature `shopify`): the shop
-    // registration tables are part of the shared database layer,
-    // and the handlers are the node's one declared outbound
-    // client to a shop's token endpoint.
+    // Shopify product integration (feature `shopify`): shared
+    // database layer plus the node's declared shop client.
     "src/db/shopify.rs",
     "src/api/shopify.rs",
-    // Native fiat rails (feature `fiat`): rail accounts, fiat
-    // invoices, the fee-wallet ledger and the email outbox are
-    // part of the shared database layer.
+    // Native fiat rails (feature `fiat`): shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
-    // Email outbox (feature `email-outbox`): the outbox table is
-    // part of the shared database layer; the sender is the
-    // node's declared SMTP client.
+    // Gmail bank-alert channel (feature `fiat-gmail`).
+    "src/db/gmail.rs",
+    "src/api/fiat/gmail_rails.rs",
+    "src/fiat_gmail/oauth.rs",
+    "src/fiat_gmail/client.rs",
+    // Email outbox (feature `email-outbox`): shared database
+    // layer plus the node's declared SMTP client.
     "src/db/email_outbox.rs",
     "src/email_outbox.rs",
     // Unified checkout (feature `fiat`): close-once table and public checkout handlers.
@@ -383,17 +383,14 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/unified_checkout.rs",
     // Wallet-registry wiring (`fiat` + `wallet-registry`): registry routes, fee-pull wiring.
     "src/api/wallet_registry.rs",
-    // FX quotes (`fiat`): declared outbound clients to the ECB and
-    // Frankfurter daily feeds; the rails handlers build the fetch client.
+    // FX quotes (`fiat`): declared ECB/Frankfurter clients.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
     "src/exchange_conversion.rs", // exchange conversion (fiat)
 ];
 
 /// Every file allowed direct side-effect access, with the exact
-/// effects allowed in it. The gate test scans production source and
-/// fails on any direct access outside this table, so a new effect
-/// must be declared here (and in a manifest) before it can land.
+/// effects allowed in it. The gate test enforces this table.
 #[must_use]
 pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
     use Effect::{Chain, Clock, Db, Env, Fs, Network, Process, Webhook};
@@ -401,34 +398,24 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/account.rs", &[Clock]),
         ("src/api/checkout.rs", &[Clock]),
         ("src/api/dashboard.rs", &[Network, Chain]),
-        // Merchant handlers touch no effect directly; database and
-        // clock access stays behind declared adapters. The empty
+        // Merchant handlers touch no effect directly; the empty
         // list is the declaration, and the gate enforces it.
         ("src/api/merchant.rs", &[]),
         // Health handlers touch no effect directly either.
         ("src/api/health_routes.rs", &[Clock]),
         ("src/api/session.rs", &[Env, Clock]),
-        // FX quotes: the adapters fetch the ECB/Frankfurter
-        // daily feeds over HTTP and stamp fetched_at from
-        // the clock; the rate date itself comes from the
-        // payload, never the clock.
+        // FX quotes: HTTP fetch plus the fetched_at clock stamp;
+        // the rate date itself comes from the payload.
         ("src/fx_quotes.rs", &[Network, Clock]),
-        // The FX fetch handler builds its own short-lived
-        // HTTP client; no other fiat handler touches an
-        // effect directly.
+        // The FX fetch handler builds its own short-lived HTTP client.
         ("src/api/fiat/rails.rs", &[Network]),
         ("src/exchange_conversion.rs", &[Network]),
         // Central configuration: the one place the node reads its
-        // environment (Figment over env + the optional TOML file,
-        // which Figment itself reads). Every other module consumes
-        // the typed snapshot and declares no Env effect for it.
+        // environment; every other module uses the typed snapshot.
         ("src/config.rs", &[Env]),
         ("src/api/sweep.rs", &[Network]),
-        // Shopify product integration handlers: network for the
-        // token grant call to the shop, clock for ID-token
-        // expiry checks. Token and install-state expiry stored
-        // in the database is computed by the database clock
-        // behind the declared `src/db/shopify.rs` adapter.
+        // Shopify handlers: network for token grants, clock for
+        // ID-token expiry checks; stored expiry uses the DB clock.
         ("src/api/shopify.rs", &[Clock, Network]),
         (
             "src/api/rbac_tests/tests.rs",
@@ -450,6 +437,11 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/gmail.rs", &[Db]),
+        // Gmail handlers: DB only; Google calls stay in the adapters.
+        ("src/api/fiat/gmail_rails.rs", &[Db]),
+        ("src/fiat_gmail/oauth.rs", &[Network]),
+        ("src/fiat_gmail/client.rs", &[Network]),
         ("src/db/email_outbox.rs", &[Db]),
         ("src/email_outbox.rs", &[Network]),
         ("src/db/unified_checkout.rs", &[Db, Webhook]),

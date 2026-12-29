@@ -45,6 +45,8 @@ mod exchange_conversion;
 mod export;
 #[cfg(feature = "fiat")]
 mod fiat;
+#[cfg(feature = "fiat-gmail")]
+mod fiat_gmail;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
 #[cfg(feature = "fiat")]
@@ -161,24 +163,16 @@ async fn main() {
 
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the ONE selected provider
-    // (docs/SECRET-MANAGER.md). `provider_from_env` builds exactly the
-    // provider named by SECRET_PROVIDER through
-    // validate_provider_selection: an unknown or combined selection
-    // fails closed, selecting OpenBao never also builds the file
-    // provider, and there is no plain-value fallback provider.
+    // (docs/SECRET-MANAGER.md); an unknown or combined selection
+    // fails closed, and there is no plain-value fallback provider.
     let selected_provider: secrets::SelectedSecretProvider = secrets::provider_from_env()
         .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}")));
     let file_provider = selected_provider.file_provider();
     let secret_provider: std::sync::Arc<dyn secrets::SecretProvider> =
         selected_provider.trait_object();
-    // Operator secret tools (never print values):
-    //   sweeproute-node secret-backup <archive-path>
-    //   sweeproute-node secret-restore <archive-path>
-    //   sweeproute-node secret-backup-age <archive-path>   (feature)
-    //   sweeproute-node secret-restore-age <archive-path>  (feature)
-    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only. Tools
-    // run before plaintext migration so a bad entry is isolated and
-    // reported by the tool instead of blocking backup/restore.
+    // Operator secret tools (never print values): secret-backup,
+    // secret-restore, and the age variants under their feature.
+    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only.
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
         // Backup/restore tools operate on encrypted secret files; when
@@ -544,6 +538,8 @@ async fn main() {
         }
         _ => None,
     };
+    #[cfg(feature = "fiat-gmail")]
+    let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -591,6 +587,8 @@ async fn main() {
         )),
         #[cfg(feature = "shopify")]
         shopify: shopify_app,
+        #[cfg(feature = "fiat-gmail")]
+        gmail: gmail_app,
     });
 
     let port = cfg.port;

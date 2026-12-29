@@ -40,4 +40,6 @@ pub struct NodeState {
     pub wallet_registry: Arc<std::sync::Mutex<crate::wallet_registry::WalletRegistry>>,
     #[cfg(feature = "shopify")]
     pub shopify: Option<shopify::ShopifyAppConfig>,
+    #[cfg(feature = "fiat-gmail")]
+    pub gmail: Option<crate::fiat_gmail::GmailAppConfig>,
 }
