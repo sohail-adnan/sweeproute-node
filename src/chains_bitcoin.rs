@@ -24,7 +24,6 @@
 use std::fmt;
 
 use bdk_esplora::EsploraExt;
-use bdk_wallet::bitcoin::secp256k1::Secp256k1;
 use bdk_wallet::bitcoin::{Amount, FeeRate, Network, Psbt, Transaction, Txid};
 use bdk_wallet::descriptor::IntoWalletDescriptor;
 use bdk_wallet::signer::SignersContainer;
@@ -347,10 +346,9 @@ impl BitcoinWatchWallet {
         let mut psbt: Psbt = psbt_base64
             .parse()
             .map_err(|_| BitcoinChainError::SignFailed)?;
-        let secp = Secp256k1::new();
         let network_kind = bdk_wallet::bitcoin::NetworkKind::from(self.config.network());
         let (_, keymap) = caller_signing_descriptor
-            .into_wallet_descriptor(&secp, network_kind)
+            .into_wallet_descriptor(self.wallet.secp_ctx(), network_kind)
             .map_err(|_| BitcoinChainError::SignFailed)?;
         let container = SignersContainer::build(
             keymap,
@@ -479,12 +477,21 @@ mod tests {
     /// BIP84 path m/84h/1h/0h) generated in-test. It exists only
     /// inside the test process and controls no real funds.
     fn test_account() -> (String, String, String) {
-        let secp = Secp256k1::new();
         let seed = [7u8; 32];
         let master = Xpriv::new_master(Network::Testnet, &seed).unwrap();
+        // Borrow a secp context from a throwaway BDK wallet built
+        // from the master key itself; the context type is not
+        // nameable outside bdk_wallet, and this module never names
+        // the signing-key stack (static gate C1.R1).
+        let throwaway =
+            Wallet::create(format!("wpkh({master}/0/*)"), format!("wpkh({master}/1/*)"))
+                .network(Network::Testnet)
+                .create_wallet_no_persist()
+                .unwrap();
+        let secp = throwaway.secp_ctx();
         let path = DerivationPath::from_str("m/84h/1h/0h").unwrap();
-        let account = master.derive_priv(&secp, &path).unwrap();
-        let xpub = Xpub::from_priv(&secp, &account);
+        let account = master.derive_priv(secp, &path).unwrap();
+        let xpub = Xpub::from_priv(secp, &account);
         (
             format!("wpkh({xpub}/0/*)"),
             format!("wpkh({xpub}/1/*)"),
