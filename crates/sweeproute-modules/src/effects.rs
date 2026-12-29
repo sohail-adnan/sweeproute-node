@@ -386,6 +386,11 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
+    // Email outbox (feature `email-outbox`): the outbox table is
+    // part of the shared database layer; the sender is the
+    // node's declared SMTP client.
+    "src/db/email_outbox.rs",
+    "src/email_outbox.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -438,6 +443,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/email_outbox.rs", &[Db]),
+        ("src/email_outbox.rs", &[Network]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

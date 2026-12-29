@@ -28,6 +28,13 @@
 //! enqueue is logged and the worker does not start; a handler
 //! database error is returned to apalis as a failed job, never
 //! reported as success.
+//!
+//! With the `email-outbox` feature, a second real job exists:
+//! `SendEmailOutbox` drains the `email_outbox` table through the
+//! one operator-configured SMTP provider (see
+//! `crate::email_outbox`). A send failure is a failed job: the
+//! rows stay pending and apalis retries, exactly like a database
+//! error here — never a fake success.
 
 use apalis::prelude::*;
 use apalis_sql::postgres::PostgresStorage;
@@ -48,14 +55,45 @@ use crate::db::NodeDb;
 pub enum NodeJob {
     /// Expire every payment past its deadline (idempotent).
     ExpireStalePayments,
+    /// Drain the email outbox through the configured provider
+    /// (feature `email-outbox`).
+    #[cfg(feature = "email-outbox")]
+    SendEmailOutbox,
 }
+
+/// Why a job failed. The handler returns any of these to apalis
+/// as a failed job; no variant is ever swallowed into success.
+#[derive(Debug)]
+pub enum JobError {
+    /// A database step failed.
+    Db(sqlx::Error),
+    /// The email drain failed (feature `email-outbox`).
+    #[cfg(feature = "email-outbox")]
+    Email(crate::email_outbox::EmailError),
+}
+
+impl std::fmt::Display for JobError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Db(error) => write!(f, "job database error: {error}"),
+            #[cfg(feature = "email-outbox")]
+            Self::Email(error) => write!(f, "job email error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for JobError {}
 
 impl NodeJob {
     /// Run the job against the real database. Returns how many
-    /// payments expired. Errors propagate: no fake success.
-    pub async fn execute(&self, db: &NodeDb) -> Result<u64, sqlx::Error> {
+    /// rows the job processed. Errors propagate: no fake success.
+    pub async fn execute(&self, db: &NodeDb) -> Result<u64, JobError> {
         match self {
-            Self::ExpireStalePayments => db.expire_stale_payments().await,
+            Self::ExpireStalePayments => db.expire_stale_payments().await.map_err(JobError::Db),
+            #[cfg(feature = "email-outbox")]
+            Self::SendEmailOutbox => crate::email_outbox::run_send_job(db)
+                .await
+                .map_err(JobError::Email),
         }
     }
 }
@@ -64,8 +102,8 @@ impl NodeJob {
 /// the database injected as worker data.
 async fn handle(job: NodeJob, db: Data<NodeDb>) -> Result<(), Error> {
     match job.execute(&db).await {
-        Ok(expired) => {
-            info!(expired, "jobs: expire-stale-payments done");
+        Ok(processed) => {
+            info!(processed, "jobs: job done");
             Ok(())
         }
         Err(err) => Err(Error::Failed(Arc::new(Box::new(err)))),
@@ -80,6 +118,16 @@ pub async fn enqueue_expire_stale_payments(pool: &PgPool) -> Result<(), sqlx::Er
     storage.push(NodeJob::ExpireStalePayments).await.map(|_| ())
 }
 
+/// Enqueue one email-outbox drain (feature `email-outbox`).
+/// Producers enqueue after writing outbox rows; the startup
+/// enqueue in [`run_jobs_loop`] covers rows queued while the
+/// node was down.
+#[cfg(feature = "email-outbox")]
+pub async fn enqueue_send_email_outbox(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut storage = PostgresStorage::<NodeJob>::new(pool.clone());
+    storage.push(NodeJob::SendEmailOutbox).await.map(|_| ())
+}
+
 /// Worker loop spawned by `main` only while the `jobs` module is
 /// enabled. Sets up the apalis schema, enqueues the startup expiry
 /// job, then runs the worker until the shutdown signal.
@@ -91,6 +139,11 @@ pub async fn run_jobs_loop(db: NodeDb, mut shutdown_rx: watch::Receiver<bool>) {
     }
     if let Err(err) = enqueue_expire_stale_payments(&pool).await {
         error!(error = %err, "jobs: startup enqueue failed; worker not started");
+        return;
+    }
+    #[cfg(feature = "email-outbox")]
+    if let Err(err) = enqueue_send_email_outbox(&pool).await {
+        error!(error = %err, "jobs: startup email enqueue failed; worker not started");
         return;
     }
     let worker = WorkerBuilder::new("sweeproute-jobs")
@@ -114,6 +167,15 @@ pub async fn run_jobs_loop(db: NodeDb, mut shutdown_rx: watch::Receiver<bool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "email-outbox")]
+    #[test]
+    fn email_job_payload_is_stable_json() {
+        let json = serde_json::to_string(&NodeJob::SendEmailOutbox).expect("serialize");
+        assert_eq!(json, r#"{"kind":"send_email_outbox"}"#);
+        let back: NodeJob = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, NodeJob::SendEmailOutbox);
+    }
 
     #[test]
     fn job_payload_is_stable_json() {

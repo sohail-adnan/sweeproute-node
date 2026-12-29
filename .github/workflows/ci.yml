@@ -484,6 +484,14 @@ jobs:
         run: |
           # Jobs is default-off: prove its tests actually run.
           cargo test --locked --features jobs --bin sweeproute-node jobs::
+          # Email outbox is default-off: prove the lettre drain,
+          # its templates and its failure semantics run, and that
+          # lettre is absent from the default build's tree.
+          cargo test --locked --features email-outbox --bin sweeproute-node email_outbox
+          if cargo tree --locked -e normal | grep -E "lettre v"; then
+            echo "FAIL: lettre present in default build (email-outbox is default-off)"
+            exit 1
+          fi
 
   matrix-tests-sessions-cache:
     name: feature matrix tests (sessions + cache)
