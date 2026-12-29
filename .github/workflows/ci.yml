@@ -94,6 +94,9 @@ jobs:
           grep -q "HttpOnly; SameSite=Strict" src/api.rs src/api/session.rs
           grep -q "sr_session" src/api.rs src/api/session.rs
 
+      - name: ci_mainnet_deploy_refusal_self_test
+        run: bash scripts/mainnet/test_refusals.sh
+
       - name: ci_docs_match_code_probe
         run: |
           if grep -rniE "s6-overlay|gas station|0002_workers\.sql|usdbc|fdusd|feePolicySigner|aws lambda|azure functions" README.md docs/; then
