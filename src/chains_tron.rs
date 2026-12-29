@@ -94,38 +94,83 @@ impl TronWatchConfig {
 }
 
 /// Failures from the Tron watch boundary. No variant carries the
-/// endpoint or any provider-supplied text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// endpoint. The two provider variants carry the provider error's
+/// source chain, rendered as text by [`redacted_source_chain`]
+/// with the configured endpoint (and its authority and host)
+/// replaced by `[endpoint]`, so a failure stays diagnosable
+/// without ever echoing an endpoint that may embed a credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TronChainError {
     EmptyEndpoint,
     InvalidEndpoint,
     UnsupportedEndpointScheme,
     MainnetRefused,
     InvalidAddress,
-    ConnectFailed,
-    ProviderCallFailed,
+    ConnectFailed(String),
+    ProviderCallFailed(String),
     AmountOverflow,
 }
 
 impl fmt::Display for TronChainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = match self {
-            Self::EmptyEndpoint => "gRPC endpoint is empty (fail-closed)",
-            Self::InvalidEndpoint => "gRPC endpoint is invalid (fail-closed)",
+        match self {
+            Self::EmptyEndpoint => f.write_str("gRPC endpoint is empty (fail-closed)"),
+            Self::InvalidEndpoint => f.write_str("gRPC endpoint is invalid (fail-closed)"),
             Self::UnsupportedEndpointScheme => {
-                "gRPC endpoint scheme is not http or https (fail-closed)"
+                f.write_str("gRPC endpoint scheme is not http or https (fail-closed)")
             }
-            Self::MainnetRefused => "mainnet endpoint refused: testnets only (fail-closed)",
-            Self::InvalidAddress => "tron address is invalid (fail-closed)",
-            Self::ConnectFailed => "tron gRPC connection failed (fail-closed)",
-            Self::ProviderCallFailed => "tron provider call failed (fail-closed)",
-            Self::AmountOverflow => "token amount does not fit in u128 (fail-closed)",
-        };
-        f.write_str(message)
+            Self::MainnetRefused => {
+                f.write_str("mainnet endpoint refused: testnets only (fail-closed)")
+            }
+            Self::InvalidAddress => f.write_str("tron address is invalid (fail-closed)"),
+            Self::ConnectFailed(source) => {
+                write!(f, "tron gRPC connection failed (fail-closed): {source}")
+            }
+            Self::ProviderCallFailed(source) => {
+                write!(f, "tron provider call failed (fail-closed): {source}")
+            }
+            Self::AmountOverflow => f.write_str("token amount does not fit in u128 (fail-closed)"),
+        }
     }
 }
 
 impl std::error::Error for TronChainError {}
+
+/// Render `error` and its [`std::error::Error::source`] chain as
+/// `outer: inner: innermost`, with every occurrence of the
+/// configured endpoint, its `host:port` authority, and its host
+/// replaced by `[endpoint]`. The endpoint may embed a credential,
+/// so it must never reach an error message or a log line; the rest
+/// of the chain (transport, TLS, and protocol error text) is kept
+/// verbatim so the failure stays diagnosable.
+fn redacted_source_chain(error: &(dyn std::error::Error + 'static), endpoint: &str) -> String {
+    let mut rendered = String::new();
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(link) = current {
+        if !rendered.is_empty() {
+            rendered.push_str(": ");
+        }
+        rendered.push_str(&link.to_string());
+        current = link.source();
+    }
+    let mut candidates = vec![endpoint.to_string()];
+    if let Ok(parsed) = url::Url::parse(endpoint) {
+        if let Some(host) = parsed.host_str() {
+            if let Some(port) = parsed.port() {
+                candidates.push(format!("{host}:{port}"));
+            }
+            candidates.push(host.to_string());
+        }
+    }
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
+    let mut redacted = rendered;
+    for candidate in candidates {
+        if !candidate.is_empty() {
+            redacted = redacted.replace(&candidate, "[endpoint]");
+        }
+    }
+    redacted
+}
 
 /// Parse and validate a Tron address (base58check, `0x41` prefix)
 /// using `tronic`'s own parser.
@@ -170,12 +215,16 @@ impl TronWatchClient {
     ///
     /// # Errors
     /// Returns [`TronChainError::ConnectFailed`] if the provider
-    /// cannot be constructed for the endpoint.
+    /// cannot be constructed for the endpoint, carrying the
+    /// provider error's source chain with the endpoint redacted
+    /// (see [`TronChainError`]).
     pub async fn connect(config: TronWatchConfig) -> Result<Self, TronChainError> {
         let provider = GrpcProvider::builder()
             .connect(config.grpc_endpoint())
             .await
-            .map_err(|_| TronChainError::ConnectFailed)?;
+            .map_err(|error| {
+                TronChainError::ConnectFailed(redacted_source_chain(&error, config.grpc_endpoint()))
+            })?;
         Ok(Self { config, provider })
     }
 
@@ -193,11 +242,12 @@ impl TronWatchClient {
     /// provider failure. No balance is ever invented.
     pub async fn trx_balance_sun(&self, address: &str) -> Result<i64, TronChainError> {
         let address = parse_tron_address(address)?;
-        let account = self
-            .provider
-            .get_account(address)
-            .await
-            .map_err(|_| TronChainError::ProviderCallFailed)?;
+        let account = self.provider.get_account(address).await.map_err(|error| {
+            TronChainError::ProviderCallFailed(redacted_source_chain(
+                &error,
+                self.config.grpc_endpoint(),
+            ))
+        })?;
         Ok(account.balance.to_sun())
     }
 
@@ -231,16 +281,20 @@ impl TronWatchClient {
             .provider
             .trigger_constant_contract(trigger)
             .await
-            .map_err(|_| TronChainError::ProviderCallFailed)?;
+            .map_err(|error| {
+                TronChainError::ProviderCallFailed(redacted_source_chain(
+                    &error,
+                    self.config.grpc_endpoint(),
+                ))
+            })?;
         // Decode exactly as tronic's own Trc20BalanceOf::get does:
         // pop the constant result, require one 32-byte ABI word,
         // and read it as a big-endian unsigned integer. The word is
         // decoded by hand into u128 (refusing larger values) so
         // this module needs no extra numeric dependency.
-        let word = extension
-            .constant_result
-            .pop()
-            .ok_or(TronChainError::ProviderCallFailed)?;
+        let word = extension.constant_result.pop().ok_or_else(|| {
+            TronChainError::ProviderCallFailed("provider returned no constant result".to_string())
+        })?;
         if word.len() != 32 || word[..16].iter().any(|byte| *byte != 0) {
             return Err(TronChainError::AmountOverflow);
         }
@@ -258,7 +312,12 @@ impl TronWatchClient {
         self.provider
             .get_solid_block_number()
             .await
-            .map_err(|_| TronChainError::ProviderCallFailed)
+            .map_err(|error| {
+                TronChainError::ProviderCallFailed(redacted_source_chain(
+                    &error,
+                    self.config.grpc_endpoint(),
+                ))
+            })
     }
 }
 
@@ -328,6 +387,60 @@ mod tests {
         // followed by the 32-byte left-padded address word.
         assert_eq!(&encoded[..4], &[0x70, 0xa0, 0x82, 0x31]);
         assert_eq!(encoded.len(), 36);
+    }
+
+    /// A three-level error chain whose text names the endpoint, as
+    /// a transport error's chain may.
+    #[derive(Debug)]
+    struct ChainError {
+        message: String,
+        source: Option<Box<ChainError>>,
+    }
+
+    impl fmt::Display for ChainError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(&self.message)
+        }
+    }
+
+    impl std::error::Error for ChainError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source
+                .as_deref()
+                .map(|link| link as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn source_chain_is_carried_but_endpoint_is_redacted() {
+        let endpoint = "https://user:secret@grpc.example.invalid:50051";
+        let error = ChainError {
+            message: format!("transport error connecting to {endpoint}"),
+            source: Some(Box::new(ChainError {
+                message: "tls handshake to grpc.example.invalid:50051 reset".to_string(),
+                source: Some(Box::new(ChainError {
+                    message: "HTTP/2 was not negotiated".to_string(),
+                    source: None,
+                })),
+            })),
+        };
+        let rendered = redacted_source_chain(&error, endpoint);
+        // Every level of the chain survives, so the failure stays
+        // diagnosable...
+        assert!(rendered.contains("transport error connecting to"));
+        assert!(rendered.contains("tls handshake to"));
+        assert!(rendered.contains("HTTP/2 was not negotiated"));
+        // ...but neither the full endpoint, its authority, its
+        // host, nor the credential embedded in it ever appears.
+        assert!(!rendered.contains(endpoint));
+        assert!(!rendered.contains("grpc.example.invalid"));
+        assert!(!rendered.contains("secret"));
+        assert!(rendered.contains("[endpoint]"));
+        // The public error text built from the chain is redacted
+        // the same way.
+        let public = TronChainError::ConnectFailed(rendered).to_string();
+        assert!(public.contains("fail-closed"));
+        assert!(!public.contains("grpc.example.invalid"));
     }
 
     /// Live Nile testnet proof (not run in CI): connect to the
