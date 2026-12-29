@@ -61,7 +61,8 @@ validation = ["dep:garde"]
 # card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
 card-onramp = []
 # fiat: MVP2 operator fiat boundary (sandbox provider only), off by default (not in `default`).
-# Also carries the native rails: SEPA (sepa crate + qrcode) in this packet.
+# Also carries the native rails: SEPA (sepa crate + qrcode), EMVCo and
+# the DB-backed UPI rail (rail accounts, invoices, public checkout).
 fiat = ["dep:sepa", "dep:qrcode"]
 # wallet-registry: MVP2 operator wallet registry (item H), off by default (not in `default`).
 wallet-registry = []

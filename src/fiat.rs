@@ -32,6 +32,8 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::collections::HashMap;
 
+pub mod upi;
+
 type HmacSha256 = Hmac<Sha256>;
 
 /// Minimum accepted webhook-secret length. Anything shorter is

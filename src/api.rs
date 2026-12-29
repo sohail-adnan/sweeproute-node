@@ -1,16 +1,15 @@
 //! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
+use crate::auth::{
+    hash_password, random_hex, sha256_hex, totp_enrollment, verify_password, verify_totp_disable,
+    verify_totp_hex_step,
+};
+#[cfg(test)]
+use crate::cloud::CloudFailoverClient;
+#[cfg(test)]
+use crate::db::NodeDb;
 #[cfg(feature = "escrow")]
 use crate::escrow::fetch_pending_escrow;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
-use crate::{
-    auth::{
-        hash_password, random_hex, sha256_hex, totp_enrollment, verify_password,
-        verify_totp_disable, verify_totp_hex_step,
-    },
-    cloud::CloudFailoverClient,
-    db::NodeDb,
-    secrets::SecretProvider,
-};
 #[cfg(test)]
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::{
@@ -20,17 +19,20 @@ use axum::{
 };
 #[cfg(test)]
 use merchant::{create_payment_inner, default_fee_payer, ApiInvoiceReq};
-use std::{collections::HashMap, sync::Arc};
+#[cfg(test)]
+use std::collections::HashMap;
+use std::sync::Arc;
 #[cfg(test)]
 use sweep_settings::{default_rate, default_status, default_wait, default_zero};
+use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
-use sweeproute_core::evm::{format_eip55, Address, Bytes32};
 #[cfg(test)]
 use sweeproute_core::evm::{DepositTerms, ZERO_ADDRESS};
 #[cfg(test)]
 use sweeproute_core::fees::{quote_split, SplitRequest};
-use sweeproute_core::ratelimit::RateLimiter;
+#[cfg(test)]
+pub use sweeproute_core::ratelimit::RateLimiter;
 use sweeproute_modules::Module;
 use tower_http::trace::TraceLayer;
 #[cfg(test)]
@@ -45,6 +47,8 @@ mod merchant;
 mod merchant_keys;
 mod metrics_routes;
 mod session;
+mod state;
+pub use state::NodeState;
 mod terms;
 #[cfg(feature = "webhook")]
 mod webhook_config;
@@ -83,32 +87,6 @@ pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 use sweep::{required_confirm_tx_hash, ConfirmSweepReq};
 #[cfg(test)]
 use sweeproute_core::evm::parse_bytes32;
-pub struct NodeState {
-    pub db: NodeDb,
-    pub secrets: Arc<dyn SecretProvider>,
-    pub setup_token: Option<String>,
-    pub allowed_origin: Option<String>,
-    pub session_secret: Vec<u8>,
-    pub init_code_hash: Bytes32,
-    pub factories: HashMap<u64, Address>,
-    pub bsc_testnet_usdt: Option<String>,
-    pub chain_rpcs: HashMap<u64, crate::rpc::ChainRpcConfig>,
-    pub chain_integrity: crate::integrity::ChainIntegrityMap,
-    pub allow_dev_defaults: bool,
-    pub cloud: CloudFailoverClient,
-    pub signed_config: Arc<crate::signed_config::SignedConfigGate>,
-    pub modules: sweeproute_modules::ModuleSet,
-    pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
-    pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
-    #[cfg(feature = "remote-patch")]
-    pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,
-    #[cfg(feature = "card-onramp")]
-    pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
-    #[cfg(feature = "fiat")]
-    pub fiat: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
-    #[cfg(feature = "shopify")]
-    pub shopify: Option<shopify::ShopifyAppConfig>,
-}
 pub fn build_router(state: Arc<NodeState>) -> Router {
     let cors = metrics_routes::cors_layer(state.allowed_origin.as_deref());
     let modules = state.modules;
