@@ -91,7 +91,7 @@ use integrity::{
     dev_mode_integrity_status, expected_token_decimals, load_init_code_hash_strict,
     run_chain_proof_refresh_loop, verify_chain_factory_on_rpc, ChainIntegrityStatus,
 };
-use sweeproute_core::evm::{format_eip55, parse_address, ZERO_ADDRESS};
+use sweeproute_core::evm::{format_eip55, parse_address};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -251,25 +251,18 @@ async fn main() {
     };
 
     // Refuse startup with zero/fake factory addresses unless ALLOW_DEV_DEFAULTS=true.
+    // C31: resolution lives in the central config; a configured
+    // mainnet factory is refused outright while MAINNET_ENABLED is
+    // not true (fail-closed).
     let allow_dev = cfg.allow_dev_defaults;
-    let mut factories = HashMap::new();
-    for (chain_id, raw) in [
-        (8453u64, &cfg.base_factory),
-        (84532u64, &cfg.base_sepolia_factory),
-        (56u64, &cfg.bsc_factory),
-        (97u64, &cfg.bsc_testnet_factory),
-    ] {
-        if let Some(raw) = raw {
-            let addr = parse_address(raw).expect("invalid factory address format");
-            if addr != ZERO_ADDRESS {
-                factories.insert(chain_id, addr);
-            }
-        } else if allow_dev && chain_id == 84532 {
-            factories.insert(
-                chain_id,
-                parse_address("0x1000000000000000000000000000000000000001").unwrap(),
-            );
-        }
+    let mut factories = cfg
+        .resolve_factories()
+        .unwrap_or_else(|e| fatal(format!("FATAL: {e}")));
+    if allow_dev && cfg.base_sepolia_factory.is_none() {
+        factories.insert(
+            84532,
+            parse_address("0x1000000000000000000000000000000000000001").unwrap(),
+        );
     }
     assert!(
         !factories.is_empty(),

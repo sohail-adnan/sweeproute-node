@@ -15,7 +15,7 @@ mod users;
 pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "shopify")]
-pub use shopify::ShopifyShopRecord;
+pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
 #[cfg(feature = "sweeper")]
 mod sweeps;
 #[cfg(feature = "webhook")]

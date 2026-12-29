@@ -65,6 +65,8 @@ mod remote_patch;
 #[cfg(feature = "shopify")]
 mod shopify;
 #[cfg(feature = "shopify")]
+mod shopify_webhook;
+#[cfg(feature = "shopify")]
 pub use shopify::ShopifyAppConfig;
 #[cfg(feature = "smart-bridge")]
 mod smart_bridge;

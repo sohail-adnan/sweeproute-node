@@ -64,6 +64,13 @@ pub(super) fn mount_shopify_routes(
             "/api/shopify/token-refresh",
             axum::routing::post(token_refresh),
         )
+        .route("/api/shopify/link", axum::routing::post(link_shop))
+        .route(
+            "/api/shopify/webhook",
+            axum::routing::post(super::shopify_webhook::receive_webhook),
+        )
+        .route("/api/shopify/status", axum::routing::get(status_json))
+        .route("/shopify/status", axum::routing::get(status_page))
 }
 
 /// The operator's Shopify app configuration, built once at
@@ -82,15 +89,15 @@ pub struct ShopifyAppConfig {
 /// The operator's Shopify app settings, with the client secret
 /// resolved from the secret provider. The secret value never
 /// leaves this module's grant calls.
-struct AppSettings {
-    client_id: String,
-    client_secret: String,
+pub(super) struct AppSettings {
+    pub(super) client_id: String,
+    pub(super) client_secret: String,
     redirect_uri: String,
     scopes: Vec<String>,
     api_base_url: Option<String>,
 }
 
-fn app_settings(state: &NodeState) -> Result<AppSettings, (StatusCode, Json<Value>)> {
+pub(super) fn app_settings(state: &NodeState) -> Result<AppSettings, (StatusCode, Json<Value>)> {
     let Some(app) = state.shopify.as_ref() else {
         return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -477,4 +484,151 @@ async fn token_refresh(
     let grant = post_token_form(&settings, &shop_domain, form).await?;
     let record = store_tokens(&state, claims.tenant_id, &shop_domain, &grant).await?;
     Ok(Json(shop_json(&record)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct LinkBody {
+    shop: String,
+    project_id: uuid::Uuid,
+    chain_id: i64,
+}
+
+/// Bind a registered shop to one of the tenant's projects and a
+/// chain, which is what the order bridge creates invoices
+/// against. Session + Casbin gated (Update, tenant domain); the
+/// database refuses a project that belongs to another tenant.
+async fn link_shop(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<LinkBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Update).await {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let shop_domain = validate_shop_domain(&body.shop)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
+    let linked = state
+        .db
+        .link_shopify_shop(
+            claims.tenant_id,
+            &shop_domain,
+            body.project_id,
+            body.chain_id,
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| {
+            err(
+                StatusCode::NOT_FOUND,
+                "shop or project not found for this tenant",
+            )
+        })?;
+    Ok(Json(shop_json(&linked)))
+}
+
+/// Status data for the JSON surface and the server-rendered
+/// page: configuration state plus every registered shop with its
+/// bridge outcome counts and recent outcomes.
+async fn status_data(
+    state: &NodeState,
+    tenant_id: uuid::Uuid,
+) -> Result<Value, (StatusCode, Json<Value>)> {
+    let shops = state
+        .db
+        .list_shopify_shops(tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut shop_values = Vec::new();
+    for shop in &shops {
+        let invoices = state
+            .db
+            .count_shopify_invoices(&shop.shop_domain)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let recent = state
+            .db
+            .recent_shopify_order_links(&shop.shop_domain, 10)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut value = shop_json(shop);
+        value["invoicesCreated"] = json!(invoices);
+        value["recentOrders"] = json!(recent
+            .iter()
+            .map(|link| json!({
+                "shopifyOrderId": link.shopify_order_id,
+                "status": link.status,
+                "paymentId": link.payment_id,
+                "detail": link.detail,
+            }))
+            .collect::<Vec<_>>());
+        shop_values.push(value);
+    }
+    Ok(json!({
+        "configured": state.shopify.is_some(),
+        "shops": shop_values,
+    }))
+}
+
+async fn status_json(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Read).await {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    Ok(Json(status_data(&state, claims.tenant_id).await?))
+}
+
+fn escape_html(raw: &str) -> String {
+    raw.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Minimal status page, server-rendered through the same
+/// session + Casbin gate as the JSON surface. No new UI
+/// framework: one static page shape, values escaped, token
+/// values and references never rendered.
+async fn status_page(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<axum::response::Html<String>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Read).await {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    }
+    let data = status_data(&state, claims.tenant_id).await?;
+    let configured = data["configured"].as_bool().unwrap_or(false);
+    let mut rows = String::new();
+    if let Some(shops) = data["shops"].as_array() {
+        for shop in shops {
+            let text = |key: &str| escape_html(shop[key].as_str().unwrap_or("-"));
+            rows.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                text("shop"),
+                text("status"),
+                text("scopes"),
+                shop["invoicesCreated"],
+                shop["linkedProjectId"].as_str().unwrap_or("not linked"),
+            ));
+        }
+    }
+    if rows.is_empty() {
+        rows = "<tr><td colspan=\"5\">No shops registered yet.</td></tr>".to_string();
+    }
+    Ok(axum::response::Html(format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <title>Shopify status - SweepRoute</title></head><body>\
+         <h1>Shopify integration</h1>\
+         <p>App configured: {}</p>\
+         <table><thead><tr><th>Shop</th><th>Status</th><th>Scopes</th>\
+         <th>Invoices created</th><th>Linked project</th></tr></thead>\
+         <tbody>{}</tbody></table></body></html>",
+        if configured { "yes" } else { "no" },
+        rows
+    )))
 }
