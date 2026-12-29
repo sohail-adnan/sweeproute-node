@@ -86,7 +86,7 @@ fn tampered_signature_refused() {
     let mut b = book();
     let mut m = vector("1.0.0", b"good");
     let mut bytes = hex::decode(&m.signature).expect("hex");
-    bytes[0] ^= 0xff;
+    bytes[0] ^= 0x01;
     m.signature = hex::encode(bytes);
     assert_eq!(b.offer(m, Uuid::new_v4()), Err(PatchError::BadSignature));
 }
