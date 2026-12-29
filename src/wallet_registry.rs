@@ -343,9 +343,7 @@ impl std::fmt::Display for RegistryError {
             }
             Self::Paused(id) => write!(f, "wallet is paused: {id}"),
             Self::NotActive(id) => write!(f, "wallet is not active: {id}"),
-            Self::ScopeDenied(id) => {
-                write!(f, "wallet is outside the caller's scope: {id}")
-            }
+            Self::ScopeDenied(id) => write!(f, "wallet is outside the caller's scope: {id}"),
             Self::LimitExceeded {
                 limit_minor,
                 amount_minor,
