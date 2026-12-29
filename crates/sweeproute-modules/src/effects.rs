@@ -392,6 +392,9 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // build the short-lived fetch client.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
+    // Exchange conversion (feature `fiat`): the one declared
+    // outbound client to an exchange sandbox/fixture host.
+    "src/exchange_conversion.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -421,6 +424,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // HTTP client; no other fiat handler touches an
         // effect directly.
         ("src/api/fiat/rails.rs", &[Network]),
+        ("src/exchange_conversion.rs", &[Network]),
         // Central configuration: the one place the node reads its
         // environment (Figment over env + the optional TOML file,
         // which Figment itself reads). Every other module consumes
