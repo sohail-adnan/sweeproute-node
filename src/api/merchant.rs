@@ -50,16 +50,60 @@ fn parse_body<T: serde::de::DeserializeOwned>(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CreateProjectReq {
+    #[cfg_attr(feature = "validation", garde(skip))]
     name: String,
+    #[cfg_attr(feature = "validation", garde(skip))]
     recipient_address: String,
     #[serde(default = "default_fee_payer")]
+    #[cfg_attr(feature = "validation", garde(custom(valid_fee_payer_mode)))]
     fee_payer_mode: String,
     #[serde(default)]
+    #[cfg_attr(feature = "validation", garde(skip))]
     webhook_url: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "validation", garde(custom(valid_operator_fee_bps)))]
     operator_fee_bps: i16,
+}
+
+/// garde rule: fee payer mode is one of the two wire values, with
+/// the exact error text the hand-rolled check returned.
+#[cfg(feature = "validation")]
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+fn valid_fee_payer_mode(value: &str, _ctx: &()) -> garde::Result {
+    if matches!(value, "merchant_absorbs" | "customer_pays") {
+        Ok(())
+    } else {
+        Err(garde::Error::new(
+            "feePayerMode must be merchant_absorbs or customer_pays",
+        ))
+    }
+}
+
+/// garde rule: operator fee inside core's `MAX_OPERATOR_FEE_BPS`
+/// cap, with the exact error text the hand-rolled check returned.
+#[cfg(feature = "validation")]
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+fn valid_operator_fee_bps(value: &i16, _ctx: &()) -> garde::Result {
+    if (0..=MAX_OPERATOR_FEE_BPS as i16).contains(value) {
+        Ok(())
+    } else {
+        Err(garde::Error::new(format!(
+            "operatorFeeBps must be 0..={MAX_OPERATOR_FEE_BPS}"
+        )))
+    }
+}
+
+/// First garde error message, so a failed request returns the same
+/// single error the hand-rolled checks returned, in field order.
+#[cfg(feature = "validation")]
+fn first_validation_error(report: garde::Report) -> String {
+    match report.iter().next() {
+        Some((_, e)) => e.to_string(),
+        None => "invalid request".to_string(),
+    }
 }
 pub(super) fn default_fee_payer() -> String {
     "merchant_absorbs".to_string()
@@ -83,20 +127,9 @@ pub(super) async fn create_project(
     {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    if !matches!(
-        body.fee_payer_mode.as_str(),
-        "merchant_absorbs" | "customer_pays"
-    ) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "feePayerMode must be merchant_absorbs or customer_pays",
-        ));
-    }
-    if !(0..=MAX_OPERATOR_FEE_BPS as i16).contains(&body.operator_fee_bps) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "operatorFeeBps must be 0..=1500",
-        ));
+    #[cfg(feature = "validation")]
+    if let Err(report) = garde::Validate::validate(&body) {
+        return Err(err(StatusCode::BAD_REQUEST, first_validation_error(report)));
     }
     if let Some(url) = body.webhook_url.as_deref().filter(|s| !s.trim().is_empty())
         && !is_safe_webhook_url(url)
@@ -293,19 +326,41 @@ pub(super) async fn list_sweep_settings(
 
 #[cfg(feature = "sweeper")]
 #[derive(Deserialize)]
+#[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UpsertSweepSettingReq {
+    #[cfg_attr(feature = "validation", garde(skip))]
     chain_id: u64,
     #[serde(default = "default_zero")]
+    #[cfg_attr(feature = "validation", garde(skip))]
     address_activation_balance: String,
     #[serde(default = "default_zero")]
+    #[cfg_attr(feature = "validation", garde(skip))]
     min_sweep_amount: String,
     #[serde(default = "default_wait")]
+    #[cfg_attr(feature = "validation", garde(skip))]
     max_sweep_wait_secs: i32,
     #[serde(default = "default_status")]
+    #[cfg_attr(feature = "validation", garde(custom(valid_fee_status)))]
     fee_status: String,
     #[serde(default = "default_rate")]
+    #[cfg_attr(feature = "validation", garde(skip))]
     contract_rate_bps: i16,
+}
+
+/// garde rule: sweep fee status is one of the three wire values
+/// (trimmed, as the hand-rolled check did), with its exact error
+/// text.
+#[cfg(all(feature = "sweeper", feature = "validation"))]
+#[allow(clippy::trivially_copy_pass_by_ref)] // garde custom-rule signature is (&value, &ctx)
+fn valid_fee_status(value: &str, _ctx: &()) -> garde::Result {
+    if matches!(value.trim(), "planned" | "pending" | "live") {
+        Ok(())
+    } else {
+        Err(garde::Error::new(
+            "feeStatus must be planned, pending, or live",
+        ))
+    }
 }
 pub(super) fn default_zero() -> String {
     "0".to_string()
@@ -339,11 +394,9 @@ pub(super) async fn upsert_sweep_setting(
     {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
-    if !matches!(body.fee_status.trim(), "planned" | "pending" | "live") {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "feeStatus must be planned, pending, or live",
-        ));
+    #[cfg(feature = "validation")]
+    if let Err(report) = garde::Validate::validate(&body) {
+        return Err(err(StatusCode::BAD_REQUEST, first_validation_error(report)));
     }
     if state
         .db

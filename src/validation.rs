@@ -16,6 +16,10 @@ use garde::Validate;
 /// - `webhook_url` uses garde's `url` rule.
 /// - `currency` uses garde's `length` rule (3-letter code shape is
 ///   enforced only as a bounded non-empty string here).
+// Not yet wired to a route: the merchant API validates its own
+// request structs with garde (api::merchant), while this standalone
+// invoice input predates that port and is kept with its tests.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Validate)]
 pub struct CreateInvoiceInput {
     #[garde(range(min = 1))]
@@ -38,6 +42,7 @@ pub struct ValidationError {
 
 impl ValidationError {
     /// The garde report text describing every failed field.
+    #[allow(dead_code)]
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -59,6 +64,7 @@ impl From<garde::Report> for ValidationError {
     }
 }
 
+#[allow(dead_code)]
 impl CreateInvoiceInput {
     /// Validate with garde, mapping any failure to `ValidationError`.
     ///
@@ -150,7 +156,7 @@ mod tests {
         assert!(result.is_err(), "invalid input must produce an error");
         if let Err(err) = result {
             assert!(err.to_string().contains("invalid invoice input"));
-            assert!(!err.message().is_empty());
+            assert_ne!(err.message(), "");
         }
     }
 }
