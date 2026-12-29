@@ -61,10 +61,9 @@ ceremony at the pinned revision, staged by
    `BSC_TESTNET_DEPLOY_CONFIRM=DEPLOY TO BSC TESTNET` (exact
    typed string) are set. The mainnet flags are not an unlock
    for this wrapper.
-3. Parked live leg: live BSC testnet factory deployment awaits
-   tBNB faucet funding of the deployer by Sohail, then the
-   guarded deploy script run. Until the deployer holds tBNB from
-   a human faucet session, steps 4–5 do not start.
+3. Parked live leg: live BSC testnet factory deployment awaits tBNB faucet funding of the deployer by Sohail, then the guarded deploy script run.
+   Until the deployer holds tBNB from a human faucet session,
+   steps 4-5 do not start.
 4. Testnet only, after step 3: run `deploy_factory.sh` against
    the BSC testnet RPC in simulation first, with
    `FEE_COLLECTOR` and `CONFIRM_FEE_COLLECTOR` set to the
