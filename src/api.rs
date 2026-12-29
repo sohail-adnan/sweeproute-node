@@ -126,13 +126,9 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
     #[cfg(feature = "payouts")]
-    {
-        router = foundation_payouts::mount_payout_routes(router, modules);
-    }
+    let mut router = foundation_payouts::mount_payout_routes(router, modules);
     #[cfg(feature = "remote-patch")]
-    {
-        router = remote_patch::mount_remote_patch_routes(router, modules);
-    }
+    let mut router = remote_patch::mount_remote_patch_routes(router, modules);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }
