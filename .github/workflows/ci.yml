@@ -647,8 +647,7 @@ jobs:
           - shard: web
             modules: "webhook dashboard escrow backup"
           - shard: ops
-            modules: "alerts config-sync jobs chains-bitcoin"
-            modules: "alerts config-sync jobs chains-solana"
+            modules: "alerts config-sync jobs chains-bitcoin chains-solana"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
