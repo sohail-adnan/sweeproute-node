@@ -64,6 +64,10 @@ mod checkout;
 mod fiat;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
+#[cfg(feature = "offramp")]
+mod offramp;
+#[cfg(feature = "offramp")]
+mod offramp_connection;
 #[cfg(feature = "remote-patch")]
 mod remote_patch;
 #[cfg(feature = "shopify")]
@@ -117,6 +121,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = unified_checkout::mount_unified_checkout_routes(router);
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     let mut router = wallet_registry::mount_wallet_registry_routes(router);
+    #[cfg(feature = "offramp")]
+    let mut router = offramp::mount_offramp_routes(router);
     #[cfg(feature = "shopify")]
     let mut router = shopify::mount_shopify_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
