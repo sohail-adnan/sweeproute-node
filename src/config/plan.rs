@@ -20,7 +20,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use sweeproute_core::constants::{BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT};
+use sweeproute_core::constants::{
+    BASE_MAINNET_USDC, BASE_SEPOLIA_USDC, BSC_MAINNET_USDT, BSC_TESTNET_USDT,
+};
 use sweeproute_core::evm::{format_eip55, parse_address};
 
 use super::mainnet::is_mainnet_chain;
@@ -81,14 +83,17 @@ impl Config {
     }
 
     /// The pinned token for a chain, mirroring the integrity
-    /// preflight's source of truth: shared-core constants for
-    /// 8453/84532/56, the deployment field for 97.
+    /// preflight's source of truth: the shared-core constant for
+    /// every chain, 97 included (C32). A set `BSC_TESTNET_USDT`
+    /// deployment field must equal that pin or startup fails
+    /// closed in `validate_bsc_testnet_fields`, so the field and
+    /// this rendering can never disagree.
     fn token_for(&self, chain_id: u64) -> String {
         match chain_id {
             8453 => BASE_MAINNET_USDC.to_string(),
             84532 => BASE_SEPOLIA_USDC.to_string(),
             56 => BSC_MAINNET_USDT.to_string(),
-            97 => render_address(self.bsc_testnet_usdt.as_deref()),
+            97 => BSC_TESTNET_USDT.to_string(),
             _ => String::new(),
         }
     }

@@ -524,3 +524,103 @@ fn c31_mainnet_runbook_covers_switch_steps() {
         );
     }
 }
+
+#[test]
+fn c32_bsc_testnet_factory_resolves_without_mainnet_flag() {
+    // Chain 97 is a testnet: its factory resolves with the mainnet
+    // gate unset, exactly like Base Sepolia, and the rotation
+    // collector pin loads through the typed accessor.
+    let cfg = from_toml(
+        "bsc_testnet_factory = \"0x1000000000000000000000000000000000000097\"\n\
+         platform_collector_97 = \"0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199\"",
+    )
+    .unwrap();
+    assert!(!cfg.mainnet_enabled());
+    let factories = cfg.resolve_factories().unwrap();
+    assert!(factories.contains_key(&97));
+    assert!(!factories.contains_key(&56));
+    assert_eq!(
+        cfg.platform_collector(97).as_deref(),
+        Some(crate::config::bsc_testnet::BSC_TESTNET_ROTATION_COLLECTOR)
+    );
+    assert_eq!(cfg.bsc_testnet_confirmations(), 3);
+    // The mainnet gate is not weakened: a BSC mainnet factory in
+    // the same shape is still refused without the flag.
+    let mixed = from_toml(
+        "bsc_testnet_factory = \"0x1000000000000000000000000000000000000097\"\n\
+         bsc_factory = \"0x1000000000000000000000000000000000000056\"",
+    )
+    .unwrap();
+    let err = mixed.resolve_factories().unwrap_err();
+    assert!(err.contains("MAINNET_ENABLED"), "unexpected: {err}");
+    assert!(err.contains("56"), "refusal names mainnet chain: {err}");
+}
+
+#[test]
+fn c32_bsc_testnet_token_pin_mismatch_refused() {
+    use sweeproute_core::constants::BSC_TESTNET_USDT;
+    let ok = from_toml(&format!("bsc_testnet_usdt = \"{BSC_TESTNET_USDT}\"")).unwrap();
+    assert_eq!(ok.bsc_testnet_token(), BSC_TESTNET_USDT);
+    // Unset field falls back to the same core pin, never to none.
+    let unset = from_toml("").unwrap();
+    assert_eq!(unset.bsc_testnet_token(), BSC_TESTNET_USDT);
+    let err =
+        from_toml("bsc_testnet_usdt = \"0x1000000000000000000000000000000000000001\"").unwrap_err();
+    assert!(err.contains("BSC_TESTNET_USDT"), "unexpected: {err}");
+    let err = from_toml("bsc_testnet_usdt = \"not-an-address\"").unwrap_err();
+    assert!(err.contains("BSC_TESTNET_USDT"), "unexpected: {err}");
+}
+
+#[test]
+fn c32_bsc_testnet_collector_shape_and_plan() {
+    let err = from_toml("platform_collector_97 = \"0x123\"").unwrap_err();
+    assert!(err.contains("PLATFORM_COLLECTOR_97"), "unexpected: {err}");
+    // The full chain-97 shape renders enabled in the plan with the
+    // core token pin, 18 decimals and the default confirmations.
+    let cfg = from_toml(
+        "bsc_testnet_factory = \"0x2000000000000000000000000000000000000002\"\n\
+         platform_collector_97 = \"0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199\"",
+    )
+    .unwrap();
+    let endpoints = std::collections::HashMap::from([(
+        97u64,
+        vec!["https://data-seed-prebsc-1-s1.binance.org:8545".to_string()],
+    )]);
+    let plan = cfg.effective_plan(&endpoints);
+    assert_eq!(plan["chain_97.state"], "enabled");
+    assert_eq!(
+        plan["chain_97.token"],
+        sweeproute_core::constants::BSC_TESTNET_USDT
+    );
+    assert_eq!(plan["chain_97.token_decimals"], "18");
+    assert_eq!(plan["chain_97.confirmations"], "3");
+    assert_eq!(plan["chain_97.rpc_var"], "BSC_TESTNET_RPC_URL");
+    assert_eq!(
+        plan["chain_97.collector"],
+        crate::config::bsc_testnet::BSC_TESTNET_ROTATION_COLLECTOR
+    );
+}
+
+#[test]
+fn c32_bsc_testnet_runbook_covers_parked_leg() {
+    let runbook = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/BSC-TESTNET-RUNBOOK.md"),
+    )
+    .unwrap();
+    for marker in [
+        "NOT EXECUTED",
+        "BSC_TESTNET_FACTORY",
+        "BSC_TESTNET_USDT",
+        "PLATFORM_COLLECTOR_97",
+        "BSC_TESTNET_RPC_URL_REF",
+        "BSC_TESTNET_DEPLOY_CONFIRM",
+        "DEPLOY TO BSC TESTNET",
+        "0xb6b04D70fde07C95182E6eFde50a8bFDb1ac7199",
+        "live BSC testnet factory deployment awaits tBNB faucet funding of the deployer by Sohail, then the guarded deploy script run",
+    ] {
+        assert!(
+            runbook.contains(marker),
+            "BSC-TESTNET-RUNBOOK.md is missing the required marker: {marker}"
+        );
+    }
+}
