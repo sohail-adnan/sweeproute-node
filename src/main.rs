@@ -462,6 +462,11 @@ async fn main() {
         info!("signed config gate disabled (standalone, no cloud pin configured)");
     }
 
+    #[cfg(feature = "fiat")]
+    let fiat_webhook_secret = env_non_empty("FIAT_WEBHOOK_SECRET_REF")
+        .and_then(|raw| secrets::SecretRef::parse(&raw).ok())
+        .and_then(|reference| secrets::SecretProvider::get(&*secret_provider, &reference).ok())
+        .map(|value| secrecy::ExposeSecret::expose_secret(&value).to_string());
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -497,6 +502,10 @@ async fn main() {
         )),
         #[cfg(feature = "card-onramp")]
         card_onramp: std::sync::Arc::new(std::sync::Mutex::new(card_onramp::OnrampStore::new())),
+        #[cfg(feature = "fiat")]
+        fiat: std::sync::Arc::new(std::sync::Mutex::new(fiat::FiatRouteState::new(
+            fiat_webhook_secret,
+        ))),
     });
 
     let port = cfg.port;
