@@ -508,3 +508,40 @@ pub(super) async fn fx_fetch(
     guard.fx_store().store(rates);
     Ok(Json(json!({ "stored": stored })))
 }
+
+// ── Exchange conversion (src/exchange_conversion.rs) ────────────────
+//
+// The adapter exists and is fixture-proven, but no exchange
+// client is configured in the node: the live-sandbox leg is
+// parked (see the module docs) because every global exchange
+// sandbox requires an account signup and KYC first. These
+// routes say exactly that instead of pretending to convert.
+
+/// Exchange conversion status, with the parked reason verbatim.
+pub(super) async fn exchange_info(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    Ok(Json(json!({
+        "environments": ["sandbox", "test-fixtures"],
+        "liveEnvironment": false,
+        "liveSandbox": crate::exchange_conversion::LIVE_SANDBOX_PARKED_REASON,
+        "clientConfigured": false,
+    })))
+}
+
+/// Conversion attempts are refused until a client is
+/// configured through the parked leg's missing step.
+pub(super) async fn exchange_convert(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    Err(err(
+        StatusCode::SERVICE_UNAVAILABLE,
+        crate::exchange_conversion::LIVE_SANDBOX_PARKED_REASON,
+    ))
+}
