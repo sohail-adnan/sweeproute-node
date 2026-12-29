@@ -46,6 +46,7 @@ mod account;
 mod health_routes;
 #[cfg(feature = "sessions")]
 mod library_session;
+mod mcp_route;
 mod metrics_routes;
 #[cfg(feature = "websocket")]
 mod websocket;
@@ -121,6 +122,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/refresh", post(refresh_session));
     router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
+    let mut router = mcp_route::mount_mcp_routes(router, &state);
     #[cfg(feature = "payouts")]
     let mut router = foundation_payouts::mount_payout_routes(router, modules);
     #[cfg(feature = "remote-patch")]
