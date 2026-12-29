@@ -3,6 +3,8 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+#[cfg(feature = "email-outbox")]
+mod email_outbox;
 #[cfg(feature = "fiat")]
 mod fiat;
 pub(crate) mod ledger;
@@ -16,6 +18,8 @@ mod shopify;
 #[cfg(feature = "fiat")]
 mod unified_checkout;
 mod users;
+#[cfg(feature = "email-outbox")]
+pub use email_outbox::EmailOutboxRecord;
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
 pub use memberships::ProjectMembership;

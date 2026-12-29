@@ -33,6 +33,8 @@ mod checkout_popup;
 mod cloud;
 mod config;
 pub mod db;
+#[cfg(feature = "email-outbox")]
+mod email_outbox;
 #[cfg(feature = "fiat")]
 mod emvco_rails;
 #[cfg(feature = "escrow")]
@@ -428,6 +430,10 @@ async fn main() {
     }
     #[cfg(feature = "jobs")]
     if modules.is_enabled(sweeproute_modules::Module::Jobs) {
+        // Email outbox (feature `email-outbox`): resolve and
+        // install the provider before the jobs worker starts.
+        #[cfg(feature = "email-outbox")]
+        email_outbox::init_from_settings(&*secret_provider);
         worker_handles.push(tokio::spawn(jobs::run_jobs_loop(
             db.clone(),
             shutdown_rx.clone(),

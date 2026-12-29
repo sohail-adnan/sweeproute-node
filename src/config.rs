@@ -140,6 +140,7 @@ const ENV_KEYS: &[&str] = &[
     "SECRET_BACKUP_AGE_RECIPIENT",
     "SECRET_BACKUP_AGE_IDENTITY_FILE",
     "FIAT_WEBHOOK_SECRET_REF",
+    "EMAIL_PROVIDER_SECRET_REF",
     "MAINNET_ENABLED",
     "BASE_MAINNET_TOKEN",
     "BSC_MAINNET_TOKEN",
@@ -259,6 +260,11 @@ pub struct Config {
     pub secret_backup_age_identity_file: Option<String>,
     /// Reference only, like `setup_token_ref`.
     pub fiat_webhook_secret_ref: Option<String>,
+    /// Email provider (feature `email-outbox`): the provider's
+    /// whole configuration is a document in the secret manager;
+    /// only its `secret://` reference lives here.
+    /// Reference only, like `setup_token_ref`.
+    pub email_provider_secret_ref: Option<String>,
     // Mainnet readiness (C31): the mainnet switch and the mainnet
     // address set live here, in the central config, so the move
     // from testnet to mainnet is a configuration change only.
@@ -368,6 +374,7 @@ impl Default for Config {
             secret_backup_age_recipient: None,
             secret_backup_age_identity_file: None,
             fiat_webhook_secret_ref: None,
+            email_provider_secret_ref: None,
             mainnet_enabled: None,
             base_mainnet_token: None,
             bsc_mainnet_token: None,
@@ -534,6 +541,7 @@ impl Config {
         self.secret_backup_age_recipient = trimmed(self.secret_backup_age_recipient.take());
         self.secret_backup_age_identity_file = trimmed(self.secret_backup_age_identity_file.take());
         self.fiat_webhook_secret_ref = trimmed(self.fiat_webhook_secret_ref.take());
+        self.email_provider_secret_ref = trimmed(self.email_provider_secret_ref.take());
         self.base_mainnet_token = trimmed(self.base_mainnet_token.take());
         self.bsc_mainnet_token = trimmed(self.bsc_mainnet_token.take());
         self.platform_safe_collector = trimmed(self.platform_safe_collector.take());
@@ -567,6 +575,11 @@ impl Config {
             // Name the field only; never echo the rejected value.
             crate::secrets::SecretRef::parse(reference)
                 .map_err(|_| "SETUP_TOKEN_REF is not a valid secret reference".to_string())?;
+        }
+        if let Some(reference) = &self.email_provider_secret_ref {
+            crate::secrets::SecretRef::parse(reference).map_err(|_| {
+                "EMAIL_PROVIDER_SECRET_REF is not a valid secret reference".to_string()
+            })?;
         }
         if let Some(reference) = &self.shopify_client_secret_ref {
             crate::secrets::SecretRef::parse(reference).map_err(|_| {

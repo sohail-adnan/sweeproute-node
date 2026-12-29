@@ -1,16 +1,11 @@
 //! Module needs/failures manifest and declared adapters.
-//!
-//! Split out of `lib.rs` so each file stays under the quality-gate
-//! line cap; the public names are re-exported from the crate root,
-//! so callers see no change.
+//! Split out of `lib.rs` for the line cap; re-exported from the crate root.
 
 use super::{Module, ModuleSet};
 
 /// A side effect a module may need. Declaring it here is the only way
-/// direct access to it is allowed, and only in a declared adapter
-/// file (see [`declared_adapters`]). This is the Blood principle --
-/// no hidden effects, failures declared up front -- expressed in
-/// plain Rust; no new language is adopted.
+/// direct access is allowed, and only in a declared adapter file
+/// (see [`declared_adapters`]): no hidden effects, failures up front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Effect {
     Db,
@@ -108,10 +103,8 @@ pub struct ModuleManifest {
     pub module: Module,
     pub needs: &'static [Effect],
     /// Needs reached only through another declared adapter (for
-    /// example the shared database layer), never directly in this
-    /// module's own adapter files. Coverage is exact: every need is
-    /// direct in an adapter or listed here, never both, never
-    /// neither -- an uncovered need fails validation.
+    /// example the shared database layer), never directly. Coverage
+    /// is exact: an uncovered need fails validation.
     pub indirect: &'static [Effect],
     pub failures: &'static [FailureKind],
     pub adapters: &'static [&'static str],
@@ -380,6 +373,11 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
+    // Email outbox (feature `email-outbox`): the outbox table is
+    // part of the shared database layer; the sender is the
+    // node's declared SMTP client.
+    "src/db/email_outbox.rs",
+    "src/email_outbox.rs",
     // Unified checkout (feature `fiat`): close-once table and public checkout handlers.
     "src/db/unified_checkout.rs",
     "src/api/unified_checkout.rs",
@@ -452,6 +450,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/email_outbox.rs", &[Db]),
+        ("src/email_outbox.rs", &[Network]),
         ("src/db/unified_checkout.rs", &[Db, Webhook]),
         ("src/api/unified_checkout.rs", &[Db]),
         ("src/api/wallet_registry.rs", &[Clock]),
