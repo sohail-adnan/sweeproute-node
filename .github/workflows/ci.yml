@@ -376,6 +376,10 @@ jobs:
           # MCP is default-off: prove its catalogue, Casbin tool
           # specs and origin-host tests run.
           cargo test --locked --features mcp mcp
+          # Chains-bitcoin is default-off: prove its watch-only
+          # derivation, fail-closed config and caller-owned signing
+          # tests run.
+          cargo test --locked --features chains-bitcoin chains_bitcoin::
 
 
   matrix-tests-age:
@@ -568,6 +572,10 @@ jobs:
             echo "FAIL: rmcp dependency present in default build (mcp is default-off)"
             exit 1
           fi
+          if cargo tree --locked -e normal | grep -E "bdk_wallet|bdk_esplora|esplora-client"; then
+            echo "FAIL: bitcoin dependency present in default build (chains-bitcoin is default-off)"
+            exit 1
+          fi
           # Dashboard/invoice dependencies must leave the minimal tree.
           # Age backup is opt-in: absent from the default tree.
           if cargo tree --locked -e normal | grep -E "age v0\."; then
@@ -625,7 +633,7 @@ jobs:
           - shard: web
             modules: "webhook dashboard escrow backup"
           - shard: ops
-            modules: "alerts config-sync jobs"
+            modules: "alerts config-sync jobs chains-bitcoin"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache

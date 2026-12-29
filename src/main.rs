@@ -16,6 +16,8 @@ mod cache;
 mod card_onramp;
 #[cfg(feature = "chains-alloy")]
 mod chains_alloy;
+#[cfg(feature = "chains-bitcoin")]
+mod chains_bitcoin;
 #[cfg(feature = "checkout-hosted")]
 mod checkout_hosted;
 #[cfg(feature = "checkout")]
