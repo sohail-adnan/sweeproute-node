@@ -34,10 +34,11 @@ pub enum Module {
     Jobs,
     Analytics,
     Payouts,
+    RemotePatch,
 }
 
 impl Module {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::MerchantApi,
         Self::Invoice,
         Self::Watcher,
@@ -51,6 +52,7 @@ impl Module {
         Self::Jobs,
         Self::Analytics,
         Self::Payouts,
+        Self::RemotePatch,
     ];
 
     /// Modules that must keep working with no cloud control plane.
@@ -78,6 +80,7 @@ impl Module {
             Self::Jobs => "jobs",
             Self::Analytics => "analytics",
             Self::Payouts => "payouts",
+            Self::RemotePatch => "remote-patch",
         }
     }
 
@@ -106,6 +109,7 @@ impl Module {
             Self::Jobs => cfg!(feature = "jobs"),
             Self::Analytics => cfg!(feature = "analytics"),
             Self::Payouts => cfg!(feature = "payouts"),
+            Self::RemotePatch => cfg!(feature = "remote-patch"),
         }
     }
 
@@ -152,6 +156,14 @@ impl Module {
                 "/api/payouts/{id}/approve",
                 "/api/payouts/{id}/submit",
             ],
+            Self::RemotePatch => &[
+                "/api/remote-patches",
+                "/api/remote-patches/kill-switch",
+                "/api/remote-patches/{id}/approve",
+                "/api/remote-patches/{id}/reject",
+                "/api/remote-patches/{id}/apply",
+                "/api/remote-patches/{id}/rollback",
+            ],
         }
     }
 
@@ -179,6 +191,7 @@ impl Module {
         match self {
             Self::Invoice => &["0001_init.sql", "0002_stage4.sql"],
             Self::Payouts => &["0016_foundation_payouts.sql"],
+            Self::RemotePatch => &["0017_remote_patch.sql"],
             Self::Watcher => &["0003_audit_fixes.sql"],
             Self::Sweeper => &[
                 "0004_p0_1_exact_sweep_confirm.sql",
@@ -205,6 +218,7 @@ impl Module {
             Self::Jobs => 10,
             Self::Analytics => 11,
             Self::Payouts => 12,
+            Self::RemotePatch => 13,
         }
     }
 }
@@ -212,7 +226,7 @@ impl Module {
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 13],
+    enabled: [bool; 14],
 }
 
 impl ModuleSet {
@@ -220,7 +234,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 13],
+            enabled: [false; 14],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -233,7 +247,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 13],
+            enabled: [false; 14],
         }
     }
 

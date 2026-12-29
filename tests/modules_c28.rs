@@ -11,7 +11,7 @@ fn c28_all_and_minimal_module_sets() {
         assert_eq!(all.is_enabled(module), module.compiled_in());
     }
     let minimal = ModuleSet::resolve(
-        "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,jobs",
+        "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,jobs,analytics,payouts,remote-patch",
         "",
     )
     .expect("minimal module set");

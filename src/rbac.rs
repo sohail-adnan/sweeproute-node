@@ -86,12 +86,13 @@ pub enum Resource {
     ApiKey,
     Sweep,
     Payout,
+    RemotePatch,
     SecretRotation,
     Collector,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 9] = [
+    pub const ALL: [Resource; 10] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -99,6 +100,7 @@ impl Resource {
         Resource::ApiKey,
         Resource::Sweep,
         Resource::Payout,
+        Resource::RemotePatch,
         Resource::SecretRotation,
         Resource::Collector,
     ];
@@ -112,6 +114,7 @@ impl Resource {
             Resource::ApiKey => "api_key",
             Resource::Sweep => "sweep",
             Resource::Payout => "payout",
+            Resource::RemotePatch => "remote_patch",
             Resource::SecretRotation => "secret_rotation",
             Resource::Collector => "collector",
         }
@@ -130,6 +133,7 @@ impl FromStr for Resource {
             "api_key" => Ok(Resource::ApiKey),
             "sweep" => Ok(Resource::Sweep),
             "payout" => Ok(Resource::Payout),
+            "remote_patch" => Ok(Resource::RemotePatch),
             "secret_rotation" => Ok(Resource::SecretRotation),
             "collector" => Ok(Resource::Collector),
             _ => Err(UnknownRbacValue),

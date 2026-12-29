@@ -306,6 +306,18 @@ impl Module {
                 ],
                 adapters: &["src/foundation_payouts.rs", "src/api/foundation_payouts.rs"],
             },
+            Self::RemotePatch => ModuleManifest {
+                module: self,
+                // Patch records reach the database and the clock
+                // only through shared adapters (the Casbin gate in
+                // src/rbac.rs and the API layer); the patch files
+                // themselves touch no effect directly except the
+                // API layer's clock-free health read.
+                needs: &[Db],
+                indirect: &[],
+                failures: &[InvalidInput, Unauthorized, Conflict, DbUnavailable],
+                adapters: &["src/remote_patch.rs", "src/api/remote_patch.rs"],
+            },
             Self::Jobs => ModuleManifest {
                 module: self,
                 // Apalis queue storage and the job body both use the
@@ -443,6 +455,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/analytics.rs", &[Db, Clock]),
         ("src/foundation_payouts.rs", &[]),
         ("src/api/foundation_payouts.rs", &[Clock]),
+        ("src/remote_patch.rs", &[]),
+        ("src/api/remote_patch.rs", &[Db]),
     ]
 }
 

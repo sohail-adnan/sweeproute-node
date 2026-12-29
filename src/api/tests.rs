@@ -51,6 +51,10 @@ fn test_state(
         payouts: Arc::new(std::sync::Mutex::new(
             crate::foundation_payouts::PayoutBook::new(),
         )),
+        #[cfg(feature = "remote-patch")]
+        remote_patch: Arc::new(std::sync::Mutex::new(
+            crate::remote_patch::PatchBook::default(),
+        )),
     };
     (Arc::new(state), secrets_dir)
 }

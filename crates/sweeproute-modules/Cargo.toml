@@ -24,6 +24,8 @@ jobs = []
 analytics = []
 # Not in `default`: payouts is opt-in only.
 payouts = []
+# Not in `default`: remote-patch is opt-in only.
+remote-patch = []
 
 [lints]
 workspace = true

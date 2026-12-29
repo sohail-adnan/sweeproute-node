@@ -67,6 +67,8 @@ use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
 mod checkout;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
+#[cfg(feature = "remote-patch")]
+mod remote_patch;
 #[cfg(feature = "sweeper")]
 mod sweep;
 #[cfg(all(test, feature = "sweeper"))]
@@ -100,6 +102,8 @@ pub struct NodeState {
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     #[cfg(feature = "payouts")]
     pub payouts: Arc<std::sync::Mutex<crate::foundation_payouts::PayoutBook>>,
+    #[cfg(feature = "remote-patch")]
+    pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,
 }
 
 pub fn build_router(state: Arc<NodeState>) -> Router {
@@ -124,6 +128,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     #[cfg(feature = "payouts")]
     {
         router = foundation_payouts::mount_payout_routes(router, modules);
+    }
+    #[cfg(feature = "remote-patch")]
+    {
+        router = remote_patch::mount_remote_patch_routes(router, modules);
     }
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);

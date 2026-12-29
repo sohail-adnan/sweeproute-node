@@ -109,6 +109,9 @@ tls-acme = ["dep:instant-acme", "dep:rustls", "dep:rustls-pki-types"]
 # (garde, shared with the validation feature), off by default.
 # No chain submission is wired: submit refuses honestly.
 payouts = ["dep:garde", "sweeproute-modules/payouts"]
+# remote-patch: signed patch lifecycle (ed25519-dalek, already in
+# the lock tree via age), off by default (not in `default`).
+remote-patch = ["dep:ed25519-dalek", "sweeproute-modules/remote-patch"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -200,6 +203,9 @@ rustls = { version = "=0.23.49", optional = true }
 # parsing for certs/keys. rustls-pemfile is unmaintained
 # (RUSTSEC) and must not be used.
 rustls-pki-types = { version = "=1.16.0", optional = true, features = ["std"] }
+# ed25519-dalek 3.0.0 (MIT OR Apache-2.0): Ed25519 verification for
+# remote-patch manifests. Already in Cargo.lock as a transitive dep.
+ed25519-dalek = { version = "=3.0.0", optional = true }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -54,6 +54,8 @@ mod qr;
 #[cfg(feature = "ratelimit")]
 mod ratelimit;
 mod rbac;
+#[cfg(feature = "remote-patch")]
+mod remote_patch;
 mod rpc;
 #[cfg(feature = "search")]
 mod search;
@@ -487,6 +489,12 @@ async fn main() {
         )),
         #[cfg(feature = "payouts")]
         payouts: std::sync::Arc::new(std::sync::Mutex::new(foundation_payouts::PayoutBook::new())),
+        #[cfg(feature = "remote-patch")]
+        remote_patch: std::sync::Arc::new(std::sync::Mutex::new(
+            remote_patch::PatchBook::from_public_key_hex(
+                &std::env::var("SWEEPROUTE_REMOTE_PATCH_PUBKEY_HEX").unwrap_or_default(),
+            ),
+        )),
     });
 
     let port = cfg.port;
