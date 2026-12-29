@@ -216,6 +216,23 @@ jobs:
       - name: ci_cargo_audit
         run: cargo audit --deny warnings
 
+  vet:
+    name: cargo vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4c1076c8ca0c844a9e464ff36e47574445b0b40a # 1.101.0
+
+      - name: Install cargo-vet (prebuilt binary)
+        uses: taiki-e/install-action@cargo-vet
+
+      - name: ci_cargo_vet
+        run: cargo vet --locked
+
   test:
     name: cargo test (nextest partition ${{ matrix.partition }}/2)
     runs-on: ubuntu-latest
@@ -741,7 +758,7 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [static, deny, audit, test, matrix-tests, matrix-tests-age, matrix-tests-jobs, matrix-tests-sessions-cache, matrix-checks, matrix-checks-all, matrix-checks-modules, clippy, coverage, docker]
+    needs: [static, deny, audit, vet, test, matrix-tests, matrix-tests-age, matrix-tests-jobs, matrix-tests-sessions-cache, matrix-checks, matrix-checks-all, matrix-checks-modules, clippy, coverage, docker]
     steps:
       - name: All gate jobs green
-        run: 'echo "OK: static, deny, audit, test, matrix-tests (x4), matrix-checks (minimal + all + module shards), clippy, coverage and docker jobs all passed"'
+        run: 'echo "OK: static, deny, audit, vet, test, matrix-tests (x4), matrix-checks (minimal + all + module shards), clippy, coverage and docker jobs all passed"'
