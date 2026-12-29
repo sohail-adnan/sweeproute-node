@@ -10,6 +10,14 @@ rust-version = "1.101"
 members = [".", "crates/sweeproute-modules"]
 resolver = "2"
 
+# cargo-vet store lives under config/supply-chain (not the default
+# root supply-chain directory): config.toml, audits.toml and
+# imports.lock there are the bootstrap created by `cargo vet init`.
+# No crate is certified yet; every third-party crate is listed as
+# an exemption in that config.toml until a real audit replaces it.
+[workspace.metadata.vet]
+store = { path = "./config/supply-chain" }
+
 [features]
 default = [
   "merchant-api",

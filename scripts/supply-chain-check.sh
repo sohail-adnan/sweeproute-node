@@ -1,7 +1,7 @@
 #!/bin/sh
 # Supply-chain checks for sweeproute-node.
 #
-# Runs cargo-deny and cargo-audit when they are installed.
+# Runs cargo-deny, cargo-audit and cargo-vet when they are installed.
 # Fails closed: if a tool is missing, this script exits non-zero and
 # says so plainly. It never reports success for a check it did not run.
 #
@@ -33,9 +33,18 @@ else
     status=1
 fi
 
+if command -v cargo-vet >/dev/null 2>&1 || cargo vet --version >/dev/null 2>&1; then
+    echo "==> cargo vet (store: config/supply-chain)"
+    cargo vet --locked || status=1
+else
+    echo "ERROR: cargo-vet is not installed, so the dependency vetting check was NOT run." >&2
+    echo "Install it (for example: cargo install cargo-vet --locked) and re-run this script." >&2
+    status=1
+fi
+
 if [ "$status" -ne 0 ]; then
     echo "FAIL: one or more supply-chain checks failed or were not run. See the messages above." >&2
     exit 1
 fi
 
-echo "OK: cargo deny check and cargo audit both ran and passed."
+echo "OK: cargo deny check, cargo audit and cargo vet all ran and passed."
