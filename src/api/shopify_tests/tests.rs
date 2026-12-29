@@ -341,7 +341,7 @@ async fn seed_registered_shop(
         .state
         .secrets
         .put(
-            &format!("shopify/{SHOP}/access-token"),
+            &format!("shopify-{SHOP}-access-token"),
             &SecretString::from("shpua_seed_token".to_string()),
         )
         .expect("seed access token");
@@ -351,7 +351,7 @@ async fn seed_registered_shop(
                 .state
                 .secrets
                 .put(
-                    &format!("shopify/{SHOP}/refresh-token"),
+                    &format!("shopify-{SHOP}-refresh-token"),
                     &SecretString::from(value.to_string()),
                 )
                 .expect("seed refresh token");

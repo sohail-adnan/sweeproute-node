@@ -136,6 +136,7 @@ pub fn build_token_exchange_form(
         ("client_id".to_string(), client_id.to_string()),
         ("client_secret".to_string(), client_secret.to_string()),
         ("code".to_string(), code.to_string()),
+        ("grant_type".to_string(), "authorization_code".to_string()),
     ]
 }
 
@@ -593,8 +594,9 @@ mod tests {
         assert!(url.contains("scope=read_orders,write_orders"));
         assert!(url.contains("state=state-abc"));
         let form = build_token_exchange_form("client-123", "client-secret-value", "code-xyz");
-        assert_eq!(form.len(), 3);
+        assert_eq!(form.len(), 4);
         assert!(form.contains(&("code".to_string(), "code-xyz".to_string())));
+        assert!(form.contains(&("grant_type".to_string(), "authorization_code".to_string())));
     }
 
     #[test]
