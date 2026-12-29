@@ -70,6 +70,8 @@ mod remote_patch;
 mod shopify;
 #[cfg(feature = "shopify")]
 mod shopify_webhook;
+#[cfg(feature = "fiat")]
+mod unified_checkout;
 #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
 mod wallet_registry;
 #[cfg(feature = "shopify")]
@@ -109,6 +111,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = smart_bridge::mount_smart_bridge_routes(router);
     #[cfg(feature = "fiat")]
     let mut router = fiat::mount_fiat_routes(router);
+    #[cfg(feature = "fiat")]
+    let mut router = unified_checkout::mount_unified_checkout_routes(router);
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     let mut router = wallet_registry::mount_wallet_registry_routes(router);
     #[cfg(feature = "shopify")]

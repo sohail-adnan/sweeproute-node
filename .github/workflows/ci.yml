@@ -373,6 +373,8 @@ jobs:
           cargo test --locked --features fiat emvco_rails::
           # The UPI rail handler tests live under api::tests::fiat_tests.
           cargo test --locked --features fiat fiat_tests
+          # Unified checkout: one link, rail choice, close-once.
+          cargo test --locked --features fiat unified_checkout
           cargo test --locked --features fiat fx_quotes::
           cargo test --locked --features fiat exchange_conversion::
           # Smart Bridge is default-off: prove its quote-validation tests run.
