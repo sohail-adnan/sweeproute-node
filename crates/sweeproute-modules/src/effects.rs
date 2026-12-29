@@ -392,9 +392,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // build the short-lived fetch client.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
-    // Exchange conversion (feature `fiat`): the one declared
-    // outbound client to an exchange sandbox/fixture host.
-    "src/exchange_conversion.rs",
+    "src/exchange_conversion.rs", // exchange conversion (fiat)
 ];
 
 /// Every file allowed direct side-effect access, with the exact
