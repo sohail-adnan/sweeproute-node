@@ -21,7 +21,6 @@
 //!   `operator_admin` policies pass.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
     extract::State,
@@ -74,12 +73,10 @@ fn bridge_error(error: &BridgeError) -> (StatusCode, Json<Value>) {
     err(status, error.to_string())
 }
 
-fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map_or(0, |elapsed| elapsed.as_secs())
-}
+// The validation time comes from the shared clock adapter
+// (`crate::signed_config::unix_now`), the same one the other
+// API handlers use: this file declares no clock effect of
+// its own for the module-effects gate.
 
 /// The operator policy every quote is validated against.
 pub(super) async fn get_policy(
@@ -126,8 +123,12 @@ pub(super) async fn validate_quote_route(
         expiry_ts: body.expiry_ts,
         provider: body.provider,
     };
-    let validated = validate_quote(&quote, &BridgePolicy::default(), now_unix())
-        .map_err(|e| bridge_error(&e))?;
+    let validated = validate_quote(
+        &quote,
+        &BridgePolicy::default(),
+        crate::signed_config::unix_now(),
+    )
+    .map_err(|e| bridge_error(&e))?;
     Ok(Json(json!({
         "effectiveSpreadBps": validated.effective_spread_bps(),
         "validatedAtTs": validated.validated_at_ts(),
