@@ -363,6 +363,9 @@ jobs:
           # Wallet registry is default-off: prove its registry,
           # scope and allowance tests run.
           cargo test --locked --features wallet-registry wallet_registry::
+          # Wallet-registry wiring (routes + pull-on-confirm +
+          # pause gate) needs fiat and wallet-registry together.
+          cargo test --locked --features fiat,wallet-registry wallet_registry
           cargo test --locked --features fiat sepa_rail::
           cargo test --locked --features fiat emvco_rails::
           # The UPI rail handler tests live under api::tests::fiat_tests.

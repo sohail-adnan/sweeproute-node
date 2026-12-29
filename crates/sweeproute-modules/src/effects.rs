@@ -386,10 +386,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // part of the shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
-    // FX quotes (feature `fiat`): the provider adapters are
-    // the node's declared outbound clients to the ECB and
-    // Frankfurter daily feeds, and the fiat rails handlers
-    // build the short-lived fetch client.
+    // Wallet-registry wiring (`fiat` + `wallet-registry`): registry routes, fee-pull wiring.
+    "src/api/wallet_registry.rs",
+    // FX quotes (`fiat`): declared outbound clients to the ECB and
+    // Frankfurter daily feeds; the rails handlers build the fetch client.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
     "src/exchange_conversion.rs", // exchange conversion (fiat)
@@ -455,6 +455,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/api/wallet_registry.rs", &[Clock]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

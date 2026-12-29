@@ -17,6 +17,9 @@ mod rbac_tests;
 #[cfg(feature = "shopify")]
 #[path = "shopify_tests/tests.rs"]
 mod shopify_tests;
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+#[path = "wallet_registry_tests/tests.rs"]
+mod wallet_registry_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -63,6 +66,10 @@ fn test_state(
         fiat: Arc::new(std::sync::Mutex::new(crate::fiat::FiatRouteState::new(
             None,
         ))),
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        wallet_registry: Arc::new(std::sync::Mutex::new(
+            crate::wallet_registry::WalletRegistry::new(),
+        )),
         #[cfg(feature = "shopify")]
         shopify: None,
     };
