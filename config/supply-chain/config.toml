@@ -1072,6 +1072,14 @@ criteria = "safe-to-deploy"
 version = "0.13.8"
 criteria = "safe-to-deploy"
 
+[[exemptions.email-encoding]]
+version = "0.4.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.email_address]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.encode_unicode]]
 version = "1.0.0"
 criteria = "safe-to-run"
@@ -1788,6 +1796,10 @@ criteria = "safe-to-deploy"
 version = "1.5.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.lettre]]
+version = "0.11.27"
+criteria = "safe-to-deploy"
+
 [[exemptions.levenshtein_automata]]
 version = "0.2.1"
 criteria = "safe-to-deploy"
@@ -2450,6 +2462,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.quote]]
 version = "1.0.47"
+criteria = "safe-to-deploy"
+
+[[exemptions.quoted_printable]]
+version = "0.5.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.r-efi]]

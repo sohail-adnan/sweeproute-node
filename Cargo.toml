@@ -48,6 +48,10 @@ cache = ["moka/sync"]
 secret-backup-age = ["dep:age"]
 # jobs: apalis background worker, off by default (not in `default`).
 jobs = ["dep:apalis", "dep:apalis-sql", "sweeproute-modules/jobs"]
+# email-outbox: lettre SMTP drain of the email_outbox table, off by
+# default (not in `default`). Builds on the jobs worker; lettre is
+# compiled only under this flag.
+email-outbox = ["jobs", "dep:lettre"]
 # sessions: axum-login + tower-sessions, Postgres store authority, default-off
 sessions = ["dep:axum-login", "dep:tower-sessions", "dep:tower-sessions-sqlx-store"]
 # ratelimit: tower-governor per-IP layer, off by default
@@ -151,6 +155,11 @@ moka = { version = "0.12.16", default-features = false, optional = true, feature
 # "postgres" feature (docs.rs apalis 0.6.2 Getting Started). Exact pins.
 apalis = { version = "=0.6.2", optional = true }
 apalis-sql = { version = "=0.6.2", features = ["postgres"], optional = true }
+# lettre 0.11.27 (MIT): SMTP transport + message builder, pure-Rust
+# TLS only (rustls + aws-lc-rs + rustls-platform-verifier), per the
+# MVP2 library report. No native-tls/openssl. Optional, compiled
+# only under the default-off `email-outbox` feature.
+lettre = { version = "=0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "rustls", "aws-lc-rs", "rustls-platform-verifier"], optional = true }
 
 argon2 = "0.5"
 axum = "0.8"

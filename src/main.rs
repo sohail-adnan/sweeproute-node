@@ -33,6 +33,8 @@ mod checkout_popup;
 mod cloud;
 mod config;
 pub mod db;
+#[cfg(feature = "email-outbox")]
+mod email_outbox;
 #[cfg(feature = "fiat")]
 mod emvco_rails;
 #[cfg(feature = "escrow")]
@@ -161,24 +163,16 @@ async fn main() {
 
     // Secret manager first: every credential below may be a
     // secret:// reference resolved through the ONE selected provider
-    // (docs/SECRET-MANAGER.md). `provider_from_env` builds exactly the
-    // provider named by SECRET_PROVIDER through
-    // validate_provider_selection: an unknown or combined selection
-    // fails closed, selecting OpenBao never also builds the file
-    // provider, and there is no plain-value fallback provider.
+    // (docs/SECRET-MANAGER.md); an unknown or combined selection
+    // fails closed, and there is no plain-value fallback provider.
     let selected_provider: secrets::SelectedSecretProvider = secrets::provider_from_env()
         .unwrap_or_else(|e| fatal(format!("secret provider unavailable (fail-closed): {e}")));
     let file_provider = selected_provider.file_provider();
     let secret_provider: std::sync::Arc<dyn secrets::SecretProvider> =
         selected_provider.trait_object();
-    // Operator secret tools (never print values):
-    //   sweeproute-node secret-backup <archive-path>
-    //   sweeproute-node secret-restore <archive-path>
-    //   sweeproute-node secret-backup-age <archive-path>   (feature)
-    //   sweeproute-node secret-restore-age <archive-path>  (feature)
-    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only. Tools
-    // run before plaintext migration so a bad entry is isolated and
-    // reported by the tool instead of blocking backup/restore.
+    // Operator secret tools (never print values): secret-backup,
+    // secret-restore, and the age variants under their feature.
+    // Passphrase comes from SECRET_BACKUP_PASSPHRASE_FILE only.
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && (args[1] == "secret-backup" || args[1] == "secret-restore") {
         // Backup/restore tools operate on encrypted secret files; when
@@ -430,6 +424,10 @@ async fn main() {
     }
     #[cfg(feature = "jobs")]
     if modules.is_enabled(sweeproute_modules::Module::Jobs) {
+        // Email outbox (feature `email-outbox`): resolve and
+        // install the provider before the jobs worker starts.
+        #[cfg(feature = "email-outbox")]
+        email_outbox::init_from_settings(&*secret_provider);
         worker_handles.push(tokio::spawn(jobs::run_jobs_loop(
             db.clone(),
             shutdown_rx.clone(),
