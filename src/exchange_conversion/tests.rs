@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use super::*;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -89,6 +91,152 @@ async fn unfilled_order_produces_no_instruction() {
     .expect("client");
     let flow = ConversionFlow::new(client, "0xNODEDEPOSIT");
     assert!(flow.convert(&request()).await.is_err());
+}
+
+fn fixture_client(server: &MockServer) -> ReqwestExchangeClient {
+    ReqwestExchangeClient::new(
+        &server.uri(),
+        "secret://exchange/trade-key",
+        Arc::new(StubResolver),
+        ExchangeEnvironment::TestFixtures,
+    )
+    .expect("client")
+}
+
+#[tokio::test]
+async fn offramp_deposit_address_and_credit_watch_round_trip() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/deposit-addresses"))
+        .and(header("x-api-key", "test-trade-key-value"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "address": "0xEXCHANGEDEPOSIT", "network": "bsc"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/deposits"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "dep-1", "status": "credited", "creditedAmount": "100.00"
+        })))
+        .mount(&server)
+        .await;
+    let client = fixture_client(&server);
+    let address = client
+        .deposit_address("USDT", "bsc")
+        .await
+        .expect("deposit address");
+    assert_eq!(address.address, "0xEXCHANGEDEPOSIT");
+    assert_eq!(address.network, "bsc");
+    let deposit = client
+        .deposit_by_tx("0xTXHASH")
+        .await
+        .expect("deposit watch")
+        .expect("deposit present");
+    assert_eq!(deposit.deposit_id, "dep-1");
+    assert_eq!(deposit.status, DepositStatus::Credited);
+    assert_eq!(
+        deposit.credited_amount,
+        Some(Decimal::from_str("100.00").expect("decimal"))
+    );
+}
+
+#[tokio::test]
+async fn offramp_unseen_deposit_and_missing_quote_are_none_not_errors() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/deposits"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/quotes/sell"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let client = fixture_client(&server);
+    assert!(client
+        .deposit_by_tx("0xUNSEEN")
+        .await
+        .expect("watch")
+        .is_none());
+    let sell = SellRequest {
+        asset: "USDT".to_string(),
+        fiat_currency: "AED".to_string(),
+        amount: Decimal::from_str("100.00").expect("decimal"),
+        rule: SellRule::Market,
+    };
+    assert!(client.quote_sell(&sell).await.expect("quote").is_none());
+}
+
+#[tokio::test]
+async fn offramp_sell_and_withdrawal_round_trip_with_fiat_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/sell-orders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "sell-1", "status": "filled", "filledAmount": "100.00",
+            "grossFiat": "367.25", "tradingFeeFiat": "2.76", "netFiat": "364.49"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/fiat-withdrawals"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "wd-1", "status": "requested", "amount": "364.49", "fee": "25.00"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/fiat-withdrawals/wd-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "wd-1", "status": "completed", "amount": "364.49", "fee": "25.00"
+        })))
+        .mount(&server)
+        .await;
+    let client = fixture_client(&server);
+    let order = client
+        .place_sell(&SellRequest {
+            asset: "USDT".to_string(),
+            fiat_currency: "AED".to_string(),
+            amount: Decimal::from_str("100.00").expect("decimal"),
+            rule: SellRule::Limit {
+                floor_rate: Decimal::from_str("3.60").expect("decimal"),
+            },
+        })
+        .await
+        .expect("sell");
+    assert_eq!(order.status, OrderStatus::Filled);
+    assert_eq!(
+        order.gross_fiat,
+        Some(Decimal::from_str("367.25").expect("decimal"))
+    );
+    assert_eq!(
+        order.trading_fee_fiat,
+        Some(Decimal::from_str("2.76").expect("decimal"))
+    );
+    assert_eq!(
+        order.net_fiat,
+        Some(Decimal::from_str("364.49").expect("decimal"))
+    );
+    let withdrawal = client
+        .request_fiat_withdrawal(&FiatWithdrawalRequest {
+            fiat_currency: "AED".to_string(),
+            amount: Decimal::from_str("364.49").expect("decimal"),
+            bank_account_id: "bank-7".to_string(),
+        })
+        .await
+        .expect("withdrawal");
+    assert_eq!(withdrawal.status, WithdrawalStatus::Requested);
+    assert_eq!(
+        withdrawal.fee,
+        Some(Decimal::from_str("25.00").expect("decimal"))
+    );
+    let status = client
+        .fiat_withdrawal_status("wd-1")
+        .await
+        .expect("withdrawal status");
+    assert_eq!(status.status, WithdrawalStatus::Completed);
 }
 
 #[test]

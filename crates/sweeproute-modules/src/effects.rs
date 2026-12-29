@@ -388,6 +388,8 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
     "src/exchange_conversion.rs", // exchange conversion (fiat)
+    // Merchant off-ramp (feature `offramp`): jobs + connections.
+    "src/db/offramp.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -438,6 +440,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
+        ("src/db/offramp.rs", &[Db]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),

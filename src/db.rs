@@ -11,6 +11,8 @@ mod fiat;
 mod gmail;
 pub(crate) mod ledger;
 mod memberships;
+#[cfg(feature = "offramp")]
+mod offramp;
 #[cfg(feature = "payouts")]
 mod payouts;
 mod projects;
@@ -27,6 +29,8 @@ pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
 #[cfg(feature = "fiat-gmail")]
 pub use gmail::{GmailAlertRecord, GmailConnectionRecord};
 pub use memberships::ProjectMembership;
+#[cfg(feature = "offramp")]
+pub use offramp::{OfframpConnectionRecord, PgOfframpStore};
 pub use records::*;
 #[cfg(feature = "shopify")]
 pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
