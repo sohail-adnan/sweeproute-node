@@ -14,25 +14,23 @@ const TEST_SAFE: &str = "0x5555555555555555555555555555555555555555";
 fn c31_gate_produces_safe_proposal_for_pending_change() {
     let gate = collector_gate("c31-proposal");
     // No pending change yet: the gate answers None, not an error.
-    match gate.safe_proposal_for_pending(84532, TEST_SAFE, 1_000) {
-        Ok(None) => {}
-        other => {
-            assert!(false, "expected Ok(None) before any change, got {other:?}");
-            return;
-        }
-    }
+    assert_eq!(
+        gate.safe_proposal_for_pending(84532, TEST_SAFE, 1_000).ok(),
+        Some(None)
+    );
     assert!(
         gate.apply_collector_change(&collector_wire(), 1_000)
             .is_ok(),
         "signed change accepted into notice"
     );
-    let bundle = match gate.safe_proposal_for_pending(84532, TEST_SAFE, 2_000) {
-        Ok(Some(bundle)) => bundle,
-        other => {
-            assert!(false, "pending change must yield a bundle, got {other:?}");
-            return;
-        }
-    };
+    let rendered = gate.safe_proposal_for_pending(84532, TEST_SAFE, 2_000);
+    assert!(rendered.is_ok(), "proposal renders: {rendered:?}");
+    // A missing bundle degrades to Null, and the field assertions
+    // below then fail with the diff instead of passing silently.
+    let bundle = rendered
+        .ok()
+        .and_then(|pending| pending)
+        .unwrap_or(serde_json::Value::Null);
     assert_eq!(bundle["chainId"], "84532");
     assert_eq!(bundle["createdAt"], 2_000);
     assert_eq!(
@@ -40,35 +38,24 @@ fn c31_gate_produces_safe_proposal_for_pending_change() {
         bundle["meta"]["createdFromSafeAddress"]
     );
     // The bundle verifies against the decoded pending change.
-    let (change, _sig) = match collector_wire().decode() {
-        Ok(pair) => pair,
-        Err(e) => {
-            assert!(false, "wire decode failed: {e}");
-            return;
+    let mut verified = false;
+    if let Ok((change, _sig)) = collector_wire().decode() {
+        if let Ok(safe) = sweeproute_core::evm::parse_address(TEST_SAFE) {
+            verified =
+                crate::signed_config::safe_proposal::verify_safe_proposal(&bundle, &change, &safe)
+                    .is_ok();
         }
-    };
-    let safe = match sweeproute_core::evm::parse_address(TEST_SAFE) {
-        Ok(address) => address,
-        Err(e) => {
-            assert!(false, "safe address parses: {e}");
-            return;
-        }
-    };
-    assert!(
-        crate::signed_config::safe_proposal::verify_safe_proposal(&bundle, &change, &safe).is_ok(),
-        "gate bundle verifies against the pending change"
-    );
+    }
+    assert!(verified, "gate bundle verifies against the pending change");
     // A malformed Safe address is refused, never rendered.
     assert!(gate
         .safe_proposal_for_pending(84532, "not-an-address", 3_000)
         .is_err());
     // An unknown chain has no pending change.
-    match gate.safe_proposal_for_pending(8453, TEST_SAFE, 4_000) {
-        Ok(None) => {}
-        other => {
-            assert!(false, "expected Ok(None) for unknown chain, got {other:?}");
-        }
-    }
+    assert_eq!(
+        gate.safe_proposal_for_pending(8453, TEST_SAFE, 4_000).ok(),
+        Some(None)
+    );
 }
 
 #[cfg(not(feature = "config-sync"))]
