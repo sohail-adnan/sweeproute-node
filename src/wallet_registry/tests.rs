@@ -10,17 +10,18 @@ fn upi_entry() -> WalletEntry {
         status: WalletStatus::Active,
         verification: Verification::None,
         limit_minor: None,
-        balance_reporting_enabled: false,
+        allowance_cap_minor: None,
+        allowance_remaining_minor: None,
+        allowance_reporting_enabled: false,
         policy_epoch: 0,
     }
 }
 
-fn fee_wallet_entry() -> WalletEntry {
+fn main_wallet_entry() -> WalletEntry {
     WalletEntry {
-        id: "fee-base".into(),
+        id: "main-base".into(),
         scope: WalletScope::Operator,
         kind: WalletKind::Stablecoin {
-            role: StablecoinRole::FeeWallet,
             chain: ChainKind::Base,
         },
         identifier: "0x1111111111111111111111111111111111111111".into(),
@@ -28,7 +29,9 @@ fn fee_wallet_entry() -> WalletEntry {
         status: WalletStatus::Active,
         verification: Verification::None,
         limit_minor: None,
-        balance_reporting_enabled: false,
+        allowance_cap_minor: None,
+        allowance_remaining_minor: None,
+        allowance_reporting_enabled: false,
         policy_epoch: 0,
     }
 }
@@ -144,7 +147,7 @@ fn status_transitions_are_enforced() {
 #[test]
 fn secret_shaped_identifier_is_refused() {
     let mut reg = WalletRegistry::new();
-    let mut entry = fee_wallet_entry();
+    let mut entry = main_wallet_entry();
     entry.identifier = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into();
     assert_eq!(
         reg.register("operator-1", entry, 1),
@@ -162,43 +165,174 @@ fn secret_shaped_identifier_is_refused() {
 }
 
 #[test]
-fn fee_wallet_is_read_through_the_registry_view() {
+fn main_wallet_is_read_through_the_registry_view() {
     let mut reg = WalletRegistry::new();
-    reg.register("operator-1", fee_wallet_entry(), 1)
+    reg.register("operator-1", main_wallet_entry(), 1)
         .expect("register");
     {
         let view: &dyn WalletRegistryView = &reg;
-        let fee = view.fee_wallet().expect("fee wallet");
-        assert_eq!(fee.id, "fee-base");
-        assert_eq!(fee.identifier, "0x1111111111111111111111111111111111111111");
+        let main = view
+            .main_wallet(None, ChainKind::Base)
+            .expect("main wallet");
+        assert_eq!(main.id, "main-base");
+        assert_eq!(
+            main.identifier,
+            "0x1111111111111111111111111111111111111111"
+        );
         // Not yet active: the ledger view refuses payment checks.
-        assert!(view.check_payment("fee-base", 100).is_err());
+        assert!(view.check_payment("main-base", 100).is_err());
+        // No merchant main wallet exists yet.
+        assert!(view
+            .main_wallet(Some("merchant-a"), ChainKind::Base)
+            .is_none());
     }
-    activate(&mut reg, "fee-base");
+    activate(&mut reg, "main-base");
     let view: &dyn WalletRegistryView = &reg;
-    assert!(view.check_payment("fee-base", 100).is_ok());
+    assert!(view.check_payment("main-base", 100).is_ok());
+}
+
+#[test]
+fn allowance_pull_never_exceeds_remaining_and_is_ledgered() {
+    let mut reg = WalletRegistry::new();
+    reg.register("operator-1", main_wallet_entry(), 1)
+        .expect("register");
+    activate(&mut reg, "main-base");
+    // No allowance yet: pulls are refused and new fiat invoices
+    // may not be created.
+    assert!(!reg.may_create_fiat_invoice("main-base"));
+    assert_eq!(
+        reg.pull_fee(
+            "operator-1",
+            "main-base",
+            10,
+            "operator",
+            None,
+            None,
+            None,
+            20
+        ),
+        Err(RegistryError::NoAllowance("main-base".into()))
+    );
+    reg.approve_allowance("operator-1", "main-base", 1_000, 21)
+        .expect("approve");
+    let entry = reg.wallet("main-base").expect("present");
+    assert_eq!(entry.allowance_cap_minor, Some(1_000));
+    assert_eq!(entry.allowance_remaining_minor, Some(1_000));
+    assert!(reg.may_create_fiat_invoice("main-base"));
+    // A merchant fiat fee pulls from the OPERATOR's main wallet,
+    // naming payer, merchant and invoice, at the stored FX rate.
+    let fx = StoredFxRate {
+        provider: "fx-provider".into(),
+        rate_date: "2026-12-29".into(),
+        fetched_at: 100,
+        rate: "83.25".into(),
+    };
+    let pull = reg
+        .pull_fee(
+            "operator-1",
+            "main-base",
+            400,
+            "operator",
+            Some("merchant-a".into()),
+            Some("inv-1".into()),
+            Some(fx.clone()),
+            22,
+        )
+        .expect("pull");
+    assert_eq!(pull.merchant_id.as_deref(), Some("merchant-a"));
+    assert_eq!(pull.invoice_id.as_deref(), Some("inv-1"));
+    assert_eq!(pull.fx, Some(fx));
+    assert_eq!(reg.fee_pulls().len(), 1);
+    assert_eq!(
+        reg.wallet("main-base")
+            .expect("present")
+            .allowance_remaining_minor,
+        Some(600)
+    );
+    // A pull above the remaining allowance is refused whole.
+    assert_eq!(
+        reg.pull_fee(
+            "operator-1",
+            "main-base",
+            601,
+            "operator",
+            None,
+            None,
+            None,
+            23
+        ),
+        Err(RegistryError::AllowanceExhausted {
+            remaining_minor: 600,
+            amount_minor: 601
+        })
+    );
+    // Draining to zero pauses new fiat invoices; a fresh approval
+    // (the owner's top-up) restores them.
+    reg.pull_fee(
+        "operator-1",
+        "main-base",
+        600,
+        "operator",
+        None,
+        None,
+        None,
+        24,
+    )
+    .expect("drain");
+    assert!(!reg.may_create_fiat_invoice("main-base"));
+    reg.approve_allowance("operator-1", "main-base", 500, 25)
+        .expect("top up approval");
+    assert!(reg.may_create_fiat_invoice("main-base"));
+    assert_eq!(reg.fee_pulls().len(), 2);
+}
+
+#[test]
+fn one_main_wallet_per_party_per_chain() {
+    let mut reg = WalletRegistry::new();
+    reg.register("operator-1", main_wallet_entry(), 1)
+        .expect("first");
+    let mut second = main_wallet_entry();
+    second.id = "main-base-2".into();
+    second.identifier = "0x2222222222222222222222222222222222222222".into();
+    assert!(reg.register("operator-1", second, 2).is_err());
+    // A merchant's own main wallet on the same chain is a
+    // different party, so it registers fine.
+    let mut merchant_main = main_wallet_entry();
+    merchant_main.id = "m-a-main".into();
+    merchant_main.scope = WalletScope::Merchant {
+        merchant_id: "merchant-a".into(),
+    };
+    reg.register("merchant-a", merchant_main, 3)
+        .expect("merchant main wallet");
+    let view: &dyn WalletRegistryView = &reg;
+    assert_eq!(
+        view.main_wallet(Some("merchant-a"), ChainKind::Base)
+            .expect("merchant main")
+            .id,
+        "m-a-main"
+    );
 }
 
 #[test]
 fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
     let mut reg = WalletRegistry::new();
-    reg.register("operator-1", fee_wallet_entry(), 1)
+    reg.register("operator-1", main_wallet_entry(), 1)
         .expect("register");
-    activate(&mut reg, "fee-base");
+    activate(&mut reg, "main-base");
     let policy = SignedWalletPolicy {
-        wallet_id: "fee-base".into(),
+        wallet_id: "main-base".into(),
         merchant_id: None,
         limit_minor: Some(1_000),
         paused: true,
         epoch: 7,
     };
     reg.apply_signed_policy(&policy, 20).expect("apply");
-    let entry = reg.wallet("fee-base").expect("present");
+    let entry = reg.wallet("main-base").expect("present");
     assert_eq!(entry.status, WalletStatus::Paused);
     assert_eq!(entry.limit_minor, Some(1_000));
     assert_eq!(
-        reg.check_payment("fee-base", 10),
-        Err(RegistryError::Paused("fee-base".into()))
+        reg.check_payment("main-base", 10),
+        Err(RegistryError::Paused("main-base".into()))
     );
     // A replayed or older epoch cannot unpause or change limits.
     let replay = SignedWalletPolicy {
@@ -216,7 +350,7 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
     // A newer epoch unpauses back to active and the limit binds.
     reg.apply_signed_policy(
         &SignedWalletPolicy {
-            wallet_id: "fee-base".into(),
+            wallet_id: "main-base".into(),
             merchant_id: None,
             limit_minor: Some(1_000),
             paused: false,
@@ -225,9 +359,9 @@ fn signed_policy_sets_limit_and_pause_with_monotonic_epoch() {
         22,
     )
     .expect("unpause");
-    assert!(reg.check_payment("fee-base", 1_000).is_ok());
+    assert!(reg.check_payment("main-base", 1_000).is_ok());
     assert_eq!(
-        reg.check_payment("fee-base", 1_001),
+        reg.check_payment("main-base", 1_001),
         Err(RegistryError::LimitExceeded {
             limit_minor: 1_000,
             amount_minor: 1_001
@@ -285,10 +419,9 @@ fn every_supported_rail_and_chain_registers() {
         entry.identifier = format!("qr-id-{i}");
         reg.register("operator-1", entry, 1).expect("register rail");
     }
-    let mut btc = fee_wallet_entry();
+    let mut btc = main_wallet_entry();
     btc.id = "btc-1".into();
     btc.kind = WalletKind::Stablecoin {
-        role: StablecoinRole::ChainWallet,
         chain: ChainKind::Bitcoin,
     };
     btc.identifier = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh".into();
@@ -299,7 +432,7 @@ fn every_supported_rail_and_chain_registers() {
 #[test]
 fn signed_policy_wire_shape_has_no_secret_fields() {
     let policy = SignedWalletPolicy {
-        wallet_id: "fee-base".into(),
+        wallet_id: "main-base".into(),
         merchant_id: None,
         limit_minor: Some(5),
         paused: false,
@@ -308,12 +441,12 @@ fn signed_policy_wire_shape_has_no_secret_fields() {
     let json = serde_json::to_string(&policy).expect("serialize");
     assert_eq!(
         json,
-        "{\"walletId\":\"fee-base\",\"limitMinor\":5,\"paused\":false,\"epoch\":3}"
+        "{\"walletId\":\"main-base\",\"limitMinor\":5,\"paused\":false,\"epoch\":3}"
     );
     // Unknown fields (for example a smuggled secret) are rejected.
-    let forged = "{\"walletId\":\"fee-base\",\"limitMinor\":5,\"paused\":false,\"epoch\":3,\"privateKey\":\"x\"}";
+    let forged = "{\"walletId\":\"main-base\",\"limitMinor\":5,\"paused\":false,\"epoch\":3,\"privateKey\":\"x\"}";
     assert!(serde_json::from_str::<SignedWalletPolicy>(forged).is_err());
-    let forged_entry = "{\"id\":\"x\",\"scope\":{\"scope\":\"operator\"},\"kind\":{\"kind\":\"fiat\",\"rail\":\"upi\"},\"identifier\":\"a@b\",\"currency\":\"INR\",\"status\":\"unverified\",\"verification\":{\"evidence\":\"none\"},\"limitMinor\":null,\"balanceReportingEnabled\":false,\"policyEpoch\":0,\"seedPhrase\":\"x\"}";
+    let forged_entry = "{\"id\":\"x\",\"scope\":{\"scope\":\"operator\"},\"kind\":{\"kind\":\"fiat\",\"rail\":\"upi\"},\"identifier\":\"a@b\",\"currency\":\"INR\",\"status\":\"unverified\",\"verification\":{\"evidence\":\"none\"},\"limitMinor\":null,\"allowanceCapMinor\":null,\"allowanceRemainingMinor\":null,\"allowanceReportingEnabled\":false,\"policyEpoch\":0,\"seedPhrase\":\"x\"}";
     assert!(serde_json::from_str::<WalletEntry>(forged_entry).is_err());
 }
 
@@ -369,18 +502,32 @@ fn merchant_scope_entries_are_isolated_per_merchant() {
 }
 
 #[test]
-fn merchant_scope_refuses_stablecoin_and_fee_wallet_entries() {
+fn merchant_main_wallet_and_operator_main_wallet_coexist() {
     let mut reg = WalletRegistry::new();
-    let mut merchant_fee = fee_wallet_entry();
-    merchant_fee.scope = WalletScope::Merchant {
+    // A merchant may register its OWN main stablecoin wallet at
+    // merchant scope (same model as the operator's).
+    let mut merchant_main = main_wallet_entry();
+    merchant_main.id = "m-a-main".into();
+    merchant_main.scope = WalletScope::Merchant {
         merchant_id: "merchant-a".into(),
     };
-    assert!(reg.register("merchant-a", merchant_fee, 1).is_err());
-    // The fee wallet stays operator-scope only.
-    reg.register("operator-1", fee_wallet_entry(), 1)
-        .expect("operator fee wallet");
-    assert_eq!(reg.merchant_of("fee-base"), None);
-    assert!(reg.fee_wallet().is_some());
+    reg.register("merchant-a", merchant_main, 1)
+        .expect("merchant main wallet");
+    reg.register("operator-1", main_wallet_entry(), 1)
+        .expect("operator main wallet");
+    assert_eq!(reg.merchant_of("main-base"), None);
+    assert_eq!(reg.merchant_of("m-a-main"), Some("merchant-a"));
+    let view: &dyn WalletRegistryView = &reg;
+    assert_eq!(
+        view.main_wallet(None, ChainKind::Base).expect("op").id,
+        "main-base"
+    );
+    assert_eq!(
+        view.main_wallet(Some("merchant-a"), ChainKind::Base)
+            .expect("merchant")
+            .id,
+        "m-a-main"
+    );
 }
 
 #[test]

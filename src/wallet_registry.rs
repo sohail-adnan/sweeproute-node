@@ -3,8 +3,11 @@
 //!
 //! ONE registry holds every wallet identity the operator manages
 //! centrally: per-rail fiat accounts (UPI, IBAN/SEPA, Pix and the
-//! EMVCo QR schemes) and stablecoin wallets (the platform fee
-//! wallet plus per-chain wallets). The registry stores public
+//! EMVCo QR schemes) and each party's ONE main stablecoin wallet
+//! per chain. There is no separate fee wallet anywhere in this
+//! design: fiat fees are pulled from the party's main wallet
+//! against a capped ERC-20 allowance the owner approved (see the
+//! `allowance` submodule). The registry stores public
 //! identifiers only — a VPA, an IBAN, a Pix key, a QR-scheme
 //! identifier or a public address. It never stores a secret, a
 //! private key or seed material: secret-shaped identifiers are
@@ -17,12 +20,12 @@
 //! evidence path supplied a reference). Only `bank_evidence` may
 //! be labelled bank-verified; attestation is never promoted.
 //!
-//! The fee-wallet ledger (MVP2 feature train) does not own wallet
-//! identity: it reads identity and status through the
-//! [`WalletRegistryView`] trait implemented by this registry. If
-//! the ledger packet merges after this one, it binds to that
-//! trait; no second copy of wallet identity or status may be
-//! built.
+//! Wallet identity and status live only here: consumers read
+//! them through the [`WalletRegistryView`] trait implemented by
+//! this registry, and the allowance fee-pull ledger in the
+//! `allowance` submodule records every pull against the wallet
+//! held here. No second copy of wallet identity or status may
+//! be built.
 //!
 //! Limits and pauses set by cloud admins arrive through the
 //! existing signed-config channel as [`SignedWalletPolicy`]
@@ -81,17 +84,6 @@ impl Rail {
     }
 }
 
-/// Role of a stablecoin wallet in the registry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum StablecoinRole {
-    /// The platform fee wallet: the prepaid on-chain fee wallet
-    /// the approved MVP2 fiat fee model deducts from.
-    FeeWallet,
-    /// A per-chain operating wallet.
-    ChainWallet,
-}
-
 /// Chain a stablecoin wallet lives on. Bitcoin and Solana entries
 /// exist so the registry can hold those addresses when the
 /// chains-bitcoin / chains-solana features are enabled.
@@ -129,10 +121,12 @@ impl ChainKind {
 /// Scope of a registry entry. Native bank rails exist at both
 /// levels: operator-scope entries belong to the operator, and
 /// merchant-scope entries belong to one merchant (tenant/project)
-/// and carry that ownership on the entry itself. The operator fee
-/// wallet is operator-scope only: merchant fiat earnings never
-/// touch it, and a fee-wallet entry at merchant scope is refused
-/// at registration.
+/// and carry that ownership on the entry itself. Every party —
+/// platform/operator and each merchant alike — has its own main
+/// stablecoin wallet at its own scope; a merchant's fiat fee
+/// obligation is nevertheless pulled from the OPERATOR's main
+/// wallet (the responsible party per the fee rule), with the pull
+/// record naming the merchant and the invoice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "scope")]
 pub enum WalletScope {
@@ -167,10 +161,10 @@ pub enum WalletKind {
         /// The fiat rail.
         rail: Rail,
     },
-    /// A stablecoin wallet on one chain.
+    /// The party's main stablecoin wallet on one chain. One
+    /// wallet per party per chain: this is the wallet fiat fees
+    /// are pulled from, via its allowance.
     Stablecoin {
-        /// Fee wallet or per-chain wallet.
-        role: StablecoinRole,
         /// The wallet's chain.
         chain: ChainKind,
     },
@@ -267,9 +261,17 @@ pub struct WalletEntry {
     /// Per-payment limit in minor units, when one is set (by the
     /// operator locally or by signed config from the cloud).
     pub limit_minor: Option<u64>,
-    /// Whether the operator enabled balance reporting for this
-    /// wallet in heartbeats. Default off: status only.
-    pub balance_reporting_enabled: bool,
+    /// Cap of the owner's approved fee-pull allowance, in the
+    /// wallet currency's minor units (stablecoin wallets only).
+    /// `None` until the owner approves an allowance.
+    pub allowance_cap_minor: Option<u64>,
+    /// Remaining fee-pull allowance. A fiat fee pull never
+    /// exceeds this; at zero, new fiat invoices pause (in-flight
+    /// ones complete) until the owner approves a new allowance.
+    pub allowance_remaining_minor: Option<u64>,
+    /// Whether the operator enabled allowance reporting for
+    /// this wallet in heartbeats. Default off: status only.
+    pub allowance_reporting_enabled: bool,
     /// Highest signed-config policy epoch applied to this wallet.
     pub policy_epoch: u64,
 }
@@ -310,6 +312,15 @@ pub enum RegistryError {
     /// A merchant scope tried to read or change an entry it does
     /// not own.
     ScopeDenied(String),
+    /// No allowance has been approved on this wallet.
+    NoAllowance(String),
+    /// A fee pull exceeded the remaining allowance.
+    AllowanceExhausted {
+        /// Remaining allowance in minor units.
+        remaining_minor: u64,
+        /// Attempted pull in minor units.
+        amount_minor: u64,
+    },
     /// The amount exceeds the wallet's per-payment limit.
     LimitExceeded {
         /// Configured limit in minor units.
@@ -344,6 +355,14 @@ impl std::fmt::Display for RegistryError {
             Self::Paused(id) => write!(f, "wallet is paused: {id}"),
             Self::NotActive(id) => write!(f, "wallet is not active: {id}"),
             Self::ScopeDenied(id) => write!(f, "wallet is outside the caller's scope: {id}"),
+            Self::NoAllowance(id) => write!(f, "no allowance approved on wallet: {id}"),
+            Self::AllowanceExhausted {
+                remaining_minor,
+                amount_minor,
+            } => write!(
+                f,
+                "fee pull {amount_minor} exceeds remaining allowance {remaining_minor}"
+            ),
             Self::LimitExceeded {
                 limit_minor,
                 amount_minor,
@@ -407,111 +426,12 @@ pub struct SignedWalletPolicy {
 pub trait WalletRegistryView {
     /// Look up one entry by id.
     fn wallet(&self, id: &str) -> Option<&WalletEntry>;
-    /// The stablecoin fee wallet entry, when one is registered.
-    fn fee_wallet(&self) -> Option<&WalletEntry>;
+    /// The main stablecoin wallet of one party (operator scope
+    /// when `scope` is `None`, else that merchant's), on `chain`.
+    fn main_wallet(&self, scope: Option<&str>, chain: ChainKind) -> Option<&WalletEntry>;
     /// Whether a wallet may take a payment of `amount_minor`
     /// right now (active, not paused, within limit).
     fn check_payment(&self, id: &str, amount_minor: u64) -> Result<(), RegistryError>;
-}
-
-fn is_secret_like(identifier: &str) -> bool {
-    let trimmed = identifier.trim();
-    // A bare 64-character hex string is a private-key shape, not
-    // a public identifier on any supported rail or chain.
-    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn validate_identifier(kind: WalletKind, identifier: &str) -> Result<(), RegistryError> {
-    let id = identifier.trim();
-    if id.is_empty() || id.len() > 128 || id.chars().any(char::is_whitespace) {
-        return Err(RegistryError::Invalid(
-            "identifier must be 1-128 characters without whitespace".into(),
-        ));
-    }
-    if is_secret_like(id) {
-        return Err(RegistryError::SecretLikeIdentifier);
-    }
-    match kind {
-        WalletKind::Fiat { rail } => match rail {
-            Rail::Upi => {
-                if !id.contains('@') {
-                    return Err(RegistryError::Invalid(
-                        "UPI identifier must be a VPA containing '@'".into(),
-                    ));
-                }
-            }
-            Rail::Iban => {
-                let compact_ok = id.len() >= 15
-                    && id.len() <= 34
-                    && id.bytes().all(|b| b.is_ascii_alphanumeric())
-                    && id.as_bytes()[0].is_ascii_alphabetic()
-                    && id.as_bytes()[1].is_ascii_alphabetic();
-                if !compact_ok {
-                    return Err(RegistryError::Invalid(
-                        "IBAN must be 15-34 alphanumeric characters starting with a country code"
-                            .into(),
-                    ));
-                }
-            }
-            _ => {}
-        },
-        WalletKind::Stablecoin { chain, .. } => {
-            if chain.is_evm() {
-                let hex = id.strip_prefix("0x").unwrap_or_default();
-                if hex.len() != 40 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(RegistryError::Invalid(
-                        "EVM wallet identifier must be a 0x address".into(),
-                    ));
-                }
-            } else if id.len() < 26 {
-                return Err(RegistryError::Invalid(
-                    "chain wallet identifier is too short".into(),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_entry(entry: &WalletEntry) -> Result<(), RegistryError> {
-    if entry.id.is_empty() || entry.id.len() > 64 {
-        return Err(RegistryError::Invalid(
-            "wallet id must be 1-64 characters".into(),
-        ));
-    }
-    // Scope rules: merchant-scope entries are fiat rail identities
-    // of that merchant only. Stablecoin wallets — above all the
-    // operator fee wallet — are operator-scope only, so merchant
-    // fiat earnings can never touch the fee wallet.
-    if let WalletScope::Merchant { merchant_id } = &entry.scope {
-        if merchant_id.trim().is_empty() || merchant_id.len() > 64 {
-            return Err(RegistryError::Invalid(
-                "merchant scope requires a merchant id of 1-64 characters".into(),
-            ));
-        }
-        if !matches!(entry.kind, WalletKind::Fiat { .. }) {
-            return Err(RegistryError::Invalid(
-                "merchant-scope entries are fiat rail identities only; stablecoin wallets are operator-scope"
-                    .into(),
-            ));
-        }
-    }
-    if entry.currency.is_empty() || entry.currency.len() > 8 {
-        return Err(RegistryError::Invalid(
-            "currency must be 1-8 characters".into(),
-        ));
-    }
-    validate_identifier(entry.kind, &entry.identifier)
-}
-
-fn transition_allowed(from: WalletStatus, to: WalletStatus) -> bool {
-    matches!(
-        (from, to),
-        (WalletStatus::Unverified, WalletStatus::Verified)
-            | (WalletStatus::Verified, WalletStatus::Active)
-            | (WalletStatus::Active, WalletStatus::Paused)
-            | (WalletStatus::Paused, WalletStatus::Active)
-    )
 }
 
 /// The operator wallet registry: entries plus an append-only
@@ -520,6 +440,7 @@ fn transition_allowed(from: WalletStatus, to: WalletStatus) -> bool {
 pub struct WalletRegistry {
     entries: BTreeMap<String, WalletEntry>,
     audit: Vec<RegistryAuditEntry>,
+    fee_pulls: Vec<allowance::FeePullRecord>,
 }
 
 impl WalletRegistry {
@@ -620,6 +541,18 @@ impl WalletRegistry {
         validate_entry(&entry)?;
         if self.entries.contains_key(&entry.id) {
             return Err(RegistryError::Duplicate(entry.id));
+        }
+        if let WalletKind::Stablecoin { chain } = entry.kind {
+            let clash = self.entries.values().any(|existing| {
+                existing.scope == entry.scope
+                    && matches!(existing.kind, WalletKind::Stablecoin { chain: c } if c == chain)
+            });
+            if clash {
+                return Err(RegistryError::Duplicate(format!(
+                    "main {} wallet already registered for this scope",
+                    chain.as_str()
+                )));
+            }
         }
         entry.status = WalletStatus::Unverified;
         entry.policy_epoch = 0;
@@ -757,19 +690,14 @@ impl WalletRegistryView for WalletRegistry {
         self.entries.get(id)
     }
 
-    fn fee_wallet(&self) -> Option<&WalletEntry> {
-        // Operator-scope only: registration refuses a merchant-
-        // scope fee wallet, and this lookup double-checks so a
-        // merchant entry can never be resolved as the fee wallet.
+    fn main_wallet(&self, scope: Option<&str>, chain: ChainKind) -> Option<&WalletEntry> {
         self.entries.values().find(|entry| {
-            entry.scope == WalletScope::Operator
-                && matches!(
-                    entry.kind,
-                    WalletKind::Stablecoin {
-                        role: StablecoinRole::FeeWallet,
-                        ..
-                    }
-                )
+            let scope_ok = match (scope, &entry.scope) {
+                (None, WalletScope::Operator) => true,
+                (Some(merchant), WalletScope::Merchant { merchant_id }) => merchant_id == merchant,
+                _ => false,
+            };
+            scope_ok && matches!(entry.kind, WalletKind::Stablecoin { chain: c } if c == chain)
         })
     }
 
@@ -794,6 +722,12 @@ impl WalletRegistryView for WalletRegistry {
         Ok(())
     }
 }
+
+mod allowance;
+
+use allowance::{transition_allowed, validate_entry};
+#[allow(unused_imports)]
+pub use allowance::{FeePullRecord, StoredFxRate};
 
 #[cfg(test)]
 mod tests;
