@@ -24,14 +24,14 @@ pub fn is_mainnet_chain(chain_id: u64) -> bool {
     matches!(chain_id, 8453 | 56)
 }
 
-fn check_address_field(field: &str, raw: Option<&str>) -> Result<(), String> {
+pub(super) fn check_address_field(field: &str, raw: Option<&str>) -> Result<(), String> {
     if let Some(raw) = raw {
         parse_address(raw).map_err(|_| format!("{field} is not a valid address"))?;
     }
     Ok(())
 }
 
-fn check_token_pin(field: &str, raw: Option<&str>, pinned: &str) -> Result<(), String> {
+pub(super) fn check_token_pin(field: &str, raw: Option<&str>, pinned: &str) -> Result<(), String> {
     let Some(raw) = raw else {
         return Ok(());
     };

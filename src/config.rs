@@ -573,7 +573,8 @@ impl Config {
                 "SHOPIFY_CLIENT_SECRET_REF is not a valid secret reference".to_string()
             })?;
         }
-        self.validate_mainnet_fields()
+        self.validate_mainnet_fields()?;
+        self.validate_bsc_testnet_fields()
     }
 
     // Typed accessors: each owns the default, clamp and fallback
@@ -732,6 +733,7 @@ impl Config {
     }
 }
 
+mod bsc_testnet;
 mod mainnet;
 mod plan;
 
