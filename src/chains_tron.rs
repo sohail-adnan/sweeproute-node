@@ -23,6 +23,13 @@
 //! not exist in [`TronNetwork`], and an endpoint naming mainnet is
 //! refused at configuration time. The endpoint may embed a
 //! credential, so it is never included in an error.
+//!
+//! The public TronGrid gRPC ports for Shasta and Nile (50051)
+//! serve plaintext HTTP/2 — there is no TLS on them (proven
+//! 2026-12-29; see the live test below). An `https` endpoint is
+//! for a node fronted by a TLS terminator, which is what the
+//! `tonic-tls` feature enables; pointing `https` at a plaintext
+//! port fails the connect inside rustls.
 
 use std::fmt;
 use std::str::FromStr;
@@ -352,13 +359,10 @@ mod tests {
     #[test]
     fn testnet_config_keeps_exact_endpoint() {
         let config =
-            TronWatchConfig::new(TronNetwork::Nile, " https://grpc.nile.trongrid.io:50051 ")
+            TronWatchConfig::new(TronNetwork::Nile, " http://grpc.nile.trongrid.io:50051 ")
                 .unwrap();
         assert_eq!(config.network(), TronNetwork::Nile);
-        assert_eq!(
-            config.grpc_endpoint(),
-            "https://grpc.nile.trongrid.io:50051"
-        );
+        assert_eq!(config.grpc_endpoint(), "http://grpc.nile.trongrid.io:50051");
     }
 
     #[test]
@@ -447,18 +451,19 @@ mod tests {
     /// public Nile gRPC endpoint and read the solid block number
     /// plus a TRX balance. No account, API key or faucet is used.
     ///
-    /// Sandbox note (2026-12-29): from this build sandbox the
-    /// connect succeeds over http but the first call is cut at the
-    /// HTTP/2 layer (FRAME_SIZE_ERROR GOAWAY from the peer on Nile,
-    /// connection closed on Shasta), and https needs the tonic-tls
-    /// feature this module enables. The remaining proof step is to
-    /// run this ignored test once from a network whose egress does
-    /// not break HTTP/2 framing (operator machine or test host).
+    /// The endpoint is `http` on purpose: the public Nile gRPC
+    /// port serves plaintext HTTP/2. Diagnosed 2026-12-29 from
+    /// GitHub runners (proof run 52592411990): openssl shows the
+    /// port answers a TLS ClientHello with plaintext bytes (no
+    /// certificate, no cipher), an `https` connect fails inside
+    /// rustls with `InvalidContentType`, and the identical reads
+    /// succeed over plaintext through this module's provider.
+    /// `https` stays supported for TLS-fronted endpoints.
     #[tokio::test]
     #[ignore = "live Nile testnet call; run manually with --ignored"]
     async fn live_nile_watch_reads_succeed() {
         let config =
-            TronWatchConfig::new(TronNetwork::Nile, "https://grpc.nile.trongrid.io:50051").unwrap();
+            TronWatchConfig::new(TronNetwork::Nile, "http://grpc.nile.trongrid.io:50051").unwrap();
         let client = TronWatchClient::connect(config).await.unwrap();
         let block = client.solid_block_number().await.unwrap();
         assert!(block > 0);
