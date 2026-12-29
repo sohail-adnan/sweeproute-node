@@ -347,6 +347,8 @@ jobs:
           # Payouts is default-off: prove its maker-checker, OTP,
           # cross-tenant and testnet-only tests run.
           cargo test --locked --features payouts foundation_payouts::
+          # TLS-ACME is default-off: prove its pure rule tests run.
+          cargo test --locked --features tls-acme tls_acme::
 
 
   matrix-tests-age:
