@@ -333,7 +333,7 @@ async fn merchant_fixture() -> MerchantFixture {
     let suffix = format!("fiat_merchant_{}", Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
     db.migrate().await.expect("migrate isolated test db");
-    let (tenant, _root) = db
+    let (tenant, root_row) = db
         .create_initial_setup(
             "tenant-merchant-rails",
             "hybrid",
@@ -394,15 +394,10 @@ async fn merchant_fixture() -> MerchantFixture {
         .expect("create test project")
         .id
     }
-    let root_id = db
-        .create_user(
-            tenant.id,
-            "root-merchant@test.local",
-            "test-password-hash",
-            "root",
-        )
-        .await
-        .expect("create root user");
+    // create_initial_setup already created the root user with
+    // this email; a second create_user would violate the
+    // unique email constraint.
+    let root_id = root_row.id;
     let operator_token = token_for(
         &db,
         tenant.id,

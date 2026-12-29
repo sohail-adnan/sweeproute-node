@@ -1,16 +1,15 @@
 //! Hardened HTTP API + embedded SPA for `sweeproute-node` (RBAC, TOTP, tenant isolation, SSRF guard).
+use crate::auth::{
+    hash_password, random_hex, sha256_hex, totp_enrollment, verify_password, verify_totp_disable,
+    verify_totp_hex_step,
+};
+#[cfg(test)]
+use crate::cloud::CloudFailoverClient;
+#[cfg(test)]
+use crate::db::NodeDb;
 #[cfg(feature = "escrow")]
 use crate::escrow::fetch_pending_escrow;
 pub(crate) use crate::ssrf::is_safe_webhook_url;
-use crate::{
-    auth::{
-        hash_password, random_hex, sha256_hex, totp_enrollment, verify_password,
-        verify_totp_disable, verify_totp_hex_step,
-    },
-    cloud::CloudFailoverClient,
-    db::NodeDb,
-    secrets::SecretProvider,
-};
 #[cfg(test)]
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::{
@@ -20,17 +19,20 @@ use axum::{
 };
 #[cfg(test)]
 use merchant::{create_payment_inner, default_fee_payer, ApiInvoiceReq};
-use std::{collections::HashMap, sync::Arc};
+#[cfg(test)]
+use std::collections::HashMap;
+use std::sync::Arc;
 #[cfg(test)]
 use sweep_settings::{default_rate, default_status, default_wait, default_zero};
+use sweeproute_core::evm::format_eip55;
 #[cfg(any(feature = "escrow", test))]
 use sweeproute_core::evm::parse_address;
-use sweeproute_core::evm::{format_eip55, Address, Bytes32};
 #[cfg(test)]
 use sweeproute_core::evm::{DepositTerms, ZERO_ADDRESS};
 #[cfg(test)]
 use sweeproute_core::fees::{quote_split, SplitRequest};
-use sweeproute_core::ratelimit::RateLimiter;
+#[cfg(test)]
+pub use sweeproute_core::ratelimit::RateLimiter;
 use sweeproute_modules::Module;
 use tower_http::trace::TraceLayer;
 #[cfg(test)]
