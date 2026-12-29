@@ -9,9 +9,13 @@ mod memberships;
 mod payouts;
 mod projects;
 mod records;
+#[cfg(feature = "shopify")]
+mod shopify;
 mod users;
 pub use memberships::ProjectMembership;
 pub use records::*;
+#[cfg(feature = "shopify")]
+pub use shopify::ShopifyShopRecord;
 #[cfg(feature = "sweeper")]
 mod sweeps;
 #[cfg(feature = "webhook")]

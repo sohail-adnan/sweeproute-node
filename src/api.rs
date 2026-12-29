@@ -11,10 +11,10 @@ use crate::{
     db::NodeDb,
     secrets::SecretProvider,
 };
-use axum::http::HeaderValue;
 #[cfg(test)]
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::{
+    middleware::{from_fn, map_response},
     routing::{get, post, put},
     Router,
 };
@@ -32,7 +32,6 @@ use sweeproute_core::evm::{DepositTerms, ZERO_ADDRESS};
 use sweeproute_core::fees::{quote_split, SplitRequest};
 use sweeproute_core::ratelimit::RateLimiter;
 use sweeproute_modules::Module;
-use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 #[cfg(test)]
 use uuid::Uuid;
@@ -63,6 +62,10 @@ mod fiat;
 mod foundation_payouts;
 #[cfg(feature = "remote-patch")]
 mod remote_patch;
+#[cfg(feature = "shopify")]
+mod shopify;
+#[cfg(feature = "shopify")]
+pub use shopify::ShopifyAppConfig;
 #[cfg(feature = "smart-bridge")]
 mod smart_bridge;
 #[cfg(feature = "sweeper")]
@@ -101,18 +104,11 @@ pub struct NodeState {
     pub card_onramp: Arc<std::sync::Mutex<crate::card_onramp::OnrampStore>>,
     #[cfg(feature = "fiat")]
     pub fiat: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
+    #[cfg(feature = "shopify")]
+    pub shopify: Option<shopify::ShopifyAppConfig>,
 }
 pub fn build_router(state: Arc<NodeState>) -> Router {
-    let cors = match state
-        .allowed_origin
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        Some(o) => o
-            .parse::<HeaderValue>()
-            .map_or_else(|_| CorsLayer::new(), |hv| CorsLayer::new().allow_origin(hv)),
-        None => CorsLayer::new(), // No wildcard CORS `*`
-    };
+    let cors = metrics_routes::cors_layer(state.allowed_origin.as_deref());
     let modules = state.modules;
     let mut router = Router::new()
         .route("/health", get(health_routes::health))
@@ -131,6 +127,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = smart_bridge::mount_smart_bridge_routes(router);
     #[cfg(feature = "fiat")]
     let mut router = fiat::mount_fiat_routes(router);
+    #[cfg(feature = "shopify")]
+    let mut router = shopify::mount_shopify_routes(router);
     if modules.is_enabled(Module::ConfigSync) {
         router = health_routes::mount_config_sync_routes(router);
     }
@@ -219,12 +217,10 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let router = crate::ratelimit::attach(router);
     router
         .layer(cors)
-        .layer(axum::middleware::map_response(
-            metrics_routes::add_security_headers,
-        ))
+        .layer(map_response(metrics_routes::add_security_headers))
         .layer((
             TraceLayer::new_for_http(),
-            axum::middleware::from_fn(metrics_routes::metrics_middleware),
+            from_fn(metrics_routes::metrics_middleware),
         ))
         .with_state(state)
 }

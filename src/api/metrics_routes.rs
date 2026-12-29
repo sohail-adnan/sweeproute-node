@@ -29,6 +29,21 @@ pub fn mount_metrics_routes(router: Router<Arc<NodeState>>) -> Router<Arc<NodeSt
     }
 }
 
+/// CORS layer for the API router (moved from `api.rs` for the
+/// file-size ratchet; behaviour unchanged). Only the single
+/// configured origin is allowed; no origin configured means no
+/// CORS allowance, and a wildcard is never emitted.
+pub fn cors_layer(allowed_origin: Option<&str>) -> tower_http::cors::CorsLayer {
+    use axum::http::HeaderValue;
+    use tower_http::cors::CorsLayer;
+    match allowed_origin.filter(|s| !s.trim().is_empty()) {
+        Some(o) => o
+            .parse::<HeaderValue>()
+            .map_or_else(|_| CorsLayer::new(), |hv| CorsLayer::new().allow_origin(hv)),
+        None => CorsLayer::new(), // No wildcard CORS `*`
+    }
+}
+
 /// Security response headers for every API response
 /// (moved from `api.rs` for the file-size ratchet; the
 /// header set is unchanged).
