@@ -394,6 +394,9 @@ jobs:
           # Chains-solana is default-off: prove its wire-format,
           # fail-closed config and offline signing tests run.
           cargo test --locked --features chains-solana chains_solana::
+          # Chains-tron is default-off: prove its watch-only
+          # config, address and TRC20 call-encoding tests run.
+          cargo test --locked --features chains-tron chains_tron::
 
 
   matrix-tests-age:
@@ -594,6 +597,10 @@ jobs:
             echo "FAIL: solana dependency present in default build (chains-solana is default-off)"
             exit 1
           fi
+          if cargo tree --locked -e normal | grep -E "tronic"; then
+            echo "FAIL: tron dependency present in default build (chains-tron is default-off)"
+            exit 1
+          fi
           # Dashboard/invoice dependencies must leave the minimal tree.
           # Age backup is opt-in: absent from the default tree.
           if cargo tree --locked -e normal | grep -E "age v0\."; then
@@ -651,7 +658,7 @@ jobs:
           - shard: web
             modules: "webhook dashboard escrow backup"
           - shard: ops
-            modules: "alerts config-sync jobs chains-bitcoin chains-solana"
+            modules: "alerts config-sync jobs chains-bitcoin chains-solana chains-tron"
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
