@@ -93,10 +93,11 @@ pub enum Resource {
     SmartBridge,
     Fiat,
     Dashboard,
+    Shopify,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 14] = [
+    pub const ALL: [Resource; 15] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -111,6 +112,7 @@ impl Resource {
         Resource::SmartBridge,
         Resource::Fiat,
         Resource::Dashboard,
+        Resource::Shopify,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -129,6 +131,7 @@ impl Resource {
             Resource::SmartBridge => "smart_bridge",
             Resource::Fiat => "fiat",
             Resource::Dashboard => "dashboard",
+            Resource::Shopify => "shopify",
         }
     }
 }
@@ -152,6 +155,7 @@ impl FromStr for Resource {
             "smart_bridge" => Ok(Resource::SmartBridge),
             "fiat" => Ok(Resource::Fiat),
             "dashboard" => Ok(Resource::Dashboard),
+            "shopify" => Ok(Resource::Shopify),
             _ => Err(UnknownRbacValue),
         }
     }

@@ -375,6 +375,12 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/metrics_routes.rs",
     "src/openbao.rs",
     "src/analytics.rs",
+    // Shopify product integration (feature `shopify`): the shop
+    // registration tables are part of the shared database layer,
+    // and the handlers are the node's one declared outbound
+    // client to a shop's token endpoint.
+    "src/db/shopify.rs",
+    "src/api/shopify.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -401,6 +407,12 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // the typed snapshot and declares no Env effect for it.
         ("src/config.rs", &[Env]),
         ("src/api/sweep.rs", &[Network]),
+        // Shopify product integration handlers: network for the
+        // token grant call to the shop. Token and install-state
+        // expiry is computed by the database clock behind the
+        // declared `src/db/shopify.rs` adapter, so no Clock
+        // effect is taken here.
+        ("src/api/shopify.rs", &[Network]),
         (
             "src/api/rbac_tests/tests.rs",
             &[Clock, Db, Env, Fs, Network],
@@ -419,6 +431,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/records.rs", &[Db, Webhook]),
         ("src/db/sweeps/settings.rs", &[Db]),
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
+        ("src/db/shopify.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),
         ("src/db/webhooks.rs", &[Db, Webhook]),

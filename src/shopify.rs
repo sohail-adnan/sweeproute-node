@@ -248,6 +248,78 @@ pub fn order_to_invoice_draft(
     })
 }
 
+/// Validate a shop domain from user or callback input.
+///
+/// Only the canonical `<shop>.myshopify.com` form is accepted: one
+/// DNS label of lowercase letters, digits and interior hyphens.
+/// Anything else (a bare host, a custom domain, a URL, a path, an
+/// upper-case or multi-label host) is rejected, so a validated
+/// domain is always safe to interpolate into a Shopify admin URL.
+#[must_use]
+pub fn validate_shop_domain(raw: &str) -> Option<String> {
+    let domain = raw.trim().to_ascii_lowercase();
+    let label = domain.strip_suffix(".myshopify.com")?;
+    if label.is_empty()
+        || label.len() > 63
+        || label.starts_with('-')
+        || label.ends_with('-')
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return None;
+    }
+    Some(domain)
+}
+
+/// The token endpoint for a validated shop domain. Every grant
+/// (authorization code, token exchange, refresh) posts here.
+#[must_use]
+pub fn token_endpoint_url(shop_domain: &str) -> String {
+    format!("https://{shop_domain}/admin/oauth/access_token")
+}
+
+/// A parsed token-endpoint response. The token values are
+/// credentials: callers store them through the secret provider and
+/// never log or return them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenResponse {
+    /// The Admin API access token.
+    pub access_token: String,
+    /// The granted access scopes, exactly as Shopify reports them.
+    pub scope: String,
+    /// Seconds until the access token expires, when Shopify
+    /// reports one (expiring tokens always do).
+    pub expires_in: Option<i64>,
+    /// The refresh token for an expiring offline token, when issued.
+    pub refresh_token: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct TokenResponseWire {
+    access_token: String,
+    scope: String,
+    expires_in: Option<i64>,
+    refresh_token: Option<String>,
+}
+
+/// Parse a token-endpoint response body. A body without a
+/// non-empty access token is an error, never an empty success:
+/// Shopify error payloads (`{"error": ...}`) fail here.
+pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, String> {
+    let wire: TokenResponseWire =
+        serde_json::from_slice(body).map_err(|e| format!("invalid token response: {e}"))?;
+    if wire.access_token.trim().is_empty() {
+        return Err("token response carried no access token".to_string());
+    }
+    Ok(TokenResponse {
+        access_token: wire.access_token,
+        scope: wire.scope,
+        expires_in: wire.expires_in,
+        refresh_token: wire.refresh_token.filter(|token| !token.trim().is_empty()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,6 +403,58 @@ mod tests {
         let form = build_token_exchange_form("client-123", "client-secret-value", "code-xyz");
         assert_eq!(form.len(), 3);
         assert!(form.contains(&("code".to_string(), "code-xyz".to_string())));
+    }
+
+    #[test]
+    fn shopify_domain_validation() {
+        assert_eq!(
+            validate_shop_domain("Dev-Store.myshopify.com").as_deref(),
+            Some("dev-store.myshopify.com")
+        );
+        assert_eq!(
+            validate_shop_domain("  dev-store.myshopify.com ").as_deref(),
+            Some("dev-store.myshopify.com")
+        );
+        for bad in [
+            "",
+            "myshopify.com",
+            ".myshopify.com",
+            "a.b.myshopify.com",
+            "dev-store.example.com",
+            "https://dev-store.myshopify.com",
+            "dev-store.myshopify.com/admin",
+            "-dev.myshopify.com",
+            "dev-.myshopify.com",
+            "dev_store.myshopify.com",
+            "dev store.myshopify.com",
+        ] {
+            assert_eq!(validate_shop_domain(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn shopify_token_response_parsing() {
+        let parsed = parse_token_response(
+            br#"{"access_token":"shpua_x","scope":"read_orders","expires_in":3599,"refresh_token":"shprt_y"}"#,
+        )
+        .expect("valid response");
+        assert_eq!(parsed.access_token, "shpua_x");
+        assert_eq!(parsed.scope, "read_orders");
+        assert_eq!(parsed.expires_in, Some(3599));
+        assert_eq!(parsed.refresh_token.as_deref(), Some("shprt_y"));
+        // Non-expiring shape: no expiry, no refresh token.
+        let plain = parse_token_response(br#"{"access_token":"shpat_x","scope":"read_orders"}"#)
+            .expect("valid response");
+        assert_eq!(plain.expires_in, None);
+        assert_eq!(plain.refresh_token, None);
+        // Error payloads and empty tokens fail, never parse as success.
+        assert!(parse_token_response(br#"{"error":"invalid_grant"}"#).is_err());
+        assert!(parse_token_response(br#"{"access_token":"","scope":"read_orders"}"#).is_err());
+        assert!(parse_token_response(b"not json").is_err());
+        assert_eq!(
+            token_endpoint_url("dev-store.myshopify.com"),
+            "https://dev-store.myshopify.com/admin/oauth/access_token"
+        );
     }
 
     #[test]

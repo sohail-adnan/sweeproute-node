@@ -482,6 +482,35 @@ async fn main() {
         .and_then(|raw| secrets::SecretRef::parse(&raw).ok())
         .and_then(|reference| secrets::SecretProvider::get(&*secret_provider, &reference).ok())
         .map(|value| secrecy::ExposeSecret::expose_secret(&value).to_string());
+    #[cfg(feature = "shopify")]
+    let shopify_app = match (
+        cfg.shopify_client_id.clone(),
+        cfg.shopify_client_secret_ref.clone(),
+        cfg.shopify_redirect_uri.clone(),
+    ) {
+        (Some(client_id), Some(client_secret_ref), Some(redirect_uri)) => {
+            let scopes = cfg
+                .shopify_scopes
+                .as_deref()
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|scope| !scope.is_empty())
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|scopes| !scopes.is_empty())
+                .unwrap_or_else(|| vec!["read_orders".to_string()]);
+            Some(api::ShopifyAppConfig {
+                client_id,
+                client_secret_ref,
+                redirect_uri,
+                scopes,
+                api_base_url: cfg.shopify_api_base_url.clone(),
+            })
+        }
+        _ => None,
+    };
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -523,6 +552,8 @@ async fn main() {
         fiat: std::sync::Arc::new(std::sync::Mutex::new(fiat::FiatRouteState::new(
             fiat_webhook_secret,
         ))),
+        #[cfg(feature = "shopify")]
+        shopify: shopify_app,
     });
 
     let port = cfg.port;

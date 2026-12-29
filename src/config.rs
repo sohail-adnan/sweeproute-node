@@ -140,6 +140,11 @@ const ENV_KEYS: &[&str] = &[
     "SECRET_BACKUP_AGE_RECIPIENT",
     "SECRET_BACKUP_AGE_IDENTITY_FILE",
     "FIAT_WEBHOOK_SECRET_REF",
+    "SHOPIFY_CLIENT_ID",
+    "SHOPIFY_CLIENT_SECRET_REF",
+    "SHOPIFY_REDIRECT_URI",
+    "SHOPIFY_SCOPES",
+    "SHOPIFY_API_BASE_URL",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -249,6 +254,19 @@ pub struct Config {
     pub secret_backup_age_identity_file: Option<String>,
     /// Reference only, like `setup_token_ref`.
     pub fiat_webhook_secret_ref: Option<String>,
+    // Shopify product integration (feature `shopify`). The client
+    // secret is a credential, so only its `secret://` reference
+    // lives here; the value stays with the secret provider.
+    pub shopify_client_id: Option<String>,
+    /// Reference only, like `setup_token_ref`.
+    pub shopify_client_secret_ref: Option<String>,
+    pub shopify_redirect_uri: Option<String>,
+    /// Comma-separated access scopes requested at install.
+    pub shopify_scopes: Option<String>,
+    /// Token-endpoint base override for dev stores and tests.
+    /// Unset means the shop's own `https://{shop}` host, which is
+    /// the only production-correct value.
+    pub shopify_api_base_url: Option<String>,
 }
 
 impl Default for Config {
@@ -325,6 +343,11 @@ impl Default for Config {
             secret_backup_age_recipient: None,
             secret_backup_age_identity_file: None,
             fiat_webhook_secret_ref: None,
+            shopify_client_id: None,
+            shopify_client_secret_ref: None,
+            shopify_redirect_uri: None,
+            shopify_scopes: None,
+            shopify_api_base_url: None,
         }
     }
 }
@@ -481,6 +504,11 @@ impl Config {
         self.secret_backup_age_recipient = trimmed(self.secret_backup_age_recipient.take());
         self.secret_backup_age_identity_file = trimmed(self.secret_backup_age_identity_file.take());
         self.fiat_webhook_secret_ref = trimmed(self.fiat_webhook_secret_ref.take());
+        self.shopify_client_id = trimmed(self.shopify_client_id.take());
+        self.shopify_client_secret_ref = trimmed(self.shopify_client_secret_ref.take());
+        self.shopify_redirect_uri = trimmed(self.shopify_redirect_uri.take());
+        self.shopify_scopes = trimmed(self.shopify_scopes.take());
+        self.shopify_api_base_url = trimmed(self.shopify_api_base_url.take());
         // Blank becomes unset; the value itself is not trimmed.
         self.otlp_endpoint = non_blank(self.otlp_endpoint.take());
         self.sentry_dsn = non_blank(self.sentry_dsn.take());
@@ -502,6 +530,11 @@ impl Config {
             // Name the field only; never echo the rejected value.
             crate::secrets::SecretRef::parse(reference)
                 .map_err(|_| "SETUP_TOKEN_REF is not a valid secret reference".to_string())?;
+        }
+        if let Some(reference) = &self.shopify_client_secret_ref {
+            crate::secrets::SecretRef::parse(reference).map_err(|_| {
+                "SHOPIFY_CLIENT_SECRET_REF is not a valid secret reference".to_string()
+            })?;
         }
         Ok(())
     }

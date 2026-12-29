@@ -1,0 +1,308 @@
+//! Shopify install-flow handler tests (feature `shopify`).
+//!
+//! Scratch Postgres + a wiremock token endpoint: the full
+//! install -> callback -> stored-reference path runs for real,
+//! and the assertions prove the token VALUE lives only in the
+//! secret provider while the database holds a reference.
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use hmac::{Hmac, Mac};
+use reqwest::StatusCode;
+use secrecy::SecretString;
+use sha2::Sha256;
+use uuid::Uuid;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::{start_test_server, test_state};
+use crate::api::{RateLimiter, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
+use crate::auth::{issue_session_token, SessionClaims};
+use crate::db::NodeDb;
+
+const SHOP: &str = "dev-store.myshopify.com";
+const CLIENT_ID: &str = "test-client-id";
+const CLIENT_SECRET: &str = "test-client-secret-value";
+
+fn test_db_url() -> String {
+    std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
+        "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
+         shopify handler tests must not silently skip",
+    )
+}
+
+struct Fixture {
+    db: NodeDb,
+    base: String,
+    server: tokio::task::JoinHandle<()>,
+    secrets_dir: std::path::PathBuf,
+    state: Arc<super::NodeState>,
+    token: String,
+    tenant_id: Uuid,
+}
+
+impl Fixture {
+    fn cleanup(self) {
+        self.server.abort();
+        let _ = std::fs::remove_dir_all(self.secrets_dir);
+    }
+}
+
+async fn fixture(role: &str, shopify_base: &str) -> Fixture {
+    let url = test_db_url();
+    let suffix = format!("shopify_{}_{}", role, Uuid::new_v4().simple());
+    let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
+    db.migrate().await.expect("migrate isolated test db");
+    let (tenant, _root) = db
+        .create_initial_setup(
+            &format!("tenant-{role}"),
+            "hybrid",
+            "0x0000000000000000000000000000000000000000",
+            &format!("root-{role}@test.local"),
+            "test-password-hash",
+        )
+        .await
+        .expect("create test tenant");
+    let user_id = db
+        .create_user(
+            tenant.id,
+            &format!("{role}@test.local"),
+            "test-password-hash",
+            role,
+        )
+        .await
+        .expect("create test user");
+    let family_id = db
+        .create_refresh_family(
+            tenant.id,
+            user_id,
+            &crate::auth::sha256_hex(&format!("refresh-{role}-{user_id}")),
+            1,
+        )
+        .await
+        .expect("create session family");
+    let session_secret: Vec<u8> = (0u8..32).map(|i| i.wrapping_add(7)).collect();
+    let token = issue_session_token(
+        &session_secret,
+        &SessionClaims {
+            user_id,
+            tenant_id: tenant.id,
+            email: format!("{role}@test.local"),
+            role: role.to_string(),
+            family_id: Some(family_id),
+            exp: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system time")
+                .as_secs()
+                + 600,
+        },
+    )
+    .expect("session token");
+    let (mut state, secrets_dir) = test_state(
+        RateLimiter::new(1000, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        session_secret,
+    );
+    let state_mut = Arc::get_mut(&mut state).expect("unique test state");
+    state_mut.db = db.clone();
+    // The client secret value goes into the secret provider; the
+    // app config carries only the returned reference.
+    let (secret_ref, _fingerprint) = state_mut
+        .secrets
+        .put(
+            "shopify/client-secret",
+            &SecretString::from(CLIENT_SECRET.to_string()),
+        )
+        .expect("store client secret");
+    state_mut.shopify = Some(crate::api::ShopifyAppConfig {
+        client_id: CLIENT_ID.to_string(),
+        client_secret_ref: secret_ref.as_str().to_string(),
+        redirect_uri: "http://node.test/api/shopify/oauth/callback".to_string(),
+        scopes: vec!["read_orders".to_string()],
+        api_base_url: Some(shopify_base.to_string()),
+    });
+    let (base, server) = start_test_server(Arc::clone(&state)).await;
+    Fixture {
+        db,
+        base,
+        server,
+        secrets_dir,
+        state,
+        token,
+        tenant_id: tenant.id,
+    }
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("test client")
+}
+
+fn callback_hmac(params: &[(&str, &str)]) -> String {
+    let mut pairs: Vec<(&str, &str)> = params.to_vec();
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
+    let message = pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let mut mac = Hmac::<Sha256>::new_from_slice(CLIENT_SECRET.as_bytes()).expect("hmac key");
+    mac.update(message.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
+
+#[tokio::test]
+async fn shopify_install_callback_stores_only_a_secret_reference() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/admin/oauth/access_token"))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .and(body_string_contains("expiring=1"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"access_token":"shpua_test_token","scope":"read_orders","expires_in":3599,"refresh_token":"shprt_test_token"}"#,
+            "application/json",
+        ))
+        .mount(&mock)
+        .await;
+    let fx = fixture("root", &mock.uri()).await;
+
+    // Install: a state nonce is bound and the browser is sent to
+    // Shopify's authorize URL for the validated shop.
+    let install = client()
+        .get(format!("{}/api/shopify/install?shop={SHOP}", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("install response");
+    assert_eq!(install.status(), StatusCode::SEE_OTHER);
+    let location = install
+        .headers()
+        .get("location")
+        .expect("location header")
+        .to_str()
+        .expect("location text")
+        .to_string();
+    assert!(
+        location.starts_with(&format!(
+            "https://{SHOP}/admin/oauth/authorize?client_id={CLIENT_ID}"
+        )),
+        "{location}"
+    );
+    let nonce = location
+        .split("state=")
+        .nth(1)
+        .expect("state in authorize url")
+        .to_string();
+
+    // Callback: signed query + the bound nonce + a real (mocked)
+    // grant answer. The shop row must hold references only.
+    let params = [
+        ("shop", SHOP),
+        ("code", "test-code"),
+        ("state", nonce.as_str()),
+        ("timestamp", "1700000000"),
+    ];
+    let hmac = callback_hmac(&params);
+    let callback = client()
+        .get(format!(
+            "{}/api/shopify/oauth/callback?shop={SHOP}&code=test-code&state={nonce}&timestamp=1700000000&hmac={hmac}",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("callback response");
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
+    let shop = fx
+        .db
+        .get_shopify_shop_by_domain(SHOP)
+        .await
+        .expect("shop lookup")
+        .expect("shop registered");
+    assert_eq!(shop.tenant_id, fx.tenant_id);
+    assert_eq!(shop.status, "connected");
+    assert_eq!(shop.scopes, "read_orders");
+    assert!(shop.token_expires_at.is_some());
+    let access_ref = shop.access_token_ref.clone().expect("access token ref");
+    assert!(access_ref.starts_with("secret://"), "{access_ref}");
+    let stored = fx
+        .state
+        .secrets
+        .get(&crate::secrets::SecretRef::parse(&access_ref).expect("stored ref parses"))
+        .expect("stored token readable");
+    assert_eq!(
+        secrecy::ExposeSecret::expose_secret(&stored),
+        "shpua_test_token"
+    );
+
+    // Replay: the nonce is consumed, so the same callback is refused.
+    let replay = client()
+        .get(format!(
+            "{}/api/shopify/oauth/callback?shop={SHOP}&code=test-code&state={nonce}&timestamp=1700000000&hmac={hmac}",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("replay response");
+    assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn shopify_callback_rejects_a_bad_signature() {
+    let mock = MockServer::start().await;
+    let fx = fixture("root", &mock.uri()).await;
+    let callback = client()
+        .get(format!(
+            "{}/api/shopify/oauth/callback?shop={SHOP}&code=test-code&state=deadbeef&timestamp=1700000000&hmac=0000000000000000000000000000000000000000000000000000000000000000",
+            fx.base
+        ))
+        .send()
+        .await
+        .expect("callback response");
+    assert_eq!(callback.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        fx.db
+            .get_shopify_shop_by_domain(SHOP)
+            .await
+            .expect("shop lookup")
+            .is_none(),
+        "a refused callback must not register a shop"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn shopify_install_requires_operator_role_and_a_real_shop_domain() {
+    let mock = MockServer::start().await;
+    let fx = fixture("viewer", &mock.uri()).await;
+    let forbidden = client()
+        .get(format!("{}/api/shopify/install?shop={SHOP}", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("install response");
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    fx.cleanup();
+
+    let fx = fixture("root", &mock.uri()).await;
+    let bad_shop = client()
+        .get(format!(
+            "{}/api/shopify/install?shop=evil.example.com",
+            fx.base
+        ))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("install response");
+    assert_eq!(bad_shop.status(), StatusCode::BAD_REQUEST);
+    let anonymous = client()
+        .get(format!("{}/api/shopify/install?shop={SHOP}", fx.base))
+        .send()
+        .await
+        .expect("install response");
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    fx.cleanup();
+}
