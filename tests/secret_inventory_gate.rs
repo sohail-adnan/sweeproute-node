@@ -57,6 +57,8 @@ const INVENTORY: &[(&str, &str)] = &[
     ("OPERATOR_API_KEY", "tool"),       // cloud-outage proof tool only, never node config
     ("OPERATOR_BEARER", "tool"),        // cloud-outage proof tool only, never node config
     ("CLOUD_CONFIG_PUBLIC_KEY_HEX", "public"),
+    ("BASE_MAINNET_TOKEN", "public"), // mainnet token address pin, not a secret value
+    ("BSC_MAINNET_TOKEN", "public"),  // mainnet token address pin, not a secret value
     ("OPENBAO_TOKEN", "bootstrap"), // OpenBao provider token (secret-openbao builds only)
     ("BAO_TOKEN", "bootstrap"),     // alias of OPENBAO_TOKEN
     ("VAULT_TOKEN", "bootstrap"),   // alias of OPENBAO_TOKEN
