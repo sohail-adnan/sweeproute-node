@@ -132,7 +132,7 @@ impl std::error::Error for TronChainError {}
 ///
 /// # Errors
 /// Returns [`TronChainError::InvalidAddress`] for malformed input.
-pub fn parse_address(text: &str) -> Result<TronAddress, TronChainError> {
+pub fn parse_tron_address(text: &str) -> Result<TronAddress, TronChainError> {
     TronAddress::from_str(text.trim()).map_err(|_| TronChainError::InvalidAddress)
 }
 
@@ -192,7 +192,7 @@ impl TronWatchClient {
     /// address and [`TronChainError::ProviderCallFailed`] on a
     /// provider failure. No balance is ever invented.
     pub async fn trx_balance_sun(&self, address: &str) -> Result<i64, TronChainError> {
-        let address = parse_address(address)?;
+        let address = parse_tron_address(address)?;
         let account = self
             .provider
             .get_account(address)
@@ -218,8 +218,8 @@ impl TronWatchClient {
         contract: &str,
         account: &str,
     ) -> Result<String, TronChainError> {
-        let contract = parse_address(contract)?;
-        let account = parse_address(account)?;
+        let contract = parse_tron_address(contract)?;
+        let account = parse_tron_address(account)?;
         let call = trc20_balance_call(contract, account);
         let trigger = TriggerSmartContract {
             owner_address: account,
@@ -304,24 +304,24 @@ mod tests {
 
     #[test]
     fn addresses_parse_with_tronic_validation() {
-        let owner = parse_address(OWNER).unwrap();
+        let owner = parse_tron_address(OWNER).unwrap();
         assert_eq!(owner.to_string(), OWNER);
         assert_eq!(
-            parse_address("not-an-address"),
+            parse_tron_address("not-an-address"),
             Err(TronChainError::InvalidAddress)
         );
-        assert_eq!(parse_address(""), Err(TronChainError::InvalidAddress));
+        assert_eq!(parse_tron_address(""), Err(TronChainError::InvalidAddress));
         // A Bitcoin-style address must not parse as a Tron address.
         assert_eq!(
-            parse_address("tb1q72xweewm4uvlkgzevmewy0dk3mmpymgr3n58qx"),
+            parse_tron_address("tb1q72xweewm4uvlkgzevmewy0dk3mmpymgr3n58qx"),
             Err(TronChainError::InvalidAddress)
         );
     }
 
     #[test]
     fn trc20_balance_call_encodes_the_balance_of_selector() {
-        let contract = parse_address(CONTRACT).unwrap();
-        let account = parse_address(OWNER).unwrap();
+        let contract = parse_tron_address(CONTRACT).unwrap();
+        let account = parse_tron_address(OWNER).unwrap();
         let call = trc20_balance_call(contract, account);
         let encoded = call.encode();
         // ABI: 4-byte selector for balanceOf(address) is 0x70a08231,
