@@ -632,8 +632,8 @@ mod tests {
         // tenant's dashboard (the smoke probe proves the viewer
         // case live); an unknown role fails closed. Neither path
         // touches the database, so a lazy unreachable pool is fine.
-        let db = NodeDb::connect_lazy("postgres://rbac:rbac@127.0.0.1:1/rbac_test")
-            .expect("lazy pool");
+        let db =
+            NodeDb::connect_lazy("postgres://rbac:rbac@127.0.0.1:1/rbac_test").expect("lazy pool");
         let claims = |role: &str| SessionClaims {
             user_id: Uuid::new_v4(),
             tenant_id: Uuid::new_v4(),
