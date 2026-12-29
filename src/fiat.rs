@@ -191,6 +191,14 @@ pub struct FiatRouteState {
     ledger: SandboxLedger,
     webhook_secret: Option<String>,
     sepa_accounts: Vec<crate::sepa_rail::OperatorBankAccount>,
+    emvco_registrations: Vec<crate::emvco_rails::EmvcoRegistration>,
+    emvco_payments: HashMap<
+        String,
+        (
+            crate::emvco_rails::EmvcoRail,
+            crate::emvco_rails::RailPaymentState,
+        ),
+    >,
 }
 
 impl FiatRouteState {
@@ -202,6 +210,8 @@ impl FiatRouteState {
             ledger: SandboxLedger::new(),
             webhook_secret,
             sepa_accounts: Vec::new(),
+            emvco_registrations: Vec::new(),
+            emvco_payments: HashMap::new(),
         }
     }
 
@@ -233,6 +243,67 @@ impl FiatRouteState {
         self.sepa_accounts
             .iter()
             .find(|account| account.iban() == wanted)
+    }
+
+    /// Register an EMVCo rail identifier (starts unverified).
+    ///
+    /// # Errors
+    /// Returns [`crate::emvco_rails::EmvcoError`] for an empty
+    /// identifier.
+    pub fn register_emvco(
+        &mut self,
+        rail: crate::emvco_rails::EmvcoRail,
+        account_id: &str,
+    ) -> Result<&crate::emvco_rails::EmvcoRegistration, crate::emvco_rails::EmvcoError> {
+        let registration = crate::emvco_rails::EmvcoRegistration::register(rail, account_id)?;
+        self.emvco_registrations.push(registration);
+        match self.emvco_registrations.last() {
+            Some(registration) => Ok(registration),
+            None => Err(crate::emvco_rails::EmvcoError::InvalidAccountId(
+                "registration lost".to_string(),
+            )),
+        }
+    }
+
+    /// A registered EMVCo identifier for one rail.
+    #[must_use]
+    pub fn emvco_registration(
+        &self,
+        rail: crate::emvco_rails::EmvcoRail,
+    ) -> Option<&crate::emvco_rails::EmvcoRegistration> {
+        self.emvco_registrations
+            .iter()
+            .find(|registration| registration.rail() == rail)
+    }
+
+    /// Start tracking an EMVCo payment in the `awaiting` state.
+    pub fn start_emvco_payment(&mut self, invoice_id: &str, rail: crate::emvco_rails::EmvcoRail) {
+        self.emvco_payments.insert(
+            invoice_id.to_string(),
+            (rail, crate::emvco_rails::RailPaymentState::Awaiting),
+        );
+    }
+
+    /// The tracked state of an EMVCo payment.
+    #[must_use]
+    pub fn emvco_payment(
+        &self,
+        invoice_id: &str,
+    ) -> Option<&(
+        crate::emvco_rails::EmvcoRail,
+        crate::emvco_rails::RailPaymentState,
+    )> {
+        self.emvco_payments.get(invoice_id)
+    }
+
+    /// Mutably access a tracked EMVCo payment state.
+    pub fn emvco_payment_mut(
+        &mut self,
+        invoice_id: &str,
+    ) -> Option<&mut crate::emvco_rails::RailPaymentState> {
+        self.emvco_payments
+            .get_mut(invoice_id)
+            .map(|(_, state)| state)
     }
 
     /// Record the operator's attestation for a SEPA account.

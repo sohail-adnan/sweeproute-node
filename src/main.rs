@@ -27,6 +27,8 @@ mod checkout_popup;
 mod cloud;
 mod config;
 pub mod db;
+#[cfg(feature = "fiat")]
+mod emvco_rails;
 #[cfg(feature = "escrow")]
 mod escrow;
 #[cfg(feature = "export")]
