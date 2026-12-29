@@ -495,3 +495,32 @@ fn c31_config_swap_only_configuration_differs() {
     assert_eq!(plan_mainnet["chain_8453.rpc_hosts"], "127.0.0.1");
     assert_eq!(plan_testnet["chain_84532.rpc_hosts"], "sepolia.base.org");
 }
+
+#[test]
+fn c31_mainnet_runbook_covers_switch_steps() {
+    let runbook = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/MAINNET-RUNBOOK.md"),
+    )
+    .unwrap();
+    for marker in [
+        "NOT EXECUTED",
+        "MAINNET_ENABLED",
+        "PLATFORM_SAFE_COLLECTOR",
+        "PLATFORM_TREASURY_SAFE",
+        "EXPECTED_FACTORY_ADDRESS",
+        "EXPECTED_INIT_CODE_HASH",
+        "MAINNET_DEPLOY_CONFIRM",
+        "DEPLOY TO MAINNET",
+        "RELAYER_MIN_GAS_WEI",
+        "config-plan",
+        "smoke test",
+        "Rollback",
+        "2-of-3",
+        "3-of-5",
+    ] {
+        assert!(
+            runbook.contains(marker),
+            "MAINNET-RUNBOOK.md is missing the required step marker: {marker}"
+        );
+    }
+}
