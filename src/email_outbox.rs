@@ -124,6 +124,29 @@ pub fn sender() -> Option<Arc<EmailSender>> {
     SENDER.get().cloned()
 }
 
+/// Resolve the ONE provider from its secret:// reference and
+/// install it (called by `main` before the jobs worker starts).
+/// The credential value is never logged; a resolution failure
+/// logs the error category only and leaves the sender
+/// uninstalled, so email jobs fail honestly instead of
+/// pretending to send.
+pub fn init_from_settings(provider: &dyn SecretProvider) {
+    match EmailSender::from_settings(provider) {
+        Ok(Some(sender)) => {
+            install(Arc::new(sender));
+            tracing::info!("email outbox: provider configured");
+        }
+        Ok(None) => {
+            tracing::info!(
+                "email outbox: no provider configured; email jobs will fail until one is"
+            );
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "email outbox: provider configuration failed");
+        }
+    }
+}
+
 impl EmailSender {
     /// Build the sender from the central config's provider
     /// reference, resolved through the secret manager. Returns

@@ -430,25 +430,10 @@ async fn main() {
     }
     #[cfg(feature = "jobs")]
     if modules.is_enabled(sweeproute_modules::Module::Jobs) {
-        // Email outbox (feature `email-outbox`): resolve the ONE
-        // provider from its secret:// reference before the jobs
-        // worker starts. The credential value is never logged;
-        // a resolution failure logs the error category only and
-        // leaves the sender uninstalled, so email jobs fail
-        // honestly instead of pretending to send.
+        // Email outbox (feature `email-outbox`): resolve and
+        // install the provider before the jobs worker starts.
         #[cfg(feature = "email-outbox")]
-        match email_outbox::EmailSender::from_settings(&*secret_provider) {
-            Ok(Some(sender)) => {
-                email_outbox::install(std::sync::Arc::new(sender));
-                info!("email outbox: provider configured");
-            }
-            Ok(None) => {
-                info!("email outbox: no provider configured; email jobs will fail until one is");
-            }
-            Err(error) => {
-                tracing::error!(error = %error, "email outbox: provider configuration failed");
-            }
-        }
+        email_outbox::init_from_settings(&*secret_provider);
         worker_handles.push(tokio::spawn(jobs::run_jobs_loop(
             db.clone(),
             shutdown_rx.clone(),
