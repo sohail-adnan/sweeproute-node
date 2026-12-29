@@ -178,6 +178,7 @@ impl Module {
                 adapters: &[
                     "src/sweeper.rs",
                     "src/sweeper/reconcile.rs",
+                    "src/sweeper/relayer.rs",
                     "src/api/sweep.rs",
                     "src/db/sweeps/settings.rs",
                     "src/db/sweeps.rs",
@@ -438,6 +439,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
             "src/sweeper/reconcile.rs",
             &[Env, Network, Chain, Db, Webhook],
         ),
+        // Relayer submission: one outbound POST through the caller's
+        // client; every input arrives as a parameter.
+        ("src/sweeper/relayer.rs", &[Network]),
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
         ("src/cache.rs", &[Effect::Fs]),
