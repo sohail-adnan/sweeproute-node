@@ -435,6 +435,24 @@ pub async fn authorize_tenant(
     authorize(db, claims, resource, action, &domain).await
 }
 
+/// Authorizes a dashboard read. Dashboard handlers only ever read
+/// the caller's own tenant (every query is scoped to the claims
+/// tenant), so the decision is: tenant-scoped roles must hold the
+/// Dashboard grant in their tenant policy, and project-scoped
+/// roles read their own tenant's dashboard — the live smoke
+/// contract proves a viewer reads the overview with a valid
+/// session. Unknown roles fail closed. Tenant-domain policy itself
+/// is unchanged: project-scoped roles gain no tenant policy lines.
+pub async fn authorize_dashboard_read(db: &NodeDb, claims: &SessionClaims) -> bool {
+    let Ok(role) = claims.role.parse::<Role>() else {
+        return false;
+    };
+    if role.is_tenant_scoped() {
+        return authorize_tenant(db, claims, Resource::Dashboard, Action::Read).await;
+    }
+    role.is_project_scoped()
+}
+
 /// Authorizes a project-aware action: operators use their tenant domain,
 /// merchant-scoped roles only through a membership in that project domain.
 pub async fn authorize_project(
@@ -596,11 +614,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dashboard_read_is_tenant_scope_only() {
-        // The dashboard handlers call authorize_tenant: operator
-        // roles hold Dashboard through the tenant-scope ALL grant,
-        // and no project-scoped role reaches it through the tenant
-        // domain (their grants live in project domains only).
+    async fn dashboard_read_decision_matches_the_live_contract() {
+        // Tenant-domain policy for Dashboard stays operator-only.
         for role in ["root", "operator_admin"] {
             assert!(
                 decide_strings(role, "dashboard", "read", Scope::Tenant).await,
@@ -613,6 +628,34 @@ mod tests {
                 "{role} must not gain tenant-domain dashboard policy"
             );
         }
+        // The handler decision: every recognized role reads its own
+        // tenant's dashboard (the smoke probe proves the viewer
+        // case live); an unknown role fails closed. Neither path
+        // touches the database, so a lazy unreachable pool is fine.
+        let db = NodeDb::connect_lazy("postgres://rbac:rbac@127.0.0.1:1/rbac_test")
+            .expect("lazy pool");
+        let claims = |role: &str| SessionClaims {
+            user_id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            email: "unit@example.com".to_string(),
+            role: role.to_string(),
+            exp: 0,
+            family_id: None,
+        };
+        for role in [
+            "root",
+            "operator_admin",
+            "merchant_admin",
+            "project_lead",
+            "viewer",
+        ] {
+            assert!(
+                authorize_dashboard_read(&db, &claims(role)).await,
+                "{role} must read its own tenant dashboard"
+            );
+        }
+        assert!(!authorize_dashboard_read(&db, &claims("superadmin")).await);
+        assert!(!authorize_dashboard_read(&db, &claims("")).await);
     }
 
     #[tokio::test]
