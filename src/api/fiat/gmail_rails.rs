@@ -64,6 +64,14 @@ pub(super) fn mount_gmail_routes(
             axum::routing::get(list_connections),
         )
         .route(
+            "/api/fiat/gmail/allowlist",
+            axum::routing::put(update_allowlist_operator),
+        )
+        .route(
+            "/api/projects/{projectId}/fiat/gmail/allowlist",
+            axum::routing::put(update_allowlist_merchant),
+        )
+        .route(
             "/api/projects/{projectId}/fiat/gmail/connect",
             axum::routing::post(connect_merchant),
         )
@@ -438,6 +446,83 @@ pub(super) async fn list_connections(
         .map_err(db_err)?;
     let list: Vec<Value> = connections.iter().map(connection_json).collect();
     Ok(Json(json!({ "connections": list })))
+}
+
+// ------------------------------------------------------------------
+// Allowlist: the merchant configures his own bank senders
+// inside his own project scope; the operator configures his
+// own in the tenant scope. There is deliberately no route
+// by which the operator edits a merchant's allowlist
+// (oversight is read-only).
+// ------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AllowlistEntryBody {
+    sender: String,
+    dkim_domain: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct AllowlistBody {
+    allowlist: Vec<AllowlistEntryBody>,
+}
+
+async fn update_allowlist_in_scope(
+    state: &NodeState,
+    claims: &SessionClaims,
+    project_scope: Option<Uuid>,
+    entries: Vec<AllowlistEntryBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if entries.len() > 20 {
+        return Err(err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "allowlist is limited to 20 bank senders".to_string(),
+        ));
+    }
+    // Validate strictly, then store the canonical form
+    // (lowercased) the trust gate compares against.
+    let mut canonical = Vec::with_capacity(entries.len());
+    for entry in &entries {
+        let sender = entry.sender.trim().to_lowercase();
+        let dkim_domain = entry.dkim_domain.trim().to_lowercase();
+        if !sender.contains('@') || !dkim_domain.contains('.') {
+            return Err(err(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "allowlist entries need a sender address and a bank domain".to_string(),
+            ));
+        }
+        canonical.push(json!({ "sender": sender, "dkimDomain": dkim_domain }));
+    }
+    let updated = state
+        .db
+        .update_gmail_allowlist(claims.tenant_id, project_scope, &Value::Array(canonical))
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "no gmail connection".to_string()))?;
+    Ok(Json(json!({ "connection": connection_json(&updated) })))
+}
+
+pub(super) async fn update_allowlist_operator(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<AllowlistBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Update).await?;
+    update_allowlist_in_scope(&state, &claims, None, body.allowlist).await
+}
+
+pub(super) async fn update_allowlist_merchant(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+    Json(body): Json<AllowlistBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate_project(&state, &claims, Action::Update, project_id).await?;
+    update_allowlist_in_scope(&state, &claims, Some(project_id), body.allowlist).await
 }
 
 // ------------------------------------------------------------------

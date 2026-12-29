@@ -275,3 +275,219 @@ impl NodeDb {
         Ok(Some(before))
     }
 }
+
+/// One judged Gmail message (migration 0024): the extracted
+/// match fields and the trust verdict, never mail content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GmailAlertRecord {
+    pub id: Uuid,
+    pub connection_id: Uuid,
+    pub gmail_message_id: String,
+    pub sender: String,
+    pub dkim_domain: Option<String>,
+    pub spf_result: Option<String>,
+    pub dkim_result: Option<String>,
+    pub verdict: String,
+    pub reject_reason: Option<String>,
+    pub amount_minor: Option<i64>,
+    pub currency: Option<String>,
+    pub payer_name: Option<String>,
+    pub payment_ref: Option<String>,
+    pub outcome: String,
+    pub invoice_id: Option<Uuid>,
+    pub received_at: Option<OffsetDateTime>,
+}
+
+const ALERT_COLUMNS: &str = "id, connection_id, gmail_message_id, sender, \
+    dkim_domain, spf_result, dkim_result, verdict, reject_reason, \
+    amount_minor, currency, payer_name, payment_ref, outcome, invoice_id, \
+    received_at";
+
+fn alert_record(row: &sqlx::postgres::PgRow) -> GmailAlertRecord {
+    GmailAlertRecord {
+        id: row.get("id"),
+        connection_id: row.get("connection_id"),
+        gmail_message_id: row.get("gmail_message_id"),
+        sender: row.get("sender"),
+        dkim_domain: row.get("dkim_domain"),
+        spf_result: row.get("spf_result"),
+        dkim_result: row.get("dkim_result"),
+        verdict: row.get("verdict"),
+        reject_reason: row.get("reject_reason"),
+        amount_minor: row.get("amount_minor"),
+        currency: row.get("currency"),
+        payer_name: row.get("payer_name"),
+        payment_ref: row.get("payment_ref"),
+        outcome: row.get("outcome"),
+        invoice_id: row.get("invoice_id"),
+        received_at: row.get("received_at"),
+    }
+}
+
+impl NodeDb {
+    /// Every connection the poller must service: status
+    /// `connected`, across all tenants.
+    pub async fn list_connected_gmail_connections(
+        &self,
+    ) -> Result<Vec<GmailConnectionRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+             WHERE status = 'connected' ORDER BY created_at ASC"
+        ))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(connection_record).collect())
+    }
+
+    /// Store a refreshed token pair's references after a
+    /// poll-time refresh grant. A `None` refresh reference
+    /// keeps the stored one, as at connect time.
+    pub async fn update_gmail_tokens(
+        &self,
+        id: Uuid,
+        access_ref: &str,
+        access_fingerprint: &str,
+        refresh_ref: Option<(&str, &str)>,
+        expires_in_seconds: Option<i64>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE fiat_mail_connections
+             SET access_token_ref = $2, access_token_fingerprint = $3,
+                 refresh_token_ref = COALESCE($4, refresh_token_ref),
+                 refresh_token_fingerprint = COALESCE($5, refresh_token_fingerprint),
+                 token_expires_at = CASE WHEN $6::bigint IS NULL THEN NULL
+                     ELSE now() + make_interval(secs => $6) END,
+                 updated_at = now()
+             WHERE id = $1 AND status = 'connected'",
+        )
+        .bind(id)
+        .bind(access_ref)
+        .bind(access_fingerprint)
+        .bind(refresh_ref.map(|(reference, _)| reference))
+        .bind(refresh_ref.map(|(_, fingerprint)| fingerprint))
+        .bind(expires_in_seconds)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Replace one scope's sender allowlist. Returns the
+    /// updated connection, or `None` when the scope has no
+    /// live connection to configure.
+    pub async fn update_gmail_allowlist(
+        &self,
+        tenant_id: Uuid,
+        project_id: Option<Uuid>,
+        allowlist: &serde_json::Value,
+    ) -> Result<Option<GmailConnectionRecord>, sqlx::Error> {
+        let row = sqlx::query(&format!(
+            "UPDATE fiat_mail_connections
+             SET allowlist = $3, updated_at = now()
+             WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
+               AND status != 'disconnected'
+             RETURNING {CONNECTION_COLUMNS}"
+        ))
+        .bind(tenant_id)
+        .bind(project_id)
+        .bind(allowlist)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| connection_record(&r)))
+    }
+
+    /// Record a poll failure on the connection. `broken`
+    /// stops future polls (the grant is dead; the owner must
+    /// reconnect); a plain error keeps the connection live
+    /// for the next cycle.
+    pub async fn set_gmail_poll_error(
+        &self,
+        id: Uuid,
+        error: &str,
+        broken: bool,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE fiat_mail_connections
+             SET last_error = $2, last_polled_at = now(),
+                 status = CASE WHEN $3 THEN 'broken' ELSE status END,
+                 updated_at = now()
+             WHERE id = $1 AND status != 'disconnected'",
+        )
+        .bind(id)
+        .bind(error)
+        .bind(broken)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Record one judged message. The Gmail message id is
+    /// unique: a replayed or re-polled message inserts
+    /// nothing and returns `None`, which is the poller's
+    /// idempotency anchor.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record_gmail_alert(
+        &self,
+        connection_id: Uuid,
+        gmail_message_id: &str,
+        sender: &str,
+        dkim_domain: Option<&str>,
+        spf_result: Option<&str>,
+        dkim_result: Option<&str>,
+        verdict: &str,
+        reject_reason: Option<&str>,
+        amount_minor: Option<i64>,
+        currency: Option<&str>,
+        payer_name: Option<&str>,
+        payment_ref: Option<&str>,
+        outcome: &str,
+        received_at: Option<OffsetDateTime>,
+    ) -> Result<Option<GmailAlertRecord>, sqlx::Error> {
+        let row = sqlx::query(&format!(
+            "INSERT INTO fiat_mail_alerts
+                (id, connection_id, gmail_message_id, sender, dkim_domain,
+                 spf_result, dkim_result, verdict, reject_reason,
+                 amount_minor, currency, payer_name, payment_ref, outcome,
+                 received_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+             ON CONFLICT (gmail_message_id) DO NOTHING
+             RETURNING {ALERT_COLUMNS}"
+        ))
+        .bind(Uuid::new_v4())
+        .bind(connection_id)
+        .bind(gmail_message_id)
+        .bind(sender)
+        .bind(dkim_domain)
+        .bind(spf_result)
+        .bind(dkim_result)
+        .bind(verdict)
+        .bind(reject_reason)
+        .bind(amount_minor)
+        .bind(currency)
+        .bind(payer_name)
+        .bind(payment_ref)
+        .bind(outcome)
+        .bind(received_at)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| alert_record(&r)))
+    }
+
+    /// The judged messages for one connection, newest first
+    /// (merchant alert views and operator oversight counts
+    /// read from here).
+    pub async fn list_gmail_alerts(
+        &self,
+        connection_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<GmailAlertRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
+             WHERE connection_id = $1 ORDER BY created_at DESC LIMIT $2"
+        ))
+        .bind(connection_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(alert_record).collect())
+    }
+}
