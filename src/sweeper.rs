@@ -621,6 +621,19 @@ pub async fn run_sweeper_loop(
             None
         }
     };
+    // The token is optional (C8), but a configured relayer with no
+    // token under either name the node reads is the signature of a
+    // deployment variable-name mismatch: submission would proceed
+    // unauthenticated and stall on relayer rejects. Name it loudly
+    // at startup instead of failing silently per batch.
+    if relayer_url.is_some() && relayer_token.is_none() {
+        warn!(
+            "ALERT: RELAYER_URL is configured but no relayer token was found under \
+             RELAYER_AUTH_TOKEN or RELAYER_AUTH_TOKEN_REF; batches will be submitted \
+             without a Bearer token - if the relayer requires auth, check the \
+             deployment variable name first"
+        );
+    }
     let relayer_address = crate::env_non_empty("RELAYER_ADDRESS");
     let relayer_min_gas_wei: u128 = std::env::var("RELAYER_MIN_GAS_WEI")
         .ok()
