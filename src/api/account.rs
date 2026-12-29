@@ -218,6 +218,31 @@ pub(super) struct LoginReq {
     totp_code: Option<String>,
 }
 
+/// OWASP LOW-7 (2026-12-29): record a failed login for a known
+/// user in the existing audit pattern (tenant + user + action +
+/// outcome; the row timestamp is the attempt time). A failed
+/// audit write is logged, never hidden, and the caller still
+/// answers the generic 401.
+async fn audit_failed_login(
+    state: &NodeState,
+    user: &crate::db::UserRow,
+    attempted_email: &str,
+    outcome: &str,
+) {
+    if let Err(e) = state
+        .db
+        .write_audit(
+            user.tenant_id,
+            Some(user.id),
+            "auth.login.failed",
+            json!({ "email": attempted_email, "outcome": outcome }),
+        )
+        .await
+    {
+        tracing::error!(error = %e, "failed-login audit write failed");
+    }
+}
+
 pub(super) async fn login(
     State(state): State<Arc<NodeState>>,
     Json(body): Json<LoginReq>,
@@ -226,14 +251,34 @@ pub(super) async fn login(
         &state,
         &format!("auth:login:{}", body.email.trim().to_lowercase()),
     )?;
+    let attempted_email = body.email.trim().to_lowercase();
     let user = state
         .db
         .find_user_by_email(body.email.trim())
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid credentials"))?;
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(user) = user else {
+        // OWASP LOW-7 (2026-12-29): every failed login writes an
+        // audit row — attempted actor, time (row timestamp) and
+        // outcome — even when the email is unknown and there is
+        // no tenant/user to attach. Audit failure is logged, and
+        // the client still gets the same generic 401.
+        if let Err(e) = state
+            .db
+            .write_audit_detached(
+                None,
+                "auth.login.failed",
+                json!({ "email": attempted_email, "outcome": "unknown_user" }),
+            )
+            .await
+        {
+            tracing::error!(error = %e, "failed-login audit write failed");
+        }
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
+    };
 
     if !verify_password(&body.password, &user.password_hash) {
+        audit_failed_login(&state, &user, &attempted_email, "invalid_password").await;
         return Err(err(StatusCode::UNAUTHORIZED, "invalid credentials"));
     }
     if user.totp_enabled {
@@ -243,13 +288,14 @@ pub(super) async fn login(
             secrecy::ExposeSecret::expose_secret(&secret),
             code,
             user.last_totp_step,
-        )
-        .ok_or_else(|| {
-            err(
+        );
+        let Some(matched_step) = matched_step else {
+            audit_failed_login(&state, &user, &attempted_email, "invalid_totp").await;
+            return Err(err(
                 StatusCode::UNAUTHORIZED,
                 "valid fresh 6-digit TOTP code required",
-            )
-        })?;
+            ));
+        };
         // Atomic step claim: concurrent replay of the same code loses here.
         if !state
             .db
@@ -257,6 +303,7 @@ pub(super) async fn login(
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         {
+            audit_failed_login(&state, &user, &attempted_email, "totp_replay").await;
             return Err(err(StatusCode::UNAUTHORIZED, "TOTP code already used"));
         }
     }

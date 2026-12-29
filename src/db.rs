@@ -30,7 +30,7 @@ mod webhooks;
 #[cfg(test)]
 use ledger::{
     canonical_tx_hash, is_reorg_downgrade, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL,
-    WRITE_AUDIT_TX_SQL,
+    WRITE_AUDIT_DETACHED_SQL, WRITE_AUDIT_TX_SQL,
 };
 use ledger::{payment_webhook_payload, RECONCILE_CONFIRMATIONS_SQL};
 

@@ -67,6 +67,10 @@ fn sweep_claim_and_audit_are_transaction_safe() {
     assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("p.sweep_batch_id IS NULL"));
     assert!(CLAIM_DUE_SWEEP_PAYMENTS_SQL.contains("FOR UPDATE OF p SKIP LOCKED"));
     assert!(WRITE_AUDIT_TX_SQL.contains("tenant_id, action, details"));
+    // OWASP LOW-7: a failed login with no known tenant still
+    // writes an audit row, with tenant NULL and the user id
+    // (when known) bound as $1.
+    assert!(WRITE_AUDIT_DETACHED_SQL.contains("VALUES (NULL,$1,$2,$3)"));
     // C11.E2: due-ness is decided in SQL before LIMIT 50, so not-due
     // payments can never fill the window and starve a due payment behind
     // them; $3 is the manual-trigger bypass, mirroring should_trigger_sweep.

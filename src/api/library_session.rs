@@ -224,11 +224,43 @@ impl AuthnBackend for SessionBackend {
         credentials: Self::Credentials,
     ) -> Result<Option<Self::User>, Self::Error> {
         let Some((user, password_hash)) = self.lookup_by_email(&credentials.email).await? else {
+            // OWASP LOW-7: a failed library login is audited too,
+            // same pattern as the main login (see account.rs).
+            // Skipped in tests, whose backend is an in-memory
+            // table with a lazy, unreachable pool.
+            #[cfg(not(test))]
+            {
+                let _ = self
+                    .db
+                    .write_audit_detached(
+                        None,
+                        "auth.login.failed",
+                        json!({ "email": credentials.email.trim().to_lowercase(), "outcome": "unknown_user", "surface": "library-login" }),
+                    )
+                    .await;
+            }
             return Ok(None);
         };
         // No TOTP step on this path: a TOTP account is refused here
         // even with the right password, never let through on one factor.
         if user.totp_enabled || !verify_password(&credentials.password, &password_hash) {
+            #[cfg(not(test))]
+            {
+                let outcome = if user.totp_enabled {
+                    "totp_account_refused"
+                } else {
+                    "invalid_password"
+                };
+                let _ = self
+                    .db
+                    .write_audit(
+                        user.tenant_id,
+                        Some(user.id),
+                        "auth.login.failed",
+                        json!({ "email": user.email, "outcome": outcome, "surface": "library-login" }),
+                    )
+                    .await;
+            }
             return Ok(None);
         }
         Ok(Some(user))
