@@ -2004,6 +2004,10 @@ criteria = "safe-to-deploy"
 version = "1.0.15"
 criteria = "safe-to-deploy"
 
+[[exemptions.pastey]]
+version = "0.2.4"
+criteria = "safe-to-deploy"
+
 [[exemptions.pathfinder_geometry]]
 version = "0.5.1"
 criteria = "safe-to-deploy"
@@ -2336,6 +2340,14 @@ criteria = "safe-to-deploy"
 version = "0.5.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.rmcp]]
+version = "3.17.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.rmcp-macros]]
+version = "3.17.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.rmp]]
 version = "0.8.15"
 criteria = "safe-to-deploy"
@@ -2476,6 +2488,10 @@ criteria = "safe-to-deploy"
 version = "1.2.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.schemars_derive]]
+version = "1.2.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.scopeguard]]
 version = "1.2.0"
 criteria = "safe-to-deploy"
@@ -2582,6 +2598,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.serde_derive]]
 version = "1.0.230"
+criteria = "safe-to-deploy"
+
+[[exemptions.serde_derive_internals]]
+version = "0.30.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_json]]
@@ -2746,6 +2766,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.sqlx-sqlite]]
 version = "0.8.6"
+criteria = "safe-to-deploy"
+
+[[exemptions.sse-stream]]
+version = "0.2.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.stable_deref_trait]]
