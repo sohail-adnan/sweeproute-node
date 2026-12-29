@@ -84,11 +84,15 @@ pub fn swept_topic() -> String {
 }
 
 fn topic_address(topic: &str) -> Option<String> {
-    let clean = topic.trim().strip_prefix("0x")?;
-    if clean.len() != 64 || !clean[..24].chars().all(|c| c == '0') {
+    // Core's strict bytes32 parser owns the shape check (0x prefix,
+    // exactly 64 hex chars); an address topic must additionally have
+    // zero high bytes - a non-zero high byte means the topic is not
+    // an address and must not be silently truncated into one.
+    let bytes = sweeproute_core::evm::parse_bytes32(topic.trim()).ok()?;
+    if bytes[..12].iter().any(|b| *b != 0) {
         return None;
     }
-    Some(format!("0x{}", clean[24..].to_lowercase()))
+    Some(format!("0x{}", hex::encode(&bytes[12..])))
 }
 
 /// A `Swept` log proves this deposit only when factory, forwarder topic,
@@ -342,7 +346,13 @@ pub async fn try_reconcile(
         Ok(ReconcileAction::ConfirmExternal { tx_hashes }) => {
             info!(batch_id = %batch.id, ?tx_hashes, "reconciled externally swept batch: zero deposits + factory Swept event; marked confirmed, swept_at set");
         }
-        Ok(ReconcileAction::KeepLocked) => {}
+        Ok(ReconcileAction::KeepLocked) => {
+            // A mismatch is reported, never silently absorbed: the
+            // batch stays locked exactly as it was, and this line is
+            // how an operator tells "proof ran and did not match"
+            // apart from "proof never ran".
+            warn!(batch_id = %batch.id, "sweep reconciliation kept batch locked: on-chain proof did not prove requeue or external sweep; payments stay locked");
+        }
         Err(e) => {
             warn!(batch_id = %batch.id, error = %e, "sweep reconciliation proof unavailable; batch stays locked");
         }
