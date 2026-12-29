@@ -228,9 +228,15 @@ async fn rebuild_with_messages(fx: Fixture, messages: &[(&str, &str)], history_i
     }
 }
 
-/// Seed one operator-scope connection whose tokens live in
-/// the secret provider, with the HDFC allowlist configured.
-async fn seed_connection(fx: &Fixture, expired: bool) -> crate::db::GmailConnectionRecord {
+/// Seed one connection whose tokens live in the secret
+/// provider, with the HDFC allowlist configured. `project`
+/// selects the scope: None is the operator's own connection,
+/// Some is a merchant's connection in that project.
+async fn seed_connection(
+    fx: &Fixture,
+    expired: bool,
+    project: Option<Uuid>,
+) -> crate::db::GmailConnectionRecord {
     let (access_ref, access_fp) = fx
         .secrets
         .put(
@@ -249,7 +255,7 @@ async fn seed_connection(fx: &Fixture, expired: bool) -> crate::db::GmailConnect
         .db
         .upsert_gmail_connection(
             fx.tenant_id,
-            None,
+            project,
             "bank-alerts@gmail.com",
             access_ref.as_str(),
             &access_fp,
@@ -261,7 +267,7 @@ async fn seed_connection(fx: &Fixture, expired: bool) -> crate::db::GmailConnect
     fx.db
         .update_gmail_allowlist(
             fx.tenant_id,
-            None,
+            project,
             &serde_json::json!([
                 { "sender": "alerts@hdfcbank.com", "dkimDomain": "hdfcbank.com" }
             ]),
@@ -274,7 +280,7 @@ async fn seed_connection(fx: &Fixture, expired: bool) -> crate::db::GmailConnect
 #[tokio::test]
 async fn poll_records_verified_and_rejected_and_never_twice() {
     let fx = fixture(9001).await;
-    let connection = seed_connection(&fx, false).await;
+    let connection = seed_connection(&fx, false, None).await;
 
     let (summary, confirmed) =
         poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
@@ -360,17 +366,27 @@ fn eml_with_ref(reference: &str, amount: &str, include_ref: bool) -> String {
 /// Seed one open operator-scope fiat invoice for the
 /// fixture's tenant; returns the created record (its
 /// generated transaction reference is the match key).
-async fn seed_invoice(fx: &Fixture, amount_minor: i64) -> crate::db::FiatInvoiceRecord {
+async fn seed_invoice(
+    fx: &Fixture,
+    amount_minor: i64,
+    project: Option<Uuid>,
+) -> crate::db::FiatInvoiceRecord {
     let account = fx
         .db
-        .create_fiat_rail_account(fx.tenant_id, None, "upi", "pilot@okhdfcbank", "Pilot Shop")
+        .create_fiat_rail_account(
+            fx.tenant_id,
+            project,
+            "upi",
+            &format!("pilot-{}@okhdfcbank", Uuid::new_v4().simple()),
+            "Pilot Shop",
+        )
         .await
         .expect("create rail account");
     fx.db
         .create_fiat_invoice(
             fx.tenant_id,
             account.id,
-            "order-gmail-1",
+            &format!("order-gmail-{}", Uuid::new_v4().simple()),
             amount_minor,
             "INR",
             1_200_000,
@@ -384,12 +400,12 @@ async fn poll_matches_alert_to_invoice_and_confirms_with_bank_alert_evidence() {
     // The invoice must exist before the mock is built: the
     // alert body carries the invoice's own reference.
     let fx = fixture_with_messages(&[], 9001).await;
-    let invoice = seed_invoice(&fx, 100_000).await;
+    let invoice = seed_invoice(&fx, 100_000, None).await;
     // Rebuild the Google stub with the real reference in the
     // alert body.
     let eml = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
     let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
-    let connection = seed_connection(&fx, false).await;
+    let connection = seed_connection(&fx, false, None).await;
 
     let (summary, confirmed) =
         poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
@@ -422,7 +438,7 @@ async fn poll_sends_partial_evidence_to_review_and_confirms_nothing() {
     // The alert will quote this invoice's reference but the
     // WRONG amount (invoice is 90_000, alert says 1,000.00),
     // and a second invoice will match an amount-only alert.
-    let invoice = seed_invoice(&fx, 90_000).await;
+    let invoice = seed_invoice(&fx, 90_000, None).await;
     let eml_ref_wrong_amount = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
     let eml_amount_only = eml_with_ref("", "900.00", false);
     let fx = rebuild_with_messages(
@@ -431,7 +447,7 @@ async fn poll_sends_partial_evidence_to_review_and_confirms_nothing() {
         9002,
     )
     .await;
-    let connection = seed_connection(&fx, false).await;
+    let connection = seed_connection(&fx, false, None).await;
 
     let (summary, confirmed) =
         poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
@@ -463,9 +479,149 @@ async fn poll_sends_partial_evidence_to_review_and_confirms_nothing() {
 }
 
 #[tokio::test]
+async fn replay_after_match_does_not_confirm_a_second_invoice() {
+    let fx = fixture_with_messages(&[], 9001).await;
+    let first = seed_invoice(&fx, 100_000, None).await;
+    let eml = eml_with_ref(&first.txn_ref, "1,000.00", true);
+    let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
+    let connection = seed_connection(&fx, false, None).await;
+    let (_summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+            .await
+            .expect("first poll succeeds");
+    assert_eq!(confirmed.len(), 1);
+
+    // A second invoice for the same amount appears later.
+    // Replaying the same alert (the mock still lists it, the
+    // watermark has advanced) must not confirm it: the alert
+    // is already recorded and already matched.
+    let second = seed_invoice(&fx, 100_000, None).await;
+    let after = fx
+        .db
+        .get_gmail_connection(fx.tenant_id, None)
+        .await
+        .expect("read connection")
+        .expect("connection row");
+    let (_summary, confirmed) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after)
+        .await
+        .expect("replay poll succeeds");
+    assert!(confirmed.is_empty(), "a replayed alert confirms nothing");
+    let open = fx
+        .db
+        .list_open_fiat_invoices(fx.tenant_id, None)
+        .await
+        .expect("list open invoices");
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].id, second.id, "the second invoice stays open");
+    let alerts = fx
+        .db
+        .list_gmail_alerts(connection.id, 10)
+        .await
+        .expect("list alerts");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].outcome, "matched");
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn disconnect_stops_polling_and_matching() {
+    let fx = fixture_with_messages(&[], 9001).await;
+    let invoice = seed_invoice(&fx, 100_000, None).await;
+    let eml = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
+    let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
+    let connection = seed_connection(&fx, false, None).await;
+
+    // Disconnect before any poll: the connection leaves the
+    // poller's work list, its token references are dropped,
+    // and a poll attempt against it can neither fetch nor
+    // match.
+    let before = fx
+        .db
+        .disconnect_gmail_connection(fx.tenant_id, None, connection.id)
+        .await
+        .expect("disconnect")
+        .expect("connection was live");
+    assert!(before.access_token_ref.is_some());
+    let work_list = fx
+        .db
+        .list_connected_gmail_connections()
+        .await
+        .expect("poller work list");
+    assert!(
+        work_list.iter().all(|c| c.id != connection.id),
+        "disconnected connections are never polled"
+    );
+    // The disconnect handler also deletes the token values
+    // from the secret provider; do that here, as it does.
+    for stored in [&before.access_token_ref, &before.refresh_token_ref]
+        .into_iter()
+        .flatten()
+    {
+        let reference = crate::secrets::SecretRef::parse(stored).expect("stored ref parses");
+        fx.secrets.delete(&reference).expect("delete token value");
+    }
+    let result = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection).await;
+    assert!(result.is_err(), "a disconnected connection cannot poll");
+    let open = fx
+        .db
+        .list_open_fiat_invoices(fx.tenant_id, None)
+        .await
+        .expect("list open invoices");
+    assert_eq!(open.len(), 1, "nothing was confirmed");
+    let alerts = fx
+        .db
+        .list_gmail_alerts(connection.id, 10)
+        .await
+        .expect("list alerts");
+    assert!(alerts.is_empty(), "nothing was recorded");
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn merchant_scope_alert_matches_merchant_invoice() {
+    let fx = fixture_with_messages(&[], 9001).await;
+    let project = fx
+        .db
+        .create_project(
+            fx.tenant_id,
+            "gmail-merchant-shop",
+            "0x1000000000000000000000000000000000000003",
+            "merchant_absorbs",
+            None,
+            "secret://file/test-webhook-ref",
+            "test-webhook-fingerprint",
+            &crate::auth::sha256_hex(&format!("test-api-key-gmailpoll-{}", fx.tenant_id)),
+            0,
+        )
+        .await
+        .expect("create project");
+    let invoice = seed_invoice(&fx, 100_000, Some(project.id)).await;
+    let eml = eml_with_ref(&invoice.txn_ref, "1,000.00", true);
+    let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
+    let connection = seed_connection(&fx, false, Some(project.id)).await;
+
+    let (_summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
+            .await
+            .expect("merchant poll succeeds");
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(confirmed[0].id, invoice.id);
+    assert_eq!(confirmed[0].project_id, Some(project.id));
+    // The operator scope sees no open-invoice side effects:
+    // the confirmed invoice is the merchant's, in his scope.
+    let operator_open = fx
+        .db
+        .list_open_fiat_invoices(fx.tenant_id, None)
+        .await
+        .expect("operator open invoices");
+    assert!(operator_open.is_empty());
+    fx.cleanup();
+}
+
+#[tokio::test]
 async fn poll_with_expired_token_refreshes_and_rotates() {
     let fx = fixture(9001).await;
-    let connection = seed_connection(&fx, true).await;
+    let connection = seed_connection(&fx, true, None).await;
     let old_access_ref = connection
         .access_token_ref
         .clone()
