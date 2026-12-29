@@ -272,3 +272,93 @@ fn exact_true_opt_ins_keep_untrimmed_semantics() {
         Ok(())
     });
 }
+
+#[test]
+fn c31_mainnet_factory_refused_without_enable_flag() {
+    let cfg = from_toml("base_factory = \"0x1000000000000000000000000000000000000001\"").unwrap();
+    let err = cfg.resolve_factories().unwrap_err();
+    assert!(err.contains("MAINNET_ENABLED"), "unexpected refusal: {err}");
+    assert!(err.contains("8453"), "refusal names the chain: {err}");
+    // BSC mainnet is refused the same way.
+    let cfg = from_toml("bsc_factory = \"0x1000000000000000000000000000000000000001\"").unwrap();
+    let err = cfg.resolve_factories().unwrap_err();
+    assert!(err.contains("MAINNET_ENABLED"), "unexpected refusal: {err}");
+    // A zero mainnet factory is unconfigured, not a refusal.
+    let cfg = from_toml("base_factory = \"0x0000000000000000000000000000000000000000\"").unwrap();
+    assert!(cfg.resolve_factories().unwrap().is_empty());
+    // Testnet-only configuration is unaffected by the flag.
+    let cfg =
+        from_toml("base_sepolia_factory = \"0x1000000000000000000000000000000000000001\"").unwrap();
+    let factories = cfg.resolve_factories().unwrap();
+    assert!(factories.contains_key(&84532));
+    assert!(!factories.contains_key(&8453));
+    assert!(!cfg.mainnet_enabled());
+}
+
+#[test]
+fn c31_mainnet_factory_accepted_with_enable_flag() {
+    let cfg = from_toml(
+        "mainnet_enabled = \"true\"\n\
+         base_factory = \"0x1000000000000000000000000000000000000001\"\n\
+         bsc_factory = \"0x2000000000000000000000000000000000000002\"",
+    )
+    .unwrap();
+    assert!(cfg.mainnet_enabled());
+    let factories = cfg.resolve_factories().unwrap();
+    assert!(factories.contains_key(&8453));
+    assert!(factories.contains_key(&56));
+    // Anything but exact `true` keeps the refusal.
+    let cfg = from_toml(
+        "mainnet_enabled = \"yes\"\n\
+         base_factory = \"0x1000000000000000000000000000000000000001\"",
+    )
+    .unwrap();
+    assert!(!cfg.mainnet_enabled());
+    assert!(cfg.resolve_factories().is_err());
+}
+
+#[test]
+fn c31_mainnet_token_pin_mismatch_refused() {
+    use sweeproute_core::constants::{BASE_MAINNET_USDC, BSC_MAINNET_USDT};
+    let ok = from_toml(&format!(
+        "base_mainnet_token = \"{BASE_MAINNET_USDC}\"\nbsc_mainnet_token = \"{BSC_MAINNET_USDT}\""
+    ))
+    .unwrap();
+    assert_eq!(ok.base_mainnet_token.as_deref(), Some(BASE_MAINNET_USDC));
+    assert_eq!(ok.bsc_mainnet_token.as_deref(), Some(BSC_MAINNET_USDT));
+    let err = from_toml("base_mainnet_token = \"0x1000000000000000000000000000000000000001\"")
+        .unwrap_err();
+    assert!(
+        err.contains("BASE_MAINNET_TOKEN"),
+        "unexpected error: {err}"
+    );
+    let err = from_toml("bsc_mainnet_token = \"not-an-address\"").unwrap_err();
+    assert!(err.contains("BSC_MAINNET_TOKEN"), "unexpected error: {err}");
+}
+
+#[test]
+fn c31_safe_addresses_validated() {
+    let ok = from_toml(
+        "platform_safe_collector = \" 0x1000000000000000000000000000000000000001 \"\n\
+         platform_treasury_safe = \"0x2000000000000000000000000000000000000002\"",
+    )
+    .unwrap();
+    assert_eq!(
+        ok.platform_safe_collector.as_deref(),
+        Some("0x1000000000000000000000000000000000000001")
+    );
+    assert_eq!(
+        ok.platform_treasury_safe.as_deref(),
+        Some("0x2000000000000000000000000000000000000002")
+    );
+    let err = from_toml("platform_safe_collector = \"0x123\"").unwrap_err();
+    assert!(
+        err.contains("PLATFORM_SAFE_COLLECTOR"),
+        "unexpected error: {err}"
+    );
+    let err = from_toml("platform_treasury_safe = \"nope\"").unwrap_err();
+    assert!(
+        err.contains("PLATFORM_TREASURY_SAFE"),
+        "unexpected error: {err}"
+    );
+}
