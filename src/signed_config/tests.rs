@@ -777,3 +777,4 @@ fn c29_golden_wire_json_grace_and_immediate_revocation() {
 }
 
 mod c30;
+mod c31;
