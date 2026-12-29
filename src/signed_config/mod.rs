@@ -362,17 +362,10 @@ impl SignedConfigGate {
             .apply(cfg, &sig, &pin, now)
             .map_err(config_error_name)?;
         state.last_wire = Some(wire.clone());
-        // A newly applied signed config must not serve stale cached
-        // config/policy values. Fee terms are never cached: they are
-        // resolved from the verified config in memory on every
-        // invoice, so there is no fee namespace to invalidate.
-        #[cfg(feature = "cache")]
-        for ns in [
-            crate::cache::Namespace::Config,
-            crate::cache::Namespace::Policy,
-        ] {
-            crate::cache::invalidate_ns(ns);
-        }
+        // No external cache invalidation is needed here: the licence,
+        // fee and policy values all live in core's SignedConfigCache
+        // above, which apply() replaces atomically, and the Moka
+        // cache holds no config, policy or fee data at all.
         let trusted = state.last_persisted_trusted.max(now);
         let file = PersistedFile {
             config: wire.clone(),

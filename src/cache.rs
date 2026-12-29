@@ -16,14 +16,14 @@ use std::time::Duration;
 pub struct NamespaceMetrics {
     pub hits: usize,
     pub misses: usize,
+    // Only the test-only invalidate path counts evictions.
+    #[cfg(test)]
     pub evictions: usize,
     pub size: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Namespace {
-    Config,
-    Policy,
     QrSvg,
     Custom(&'static str),
 }
@@ -39,8 +39,6 @@ fn default_config(ns: Namespace) -> NsConfig {
     // TTI never exceeds TTL: an entry idle longer than its TTL is gone
     // by TTL anyway, so a larger TTI would be dead configuration.
     let (capacity, ttl_secs, tti_secs) = match ns {
-        Namespace::Config => (200, 3600, 1800),
-        Namespace::Policy => (200, 86400, 3600),
         Namespace::QrSvg => (200, 300, 120),
         Namespace::Custom(_) => (200, 300, 120),
     };
@@ -66,7 +64,7 @@ struct InnerCache {
 impl InnerCache {
     fn new() -> Self {
         let mut caches = HashMap::new();
-        for ns in [Namespace::Config, Namespace::Policy, Namespace::QrSvg] {
+        for ns in [Namespace::QrSvg] {
             caches.insert(ns, build_cache(default_config(ns)));
         }
         InnerCache { caches }
@@ -165,6 +163,10 @@ pub fn insert(ns: Namespace, key: &str, value: Vec<u8>) {
 }
 
 /// Actually clear the namespace, then count the eviction.
+/// Test-only since the signed-config port (PR 270): production
+/// code invalidates nothing in this cache, because it holds no
+/// config, policy or fee data.
+#[cfg(test)]
 pub fn invalidate_ns(ns: Namespace) {
     {
         let mut guard = lock(cache_mutex(), "cache");
