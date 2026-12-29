@@ -36,14 +36,16 @@ use super::session::{err, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::fiat::{FiatError, Money, SandboxTransaction};
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{authorize_project, authorize_tenant, Action, Resource};
+use uuid::Uuid;
 
 mod rails;
+mod upi_rails;
 
 pub(super) fn mount_fiat_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
-    router
+    let router = router
         .route(
             "/api/fiat/sandbox/quote",
             axum::routing::post(sandbox_quote),
@@ -115,7 +117,8 @@ pub(super) fn mount_fiat_routes(
         .route(
             "/api/fiat/merchant/emvco/payments/{invoice_id}/confirm",
             axum::routing::post(rails::merchant_emvco_confirm),
-        )
+        );
+    upi_rails::mount_upi_rail_routes(router)
 }
 
 async fn gate(
@@ -124,6 +127,39 @@ async fn gate(
     action: Action,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     if authorize_tenant(&state.db, claims, Resource::Fiat, action).await {
+        Ok(())
+    } else {
+        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
+    }
+}
+
+/// Merchant-scope gate for the DB-backed rails: Casbin in
+/// the project domain, which requires a project membership
+/// for project-scoped roles. Tenant-scoped operator roles
+/// are refused here even though their tenant policy would
+/// pass `authorize_project`: the merchant routes act on the
+/// merchant's own bank money, so only the merchant himself
+/// writes there. The operator's oversight is read-only,
+/// through his tenant-scope list and get views.
+pub(super) async fn gate_project(
+    state: &NodeState,
+    claims: &SessionClaims,
+    action: Action,
+    project_id: Uuid,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let project_scoped = claims
+        .role
+        .parse::<crate::rbac::Role>()
+        .map(|role| role.is_project_scoped())
+        .unwrap_or(false);
+    if !project_scoped {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "merchant scope only: the operator manages merchant rails through his own tenant views"
+                .to_string(),
+        ));
+    }
+    if authorize_project(&state.db, claims, Resource::Fiat, action, project_id).await {
         Ok(())
     } else {
         Err(err(StatusCode::FORBIDDEN, "insufficient role"))

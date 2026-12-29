@@ -3,6 +3,8 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+#[cfg(feature = "fiat")]
+mod fiat;
 pub(crate) mod ledger;
 mod memberships;
 #[cfg(feature = "payouts")]
@@ -12,6 +14,8 @@ mod records;
 #[cfg(feature = "shopify")]
 mod shopify;
 mod users;
+#[cfg(feature = "fiat")]
+pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
 pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "shopify")]

@@ -381,6 +381,11 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // client to a shop's token endpoint.
     "src/db/shopify.rs",
     "src/api/shopify.rs",
+    // Native fiat rails (feature `fiat`): rail accounts, fiat
+    // invoices, the fee-wallet ledger and the email outbox are
+    // part of the shared database layer.
+    "src/db/fiat.rs",
+    "src/api/fiat/upi_rails.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact
@@ -432,6 +437,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/sweeps/settings.rs", &[Db]),
         ("src/db/sweeps.rs", &[Clock, Db, Webhook]),
         ("src/db/shopify.rs", &[Db]),
+        ("src/db/fiat.rs", &[Db]),
+        ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),
         ("src/db/webhooks.rs", &[Db, Webhook]),

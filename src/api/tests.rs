@@ -9,6 +9,9 @@ use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
+#[cfg(feature = "fiat")]
+#[path = "fiat_tests/tests.rs"]
+mod fiat_tests;
 #[path = "rbac_tests/tests.rs"]
 mod rbac_tests;
 #[cfg(feature = "shopify")]
