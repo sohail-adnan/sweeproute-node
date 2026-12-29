@@ -39,6 +39,8 @@ mod export;
 mod fiat;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
+#[cfg(feature = "fiat")]
+mod fx_quotes;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]

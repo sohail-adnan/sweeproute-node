@@ -434,3 +434,77 @@ pub(super) async fn merchant_sepa_statement_match(
     let kind = super::parse_statement_kind(&body.kind)?;
     super::run_sepa_match(&body, kind, Some(claims.tenant_id.to_string()))
 }
+
+// ── FX quotes (src/fx_quotes.rs) ────────────────────────────────────
+//
+// Operator-level only. Both providers are free and keyless;
+// the ECB attribution is exposed verbatim. A fetched batch is
+// stored in the node's FX store and the response names each
+// rate by its stored reference (provider:rate_date:BASE/QUOTE)
+// — the same reference invoice and confirmation records carry,
+// so a fee pull is computed at the stored rate. `rateDate` in
+// the response is the provider's date from the payload;
+// `fetchedAt` is the fetch clock. They are never merged.
+
+/// Provider list with attributions.
+pub(super) async fn fx_info(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    Ok(Json(json!({
+        "providers": [
+            { "name": "ecb", "attribution": crate::fx_quotes::ECB_ATTRIBUTION, "keyRequired": false },
+            { "name": "frankfurter", "attribution": crate::fx_quotes::FRANKFURTER_ATTRIBUTION, "keyRequired": false },
+        ],
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct FxFetchBody {
+    provider: String,
+    base: String,
+}
+
+/// Fetch one provider's daily rates and store them.
+pub(super) async fn fx_fetch(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Json(body): Json<FxFetchBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Create).await?;
+    let provider = crate::fx_quotes::provider_by_name(&body.provider)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "fx http client unavailable",
+            )
+        })?;
+    let rates = crate::fx_quotes::fetch_rates(&client, provider.as_ref(), &body.base)
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let stored: Vec<Value> = rates
+        .iter()
+        .map(|rate| {
+            json!({
+                "rateRef": rate.rate_ref(),
+                "provider": rate.provider,
+                "base": rate.base_currency,
+                "quote": rate.quote_currency,
+                "rate": rate.rate.to_string(),
+                "rateDate": rate.rate_date,
+                "fetchedAt": rate.fetched_at_unix,
+            })
+        })
+        .collect();
+    let mut guard = route_state(&state)?;
+    guard.fx_store().store(rates);
+    Ok(Json(json!({ "stored": stored })))
+}

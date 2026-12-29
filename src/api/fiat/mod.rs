@@ -110,6 +110,8 @@ pub(super) fn mount_fiat_routes(
             "/api/fiat/merchant/emvco/accounts",
             axum::routing::post(rails::register_merchant_emvco_account),
         )
+        .route("/api/fiat/fx/info", axum::routing::get(rails::fx_info))
+        .route("/api/fiat/fx/fetch", axum::routing::post(rails::fx_fetch))
         .route(
             "/api/fiat/merchant/emvco/qr",
             axum::routing::post(rails::merchant_emvco_qr),

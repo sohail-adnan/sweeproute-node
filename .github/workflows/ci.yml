@@ -367,6 +367,7 @@ jobs:
           cargo test --locked --features fiat emvco_rails::
           # The UPI rail handler tests live under api::tests::fiat_tests.
           cargo test --locked --features fiat fiat_tests
+          cargo test --locked --features fiat fx_quotes::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND
