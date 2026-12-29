@@ -386,6 +386,22 @@ pub struct OnrampRuntime {
     pub unconfigured_reason: Option<String>,
 }
 
+/// Build the runtime for node startup from the node's secret
+/// provider, logging why the card rail is off when it is off.
+/// Called once from `main`; kept here so the startup wiring in
+/// `main` stays a single line.
+pub fn build_runtime(
+    cfg: &crate::config::Config,
+    secrets: &Arc<dyn SecretProvider>,
+) -> Arc<OnrampRuntime> {
+    let runtime =
+        OnrampRuntime::from_config(cfg, Arc::new(NodeSecretResolver(Arc::clone(secrets))));
+    if let Some(reason) = &runtime.unconfigured_reason {
+        tracing::warn!(%reason, "embedded on-ramp not configured; the card rail answers 503");
+    }
+    Arc::new(runtime)
+}
+
 impl OnrampRuntime {
     pub fn from_config(cfg: &crate::config::Config, resolver: Arc<dyn SecretResolver>) -> Self {
         let fee_bearer = match FeeBearer::from_config(cfg.onramp_fee_bearer.as_deref()) {
