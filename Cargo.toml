@@ -54,6 +54,8 @@ sessions = ["dep:axum-login", "dep:tower-sessions", "dep:tower-sessions-sqlx-sto
 ratelimit = ["dep:tower_governor", "dep:tower"]
 # chains-alloy: Alloy EVM provider boundary, off by default (not in `default`).
 chains-alloy = ["dep:alloy-provider"]
+# chains-bitcoin: BDK watch-only Bitcoin boundary, off by default (not in `default`).
+chains-bitcoin = ["dep:bdk_wallet", "dep:bdk_esplora"]
 # validation: garde invoice-input validation, off by default (not in `default`).
 validation = ["dep:garde"]
 # card-onramp: card provider boundary (sandbox/testnet only), off by default (not in `default`).
@@ -184,6 +186,17 @@ age = { version = "=0.11.5", default-features = false, optional = true }
 # provider crate only: EVM primitives/ABI stay in sweeproute-core, and
 # the ci_no_hand_rolled_evm gate forbids the primitive crates here.
 alloy-provider = { version = "=1.0.42", default-features = false, features = ["reqwest", "reqwest-rustls-tls"], optional = true }
+# BDK Bitcoin boundary (feature `chains-bitcoin`, default-off). Exact pins
+# per the MVP2 library report: bdk_wallet =3.2.1 (watch-only descriptors,
+# TxBuilder PSBT) and bdk_esplora =0.22.3 trimmed to std+tokio+
+# async-https-rustls (reqwest/rustls 0.23, the node TLS stack; the
+# blocking-https set would pull minreq with rustls 0.21, which carries
+# open RUSTSEC advisories and fails the audit gate).
+# The node never holds a seed: PSBT signing is delegated to a caller-owned
+# signer trait. rusqlite persistence is NOT enabled (in-memory wallet),
+# which also avoids a second SQLite stack beside sqlx.
+bdk_wallet = { version = "=3.2.1", optional = true }
+bdk_esplora = { version = "=0.22.3", default-features = false, features = ["std", "tokio", "async-https-rustls"], optional = true }
 url = "2"
 metrics = { version = "0.24", optional = true }
 metrics-exporter-prometheus = { version = "0.16", optional = true }
@@ -255,6 +268,10 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
+# Test-only: bdk_chain types build confirmed funding updates for the
+# chains-bitcoin tests (mirrors bdk_wallet::test_utils). Never in the
+# shipped binary; proven absent from `cargo tree -e normal`.
+bdk_chain = "=0.23.4"
 rqrr = "0.9"
 # Test-only in-memory store; never the production session authority.
 tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core", "memory-store"] }
