@@ -39,6 +39,8 @@ use crate::fiat::{FiatError, Money, SandboxTransaction};
 use crate::rbac::{authorize_tenant, Action, Resource};
 use uuid::Uuid;
 
+#[cfg(feature = "fiat-gmail")]
+mod gmail_rails;
 mod rails;
 mod upi_rails;
 
@@ -128,7 +130,10 @@ pub(super) fn mount_fiat_routes(
             "/api/fiat/merchant/emvco/payments/{invoice_id}/confirm",
             axum::routing::post(rails::merchant_emvco_confirm),
         );
-    upi_rails::mount_upi_rail_routes(router)
+    let router = upi_rails::mount_upi_rail_routes(router);
+    #[cfg(feature = "fiat-gmail")]
+    let router = gmail_rails::mount_gmail_routes(router);
+    router
 }
 
 pub(super) async fn gate(

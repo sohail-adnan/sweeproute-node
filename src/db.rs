@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 #[cfg(feature = "fiat")]
 mod fiat;
+#[cfg(feature = "fiat-gmail")]
+mod gmail;
 pub(crate) mod ledger;
 mod memberships;
 #[cfg(feature = "payouts")]
@@ -18,6 +20,8 @@ mod unified_checkout;
 mod users;
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
+#[cfg(feature = "fiat-gmail")]
+pub use gmail::GmailConnectionRecord;
 pub use memberships::ProjectMembership;
 pub use records::*;
 #[cfg(feature = "shopify")]

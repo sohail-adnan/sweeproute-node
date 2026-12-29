@@ -12,6 +12,9 @@ use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MIC
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/tests.rs"]
 mod fiat_tests;
+#[cfg(feature = "fiat-gmail")]
+#[path = "gmail_tests/tests.rs"]
+mod gmail_tests;
 #[path = "owasp_tests/tests.rs"]
 mod owasp_tests;
 #[path = "rbac_tests/tests.rs"]
@@ -77,6 +80,8 @@ fn test_state(
         )),
         #[cfg(feature = "shopify")]
         shopify: None,
+        #[cfg(feature = "fiat-gmail")]
+        gmail: None,
     };
     (Arc::new(state), secrets_dir)
 }

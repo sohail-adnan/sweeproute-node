@@ -43,6 +43,8 @@ mod exchange_conversion;
 mod export;
 #[cfg(feature = "fiat")]
 mod fiat;
+#[cfg(feature = "fiat-gmail")]
+mod fiat_gmail;
 #[cfg(feature = "payouts")]
 mod foundation_payouts;
 #[cfg(feature = "fiat")]
@@ -538,6 +540,8 @@ async fn main() {
         }
         _ => None,
     };
+    #[cfg(feature = "fiat-gmail")]
+    let gmail_app = fiat_gmail::GmailAppConfig::from_config(&cfg);
     let state = Arc::new(NodeState {
         db,
         secrets: secret_provider,
@@ -585,6 +589,8 @@ async fn main() {
         )),
         #[cfg(feature = "shopify")]
         shopify: shopify_app,
+        #[cfg(feature = "fiat-gmail")]
+        gmail: gmail_app,
     });
 
     let port = cfg.port;

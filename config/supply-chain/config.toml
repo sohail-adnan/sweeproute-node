@@ -2052,6 +2052,10 @@ criteria = "safe-to-deploy"
 version = "0.4.9"
 criteria = "safe-to-deploy"
 
+[[exemptions.oauth2]]
+version = "5.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.objc2]]
 version = "0.6.5"
 criteria = "safe-to-deploy"

@@ -150,6 +150,11 @@ const ENV_KEYS: &[&str] = &[
     "SHOPIFY_REDIRECT_URI",
     "SHOPIFY_SCOPES",
     "SHOPIFY_API_BASE_URL",
+    "GMAIL_OAUTH_CLIENT_ID",
+    "GMAIL_OAUTH_CLIENT_SECRET_REF",
+    "GMAIL_OAUTH_REDIRECT_URI",
+    "GMAIL_API_BASE_URL",
+    "GMAIL_POLL_SECS",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -292,6 +297,21 @@ pub struct Config {
     /// Unset means the shop's own `https://{shop}` host, which is
     /// the only production-correct value.
     pub shopify_api_base_url: Option<String>,
+    // Gmail bank-alert channel (feature `fiat-gmail`). The OAuth
+    // client belongs to the operator's Google Cloud project; the
+    // client secret is a credential, so only its `secret://`
+    // reference lives here, like the Shopify secret.
+    pub gmail_oauth_client_id: Option<String>,
+    /// Reference only, like `setup_token_ref`.
+    pub gmail_oauth_client_secret_ref: Option<String>,
+    pub gmail_oauth_redirect_uri: Option<String>,
+    /// Gmail API base override for tests. Unset means
+    /// `https://gmail.googleapis.com`, the only
+    /// production-correct value.
+    pub gmail_api_base_url: Option<String>,
+    /// Raw `GMAIL_POLL_SECS` field; the accessor below owns the
+    /// default and clamp, like the other poll intervals.
+    pub gmail_poll_secs: Option<String>,
 }
 
 impl Default for Config {
@@ -378,6 +398,11 @@ impl Default for Config {
             shopify_redirect_uri: None,
             shopify_scopes: None,
             shopify_api_base_url: None,
+            gmail_oauth_client_id: None,
+            gmail_oauth_client_secret_ref: None,
+            gmail_oauth_redirect_uri: None,
+            gmail_api_base_url: None,
+            gmail_poll_secs: None,
         }
     }
 }
@@ -546,6 +571,10 @@ impl Config {
         self.shopify_redirect_uri = trimmed(self.shopify_redirect_uri.take());
         self.shopify_scopes = trimmed(self.shopify_scopes.take());
         self.shopify_api_base_url = trimmed(self.shopify_api_base_url.take());
+        self.gmail_oauth_client_id = trimmed(self.gmail_oauth_client_id.take());
+        self.gmail_oauth_client_secret_ref = trimmed(self.gmail_oauth_client_secret_ref.take());
+        self.gmail_oauth_redirect_uri = trimmed(self.gmail_oauth_redirect_uri.take());
+        self.gmail_api_base_url = trimmed(self.gmail_api_base_url.take());
         // Blank becomes unset; the value itself is not trimmed.
         self.otlp_endpoint = non_blank(self.otlp_endpoint.take());
         self.sentry_dsn = non_blank(self.sentry_dsn.take());
@@ -560,6 +589,10 @@ impl Config {
         self.openbao_mount = self.openbao_mount.take();
         self.openbao_skip_verify = self.openbao_skip_verify.take();
         self.sweeproute_remote_patch_pubkey_hex = self.sweeproute_remote_patch_pubkey_hex.take();
+        // Raw field whose only reader sits behind the default-off
+        // `fiat-gmail` feature: re-assigned untouched, its
+        // accessor owns the parsing, like the other raw fields.
+        self.gmail_poll_secs = self.gmail_poll_secs.take();
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -571,6 +604,11 @@ impl Config {
         if let Some(reference) = &self.shopify_client_secret_ref {
             crate::secrets::SecretRef::parse(reference).map_err(|_| {
                 "SHOPIFY_CLIENT_SECRET_REF is not a valid secret reference".to_string()
+            })?;
+        }
+        if let Some(reference) = &self.gmail_oauth_client_secret_ref {
+            crate::secrets::SecretRef::parse(reference).map_err(|_| {
+                "GMAIL_OAUTH_CLIENT_SECRET_REF is not a valid secret reference".to_string()
             })?;
         }
         self.validate_mainnet_fields()?;
@@ -600,6 +638,11 @@ impl Config {
     /// `BACKUP_CHECK_SECS`: default 3600, clamped to 60..=86400.
     pub fn backup_check_secs(&self) -> u64 {
         env_number_or_value(self.backup_check_secs.clone(), 3600).clamp(60, 86_400)
+    }
+
+    /// `GMAIL_POLL_SECS`: default 60, clamped to 15..=3600.
+    pub fn gmail_poll_secs(&self) -> u64 {
+        env_number_or_value(self.gmail_poll_secs.clone(), 60).clamp(15, 3600)
     }
 
     /// `WATCHER_POLL_SECS`: default 10, clamped to 3..=300.
