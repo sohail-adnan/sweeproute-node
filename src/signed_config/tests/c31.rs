@@ -39,12 +39,12 @@ fn c31_gate_produces_safe_proposal_for_pending_change() {
     );
     // The bundle verifies against the decoded pending change.
     let mut verified = false;
-    if let Ok((change, _sig)) = collector_wire().decode() {
-        if let Ok(safe) = sweeproute_core::evm::parse_address(TEST_SAFE) {
-            verified =
-                crate::signed_config::safe_proposal::verify_safe_proposal(&bundle, &change, &safe)
-                    .is_ok();
-        }
+    if let Ok((change, _sig)) = collector_wire().decode()
+        && let Ok(safe) = sweeproute_core::evm::parse_address(TEST_SAFE)
+    {
+        verified =
+            crate::signed_config::safe_proposal::verify_safe_proposal(&bundle, &change, &safe)
+                .is_ok();
     }
     assert!(verified, "gate bundle verifies against the pending change");
     // A malformed Safe address is refused, never rendered.
