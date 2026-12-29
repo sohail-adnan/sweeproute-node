@@ -358,6 +358,7 @@ jobs:
           # Fiat is default-off: prove its webhook/sandbox tests run.
           cargo test --locked --features fiat fiat::
           cargo test --locked --features fiat sepa_rail::
+          cargo test --locked --features fiat emvco_rails::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its HMAC/mapping tests run.
