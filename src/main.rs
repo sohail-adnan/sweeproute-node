@@ -76,6 +76,9 @@ mod sweeper;
 mod tls_acme;
 #[cfg(feature = "validation")]
 mod validation;
+#[cfg(feature = "wallet-registry")]
+#[allow(dead_code)]
+mod wallet_registry;
 #[cfg(feature = "watcher")]
 mod watcher;
 #[cfg(feature = "webhook")]
