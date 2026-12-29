@@ -41,8 +41,6 @@ mod emvco_rails;
 mod escrow;
 #[cfg(feature = "fiat")]
 mod exchange_conversion;
-#[cfg(feature = "offramp")]
-mod offramp;
 #[cfg(feature = "export")]
 mod export;
 #[cfg(feature = "fiat")]
@@ -63,6 +61,8 @@ mod log_rotation;
 mod mcp_server;
 #[cfg(feature = "observability")]
 mod observability;
+#[cfg(feature = "offramp")]
+mod offramp;
 #[cfg(feature = "onboarding")]
 mod onboarding;
 #[cfg(feature = "onboarding-referral")]
