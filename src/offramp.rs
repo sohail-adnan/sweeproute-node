@@ -330,6 +330,7 @@ pub enum AdvanceOutcome {
     Halted(JobStage),
 }
 
+pub mod chain;
 mod driver;
 
 pub use driver::OfframpDriver;

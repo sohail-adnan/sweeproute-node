@@ -807,6 +807,296 @@ async function pageWatcher(main) {
   } catch (err) { box.appendChild(errorNote(err)); }
 }
 
+/* ---------- Money: off-ramp (wallet balance + conversions) ---------- */
+const OFFRAMP_STAGES = [
+  ["awaiting_transfer", "Waiting for your signed transfer"],
+  ["transfer_submitted", "Transfer sent — waiting for the chain and your exchange to confirm"],
+  ["credited", "Credited at your exchange"],
+  ["sell_placed", "Sell order placed"],
+  ["sold", "Sold"],
+  ["withdrawal_requested", "Fiat payout requested to your bank"],
+  ["completed", "Completed"],
+];
+function offrampStageLabel(stage) {
+  const found = OFFRAMP_STAGES.find(([key]) => key === stage);
+  return found ? found[1] : stage;
+}
+function offrampMoneyLocation(job) {
+  const stage = job.failedStage || job.stage;
+  if (stage === "awaiting_transfer") return "in your contract wallet";
+  if (stage === "transfer_submitted" || stage === "credited") return "in your exchange account";
+  if (stage === "sell_placed" || stage === "sold") return "in your exchange account";
+  if (stage === "withdrawal_requested") return "being paid out by your exchange to your bank account";
+  return "in your bank account";
+}
+function fiatMinor(minor) {
+  if (minor === null || minor === undefined) return "Unavailable";
+  return formatTokenUnits(String(minor), 2);
+}
+function toMinorUnits(text, decimals) {
+  const clean = String(text || "").trim();
+  if (!/^\d+(\.\d+)?$/.test(clean)) return null;
+  const [whole, fracRaw = ""] = clean.split(".");
+  if (fracRaw.length > decimals) return null;
+  const frac = (fracRaw + "0".repeat(decimals)).slice(0, decimals);
+  const value = BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(frac || "0");
+  if (value <= 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(value);
+}
+function offrampEstimateNote(job) {
+  if (job.estimateFiatMinor !== null && job.estimateFiatMinor !== undefined) {
+    return "Estimated: about " + job.fiatCurrency + " " + fiatMinor(job.estimateFiatMinor) +
+      ". This is an estimate from the exchange's current quote. The final amount is set by the market price when your sale executes, minus the exchange's fees.";
+  }
+  return "No live quote from your exchange right now, so no estimate is shown. The final amount is set by the market price when your sale executes, minus the exchange's fees.";
+}
+function offrampFinalNote(job) {
+  const fees = (job.tradingFeeFiatMinor || 0) + (job.withdrawalFeeFiatMinor || 0);
+  let move = null;
+  if (job.estimateFiatMinor !== null && job.estimateFiatMinor !== undefined &&
+      job.grossFiatMinor !== null && job.grossFiatMinor !== undefined &&
+      job.estimateFeeMinor !== null && job.estimateFeeMinor !== undefined) {
+    move = (job.grossFiatMinor - job.estimateFeeMinor) - job.estimateFiatMinor;
+  }
+  const diff = (job.estimateFiatMinor !== null && job.estimateFiatMinor !== undefined)
+    ? job.finalFiatMinor - job.estimateFiatMinor : null;
+  return "Final: " + job.fiatCurrency + " " + fiatMinor(job.finalFiatMinor) +
+    ". Difference from the estimate: " + (diff === null ? "no estimate was shown" : job.fiatCurrency + " " + fiatMinor(diff)) +
+    " — market movement " + (move === null ? "not separable from the quote" : job.fiatCurrency + " " + fiatMinor(move)) +
+    ", exchange fees " + job.fiatCurrency + " " + fiatMinor(fees) +
+    " (trading fee " + job.fiatCurrency + " " + fiatMinor(job.tradingFeeFiatMinor) +
+    ", withdrawal fee " + job.fiatCurrency + " " + fiatMinor(job.withdrawalFeeFiatMinor) +
+    "). SweepRoute charged no fee on this conversion.";
+}
+function offrampJobPanel(job, projectId, msg) {
+  const box = el("div", { class: "ledger" });
+  const stageIdx = OFFRAMP_STAGES.findIndex(([key]) => key === job.stage);
+  OFFRAMP_STAGES.forEach(([key, label], idx) => {
+    let side = "waiting";
+    if (job.failedStage) side = key === job.failedStage ? "stopped" : (idx < stageIdx ? "done" : "waiting");
+    else if (job.stage === "completed" || idx < stageIdx) side = "done";
+    else if (key === job.stage) side = "current";
+    box.appendChild(ledgerRow(label, key === job.failedStage ? "Stopped here." : null, statusBadge(side === "done" ? "complete" : side === "stopped" ? "failed" : "pending")));
+  });
+  const rows = el("div", { class: "ledger" });
+  rows.appendChild(ledgerRow("Amount", formatTokenUnits(String(job.amountMinor), job.decimals || 6) + " " + job.asset + " on " + job.network, null));
+  rows.appendChild(ledgerRow("Exchange deposit address", job.depositAddress, null));
+  if (job.transferTxHash) rows.appendChild(ledgerRow("Transfer transaction", job.transferTxHash, null));
+  if (job.exchangeDepositId) rows.appendChild(ledgerRow("Exchange deposit", job.exchangeDepositId, null));
+  if (job.creditedAmountMinor !== null && job.creditedAmountMinor !== undefined) {
+    rows.appendChild(ledgerRow("Credited", formatTokenUnits(String(job.creditedAmountMinor), job.decimals || 6) + " " + job.asset, null));
+  }
+  if (job.sellOrderId) rows.appendChild(ledgerRow("Sell order", job.sellOrderId, null));
+  if (job.grossFiatMinor !== null && job.grossFiatMinor !== undefined) {
+    rows.appendChild(ledgerRow("Sale gross", job.fiatCurrency + " " + fiatMinor(job.grossFiatMinor), null));
+    rows.appendChild(ledgerRow("Exchange trading fee", job.fiatCurrency + " " + fiatMinor(job.tradingFeeFiatMinor), null));
+  }
+  if (job.withdrawalId) rows.appendChild(ledgerRow("Bank payout", job.withdrawalId, null));
+  if (job.withdrawalFeeFiatMinor !== null && job.withdrawalFeeFiatMinor !== undefined) {
+    rows.appendChild(ledgerRow("Exchange withdrawal fee", job.fiatCurrency + " " + fiatMinor(job.withdrawalFeeFiatMinor), null));
+  }
+  box.appendChild(rows);
+  if (job.failedStage) {
+    box.appendChild(el("div", { class: "notice" }, [
+      document.createTextNode("Stopped at " + offrampStageLabel(job.failedStage) + ": " + (job.failureReason || "the exchange gave no reason") +
+        ". Your money is " + offrampMoneyLocation(job) + ". Nothing further will happen on this job. A new conversion starts a new job."),
+    ]));
+  } else if (job.stage === "completed") {
+    box.appendChild(el("p", { class: "muted small", text: offrampFinalNote(job) }));
+  } else {
+    box.appendChild(el("p", { class: "muted small", text: offrampEstimateNote(job) }));
+  }
+  if (msg) box.appendChild(msg);
+  return box;
+}
+async function signOfframpTransfer(projectId, job, transfer, msg) {
+  if (!window.ethereum || typeof window.ethereum.request !== "function") {
+    msg.textContent = "No browser wallet found. Open this page in the browser that holds the wallet which owns this contract wallet.";
+    return;
+  }
+  try {
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    const from = accounts && accounts[0];
+    if (!from) throw new Error("No wallet account selected");
+    const chainHex = "0x" + Number(transfer.chainId).toString(16);
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });
+    } catch (swErr) {
+      msg.textContent = "Switch your wallet to the chain of this wallet, then try again.";
+      return;
+    }
+    const txHash = await window.ethereum.request({
+      method: "eth_sendTransaction",
+      params: [{ from, to: transfer.walletAddress, data: transfer.calldata, value: "0x0" }],
+    });
+    msg.textContent = "Transfer signed and sent. Transaction: " + txHash;
+    const r = await post("/api/projects/" + encodeURIComponent(projectId) + "/offramp/jobs/" + encodeURIComponent(job.id) + "/transfer", { txHash });
+    clear(msg);
+    msg.appendChild(el("p", { class: "muted small", text: "Transfer recorded. The conversion now continues on its own; watch it under Conversions." }));
+    return r.job;
+  } catch (err) {
+    msg.textContent = "The transfer was cancelled or failed: " + (err && err.message ? err.message : err);
+    return null;
+  }
+}
+async function pageWalletBalance(main) {
+  await reloadCore();
+  main.appendChild(el("div", { class: "notice" }, [
+    el("strong", { text: "Convert to bank — " }),
+    document.createTextNode("sends your USDT or USDC to your own exchange account, sells it, and pays the fiat to your registered bank account. SweepRoute charges no fee on this conversion. The exchange charges its own fees, shown itemised on the job."),
+  ]));
+  const sel = projectSelect("offramp-project");
+  const connBox = el("div", {});
+  const listBox = el("div", {});
+  main.appendChild(panel("Wallet balance", "Your contract wallet balances, read from the chain. Pick the merchant whose balance to convert.", [
+    el("label", {}, ["Merchant ", sel]), connBox, listBox,
+  ]));
+  const load = async () => {
+    clear(connBox); clear(listBox);
+    const projectId = sel.value;
+    if (!projectId) { listBox.appendChild(emptyNote("No active merchant yet. Add one first.")); return; }
+    try {
+      const conn = await api("/api/projects/" + encodeURIComponent(projectId) + "/offramp/connection").catch(() => null);
+      if (conn && conn.connection) {
+        const c = conn.connection;
+        connBox.appendChild(el("p", { class: "muted small", text: "Exchange connection: " + c.exchangeProfile + " · sells to " + c.fiatCurrency + " · bank account entry " + c.bankWalletEntryId + " · sell rule " + c.sellRule + " · status " + c.status + (c.pendingChange ? " · a bank or key change is waiting for a second approval and its cooling period; conversions keep using the current bank account until it takes effect." : "") }));
+      } else {
+        connBox.appendChild(el("p", { class: "muted small", text: "No exchange connection is set up for this merchant yet. Set one up below before converting." }));
+      }
+      const { balances } = await api("/api/projects/" + encodeURIComponent(projectId) + "/offramp/balances");
+      if (!balances || !balances.length) { listBox.appendChild(emptyNote("No active stablecoin wallets are registered for this merchant.")); return; }
+      const rows = el("div", { class: "ledger" });
+      balances.forEach((b) => {
+        const msg = el("div", { role: "status" });
+        const dec = b.decimals === null || b.decimals === undefined ? 6 : b.decimals;
+        const availText = b.availableBalanceMinor === null || b.availableBalanceMinor === undefined
+          ? "Unavailable" : formatTokenUnits(String(b.availableBalanceMinor), dec);
+        const rawText = b.rawBalanceMinor === null || b.rawBalanceMinor === undefined
+          ? "Unavailable" : formatTokenUnits(String(b.rawBalanceMinor), dec);
+        const main2 = el("div", { class: "ledger-main" }, [
+          el("div", { class: "ledger-title", text: b.asset + " on " + b.network }),
+          el("div", { class: "ledger-sub wrap", text: "Wallet " + b.walletAddress }),
+          el("div", { class: "ledger-sub", text: "Available to convert: " + availText + " " + b.asset + " · Raw balance: " + rawText + " " + b.asset }),
+          el("div", { class: "ledger-sub", text: b.note || "" }),
+        ]);
+        const amountInput = el("input", { type: "text", inputmode: "decimal", placeholder: "Amount, e.g. 25.5", "aria-label": "Amount to convert" });
+        const pctSel = el("select", { "aria-label": "Percent of available balance" }, [
+          el("option", { value: "", text: "or percent…" }),
+          el("option", { value: "25", text: "25%" }),
+          el("option", { value: "50", text: "50%" }),
+          el("option", { value: "100", text: "100%" }),
+        ]);
+        const convertBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Convert to bank",
+          onclick: async () => {
+            clear(msg);
+            const body = { walletEntryId: b.entryId };
+            if (pctSel.value) body.percent = Number(pctSel.value);
+            else {
+              const minor = toMinorUnits(amountInput.value, dec);
+              if (minor === null) { msg.appendChild(el("p", { class: "err", text: "Enter an amount with at most " + dec + " decimal places, or pick a percent." })); return; }
+              body.amountMinor = minor;
+            }
+            try {
+              convertBtn.disabled = true;
+              const r = await post("/api/projects/" + encodeURIComponent(projectId) + "/offramp/jobs", body);
+              const job = r.job;
+              msg.appendChild(el("p", { class: "muted small", text: offrampEstimateNote(job) }));
+              msg.appendChild(el("p", { class: "muted small", text: "One signature is needed: your contract wallet only lets its owner key move money, so sign with the account that owns the contract wallet — the contract itself refuses any other account. Your browser wallet signs the transfer to your exchange deposit address. This node never holds keys." }));
+              const signBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Sign the transfer in your wallet",
+                onclick: async () => {
+                  signBtn.disabled = true;
+                  const updated = await signOfframpTransfer(projectId, job, r.transfer, msg);
+                  if (updated) go("conversions");
+                } });
+              msg.appendChild(signBtn);
+            } catch (err) {
+              convertBtn.disabled = false;
+              msg.appendChild(errorNote(err));
+            }
+          } });
+        main2.appendChild(el("div", { class: "btn-row" }, [amountInput, pctSel, convertBtn]));
+        main2.appendChild(msg);
+        rows.appendChild(el("div", { class: "ledger-row" }, [main2]));
+      });
+      listBox.appendChild(rows);
+    } catch (err) { listBox.appendChild(errorNote(err)); }
+  };
+  sel.addEventListener("change", load);
+  await load();
+  // Connection setup / edit form.
+  const formBox = el("div", {});
+  const cForm = el("form", {});
+  const cMsg = el("div", { role: "status" });
+  const fProfile = textInput("exchangeProfile", { placeholder: "Profile name, e.g. bitoasis-sandbox", required: "required" });
+  const fBase = textInput("baseUrl", { placeholder: "https://sandbox exchange API base URL", required: "required" });
+  const fKey = textInput("apiKeyRef", { placeholder: "secret:// reference of the trade-only key", required: "required" });
+  const fBankEntry = textInput("bankWalletEntryId", { placeholder: "Wallet-registry entry id of your bank account", required: "required" });
+  const fBankId = textInput("exchangeBankId", { placeholder: "The same account's id at the exchange", required: "required" });
+  const fCurrency = textInput("fiatCurrency", { placeholder: "AED", required: "required" });
+  const fRule = el("select", { name: "sellRule" }, [
+    el("option", { value: "market", text: "Sell at market" }),
+    el("option", { value: "limit", text: "Limit — never below my floor rate" }),
+  ]);
+  const fFloor = textInput("limitFloorRate", { placeholder: "Floor rate, for the limit rule only" });
+  cForm.appendChild(el("div", { class: "form-grid" }, [
+    field("Exchange profile", fProfile), field("Exchange API base URL", fBase),
+    field("API key reference", fKey), field("Bank account registry entry", fBankEntry),
+    field("Bank account id at the exchange", fBankId), field("Fiat currency", fCurrency),
+    field("Sell rule", fRule), field("Limit floor rate", fFloor),
+  ]));
+  cForm.appendChild(el("p", { class: "muted small", text: "Use a trade-only API key from your own exchange account: it must not be able to withdraw crypto to outside addresses, and its fiat withdrawals must be locked to your one registered bank account where the exchange supports that lock. The key itself is never typed here — store it in the node's secret manager and give only its secret:// reference. Check the exchange's deposit networks before converting: at least one large AED exchange lists BSC and Base as unsupported deposit networks in one document while announcing support in another, so confirm your coin and network on the exchange's own deposit page first." }));
+  cForm.appendChild(el("button", { class: "btn btn-primary", type: "submit", text: "Save exchange connection" }));
+  cForm.appendChild(cMsg);
+  cForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(cMsg);
+    const projectId = sel.value;
+    if (!projectId) { cMsg.appendChild(el("p", { class: "err", text: "Pick a merchant first." })); return; }
+    try {
+      const body = {
+        exchangeProfile: fProfile.value.trim(), baseUrl: fBase.value.trim(), apiKeyRef: fKey.value.trim(),
+        bankWalletEntryId: fBankEntry.value.trim(), exchangeBankId: fBankId.value.trim(),
+        fiatCurrency: fCurrency.value.trim().toUpperCase(), sellRule: fRule.value,
+        limitFloorRate: fFloor.value.trim() || null, dailyCapMinor: null,
+      };
+      const r = await api("/api/projects/" + encodeURIComponent(projectId) + "/offramp/connection", { method: "PUT", body: JSON.stringify(body) });
+      cMsg.appendChild(el("p", { class: "muted small", text: r.connection.pendingChange
+        ? "Saved. The bank or key change is proposed, not active: it needs a second project member's approval and then a cooling period before conversions can use it."
+        : "Exchange connection saved." }));
+      await load();
+    } catch (err) { cMsg.appendChild(errorNote(err)); }
+  });
+  formBox.appendChild(panel("Exchange connection", "The merchant's own exchange account. A changed bank account or key never applies at once.", [cForm]));
+  main.appendChild(formBox);
+}
+async function pageConversions(main) {
+  await reloadCore();
+  const sel = projectSelect("offramp-conversions-project");
+  const listBox = el("div", {});
+  main.appendChild(panel("Conversions", "One-click conversions to the merchant's bank account, stage by stage. This page refreshes itself while a conversion is running.", [
+    el("label", {}, ["Merchant ", sel]), listBox,
+  ]));
+  const load = async () => {
+    const projectId = sel.value;
+    if (!projectId) { clear(listBox); listBox.appendChild(emptyNote("No active merchant yet. Add one first.")); return; }
+    try {
+      const { jobs } = await api("/api/projects/" + encodeURIComponent(projectId) + "/offramp/jobs");
+      clear(listBox);
+      if (!jobs || !jobs.length) { listBox.appendChild(emptyNote("No conversions yet. Start one from Wallet balance.")); return; }
+      jobs.forEach((job) => {
+        listBox.appendChild(el("h3", { text: formatTokenUnits(String(job.amountMinor), job.decimals || 6) + " " + job.asset + " → " + job.fiatCurrency + " · " + offrampStageLabel(job.failedStage || job.stage) }));
+        listBox.appendChild(offrampJobPanel(job, projectId, null));
+      });
+      const active = jobs.some((j) => !j.failedStage && j.stage !== "completed" && j.stage !== "awaiting_transfer");
+      if (active && document.contains(listBox)) {
+        setTimeout(() => { if (document.contains(listBox)) load(); }, 15000);
+      }
+    } catch (err) { clear(listBox); listBox.appendChild(errorNote(err)); }
+  };
+  sel.addEventListener("change", load);
+  await load();
+}
+
 /* ---------- Connect: API keys, webhooks, deliveries ---------- */
 async function pageApiKeys(main) {
   await reloadCore();
@@ -1096,7 +1386,7 @@ const NAV = [
   ["Overview", [["overview", "Overview"], ["health", "Health"], ["alerts", "Alerts"], ["backup", "Backup"], ["cloud", "Cloud link"]]],
   ["Merchants", [["merchants", "All merchants"], ["add-merchant", "Add merchant"], ["merchant-view", "Merchant view (planned)"]]],
   ["Projects", [["projects", "All projects"], ["create-project", "Create project"], ["sweep-settings", "Sweep settings"]]],
-  ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"]]],
+  ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"], ["wallet-balance", "Wallet balance"], ["conversions", "Conversions"]]],
   ["Connect", [["api-keys", "API keys"], ["webhooks", "Webhooks"], ["deliveries", "Deliveries"]]],
   ["Admin", [["users", "Users"], ["security", "Security"], ["settings", "Settings"]]],
 ];
@@ -1118,6 +1408,8 @@ const PAGES = {
   "sweeps": ["Sweeps", "Paid deposits sent to merchant, operator and platform.", pageSweeps],
   "escrow": ["Escrow", "Blocked payouts stay claimable by the old wallet.", pageEscrow],
   "watcher": ["Watcher", "Payments seen and confirmed on each network.", pageWatcher],
+  "wallet-balance": ["Wallet balance", "Your contract wallet balances and one-click conversion to your bank.", pageWalletBalance],
+  "conversions": ["Conversions", "One-click conversions to your bank account, stage by stage.", pageConversions],
   "api-keys": ["API keys", "Shown once, stored as a fingerprint only.", pageApiKeys],
   "webhooks": ["Webhooks", "Paid messages to the merchant system.", pageWebhooks],
   "deliveries": ["Deliveries", "Did the merchant system get the message?", pageDeliveries],

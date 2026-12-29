@@ -1,11 +1,9 @@
-//! Module needs/failures manifest and declared adapters.
-//! Split out of `lib.rs` for the line cap; re-exported from the crate root.
+//! Module needs/failures manifest and declared adapters. Split out of `lib.rs` for the line cap; re-exported from the crate root.
 
 use super::{Module, ModuleSet};
 
-/// A side effect a module may need. Declaring it here is the only way
-/// direct access is allowed, and only in a declared adapter file
-/// (see [`declared_adapters`]): no hidden effects, failures up front.
+/// A side effect a module may need. Declaring it here is the only way direct
+/// access is allowed, and only in a declared adapter file (see [`declared_adapters`]): no hidden effects, failures up front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Effect {
     Db,
@@ -329,9 +327,8 @@ impl Module {
     }
 }
 
-/// Core (non-module) adapter files: startup, auth, the shared
-/// database layer and secret store. They are declared here so their
-/// direct effects are visible in the same place as module effects.
+/// Core (non-module) adapter files: startup, auth, the shared database
+/// layer and secret store. They are declared here so their direct effects are visible in the same place as module effects.
 pub const CORE_ADAPTERS: &[&str] = &[
     "src/main.rs",
     "src/config.rs",
@@ -391,10 +388,12 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/exchange_conversion/wire.rs", // exchange conversion wire impl (fiat)
     // Merchant off-ramp (feature `offramp`): jobs + connections.
     "src/db/offramp.rs",
+    "src/offramp/chain.rs",
+    "src/api/offramp.rs",
+    "src/api/offramp_connection.rs",
 ];
 
-/// Every file allowed direct side-effect access, with the exact
-/// effects allowed in it. The gate test enforces this table.
+/// Every file allowed direct side-effect access, with the exact effects allowed in it. The gate test enforces this table.
 #[must_use]
 pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
     use Effect::{Chain, Clock, Db, Env, Fs, Network, Process, Webhook};
@@ -443,6 +442,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/shopify.rs", &[Db]),
         ("src/db/fiat.rs", &[Db]),
         ("src/db/offramp.rs", &[Db, Clock]),
+        ("src/offramp/chain.rs", &[Network, Chain]),
+        ("src/api/offramp.rs", &[Network, Clock]),
+        ("src/api/offramp_connection.rs", &[Clock]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),
@@ -508,8 +510,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
     ]
 }
 
-/// Check every manifest is complete and consistent with the adapter
-/// table. Fails closed with the first problem named.
+/// Check every manifest is complete and consistent with the adapter table. Fails closed with the first problem named.
 pub fn validate_manifests() -> Result<(), String> {
     let table = declared_adapters();
     for (i, (path, effects)) in table.iter().enumerate() {
