@@ -490,6 +490,13 @@ pub(super) async fn create_payment(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
+    #[cfg(feature = "validation")]
+    if let Err(report) = garde::Validate::validate(&body) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            crate::validation::first_validation_error(report),
+        ));
+    }
     let res = create_payment_inner(
         &state,
         claims.tenant_id,
@@ -504,12 +511,20 @@ pub(super) async fn create_payment(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ApiInvoiceReq {
+    #[cfg_attr(feature = "validation", garde(skip))]
     pub(super) chain_id: u64,
+    #[cfg_attr(feature = "validation", garde(skip))]
     pub(super) order_id: String,
+    #[cfg_attr(
+        feature = "validation",
+        garde(custom(crate::validation::valid_base_amount))
+    )]
     pub(super) base_amount: String,
     #[serde(default = "default_exp")]
+    #[cfg_attr(feature = "validation", garde(skip))]
     pub(super) expires_minutes: i64,
 }
 
@@ -533,6 +548,13 @@ pub(super) async fn create_payment_via_api_key(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid API key"))?;
     let body: ApiInvoiceReq = parse_body(&headers, &bytes)?;
+    #[cfg(feature = "validation")]
+    if let Err(report) = garde::Validate::validate(&body) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            crate::validation::first_validation_error(report),
+        ));
+    }
     let res = create_payment_inner(
         &state,
         proj.tenant_id,
