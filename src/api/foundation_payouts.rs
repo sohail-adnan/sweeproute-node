@@ -6,22 +6,25 @@
 //! 1. authenticate the caller,
 //! 2. gate with the Casbin enforcer (`crate::rbac`,
 //!    resource `payout`) for the caller's project,
-//! 3. only then touch the payout book, which re-checks
-//!    tenant and project before it mutates anything.
+//! 3. only then touch the payout store, which is the
+//!    database (`crate::db`, `foundation_payouts` table).
+//!    The store re-checks tenant and project before it
+//!    mutates anything. No payout record is held in
+//!    memory by this layer.
 //!
 //! A caller without a Casbin grant for the project --
 //! a viewer, a project lead, a merchant from another
 //! project, or anyone from another tenant -- gets 403
-//! and the book is never reached, so nothing can be
+//! and the store is never reached, so nothing can be
 //! created, approved or changed by them.
 //!
 //! The submit handler is honest about this packet's
 //! scope: no chain submitter is wired, so it returns
 //! 501 with `submitted: false` and a null transaction
 //! hash, and the payout stays approved.
-
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+//!
+//! Times in responses are RFC 3339 timestamps, matching
+//! the `TIMESTAMPTZ` columns the records are stored in.
 
 use axum::{
     extract::{Path, Query, State},
@@ -30,6 +33,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::Arc;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use uuid::Uuid;
 
 use super::session::{err, require_auth};
@@ -64,11 +69,20 @@ pub(super) fn mount_payout_routes(
         )
 }
 
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map_or(0, |elapsed| elapsed.as_secs().cast_signed())
+fn now() -> OffsetDateTime {
+    OffsetDateTime::now_utc()
+}
+
+/// Format a stored timestamp for the wire. Formatting an
+/// `OffsetDateTime` as RFC 3339 cannot fail for values
+/// that came from the database; the fallback is the
+/// value's own debug form, never an invented time.
+fn rfc3339(value: OffsetDateTime) -> String {
+    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
+}
+
+fn rfc3339_opt(value: Option<OffsetDateTime>) -> Value {
+    value.map_or(Value::Null, |ts| json!(rfc3339(ts)))
 }
 
 fn actor(claims: &SessionClaims, project_id: Uuid) -> PayoutActor {
@@ -79,7 +93,7 @@ fn actor(claims: &SessionClaims, project_id: Uuid) -> PayoutActor {
     }
 }
 
-/// The Casbin gate. Runs before any book access in every
+/// The Casbin gate. Runs before any store access in every
 /// handler below.
 async fn gate(
     state: &NodeState,
@@ -105,13 +119,15 @@ fn payout_json(payout: &Payout) -> Value {
         "tokenDecimals": payout.token_decimals(),
         "amount": payout.amount(),
         "recipientAddress": payout.recipient_address(),
+        "recipientChecksum": payout.recipient_checksum(),
         "makerUserId": payout.maker_user_id(),
         "approverUserId": payout.approver_user_id(),
         "status": payout.status().as_str(),
         "idempotencyKey": payout.idempotency_key(),
         "txHash": payout.tx_hash(),
-        "createdAtUnix": payout.created_at_unix(),
-        "approvedAtUnix": payout.approved_at_unix(),
+        "createdAt": rfc3339(payout.created_at()),
+        "approvedAt": rfc3339_opt(payout.approved_at()),
+        "updatedAt": rfc3339(payout.updated_at()),
     })
 }
 
@@ -127,8 +143,19 @@ fn payout_error(error: &PayoutError) -> (StatusCode, Json<Value>) {
         | PayoutError::OtpExpired
         | PayoutError::InvalidOtp => StatusCode::UNPROCESSABLE_ENTITY,
         PayoutError::NotSubmitted => StatusCode::NOT_IMPLEMENTED,
+        // Store failures are server-side: the detail goes
+        // to the server log only, never to the caller.
+        PayoutError::Store(detail) => {
+            tracing::error!("payout store error: {detail}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     };
-    err(status, error.to_string())
+    let message = if matches!(error, PayoutError::Store(_)) {
+        "payout store unavailable".to_string()
+    } else {
+        error.to_string()
+    };
+    err(status, message)
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,20 +207,14 @@ pub(super) async fn create_payout(
         idempotency_key: body.idempotency_key,
     };
     let payout = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .create(
+        .db
+        .create_payout(
             &actor(&claims, body.project_id),
             &input,
             Uuid::new_v4(),
-            now_unix(),
+            now(),
         )
+        .await
         .map_err(|e| payout_error(&e))?;
     Ok((StatusCode::CREATED, Json(payout_json(&payout))))
 }
@@ -206,15 +227,10 @@ pub(super) async fn list_payouts(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read, query.project_id).await?;
     let payouts = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .list(&actor(&claims, query.project_id));
+        .db
+        .list_payouts(&actor(&claims, query.project_id))
+        .await
+        .map_err(|e| payout_error(&e))?;
     let rows: Vec<Value> = payouts.iter().map(payout_json).collect();
     Ok(Json(json!({ "payouts": rows, "count": rows.len() })))
 }
@@ -228,15 +244,9 @@ pub(super) async fn get_payout(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read, query.project_id).await?;
     let payout = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .get(&actor(&claims, query.project_id), id)
+        .db
+        .get_payout(&actor(&claims, query.project_id), id)
+        .await
         .map_err(|e| payout_error(&e))?;
     Ok(Json(payout_json(&payout)))
 }
@@ -251,20 +261,14 @@ pub(super) async fn issue_otp(
     gate(&state, &claims, Action::Update, body.project_id).await?;
     let entropy = crate::auth::random_hex(16);
     let issued = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .issue_otp(
+        .db
+        .issue_payout_otp(
             &actor(&claims, body.project_id),
             id,
             entropy.as_bytes(),
-            now_unix(),
+            now(),
         )
+        .await
         .map_err(|e| payout_error(&e))?;
     // The plaintext code is shown only on a dev/test node
     // (allow_dev_defaults), where it stands in for the
@@ -274,13 +278,13 @@ pub(super) async fn issue_otp(
         Ok(Json(json!({
             "payoutId": id,
             "otpCode": issued.code,
-            "expiresAtUnix": issued.expires_at_unix,
+            "expiresAt": rfc3339(issued.expires_at),
             "delivery": "dev-mode response (testnet only)",
         })))
     } else {
         Ok(Json(json!({
             "payoutId": id,
-            "expiresAtUnix": issued.expires_at_unix,
+            "expiresAt": rfc3339(issued.expires_at),
             "delivery": "out-of-band delivery not wired in this packet",
         })))
     }
@@ -295,20 +299,9 @@ pub(super) async fn approve_payout(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Approve, body.project_id).await?;
     let payout = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .approve(
-            &actor(&claims, body.project_id),
-            id,
-            &body.otp_code,
-            now_unix(),
-        )
+        .db
+        .approve_payout(&actor(&claims, body.project_id), id, &body.otp_code, now())
+        .await
         .map_err(|e| payout_error(&e))?;
     Ok(Json(payout_json(&payout)))
 }
@@ -322,15 +315,9 @@ pub(super) async fn submit_payout(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update, body.project_id).await?;
     let refused = state
-        .payouts
-        .lock()
-        .map_err(|_| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "payout store unavailable",
-            )
-        })?
-        .submit(&actor(&claims, body.project_id), id);
+        .db
+        .submit_payout(&actor(&claims, body.project_id), id)
+        .await;
     match refused {
         Err(PayoutError::NotSubmitted) => Err(err(
             StatusCode::NOT_IMPLEMENTED,

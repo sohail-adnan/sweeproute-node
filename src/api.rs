@@ -98,8 +98,6 @@ pub struct NodeState {
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
-    #[cfg(feature = "payouts")]
-    pub payouts: Arc<std::sync::Mutex<crate::foundation_payouts::PayoutBook>>,
     #[cfg(feature = "remote-patch")]
     pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,
     #[cfg(feature = "card-onramp")]

@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 pub(crate) mod ledger;
 mod memberships;
+#[cfg(feature = "payouts")]
+mod payouts;
 mod projects;
 mod records;
 mod users;

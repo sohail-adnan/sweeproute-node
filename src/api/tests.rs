@@ -47,10 +47,6 @@ fn test_state(
         modules: sweeproute_modules::ModuleSet::all_compiled(),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
         sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
-        #[cfg(feature = "payouts")]
-        payouts: Arc::new(std::sync::Mutex::new(
-            crate::foundation_payouts::PayoutBook::new(),
-        )),
         #[cfg(feature = "remote-patch")]
         remote_patch: Arc::new(std::sync::Mutex::new(
             crate::remote_patch::PatchBook::default(),

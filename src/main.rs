@@ -487,8 +487,6 @@ async fn main() {
                 SENSITIVE_AUTH_WINDOW_SECS,
             ),
         )),
-        #[cfg(feature = "payouts")]
-        payouts: std::sync::Arc::new(std::sync::Mutex::new(foundation_payouts::PayoutBook::new())),
         #[cfg(feature = "remote-patch")]
         remote_patch: std::sync::Arc::new(std::sync::Mutex::new(
             remote_patch::PatchBook::from_public_key_hex(
