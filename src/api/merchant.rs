@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sweeproute_core::constants::MAX_OPERATOR_FEE_BPS;
 use sweeproute_core::evm::{
     derive_deposit_address, derive_invoice_order_id, format_bytes32, format_eip55, parse_address,
     DepositTerms, ZERO_ADDRESS,
@@ -91,7 +92,7 @@ pub(super) async fn create_project(
             "feePayerMode must be merchant_absorbs or customer_pays",
         ));
     }
-    if !(0..=1500).contains(&body.operator_fee_bps) {
+    if !(0..=MAX_OPERATOR_FEE_BPS as i16).contains(&body.operator_fee_bps) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "operatorFeeBps must be 0..=1500",
