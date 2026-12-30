@@ -1,0 +1,33 @@
+{
+  "note": "GATE-1-NODE wiring allowlist: every legitimate home for direct env reads, sqlx database access, and Casbin RBAC wiring outside the primary module. Any unlisted production location fails env_centralization_gate or wiring_gate.",
+  "env_reads": [
+    {
+      "path": "src/config.rs",
+      "reason": "Central Figment configuration snapshot and env_var helper (C-N1 routed secret-manager reads through config::settings())."
+    }
+  ],
+  "db_queries": [
+    {
+      "path": "src/db.rs",
+      "reason": "Central NodeDb database module."
+    },
+    {
+      "path": "src/db/",
+      "reason": "Central NodeDb submodules."
+    },
+    {
+      "path": "src/jobs.rs",
+      "reason": "apalis-sql PostgresStorage requires sqlx::PgPool handle for background job queue setup and enqueue."
+    }
+  ],
+  "rbac_checks": [
+    {
+      "path": "src/rbac.rs",
+      "reason": "Central Casbin RBAC enforcer, model, and role/resource/action definitions."
+    },
+    {
+      "path": "src/rbac/",
+      "reason": "Central Casbin RBAC submodules."
+    }
+  ]
+}
