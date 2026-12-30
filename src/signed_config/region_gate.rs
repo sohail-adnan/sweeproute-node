@@ -15,6 +15,7 @@ use super::SignedConfigGate;
 /// from the gate so the authority matrix is unit-testable
 /// with struct-built configs (the node holds no signing keys,
 /// so handler-level signed fixtures cannot be minted here).
+#[cfg_attr(not(feature = "fiat"), allow(dead_code))]
 pub(crate) fn decide_region(
     signed: Option<&SignedConfig>,
     region: RailRegion,
@@ -27,6 +28,7 @@ impl SignedConfigGate {
     /// The effective switch state for one region: the cached
     /// verified signed config when one exists (a disabled gate
     /// has none), plus the central-config local fallback.
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
     #[must_use]
     pub fn region_decision(&self, region: RailRegion) -> RegionDecision {
         let local = self.local_fallback(region);
@@ -39,6 +41,7 @@ impl SignedConfigGate {
         }
     }
 
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
     fn local_fallback(&self, region: RailRegion) -> Option<bool> {
         if let Ok(map) = self.local_override.lock() {
             let idx = region.bit().trailing_zeros() as usize;
@@ -54,6 +57,7 @@ impl SignedConfigGate {
     /// mid-flow (an in-flight instruction must still complete)
     /// without process-global config state.
     #[cfg(test)]
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
     pub(crate) fn set_local_fallback(&self, region: RailRegion, value: Option<bool>) {
         let idx = region.bit().trailing_zeros() as usize;
         if let Ok(mut map) = self.local_override.lock() {

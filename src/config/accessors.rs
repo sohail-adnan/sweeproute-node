@@ -76,6 +76,7 @@ impl Config {
     /// before the first signed config arrives. Exact `true` is
     /// on, exact `false` is off; anything else or absent is
     /// undecided (`None`) and core's resolution default applies.
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
     pub fn fiat_region_local(
         &self,
         region: sweeproute_core::signedconfig::RailRegion,

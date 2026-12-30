@@ -192,6 +192,7 @@ pub struct SignedConfigGate {
     /// switches, indexed by region bit. Always all-`None` in
     /// production builds (only `#[cfg(test)]` code sets it);
     /// `region_gate` falls through to central config.
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
     local_override: Mutex<[Option<bool>; 13]>,
 }
 
