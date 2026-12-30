@@ -397,7 +397,7 @@ jobs:
           # encoding/transition tests and its DB-backed route
           # and pause proofs (this job's Postgres) run.
           cargo test --locked --features blacklist-monitor blacklist_monitor::
-          cargo test --locked --features blacklist-monitor blacklist_tests::
+          cargo test --locked --features blacklist-monitor blacklist::tests::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND

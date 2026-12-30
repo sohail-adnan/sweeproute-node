@@ -24,10 +24,14 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::session::{err, require_auth};
-use super::NodeState;
+use crate::api::session::{err, require_auth};
+use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::rbac::{authorize_tenant, Action, Resource};
+
+#[cfg(test)]
+#[path = "blacklist_tests/tests.rs"]
+mod tests;
 
 pub(super) fn mount_blacklist_routes(
     router: axum::Router<Arc<NodeState>>,
@@ -172,14 +176,26 @@ async fn resolve_scope(
     }
 }
 
+/// The shared head of the pause and resume routes: session
+/// authentication, the Casbin update gate, and the tenancy
+/// rules on the named scope.
+async fn authorized_scope(
+    state: &NodeState,
+    headers: &HeaderMap,
+    body: &PauseBody,
+) -> Result<(SessionClaims, &'static str, Uuid), (StatusCode, Json<Value>)> {
+    let claims = require_auth(state, headers).await?;
+    gate(state, &claims, Action::Update).await?;
+    let (scope_kind, scope_id) = resolve_scope(state, &claims, body).await?;
+    Ok((claims, scope_kind, scope_id))
+}
+
 async fn pause_party(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
     Json(body): Json<PauseBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let (scope_kind, scope_id) = resolve_scope(&state, &claims, &body).await?;
+    let (claims, scope_kind, scope_id) = authorized_scope(&state, &headers, &body).await?;
     let reason = body
         .reason
         .as_deref()
@@ -218,9 +234,7 @@ async fn resume_party(
     headers: HeaderMap,
     Json(body): Json<PauseBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let (scope_kind, scope_id) = resolve_scope(&state, &claims, &body).await?;
+    let (claims, scope_kind, scope_id) = authorized_scope(&state, &headers, &body).await?;
     let lifted = state
         .db
         .clear_blacklist_pause_any_source(body.chain_id, scope_kind, scope_id)
