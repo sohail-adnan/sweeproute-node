@@ -1,10 +1,15 @@
 import { NavLink } from 'react-router-dom';
-import { NAV_GROUPS } from '../../config/nav';
+import { text } from '../../config/text';
+import { edition } from '../../editions';
 import { cn } from '../../lib/utils';
 
 // The grouped navigation, rendered identically into the left rail and
-// the mobile menu sheet — one registry (config/nav.ts), two renderings,
-// as the retired buildNav() did.
+// the mobile menu sheet — one registry, two renderings, as the
+// retired buildNav() did. Since story U0 the registry is the active
+// edition's (src/editions/): the shell renders what the edition
+// registers and stays edition-blind itself. A page the edition marks
+// planned has no route yet, so it renders as a labelled entry with
+// the planned badge, never as a link to nowhere.
 export interface NavLinksProps {
   onNavigate?: () => void;
 }
@@ -12,28 +17,41 @@ export interface NavLinksProps {
 export function NavLinks({ onNavigate }: NavLinksProps) {
   return (
     <div>
-      {NAV_GROUPS.map((group) => (
+      {edition.navGroups.map((group) => (
         <div key={group.label}>
           <p className="mb-1 mt-5 text-xs font-extrabold text-muted first:mt-0">
             {group.label}
           </p>
-          {group.pages.map((p) => (
-            <NavLink
-              key={p.id}
-              to={p.path}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                cn(
-                  'block w-full rounded-sm border-l-2 px-3 py-2 text-left text-sm',
-                  isActive
-                    ? 'border-accent bg-pill font-extrabold text-accent-ink'
-                    : 'border-transparent text-muted hover:bg-pill hover:text-ink',
-                )
-              }
-            >
-              {p.label}
-            </NavLink>
-          ))}
+          {group.pages.map((p) =>
+            p.status === 'planned' ? (
+              <span
+                key={p.id}
+                aria-disabled="true"
+                className="flex w-full items-center justify-between gap-2 rounded-sm border-l-2 border-transparent px-3 py-2 text-left text-sm text-muted"
+              >
+                {p.label}
+                <span className="whitespace-nowrap rounded-full bg-warn-bg px-2 py-0.5 text-xs font-extrabold text-warn">
+                  {text.status.planned}
+                </span>
+              </span>
+            ) : (
+              <NavLink
+                key={p.id}
+                to={p.path}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    'block w-full rounded-sm border-l-2 px-3 py-2 text-left text-sm',
+                    isActive
+                      ? 'border-accent bg-pill font-extrabold text-accent-ink'
+                      : 'border-transparent text-muted hover:bg-pill hover:text-ink',
+                  )
+                }
+              >
+                {p.label}
+              </NavLink>
+            ),
+          )}
         </div>
       ))}
     </div>

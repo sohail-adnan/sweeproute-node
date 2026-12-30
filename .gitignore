@@ -21,3 +21,5 @@ web/node_modules/
 !/web/dist/
 /web/dist/*
 !/web/dist/index.html
+# The cloud edition's build output (story U0) is never committed.
+/web/dist-cloud/

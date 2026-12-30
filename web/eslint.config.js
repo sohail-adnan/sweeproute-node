@@ -11,7 +11,7 @@ import tseslint from 'typescript-eslint';
 // (The react-refresh export rule is off on purpose: shadcn-style ui
 // modules export their cva variants next to the component by design.)
 export default tseslint.config(
-  { ignores: ['dist', 'src/theme/theme.generated.ts'] },
+  { ignores: ['dist', 'dist-cloud', 'src/theme/theme.generated.ts'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

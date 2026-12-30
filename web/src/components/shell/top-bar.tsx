@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { text } from '../../config/text';
+import { edition } from '../../editions';
 import { ApiError } from '../../lib/api/client';
 import { useCloudStatus, useHealth } from '../../lib/api/hooks';
 import type { UserInfo } from '../../lib/api/types';
@@ -81,7 +82,7 @@ export function TopBar({ user, onLogout }: TopBarProps) {
           </span>
           <span className="flex flex-col leading-tight">
             <strong>{text.brand.name}</strong>
-            <span className="hidden text-sm text-muted rail:block">{text.brand.sub}</span>
+            <span className="hidden text-sm text-muted rail:block">{edition.environmentLabel}</span>
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
