@@ -73,6 +73,13 @@ pub struct NodeState {
     pub fiat: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     pub wallet_registry: Arc<std::sync::Mutex<crate::wallet_registry::WalletRegistry>>,
+    /// Blocking bridge that writes registry snapshots through
+    /// to Postgres (migration 0032). Production startup always
+    /// installs one (construction is fail-closed); only test
+    /// states built by hand leave it `None`, and their
+    /// persistence calls are no-ops.
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    pub wallet_persist: Option<Arc<crate::db::WalletRegistryPersister>>,
     #[cfg(feature = "shopify")]
     pub shopify: Option<shopify::ShopifyAppConfig>,
     #[cfg(feature = "fiat-gmail")]

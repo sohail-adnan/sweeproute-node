@@ -394,6 +394,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/unified_checkout.rs",
     // Wallet-registry wiring (`fiat` + `wallet-registry`): registry routes, fee-pull wiring.
     "src/api/wallet_registry.rs",
+    // Wallet-registry persistence (`fiat` + `wallet-registry`):
+    // the registry's database layer and its blocking persist
+    // bridge (migration 0032).
+    "src/db/wallet_registry.rs",
     // FX quotes (`fiat`): declared ECB/Frankfurter clients.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
@@ -562,6 +566,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/unified_checkout.rs", &[Db, Webhook]),
         ("src/api/unified_checkout.rs", &[Db]),
         ("src/api/wallet_registry.rs", &[Clock]),
+        ("src/db/wallet_registry.rs", &[Db]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

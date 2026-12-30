@@ -401,9 +401,27 @@ async fn main() {
     // The wallet registry is created once and shared: the
     // API state holds it, and under `fiat-whop` the watcher
     // also reads it to resolve Whop payout targets (C44).
+    // It is durable (migration 0032): the write-through
+    // persister is built first and fails closed — a node
+    // that cannot persist its fee ledger must not start —
+    // and the registry is then loaded back from its tables,
+    // so wallets, allowances, fee pulls, sweep attempts and
+    // audit all survive a restart.
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
-    let wallet_registry =
-        std::sync::Arc::new(std::sync::Mutex::new(wallet_registry::WalletRegistry::new()));
+    let wallet_persist = std::sync::Arc::new(
+        db::WalletRegistryPersister::new(secrecy::ExposeSecret::expose_secret(&db_url))
+            .unwrap_or_else(|e| {
+                fatal(format!(
+                    "wallet registry persister failed (fail-closed): {e}"
+                ))
+            }),
+    );
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    let wallet_registry = std::sync::Arc::new(std::sync::Mutex::new(
+        db.load_wallet_registry()
+            .await
+            .expect("FATAL: wallet registry load failed (fail-closed)"),
+    ));
 
     // A disabled module spawns no worker (C28). The local watcher,
     // sweeper and webhook workers do not depend on the cloud control
@@ -632,6 +650,8 @@ async fn main() {
         ))),
         #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
         wallet_registry,
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        wallet_persist: Some(wallet_persist),
         #[cfg(feature = "shopify")]
         shopify: shopify_app,
         #[cfg(feature = "fiat-gmail")]

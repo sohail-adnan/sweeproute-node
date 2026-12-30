@@ -786,10 +786,11 @@ impl WalletRegistryView for WalletRegistry {
 
 mod allowance;
 mod fee_sweep;
+mod restore;
 
 use allowance::{transition_allowed, validate_entry};
 #[allow(unused_imports)]
-pub use allowance::{FeePullRecord, StoredFxRate};
+pub use allowance::{FeePullRecord, FeeSettlement, FeeSource, StoredFxRate};
 #[allow(unused_imports)]
 pub use fee_sweep::{FeeSweepAttempt, FeeSweepEvaluation, FeeSweepOutcome, PlatformFeeSweeper};
 
