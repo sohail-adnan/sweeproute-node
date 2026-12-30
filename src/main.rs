@@ -49,6 +49,9 @@ mod europe_rails;
 mod exchange_conversion;
 #[cfg(feature = "export")]
 mod export;
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+mod fee_sweep_wiring;
+mod fee_terms;
 #[cfg(feature = "fiat")]
 mod fiat;
 #[cfg(feature = "fiat-gmail")]
@@ -422,6 +425,11 @@ async fn main() {
             .await
             .expect("FATAL: wallet registry load failed (fail-closed)"),
     ));
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    let fee_handles = fee_sweep_wiring::FeeSweepHandles::new(
+        wallet_registry.clone(),
+        Some(wallet_persist.clone()),
+    );
 
     // A disabled module spawns no worker (C28). The local watcher,
     // sweeper and webhook workers do not depend on the cloud control
@@ -444,8 +452,17 @@ async fn main() {
             factories.clone(),
             chain_rpcs.clone(),
             shutdown_rx.clone(),
+            #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+            Some(fee_handles.clone()),
         )));
     }
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    worker_handles.push(fee_sweep_wiring::spawn_fee_sweep_loop(
+        fee_handles,
+        &cfg,
+        factories.keys().copied().collect(),
+        shutdown_rx.clone(),
+    ));
     #[cfg(feature = "webhook")]
     if modules.is_enabled(sweeproute_modules::Module::Webhook) {
         worker_handles.push(tokio::spawn(webhooks::run_webhook_loop(

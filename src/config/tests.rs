@@ -148,6 +148,8 @@ fn accessor_defaults_match_legacy_call_sites() {
     assert_eq!(cfg.creation_wait_global_cap(), 1000);
     assert_eq!(cfg.watcher_initial_lookback_blocks(), 2000);
     assert_eq!(cfg.sweeper_interval_secs(), 60);
+    assert!(!cfg.fee_sweep_enabled());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 60);
     assert_eq!(cfg.sweep_stuck_alert_secs(), 900);
     assert!(cfg.sweep_reconcile_enabled());
     assert_eq!(cfg.sweep_reconcile_after_secs(), 900);
@@ -682,4 +684,29 @@ fn creation_wait_accessors_read_central_config_with_clamps() {
     // An unparsable value falls back to the default.
     cfg.creation_wait_max_secs = Some("soon".to_string());
     assert_eq!(cfg.creation_wait_max_secs(), 5);
+}
+
+/// C46: the fee auto-sweep switch and interval come from
+/// central config only. The switch is an exact-`true` opt-in
+/// that defaults OFF (the tick moves real funds); the interval
+/// defaults to the design's one minute and clamps like the
+/// sweeper interval.
+#[test]
+fn fee_sweep_accessors_read_central_config_with_clamps() {
+    let mut cfg = Config::default();
+    assert!(!cfg.fee_sweep_enabled());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 60);
+    cfg.fee_sweep_enabled = Some("true".to_string());
+    assert!(cfg.fee_sweep_enabled());
+    // Anything but the exact string leaves the tick off.
+    cfg.fee_sweep_enabled = Some("1".to_string());
+    assert!(!cfg.fee_sweep_enabled());
+    cfg.fee_sweep_interval_secs = Some("120".to_string());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 120);
+    cfg.fee_sweep_interval_secs = Some("1".to_string());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 10);
+    cfg.fee_sweep_interval_secs = Some("99999".to_string());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 3600);
+    cfg.fee_sweep_interval_secs = Some("soon".to_string());
+    assert_eq!(cfg.fee_sweep_interval_secs(), 60);
 }

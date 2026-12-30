@@ -334,6 +334,9 @@ pub async fn try_reconcile(
     chain_rpcs: &std::collections::HashMap<u64, crate::rpc::ChainRpcConfig>,
     tenant_id: Uuid,
     batch: &crate::db::SweepBatchRecord,
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))] fee_handles: Option<
+        &crate::fee_sweep_wiring::FeeSweepHandles,
+    >,
 ) {
     let Some(rpc_cfg) = chain_rpcs.get(&(batch.chain_id as u64)) else {
         return;
@@ -344,6 +347,14 @@ pub async fn try_reconcile(
         }
         Ok(ReconcileAction::ConfirmExternal { tx_hashes }) => {
             info!(batch_id = %batch.id, ?tx_hashes, "reconciled externally swept batch: zero deposits + factory Swept event; marked confirmed, swept_at set");
+            // C46: an externally confirmed sweep accrues its
+            // platform fees like any other confirmation path.
+            #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+            if let Some(handles) = fee_handles {
+                handles
+                    .accrue_confirmed_batch(db, batch.id, crate::signed_config::unix_now())
+                    .await;
+            }
         }
         Ok(ReconcileAction::KeepLocked) => {
             // A mismatch is reported, never silently absorbed: the

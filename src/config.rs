@@ -137,6 +137,8 @@ const ENV_KEYS: &[&str] = &[
     "GMAIL_POLL_SECS",
     "BLACKLIST_CHECK_SECS",
     "BLACKLIST_AUTO_PAUSE",
+    "FEE_SWEEP_ENABLED",
+    "FEE_SWEEP_INTERVAL_SECS",
     "CREATION_WAIT_MAX_SECS",
     "CREATION_WAIT_PER_KEY_CAP",
     "CREATION_WAIT_GLOBAL_CAP",
@@ -344,6 +346,12 @@ pub struct Config {
     /// Raw `BLACKLIST_AUTO_PAUSE` exact-`true` opt-in; the
     /// accessor owns the comparison, like `mainnet_enabled`.
     pub blacklist_auto_pause: Option<String>,
+    /// Raw `FEE_SWEEP_ENABLED` exact-`true` opt-in; the
+    /// accessor owns the comparison, like `mainnet_enabled`.
+    pub fee_sweep_enabled: Option<String>,
+    /// Raw `FEE_SWEEP_INTERVAL_SECS` field; the accessor owns
+    /// the default and clamp, like the other poll intervals.
+    pub fee_sweep_interval_secs: Option<String>,
     /// Raw `CREATION_WAIT_*` fields; the accessors own the
     /// defaults and clamps.
     pub creation_wait_max_secs: Option<String>,
@@ -566,6 +574,12 @@ impl Config {
         // accessors own the parsing, like the other raw fields.
         self.blacklist_check_secs = self.blacklist_check_secs.take();
         self.blacklist_auto_pause = self.blacklist_auto_pause.take();
+        // Raw fields whose only readers sit behind the
+        // default-off `fiat` + `wallet-registry` features (the
+        // fee auto-sweep tick, C46): re-assigned untouched,
+        // their accessors own the parsing.
+        self.fee_sweep_enabled = self.fee_sweep_enabled.take();
+        self.fee_sweep_interval_secs = self.fee_sweep_interval_secs.take();
         self.creation_wait_max_secs = self.creation_wait_max_secs.take();
         self.creation_wait_per_key_cap = self.creation_wait_per_key_cap.take();
         self.creation_wait_global_cap = self.creation_wait_global_cap.take();

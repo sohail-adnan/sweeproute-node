@@ -105,6 +105,8 @@ impl Default for Config {
             offramp_change_cooling_secs: None,
             blacklist_check_secs: None,
             blacklist_auto_pause: None,
+            fee_sweep_enabled: None,
+            fee_sweep_interval_secs: None,
             creation_wait_max_secs: None,
             creation_wait_per_key_cap: None,
             creation_wait_global_cap: None,
