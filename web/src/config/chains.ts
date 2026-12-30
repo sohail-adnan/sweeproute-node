@@ -65,6 +65,15 @@ export const CHAIN_META: Record<number, ChainMeta> = {
 // money forms. (The retired app.js carried the same warning.)
 export const CHAIN_ORDER = [84532, 97, 8453, 56] as const;
 
+// Allowlisted token contracts per chain, ported from the retired
+// web/app.js ALLOWLISTED_CHAIN_TOKENS so the checkout page refuses to
+// build an ERC-20 transfer for an unexpected token address.
+export const ALLOWLISTED_CHAIN_TOKENS: Record<number, string> = {
+  8453: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+  84532: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+  56: '0x55d398326f99059ff775485246999027b3197955',
+};
+
 /** The plain-English chain name, as the retired chainName() gave it. */
 export function chainName(chainId: number | undefined): string {
   if (chainId === undefined) return text.common.unavailable;

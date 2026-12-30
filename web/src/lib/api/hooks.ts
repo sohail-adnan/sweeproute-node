@@ -4,7 +4,9 @@ import { api } from './client';
 import type {
   AlertsResponse,
   BackupStatusResponse,
+  CardOnrampSessionResponse,
   ChangePasswordRequest,
+  ChooseUnifiedRailResponse,
   CloudStatusResponse,
   CollectorAuditResponse,
   CreatePaymentRequest,
@@ -27,6 +29,8 @@ import type {
   PaymentsResponse,
   ProjectActionResponse,
   ProjectsResponse,
+  PublicCheckoutResponse,
+  PublicUnifiedCheckoutResponse,
   RecordOfframpTransferResponse,
   RotateApiKeyResponse,
   SaveOfframpConnectionRequest,
@@ -48,6 +52,7 @@ import type {
   VetoCollectorRequest,
   VetoCollectorResponse,
   WatcherStatusResponse,
+  WhopSessionResponse,
 } from './types';
 
 // TanStack Query hooks — the only way pages read API data (DESIGN
@@ -72,6 +77,8 @@ export const queryKeys = {
   offrampConnection: (projectId: string) => ['projects', projectId, 'offramp-connection'] as const,
   offrampBalances: (projectId: string) => ['projects', projectId, 'offramp-balances'] as const,
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
+  publicCheckout: (id: string) => ['public-checkout', id] as const,
+  unifiedCheckout: (id: string) => ['unified-checkout', id] as const,
 };
 
 export function useOverview() {
@@ -541,5 +548,67 @@ export function useRecordOfframpTransfer() {
     onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.offrampJobs(vars.projectId) });
     },
+  });
+}
+
+// Public payer checkout hooks (packet E1): no operator sign-in required.
+export function useUnifiedCheckout(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.unifiedCheckout(id ?? ''),
+    queryFn: () =>
+      api.get<PublicUnifiedCheckoutResponse>('/api/checkout/unified/' + encodeURIComponent(id ?? '')),
+    enabled: Boolean(id),
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.checkout.status;
+      return status === 'open' ? 5000 : false;
+    },
+  });
+}
+
+export function usePublicCheckout(
+  id: string | undefined,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: queryKeys.publicCheckout(id ?? ''),
+    queryFn: () =>
+      api.get<PublicCheckoutResponse>('/api/checkout/' + encodeURIComponent(id ?? '')),
+    enabled: Boolean(id) && (options?.enabled ?? true),
+    retry: false,
+    refetchInterval: (query) => {
+      const st = String(query.state.data?.payment.status ?? '').toLowerCase();
+      return ['pending', 'scanning', 'confirming', 'detected'].includes(st) ? 5000 : false;
+    },
+  });
+}
+
+export function useChooseUnifiedRail() {
+  return useMutation({
+    mutationFn: (vars: { id: string; rail: 'crypto' | 'fiat' }) =>
+      api.post<ChooseUnifiedRailResponse>(
+        '/api/checkout/unified/' + encodeURIComponent(vars.id) + '/choose',
+        { rail: vars.rail },
+      ),
+  });
+}
+
+export function useCreateCardSession() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.post<CardOnrampSessionResponse>(
+        '/api/checkout/unified/' + encodeURIComponent(id) + '/card-session',
+        {},
+      ),
+  });
+}
+
+export function useCreateWhopSession() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.post<WhopSessionResponse>(
+        '/api/checkout/unified/' + encodeURIComponent(id) + '/whop-session',
+        {},
+      ),
   });
 }

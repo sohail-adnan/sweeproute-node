@@ -918,6 +918,133 @@ const PAGES = [
     path: '/conversions',
     waitFor: '25.50 USDC → AED · Credited at your exchange',
   },
+  {
+    // Public checkout (E1): standalone payer surface, no operator sign-in.
+    name: 'checkout',
+    path: '/checkout/pay-1',
+    waitFor: 'Amount still to pay',
+    routes: async (page) => {
+      await page.route('**/api/checkout/unified/pay-1', (route) =>
+        fulfillJson(route, 404, { error: 'checkout not found' }),
+      );
+      await page.route('**/api/checkout/pay-1', (route) =>
+        fulfillJson(route, 200, {
+          payment: {
+            id: 'pay-1',
+            projectId: 'p1',
+            chainId: 84532,
+            tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+            tokenSymbol: 'USDC',
+            tokenDecimals: 6,
+            depositAddress: '0x2222222222222222222222222222222222222222',
+            orderId: 'ord-1',
+            baseAmount: '10000000',
+            expectedAmount: '10000000',
+            receivedAmount: '0',
+            remainingAmount: '10000000',
+            netAmount: '8700000',
+            operatorFee: '200000',
+            platformFee: '1100000',
+            feePayerMode: 'merchant_absorbs',
+            status: 'pending',
+            confirmations: 0,
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          },
+        }),
+      );
+      await page.route('**/api/checkout/pay-1/qr.svg*', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><rect width="220" height="220" fill="#fff"/></svg>',
+        }),
+      );
+    },
+  },
+  {
+    // Unified checkout (E1): choose step across crypto, UPI, card on-ramp, Whop.
+    name: 'checkout-unified',
+    path: '/checkout/uni-1',
+    waitFor: 'Choose how to pay',
+    routes: async (page) => {
+      await page.route('**/api/checkout/unified/uni-1', (route) =>
+        fulfillJson(route, 200, {
+          checkout: {
+            id: 'uni-1',
+            projectId: 'p1',
+            paymentId: 'pay-1',
+            fiatInvoiceId: 'fiat-1',
+            status: 'open',
+            checkoutLink: '/api/checkout/unified/uni-1',
+            qrPayload: '/api/checkout/unified/uni-1',
+            createdAt: new Date().toISOString(),
+            options: [
+              { rail: 'crypto', tokenSymbol: 'USDC', chainId: 84532, expectedAmount: '10000000' },
+              { rail: 'fiat', currency: 'INR', amountFiatMinor: 85000 },
+            ],
+          },
+        }),
+      );
+      await page.route('**/api/checkout/pay-1', (route) =>
+        fulfillJson(route, 200, {
+          payment: {
+            id: 'pay-1',
+            projectId: 'p1',
+            chainId: 84532,
+            tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+            tokenSymbol: 'USDC',
+            tokenDecimals: 6,
+            depositAddress: '0x2222222222222222222222222222222222222222',
+            orderId: 'ord-uni-1',
+            baseAmount: '10000000',
+            expectedAmount: '10000000',
+            receivedAmount: '0',
+            remainingAmount: '10000000',
+            netAmount: '8700000',
+            operatorFee: '200000',
+            platformFee: '1100000',
+            feePayerMode: 'merchant_absorbs',
+            status: 'pending',
+            confirmations: 0,
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          },
+        }),
+      );
+      await page.route('**/api/checkout/unified/uni-1/qr.svg*', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><rect width="220" height="220" fill="#fff"/></svg>',
+        }),
+      );
+      await page.route('**/api/checkout/unified/uni-1/card-session', (route) =>
+        fulfillJson(route, 503, { error: 'card on-ramp is not configured: onramp_provider is not set' }),
+      );
+      await page.route('**/api/checkout/unified/uni-1/choose', (route) =>
+        fulfillJson(route, 200, {
+          rail: 'crypto',
+          depositAddress: '0x2222222222222222222222222222222222222222',
+          expectedAmount: '10000000',
+          tokenSymbol: 'USDC',
+          chainId: 84532,
+          qrSvgUrl: '/api/checkout/pay-1/qr.svg',
+        }),
+      );
+      await page.route('**/api/checkout/pay-1/qr.svg*', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><rect width="220" height="220" fill="#fff"/></svg>',
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Pay by card (on-ramp)' }).click();
+      await page.waitForSelector('text=onramp_provider is not set', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Pay with crypto (USDC)' }).click();
+      await page.waitForSelector('text=Deposit address for this invoice only', { timeout: 15000 });
+    },
+  },
 ];
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
