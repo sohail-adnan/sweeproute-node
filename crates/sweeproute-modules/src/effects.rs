@@ -417,12 +417,16 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/blacklist.rs",
     // Whop fiat gateway (feature `fiat-whop`): the provider
     // boundary, its wire client, its database layer and its
-    // routes (the webhook apply half included).
+    // routes (the webhook apply half included), plus the
+    // payout-target half (C44): the watcher receipt hook and
+    // the payout routes.
     "src/whop_gateway.rs",
     "src/whop_gateway/whop_api.rs",
+    "src/whop_gateway/payout.rs",
     "src/db/whop.rs",
     "src/api/whop_gateway.rs",
     "src/api/whop_gateway/apply.rs",
+    "src/api/whop_gateway/payout.rs",
     // Invoice-creation waiting queue (C43): the queue reads the
     // wall clock for the limiter's caller-supplied `now` and
     // sleeps on the tokio clock between window checks.
@@ -524,13 +528,18 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // reads the clock for its request timestamps); the DB
         // layer is DB only; the routes read the clock for the
         // webhook timestamp tolerance; the apply half is DB
-        // only. `verify.rs` is pure (time is a parameter) and
-        // needs no entry.
+        // only. The payout half (C44) is DB only on both sides:
+        // the watcher hook records receipts through the DB
+        // layer, and the payout routes read them back.
+        // `verify.rs` is pure (time is a parameter) and needs
+        // no entry.
         ("src/whop_gateway.rs", &[Network]),
         ("src/whop_gateway/whop_api.rs", &[Network, Clock]),
+        ("src/whop_gateway/payout.rs", &[Db]),
         ("src/db/whop.rs", &[Db]),
         ("src/api/whop_gateway.rs", &[Db, Clock]),
         ("src/api/whop_gateway/apply.rs", &[Db]),
+        ("src/api/whop_gateway/payout.rs", &[Db]),
         ("src/api/creation_queue.rs", &[Clock]),
         // Funded-proof live drivers (ignored tests only, never
         // run in CI): the chains-bitcoin driver reads its
