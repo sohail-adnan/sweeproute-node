@@ -1471,6 +1471,30 @@ function railQrResult(box, r) {
   if (r.expiresAtMs) side.push(el("span", { class: "muted small", text: "This code expires at " + new Date(r.expiresAtMs).toLocaleString() + ". A new code is needed after that." }));
   box.appendChild(el("div", { class: "btn-row" }, side));
 }
+function railDetailsResult(box, r) {
+  /* The shared details-plus-reference card (SPEI first; Egypt and
+     the Gulf pack reuse it): no QR, just the exact fields the payer
+     copies into his own bank app, with the rail's own notes. */
+  clear(box);
+  const ins = r.instruction || {};
+  const rows = [];
+  const addRow = (label, value) => { if (value) rows.push(ledgerRow(label, value, null)); };
+  addRow("Account (CLABE)", ins.clabe);
+  addRow("Account (IPA)", ins.ipa);
+  addRow("Account number", ins.accountNumber);
+  addRow("Mobile number", ins.mobileNumber);
+  addRow("Beneficiary name", ins.beneficiaryName);
+  if (ins.amountText) addRow("Amount", ins.amountText + " " + (ins.currency || ""));
+  addRow("Numeric reference", ins.numericReference);
+  addRow("Reference", ins.reference);
+  addRow("Payment concept", ins.concept);
+  box.appendChild(el("div", { class: "ledger" }, rows));
+  box.appendChild(el("p", { class: "muted small", text: r.feeReality || "" }));
+  if (r.nameCheckNote) box.appendChild(el("p", { class: "muted small", text: r.nameCheckNote }));
+  if (r.trackingKeyNote) box.appendChild(el("p", { class: "muted small", text: r.trackingKeyNote }));
+  if (r.limitNote) box.appendChild(el("p", { class: "muted small", text: r.limitNote }));
+  box.appendChild(el("div", { class: "btn-row" }, [statusBadge(r.state || "awaiting")]));
+}
 function railClaimConfirm(kind, invoiceInput, refInput, box) {
   const show = (r) => {
     clear(box);
@@ -1516,15 +1540,17 @@ function europeClaimConfirm(railSelect, invoiceInput, refInput, box) {
   return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
 }
 async function pageFiatRails(main) {
-  let emvcoInfo, khqrInfo, europeInfo;
+  let emvcoInfo, khqrInfo, europeInfo, speiInfo;
   try {
     emvcoInfo = await api("/api/fiat/emvco/info");
     khqrInfo = await api("/api/fiat/khqr/info");
     europeInfo = await api("/api/fiat/europe/info");
+    speiInfo = await api("/api/fiat/spei/info");
   } catch (e) { main.appendChild(errorNote(e)); return; }
   const feeRows = (emvcoInfo.rails || []).map((r) => ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null));
   (khqrInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   (europeInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
+  (speiInfo.rails || []).forEach((r) => feeRows.push(ledgerRow("SPEI (Mexico)", r.feeReality, null)));
   main.appendChild(panel("Rails and their real fees",
     "Every rail here pays your own bank account directly. The fee words are each rail's own, exactly as researched; a rail is only called free when the scheme itself charges nothing. The SweepRoute platform fee (USD 1 plus 1%) is separate and is settled in stablecoin. Nothing on these rails confirms by itself: a payer reference is a claim, and only you confirm, from your own bank app or statement.",
     [el("div", { class: "ledger" }, feeRows)]));
@@ -1745,6 +1771,58 @@ async function pageFiatRails(main) {
     el("div", { class: "form-grid" }, [field("Invoice reference", uClaimInvoice), field("Payer reference", uClaimRef)]),
     europeClaimConfirm(uRail, uClaimInvoice, uClaimRef, uClaimBox),
     uClaimBox,
+  ]));
+
+  /* SPEI (Mexico): details plus reference, no QR. CoDi is parked. */
+  const sMsg = el("div", { role: "status" });
+  const sClabe = textInput("clabe", { placeholder: "18-digit CLABE", required: "required" });
+  const sName = textInput("beneficiaryName", { placeholder: "Name the bank holds for the account", required: "required" });
+  const sForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [field("CLABE", sClabe), field("Beneficiary name", sName)]),
+    el("p", { class: "muted small", text: "The CLABE check digit is verified before the account is recorded. A new registration starts unverified." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register SPEI account" }),
+    sMsg,
+  ]);
+  sForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(sMsg);
+    try {
+      const r = await post("/api/fiat/spei/accounts", { clabe: sClabe.value.trim(), beneficiaryName: sName.value.trim() });
+      sMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered CLABE " + r.clabe + " for " + r.beneficiaryName + "." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { sMsg.appendChild(errorNote(e)); }
+  });
+  const sInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const sAmount = textInput("amountText", { placeholder: "Amount in pesos, for example 1250.50", required: "required" });
+  const sBox = el("div", {});
+  const sBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [field("Invoice reference", sInvoice), field("Amount (MXN)", sAmount)]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build SPEI instruction" }),
+    sBox,
+  ]);
+  sBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(sBox);
+    try {
+      railDetailsResult(sBox, await post("/api/fiat/spei/instructions", { invoiceId: sInvoice.value.trim(), amountText: sAmount.value.trim() }));
+    } catch (e) { sBox.appendChild(errorNote(e)); }
+  });
+  const sClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const sClaimRef = textInput("payerReference", { placeholder: "Reference or tracking key the payer gives you" });
+  const sClaimBox = el("div", {});
+  const codiNote = (speiInfo.parked && speiInfo.parked[0])
+    ? "CoDi QR is not built: " + speiInfo.parked[0].reason + "."
+    : "";
+  main.appendChild(panel("SPEI (Mexico)", (speiInfo.rails && speiInfo.rails[0] ? speiInfo.rails[0].feeReality : "") + " " + codiNote, [
+    sForm,
+    el("h3", { text: "Build an instruction" }),
+    sBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", sClaimInvoice), field("Payer reference", sClaimRef)]),
+    railClaimConfirm("spei", sClaimInvoice, sClaimRef, sClaimBox),
+    sClaimBox,
   ]));
 }
 

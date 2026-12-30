@@ -37,6 +37,9 @@ mod rbac_tests;
 #[path = "shopify_tests/tests.rs"]
 mod shopify_tests;
 #[cfg(feature = "fiat")]
+#[path = "fiat_tests/spei/tests.rs"]
+mod spei_api_tests;
+#[cfg(feature = "fiat")]
 #[path = "unified_checkout_tests/tests.rs"]
 mod unified_checkout_tests;
 #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
