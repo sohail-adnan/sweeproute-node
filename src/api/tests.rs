@@ -10,6 +10,9 @@ use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
 #[cfg(feature = "fiat")]
+#[path = "fiat_tests/egypt/tests.rs"]
+mod egypt_api_tests;
+#[cfg(feature = "fiat")]
 #[path = "fiat_tests/europe/tests.rs"]
 mod europe_api_tests;
 #[path = "feature_off_tests/tests.rs"]
