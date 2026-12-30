@@ -154,7 +154,7 @@ checkout-partial = []
 onboarding-referral = []
 # tls-acme: ACME certificate issuance via instant-acme + rustls
 # server config from PEM bytes, off by default (not in `default`).
-tls-acme = ["dep:instant-acme", "dep:rustls", "dep:rustls-pki-types"]
+tls-acme = ["dep:instant-acme", "dep:rustls"]
 # payouts: testnet payout lifecycle, maker-checker + one-time code
 # (garde, shared with the validation feature), off by default.
 # No chain submission is wired: submit refuses honestly.
@@ -327,12 +327,9 @@ csv = { version = "=1.4.0", optional = true }
 # client. Exact pin, Rust 1.101 compatible (crate MSRV 1.70).
 instant-acme = { version = "=0.8.6", optional = true }
 # rustls 0.23 (Apache-2.0 OR ISC OR MIT): TLS server config built
-# from caller-supplied PEM bytes only.
+# from caller-supplied PEM bytes only (re-exports rustls-pki-types
+# as rustls::pki_types for maintained PEM parsing).
 rustls = { version = "=0.23.49", optional = true }
-# rustls-pki-types 1.16 (Apache-2.0 OR ISC OR MIT): maintained PEM
-# parsing for certs/keys. rustls-pemfile is unmaintained
-# (RUSTSEC) and must not be used.
-rustls-pki-types = { version = "=1.16.0", optional = true, features = ["std"] }
 # ed25519-dalek 3.0.0 (MIT OR Apache-2.0): Ed25519 verification for
 # remote-patch manifests. Already in Cargo.lock as a transitive dep.
 ed25519-dalek = { version = "=3.0.0", optional = true }

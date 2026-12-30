@@ -942,5 +942,3 @@ export const text = {
     },
   },
 } as const;
-
-export type Text = typeof text;

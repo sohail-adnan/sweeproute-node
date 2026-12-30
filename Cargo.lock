@@ -10298,7 +10298,6 @@ dependencies = [
  "rust-embed",
  "rust_decimal",
  "rustls",
- "rustls-pki-types",
  "schemars 1.2.3",
  "secrecy",
  "sentry",
