@@ -109,6 +109,8 @@ pub(super) fn test_state(
         wallet_registry: Arc::new(std::sync::Mutex::new(
             crate::wallet_registry::WalletRegistry::new(),
         )),
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        wallet_persist: None,
         #[cfg(feature = "shopify")]
         shopify: None,
         #[cfg(feature = "fiat-gmail")]

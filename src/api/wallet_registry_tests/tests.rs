@@ -558,3 +558,6 @@ async fn registry_routes_refuse_unauthenticated_and_ungranted_roles() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     fx.cleanup();
 }
+
+#[path = "persistence/tests.rs"]
+mod persistence_tests;

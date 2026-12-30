@@ -26,6 +26,8 @@ mod shopify;
 #[cfg(feature = "fiat")]
 mod unified_checkout;
 mod users;
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+mod wallet_registry;
 #[cfg(feature = "fiat-whop")]
 mod whop;
 #[cfg(feature = "blacklist-monitor")]
@@ -49,6 +51,8 @@ pub use records::*;
 pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
 #[cfg(feature = "fiat")]
 pub use unified_checkout::{UnifiedCheckoutRecord, UnifiedCloseOutcome};
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+pub use wallet_registry::WalletRegistryPersister;
 #[cfg(feature = "fiat-whop")]
 pub use whop::{
     connection_json, ledger_json, payout_receipt_json, session_json, WhopConnectionRecord,

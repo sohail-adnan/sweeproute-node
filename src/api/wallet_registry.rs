@@ -30,6 +30,16 @@
 //!   in-flight invoices confirming with the pull merely
 //!   reported in the response — was reversed by the same
 //!   2026-12-30 decision.)
+//! - The registry is durable (migration 0032): startup loads
+//!   it from its database tables, and every mutation below
+//!   writes the new state through via
+//!   [`persist_registry_blocking`] before its result is
+//!   acted on. For the fee gate that ordering is the point:
+//!   a pull is durable before the gate returns, so no
+//!   confirmation path can confirm on a pull a restart would
+//!   forget and pull a second time. A failed write fails the
+//!   mutation's response (and parks the invoice via the
+//!   gate's error path) instead of silently going memory-only.
 
 use std::sync::Arc;
 
@@ -110,6 +120,42 @@ fn registry(
     })
 }
 
+/// Write the registry's current state through to its
+/// durable home (migration 0032) and wait for the write to
+/// commit. The snapshot is taken under the registry lock;
+/// the write itself runs on the persister's own worker
+/// thread, so this is safe to call from both async handlers
+/// and the synchronous fee gate. Test states built by hand
+/// carry no persister and skip the write; production
+/// startup always installs one (its construction is
+/// fail-closed in the database layer).
+fn persist_registry_blocking(state: &NodeState) -> Result<(), String> {
+    let Some(persister) = &state.wallet_persist else {
+        return Ok(());
+    };
+    let snapshot = {
+        let guard = state
+            .wallet_registry
+            .lock()
+            .map_err(|_| "wallet registry unavailable".to_string())?;
+        guard.clone()
+    };
+    persister.sync_blocking(snapshot)
+}
+
+/// [`persist_registry_blocking`] as an HTTP failure: a
+/// mutation whose write-through failed answers 500, so the
+/// caller learns the change is not durable instead of
+/// trusting a memory-only success.
+fn persist_or_500(state: &NodeState) -> Result<(), (StatusCode, Json<Value>)> {
+    persist_registry_blocking(state).map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("wallet registry could not be persisted: {e}"),
+        )
+    })
+}
+
 fn registry_error(error: &RegistryError) -> (StatusCode, Json<Value>) {
     let status = match error {
         RegistryError::NotFound(_) => StatusCode::NOT_FOUND,
@@ -176,15 +222,19 @@ async fn register_in_scope(
     scope: WalletScope,
     body: &RegisterWalletBody,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let mut guard = registry(state)?;
-    guard
-        .register(&claims.email, body_entry(body, scope), now_unix())
-        .map_err(|e| registry_error(&e))?;
-    let entry = guard
-        .entries()
-        .find(|entry| entry.id == body.id)
-        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "registration lost"))?;
-    Ok((StatusCode::CREATED, Json(entry_json(entry))))
+    let created = {
+        let mut guard = registry(state)?;
+        guard
+            .register(&claims.email, body_entry(body, scope), now_unix())
+            .map_err(|e| registry_error(&e))?;
+        let entry = guard
+            .entries()
+            .find(|entry| entry.id == body.id)
+            .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "registration lost"))?;
+        entry_json(entry)
+    };
+    persist_or_500(state)?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 pub(super) async fn register_operator_wallet(
@@ -297,6 +347,7 @@ pub(super) async fn verify_operator_wallet(
             .set_verification(&claims.email, &id, body.verification, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
+    persist_or_500(&state)?;
     get_in_scope(&state, &WalletScope::Operator, &id)
 }
 
@@ -320,6 +371,7 @@ pub(super) async fn status_operator_wallet(
             .set_status(&claims.email, &id, body.status, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
+    persist_or_500(&state)?;
     get_in_scope(&state, &WalletScope::Operator, &id)
 }
 
@@ -340,6 +392,7 @@ pub(super) async fn status_merchant_wallet(
             .set_status_scoped(&claims.email, &scope, &id, body.status, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
+    persist_or_500(&state)?;
     get_in_scope(&state, &scope, &id)
 }
 
@@ -363,6 +416,7 @@ pub(super) async fn allowance_operator_wallet(
             .approve_allowance(&claims.email, &id, body.cap_minor, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
+    persist_or_500(&state)?;
     get_in_scope(&state, &WalletScope::Operator, &id)
 }
 
@@ -472,44 +526,63 @@ pub(crate) fn record_fee_pull_on_confirm(
     let Some(fee_minor) = fiat_fee_minor(invoice) else {
         return json!({ "recorded": false, "error": "fee amount overflow" });
     };
-    let Ok(mut guard) = state.wallet_registry.lock() else {
-        return json!({ "recorded": false, "error": "wallet registry unavailable" });
-    };
-    let candidates: Vec<String> = operator_main_wallets(&guard)
-        .iter()
-        .map(|entry| entry.id.clone())
-        .collect();
-    if candidates.is_empty() {
-        return json!({ "recorded": false, "error": "no operator main wallet registered" });
-    }
-    let merchant_id = invoice.project_id.map(|project| project.to_string());
-    let mut last_error = String::new();
-    for wallet_id in &candidates {
-        match guard.pull_fee(
-            actor,
-            wallet_id,
-            fee_minor,
-            "operator",
-            merchant_id.clone(),
-            Some(invoice.id.to_string()),
-            Some(stored_fx_for(invoice)),
-            now_unix(),
-        ) {
-            Ok(record) => {
-                return json!({
-                    "recorded": true,
-                    "seq": record.seq,
-                    "walletId": record.wallet_id,
-                    "amountMinor": record.amount_minor,
-                    "merchantId": record.merchant_id,
-                    "invoiceId": record.invoice_id,
-                    "fx": record.fx,
-                });
+    // The pull itself happens under the registry lock; the
+    // lock is dropped before the write-through below, and the
+    // outcome is reported only after the pull is durable.
+    let outcome = {
+        let Ok(mut guard) = state.wallet_registry.lock() else {
+            return json!({ "recorded": false, "error": "wallet registry unavailable" });
+        };
+        let candidates: Vec<String> = operator_main_wallets(&guard)
+            .iter()
+            .map(|entry| entry.id.clone())
+            .collect();
+        if candidates.is_empty() {
+            return json!({ "recorded": false, "error": "no operator main wallet registered" });
+        }
+        let merchant_id = invoice.project_id.map(|project| project.to_string());
+        let mut last_error = String::new();
+        let mut recorded = None;
+        for wallet_id in &candidates {
+            match guard.pull_fee(
+                actor,
+                wallet_id,
+                fee_minor,
+                "operator",
+                merchant_id.clone(),
+                Some(invoice.id.to_string()),
+                Some(stored_fx_for(invoice)),
+                now_unix(),
+            ) {
+                Ok(record) => {
+                    recorded = Some(record);
+                    break;
+                }
+                Err(error) => last_error = error.to_string(),
             }
-            Err(error) => last_error = error.to_string(),
+        }
+        match recorded {
+            Some(record) => json!({
+                "recorded": true,
+                "seq": record.seq,
+                "walletId": record.wallet_id,
+                "amountMinor": record.amount_minor,
+                "merchantId": record.merchant_id,
+                "invoiceId": record.invoice_id,
+                "fx": record.fx,
+            }),
+            None => json!({ "recorded": false, "error": last_error }),
+        }
+    };
+    if outcome.get("recorded").and_then(Value::as_bool) == Some(true) {
+        if let Err(e) = persist_registry_blocking(state) {
+            return json!({
+                "recorded": false,
+                "error": format!("fee pull recorded but could not be persisted: {e}"),
+            });
         }
     }
-    json!({ "recorded": false, "error": last_error })
+    outcome
 }
 
 /// Whether a fee pull naming this invoice already sits in
@@ -544,22 +617,36 @@ pub(crate) fn ensure_fee_pulled(
     actor: &str,
     invoice: &FiatInvoiceRecord,
 ) -> Result<Value, String> {
-    if let Ok(guard) = state.wallet_registry.lock() {
-        if let Some(pull) = guard
-            .fee_pulls()
-            .iter()
-            .find(|pull| pull.invoice_id.as_deref() == Some(invoice.id.to_string().as_str()))
-        {
-            return Ok(json!({
-                "recorded": true,
-                "seq": pull.seq,
-                "walletId": pull.wallet_id,
-                "amountMinor": pull.amount_minor,
-                "merchantId": pull.merchant_id,
-                "invoiceId": pull.invoice_id,
-                "fx": pull.fx,
-            }));
+    let existing = {
+        let locked = state.wallet_registry.lock();
+        match locked {
+            Ok(guard) => guard
+                .fee_pulls()
+                .iter()
+                .find(|pull| pull.invoice_id.as_deref() == Some(invoice.id.to_string().as_str()))
+                .map(|pull| {
+                    json!({
+                        "recorded": true,
+                        "seq": pull.seq,
+                        "walletId": pull.wallet_id,
+                        "amountMinor": pull.amount_minor,
+                        "merchantId": pull.merchant_id,
+                        "invoiceId": pull.invoice_id,
+                        "fx": pull.fx,
+                    })
+                }),
+            Err(_) => None,
         }
+    };
+    if let Some(outcome) = existing {
+        // The pull stands in the ledger; before any caller
+        // confirms on it, make sure it is durable. Within
+        // one lifetime this covers a pull whose first
+        // write-through failed after it was recorded; after
+        // a restart the ledger was loaded from the database,
+        // so the write is an idempotent no-op in effect.
+        persist_registry_blocking(state)?;
+        return Ok(outcome);
     }
     let outcome = record_fee_pull_on_confirm(state, actor, invoice);
     if outcome.get("recorded").and_then(Value::as_bool) == Some(true) {
