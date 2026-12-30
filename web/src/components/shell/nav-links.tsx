@@ -14,7 +14,7 @@ export function NavLinks({ onNavigate }: NavLinksProps) {
     <div>
       {NAV_GROUPS.map((group) => (
         <div key={group.label}>
-          <p className="mb-1 mt-5 text-xs font-extrabold uppercase tracking-widest text-muted first:mt-0">
+          <p className="mb-1 mt-5 text-xs font-extrabold text-muted first:mt-0">
             {group.label}
           </p>
           {group.pages.map((p) => (
