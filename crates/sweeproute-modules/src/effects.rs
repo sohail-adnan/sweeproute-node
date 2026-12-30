@@ -377,6 +377,8 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/fiat/spei_rails.rs",
     // Egypt IPN handlers (feature `fiat`): no direct effects.
     "src/api/fiat/egypt_rails.rs",
+    // Gulf alias pack handlers (feature `fiat`): no direct effects.
+    "src/api/fiat/gulf_rails.rs",
     // Gmail bank-alert channel (feature `fiat-gmail`).
     "src/db/gmail.rs",
     "src/api/fiat/gmail_rails.rs",
@@ -451,6 +453,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/fiat/spei_rails.rs", &[]),
         // Egypt IPN handlers touch no effect directly either.
         ("src/api/fiat/egypt_rails.rs", &[]),
+        // Gulf alias pack handlers touch no effect directly either.
+        ("src/api/fiat/gulf_rails.rs", &[]),
         ("src/exchange_conversion.rs", &[Network]),
         ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its

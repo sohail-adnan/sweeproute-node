@@ -1489,6 +1489,12 @@ function railDetailsResult(box, r) {
   addRow("Numeric reference", ins.numericReference);
   addRow("Reference", ins.reference);
   addRow("Payment concept", ins.concept);
+  addRow("Merchant tag", ins.merchantTag);
+  addRow("Alias", ins.alias);
+  addRow("National ID / Iqama", ins.nationalId);
+  addRow("Email", ins.email);
+  addRow("Company unified number", ins.unifiedNumber);
+  addRow("Purpose / note", ins.purpose);
   box.appendChild(el("div", { class: "ledger" }, rows));
   box.appendChild(el("p", { class: "muted small", text: r.feeReality || "" }));
   if (r.nameCheckNote) box.appendChild(el("p", { class: "muted small", text: r.nameCheckNote }));
@@ -1542,19 +1548,21 @@ function europeClaimConfirm(railSelect, invoiceInput, refInput, box) {
   return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
 }
 async function pageFiatRails(main) {
-  let emvcoInfo, khqrInfo, europeInfo, speiInfo, egyptInfo;
+  let emvcoInfo, khqrInfo, europeInfo, speiInfo, egyptInfo, gulfInfo;
   try {
     emvcoInfo = await api("/api/fiat/emvco/info");
     khqrInfo = await api("/api/fiat/khqr/info");
     europeInfo = await api("/api/fiat/europe/info");
     speiInfo = await api("/api/fiat/spei/info");
     egyptInfo = await api("/api/fiat/egypt/info");
+    gulfInfo = await api("/api/fiat/gulf/info");
   } catch (e) { main.appendChild(errorNote(e)); return; }
   const feeRows = (emvcoInfo.rails || []).map((r) => ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null));
   (khqrInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   (europeInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   (speiInfo.rails || []).forEach((r) => feeRows.push(ledgerRow("SPEI (Mexico)", r.feeReality, null)));
   (egyptInfo.rails || []).forEach((r) => feeRows.push(ledgerRow("InstaPay / IPN (Egypt)", r.feeReality, null)));
+  (gulfInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(r.displayName + (r.priceStatus === "unpriced" ? " — UNPRICED" : ""), r.feeReality, null)));
   main.appendChild(panel("Rails and their real fees",
     "Every rail here pays your own bank account directly. The fee words are each rail's own, exactly as researched; a rail is only called free when the scheme itself charges nothing. The SweepRoute platform fee (USD 1 plus 1%) is separate and is settled in stablecoin. Nothing on these rails confirms by itself: a payer reference is a claim, and only you confirm, from your own bank app or statement.",
     [el("div", { class: "ledger" }, feeRows)]));
@@ -1886,6 +1894,93 @@ async function pageFiatRails(main) {
     el("div", { class: "form-grid" }, [field("Invoice reference", gClaimInvoice), field("Payer reference", gClaimRef)]),
     railClaimConfirm("egypt", gClaimInvoice, gClaimRef, gClaimBox),
     gClaimBox,
+  ]));
+
+  /* Gulf alias pack: alias plus reference for Aani, Fawran, WAMD and
+   * sarie. No QR is generated for any of them: no public generation
+   * specification exists. A rail serves instructions for an account
+   * only after that account's bank merchant terms are on file. */
+  const GULF_FORMS = {
+    aani: [["tag", "Merchant tag (issued by your bank or PSP)"], ["mobile", "Mobile number"], ["email", "Email address"], ["iban", "UAE IBAN"]],
+    fawran: [["mobile", "Mobile number"], ["alias", "Fawran alias"], ["iban", "Qatari IBAN"]],
+    wamd: [["mobile", "Kuwaiti mobile number"]],
+    sarie: [["mobile", "Mobile number"], ["national_id", "National ID / Iqama"], ["email", "Email address"], ["unified_number", "Company unified number"], ["iban", "Saudi IBAN"]],
+  };
+  const wRail = el("select", { name: "rail" }, [
+    el("option", { value: "aani", text: "Aani (UAE)" }),
+    el("option", { value: "fawran", text: "Fawran (Qatar)" }),
+    el("option", { value: "wamd", text: "WAMD (Kuwait)" }),
+    el("option", { value: "sarie", text: "sarie (Saudi Arabia)" }),
+  ]);
+  const wFormSel = el("select", { name: "addressForm" }, []);
+  const fillGulfForms = () => {
+    clear(wFormSel);
+    (GULF_FORMS[wRail.value] || []).forEach(([value, label]) => wFormSel.appendChild(el("option", { value, text: label })));
+  };
+  wRail.addEventListener("change", fillGulfForms);
+  fillGulfForms();
+  const wMsg = el("div", { role: "status" });
+  const wAddress = textInput("addressValue", { placeholder: "The address exactly as your bank shows it", required: "required" });
+  const wName = textInput("beneficiaryName", { placeholder: "Name the bank holds for the account", required: "required" });
+  const wTermsNote = el("p", { class: "muted small", text: "A new registration starts unverified, with the bank merchant terms NOT on file: the rail stays off for the account until the terms are recorded." });
+  const wTermsBtn = el("button", { class: "btn btn-ghost", type: "button", text: "Record bank terms on file for this rail" });
+  wTermsBtn.addEventListener("click", async () => {
+    clear(wMsg);
+    try {
+      const r = await post("/api/fiat/gulf/accounts/bank-terms", { rail: wRail.value });
+      wMsg.appendChild(el("p", { text: "Bank merchant terms on file for " + r.displayName + ": the rail is on for this account." }));
+    } catch (e) { wMsg.appendChild(errorNote(e)); }
+  });
+  const wForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Rail", wRail), field("Address form", wFormSel), field("Address", wAddress), field("Beneficiary name", wName),
+    ]),
+    el("p", { class: "muted small", text: "Addresses are stored exactly as you enter them; alias rules belong to each bank and none is invented here. WAMD pays a mobile number only." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register Gulf account" }),
+    wTermsNote,
+    el("div", { class: "btn-row" }, [wTermsBtn]),
+    wMsg,
+  ]);
+  wForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(wMsg);
+    try {
+      const r = await post("/api/fiat/gulf/accounts", {
+        rail: wRail.value, addressForm: wFormSel.value, addressValue: wAddress.value.trim(), beneficiaryName: wName.value.trim(),
+      });
+      wMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered " + r.address + " on " + r.displayName + " for " + r.beneficiaryName + ". Bank terms on file: " + (r.bankTermsOnFile ? "yes" : "no") + "." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { wMsg.appendChild(errorNote(e)); }
+  });
+  const wInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const wAmount = textInput("amountText", { placeholder: "Amount in the rail's currency, for example 120.00", required: "required" });
+  const wPurpose = textInput("purpose", { placeholder: "Purpose / note for the payer (optional; WAMD asks for one)" });
+  const wBox = el("div", {});
+  const wBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [field("Invoice reference", wInvoice), field("Amount", wAmount), field("Purpose / note", wPurpose)]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build Gulf instruction" }),
+    wBox,
+  ]);
+  wBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(wBox);
+    try {
+      railDetailsResult(wBox, await post("/api/fiat/gulf/instructions", { rail: wRail.value, invoiceId: wInvoice.value.trim(), amountText: wAmount.value.trim(), purpose: wPurpose.value.trim() || undefined }));
+    } catch (e) { wBox.appendChild(errorNote(e)); }
+  });
+  const wClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const wClaimRef = textInput("payerReference", { placeholder: "Reference the payer gives you" });
+  const wClaimBox = el("div", {});
+  main.appendChild(panel("Gulf alias rails (Aani, Fawran, WAMD, sarie)", "Alias plus reference only: no QR is generated for any Gulf rail, because no public generation specification exists. Aani is UNPRICED: the platform is fee-free, and your own bank or payment service provider sets your price; there is no published Aani tariff.", [
+    wForm,
+    el("h3", { text: "Build an instruction" }),
+    wBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", wClaimInvoice), field("Payer reference", wClaimRef)]),
+    railClaimConfirm("gulf", wClaimInvoice, wClaimRef, wClaimBox),
+    wClaimBox,
   ]));
 }
 

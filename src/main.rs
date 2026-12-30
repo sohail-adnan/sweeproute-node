@@ -57,6 +57,8 @@ mod fiat_gmail;
 mod foundation_payouts;
 #[cfg(feature = "fiat")]
 mod fx_quotes;
+#[cfg(feature = "fiat")]
+mod gulf_rail;
 mod health;
 mod integrity;
 #[cfg(feature = "jobs")]

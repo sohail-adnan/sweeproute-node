@@ -34,6 +34,7 @@ use std::collections::HashMap;
 
 pub mod egypt;
 pub mod europe;
+pub mod gulf;
 pub mod khqr;
 pub mod spei;
 pub mod upi;
@@ -207,6 +208,8 @@ pub struct FiatRouteState {
     spei_payments: HashMap<String, spei::SpeiPaymentRecord>,
     egypt_registrations: Vec<crate::egypt_rail::EgyptRegistration>,
     egypt_payments: HashMap<String, egypt::EgyptPaymentRecord>,
+    gulf_registrations: Vec<crate::gulf_rail::GulfRegistration>,
+    gulf_payments: HashMap<String, gulf::GulfPaymentRecord>,
     rail_invoice_accounts: HashMap<String, RailInvoiceAccount>,
     fx_store: crate::fx_quotes::FxStore,
 }
@@ -230,6 +233,8 @@ impl FiatRouteState {
             spei_payments: HashMap::new(),
             egypt_registrations: Vec::new(),
             egypt_payments: HashMap::new(),
+            gulf_registrations: Vec::new(),
+            gulf_payments: HashMap::new(),
             rail_invoice_accounts: HashMap::new(),
             fx_store: crate::fx_quotes::FxStore::new(),
         }
