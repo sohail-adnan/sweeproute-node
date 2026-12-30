@@ -57,12 +57,15 @@ ENV DEBIAN_FRONTEND=noninteractive
 # processes run as non-root (exit 127 without it). Nothing
 # else in the image calls a procps tool, but that one
 # security probe is reason enough to keep the package.
-# Of the PostgreSQL tool set only the six binaries the
-# entrypoint, backup and restore scripts actually call
-# are kept (initdb, pg_ctl, postgres, psql, pg_dump,
-# createdb); the rest (pg_restore, pg_basebackup, vacuumdb
-# and friends) are deleted in this same layer so they
-# never persist in the image. libllvm14 is removed: it is
+# Of the PostgreSQL tool set only the seven binaries
+# actually called are kept (initdb, pg_ctl, postgres,
+# psql, pg_dump, createdb from the entrypoint, backup and
+# restore scripts, plus dropdb, which the smoke test's
+# backup/restore drill runs inside the container — its
+# absence failed that drill in CI, the same way ps did);
+# the rest (pg_restore, pg_basebackup, vacuumdb and
+# friends) are deleted in this same layer so they never
+# persist in the image. libllvm14 is removed: it is
 # present only as PostgreSQL's JIT dependency, the
 # entrypoint forces jit = off at every boot, and without
 # the plugin an accidental jit = on fails closed instead
@@ -74,7 +77,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && for tool in /usr/lib/postgresql/*/bin/*; do \
          case "$(basename "$tool")" in \
-           initdb|pg_ctl|postgres|psql|pg_dump|createdb) ;; \
+           initdb|pg_ctl|postgres|psql|pg_dump|createdb|dropdb) ;; \
            *) rm -f "$tool" ;; \
          esac; \
        done \
