@@ -76,10 +76,7 @@ impl Config {
     /// starts only on the operator's explicit opt-in, and even
     /// then only when a production sweeper is available (see
     /// `crate::fee_sweep_wiring`).
-    #[cfg_attr(
-        not(all(feature = "fiat", feature = "wallet-registry")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "wallet-registry"), allow(dead_code))]
     pub fn fee_sweep_enabled(&self) -> bool {
         env_bool_true_value(self.fee_sweep_enabled.clone())
     }
@@ -87,10 +84,7 @@ impl Config {
     /// `FEE_SWEEP_INTERVAL_SECS`: default 60 (the design's
     /// one-minute timer in `docs/fee-auto-sweep.md`), clamped
     /// to 10..=3600 like the sweeper interval.
-    #[cfg_attr(
-        not(all(feature = "fiat", feature = "wallet-registry")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "wallet-registry"), allow(dead_code))]
     pub fn fee_sweep_interval_secs(&self) -> u64 {
         env_number_or_value(self.fee_sweep_interval_secs.clone(), 60).clamp(10, 3600)
     }
