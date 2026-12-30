@@ -867,6 +867,8 @@ jobs:
       - name: Lint (eslint + token lint + stylelint)
         working-directory: web
         run: npm run lint
+      - name: Token contrast (WCAG AA text pairs)
+        run: node qa/check-contrast.mjs
       - name: Component tests
         working-directory: web
         run: npm run test

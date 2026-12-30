@@ -134,8 +134,45 @@ for (const pageDef of PAGES) {
     await page.screenshot({ path: join(OUT, file), fullPage: true });
     console.log(file, '| page errors:', errors.length, '| horizontal overflow px:', Math.max(0, Math.round(overflow)));
     if (errors.length > 0 || overflow > 1) failures += 1;
+    // Keyboard focus must be visible (quality floor): one Tab stop in
+    // the desktop-light cell of each page must land on an element whose
+    // computed outline is drawn (the :focus-visible rule in index.css).
+    if (cell.name === 'desktop-light') {
+      await page.keyboard.press('Tab');
+      const focus = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return { focused: false, style: 'none', width: '0px' };
+        const cs = getComputedStyle(el);
+        return { focused: true, style: cs.outlineStyle, width: cs.outlineWidth };
+      });
+      const focusOk = focus.focused && focus.style !== 'none' && focus.width !== '0px';
+      console.log(pageDef.name, '| keyboard focus visible:', focusOk, JSON.stringify(focus));
+      if (!focusOk) failures += 1;
+    }
     await context.close();
   }
+}
+// Reduced motion (quality floor): with the media query emulated, the
+// page must load clean and no animation may be running (index.css
+// kills transitions and animations under prefers-reduced-motion).
+{
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Get set up', { timeout: 15000 });
+  const motion = await page.evaluate(() => ({
+    matches: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    running: document.getAnimations().filter((a) => a.playState === 'running').length,
+  }));
+  const motionOk = motion.matches && motion.running === 0 && errors.length === 0;
+  console.log('reduced-motion cell | media query matched:', motion.matches, '| running animations:', motion.running, '| page errors:', errors.length);
+  if (!motionOk) failures += 1;
+  await context.close();
 }
 await browser.close();
 server.close();
@@ -143,4 +180,4 @@ if (failures > 0) {
   console.error('frontend-proof: ' + failures + ' failing cell(s)');
   process.exit(1);
 }
-console.log('frontend-proof: 8 cells, zero page errors, no horizontal overflow');
+console.log('frontend-proof: 8 cells, zero page errors, no horizontal overflow, focus visible, reduced motion honoured');
