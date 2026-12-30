@@ -9,7 +9,6 @@ use sweeproute_core::evm::{
     encode_sweep_many_calldata, format_eip55, parse_address, parse_bytes32, validate_sweep_batch,
     Address, DepositTerms, SweepItem, ZERO_ADDRESS,
 };
-use sweeproute_core::fees::{quote_split, SplitRequest};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -22,6 +21,13 @@ pub mod reconcile;
 pub mod relayer;
 
 pub use relayer::{submit_batch_via_relayer_idempotent, RelayerSubmitError};
+
+/// The fee auto-sweep accrual handles the confirmation paths
+/// in this module report into (features `fiat` +
+/// `wallet-registry` only, C46; other builds never name the
+/// type).
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+type FeeSweepHandlesOpt = Option<crate::fee_sweep_wiring::FeeSweepHandles>;
 
 pub fn should_trigger_sweep(
     waiting_total: u128,
@@ -65,16 +71,14 @@ pub fn build_calldata_from_candidates(
         // zero-fee terms (collector present with 0 operator bps) are
         // unsweepable, so a legacy candidate in that state is refused
         // here instead of being swept for a net the factory would not pay.
-        let split = quote_split(&SplitRequest {
-            amount: amt,
-            token_decimals: c.expected_decimals as u8,
-            flat_fee_usd_micros: c.flat_fee_usd_micros as u32,
-            platform_fee_bps: c.platform_fee_bps as u16,
-            operator_fee_bps: c.operator_fee_bps as u16,
-            has_operator: operator_collector != ZERO_ADDRESS,
-            customer_pays: false,
-        })
-        .map_err(|e| e.to_string())?;
+        let split = crate::fee_terms::split_for_terms(
+            amt,
+            c.expected_decimals as u8,
+            c.flat_fee_usd_micros as u32,
+            c.platform_fee_bps as u16,
+            c.operator_fee_bps as u16,
+            operator_collector != ZERO_ADDRESS,
+        )?;
         if !split.sweepable || split.net_amount == 0 {
             return Err(format!("refusing dust/zero-net candidate {}", c.payment_id));
         }
@@ -489,6 +493,7 @@ pub async fn run_sweeper_loop(
     factories: HashMap<u64, Address>,
     chain_rpcs: HashMap<u64, crate::rpc::ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))] fee_handles: FeeSweepHandlesOpt,
 ) {
     let settings = crate::config::settings();
     let interval_secs: u64 = settings.sweeper_interval_secs();
@@ -551,7 +556,7 @@ pub async fn run_sweeper_loop(
                         let age_secs = (OffsetDateTime::now_utc() - b.created_at).whole_seconds();
                         if b.status == "submission_unknown" {
                             if reconcile_enabled && age_secs >= reconcile_after_secs {
-                                reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                                reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b, #[cfg(all(feature = "fiat", feature = "wallet-registry"))] fee_handles.as_ref()).await;
                             } else if age_secs >= stuck_alert_secs {
                                 warn!(batch_id = %b.id, tenant = %tid, age_secs, "ALERT: sweep batch stuck in submission_unknown (payments stay locked until on-chain reconciliation proof)");
                             }
@@ -576,7 +581,14 @@ pub async fn run_sweeper_loop(
                             {
                                 Ok(verified) => {
                                     match db.mark_batch_confirmed(tid, b.id, Some(&verified)).await {
-                                        Ok(true) => info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt"),
+                                        Ok(true) => {
+                                            info!(batch_id = %b.id, %verified, "auto-confirmed sweep batch from verified on-chain receipt");
+                                            // C46: the batch's platform fees accrue into the unified ledger.
+                                            #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+                                            if let Some(handles) = &fee_handles {
+                                                handles.accrue_confirmed_batch(&db, b.id, crate::signed_config::unix_now()).await;
+                                            }
+                                        }
                                         Ok(false) => warn!(batch_id = %b.id, %verified, "verified sweep tx no longer matched a submitted batch"),
                                         Err(e) => warn!(batch_id = %b.id, %verified, error = %e, "failed to persist verified sweep confirmation"),
                                     }
@@ -598,7 +610,7 @@ pub async fn run_sweeper_loop(
                                     // Tx missing / never landed / swept by
                                     // someone else: proof-gated reconcile.
                                     if reconcile_enabled && age_secs >= reconcile_after_secs {
-                                        reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b).await;
+                                        reconcile::try_reconcile(&db, &http, &chain_rpcs, tid, &b, #[cfg(all(feature = "fiat", feature = "wallet-registry"))] fee_handles.as_ref()).await;
                                     } else if age_secs >= stuck_alert_secs {
                                         warn!(batch_id = %b.id, age_secs, error = %e, "ALERT: submitted sweep batch not yet confirmed");
                                     }

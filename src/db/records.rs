@@ -109,6 +109,24 @@ pub struct WatchedAddress {
     pub deposit_address: String,
 }
 
+/// One confirmed batch item with the fee terms it was swept
+/// under, read back for the platform-fee accrual the fee
+/// auto-sweep wiring records when a batch confirms (C46).
+/// Terms come from the deposit row the batch was built from,
+/// so the recomputed split is the split the factory executed.
+#[derive(Debug, Clone)]
+pub struct SweepBatchFeeItem {
+    pub payment_id: Uuid,
+    pub project_id: Uuid,
+    pub chain_id: i64,
+    pub gross_amount: String,
+    pub expected_decimals: i16,
+    pub flat_fee_usd_micros: i32,
+    pub platform_fee_bps: i16,
+    pub operator_fee_bps: i16,
+    pub operator_collector: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct SweepCandidate {
     pub payment_id: Uuid,

@@ -398,6 +398,14 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // the registry's database layer and its blocking persist
     // bridge (migration 0032).
     "src/db/wallet_registry.rs",
+    // Fee auto-sweep wiring (`fiat` + `wallet-registry`): the
+    // accrual caller and the tick loop (C46); the tick's
+    // interval is its one declared effect.
+    "src/fee_sweep_wiring.rs",
+    // Fee terms (no feature gate): the one SplitRequest
+    // construction shared by the batch builder and the C46
+    // accrual; pure shared-core quoting, no effects.
+    "src/fee_terms.rs",
     // FX quotes (`fiat`): declared ECB/Frankfurter clients.
     "src/fx_quotes.rs",
     "src/api/fiat/rails.rs",
@@ -567,6 +575,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/api/unified_checkout.rs", &[Db]),
         ("src/api/wallet_registry.rs", &[Clock]),
         ("src/db/wallet_registry.rs", &[Db]),
+        ("src/fee_sweep_wiring.rs", &[Clock]),
+        ("src/fee_terms.rs", &[]),
         ("src/api/fiat/upi_rails.rs", &[Db]),
         ("src/db/users.rs", &[Clock, Db]),
         ("src/db/webhook_secrets.rs", &[Db]),

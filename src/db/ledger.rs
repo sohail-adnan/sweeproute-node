@@ -4,7 +4,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::NodeDb;
+use super::{NodeDb, SweepBatchFeeItem};
 
 pub(super) const RECORD_DEPOSIT_EVENT_SQL: &str = "INSERT INTO deposit_events
     (id, payment_id, chain_id, tx_hash, log_index, block_number, amount, removed)
@@ -109,6 +109,46 @@ pub(super) fn is_reorg_downgrade(previous_status: &str, next_status: &str) -> bo
 }
 
 impl NodeDb {
+    /// Fee items of one batch, for the platform-fee accrual
+    /// recorded when the batch confirms (C46): each item's
+    /// gross amount as swept, joined to the fee terms stored
+    /// on its deposit row — the exact inputs the batch's
+    /// calldata was built from, so the recomputed split is
+    /// the split the factory executed. Lives here rather
+    /// than with the batch lifecycle because the accrual
+    /// caller is compiled without the `sweeper` feature.
+    pub async fn list_sweep_batch_fee_items(
+        &self,
+        batch_id: Uuid,
+    ) -> Result<Vec<SweepBatchFeeItem>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT p.id AS payment_id, p.project_id, p.chain_id, i.gross_amount,
+                    d.expected_decimals, d.flat_fee_usd_micros,
+                    d.platform_fee_bps, d.operator_fee_bps, d.operator_collector
+             FROM sweep_items i
+             JOIN payments p ON p.id = i.payment_id
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE i.batch_id = $1 ORDER BY p.id",
+        )
+        .bind(batch_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SweepBatchFeeItem {
+                payment_id: r.get("payment_id"),
+                project_id: r.get("project_id"),
+                chain_id: r.get("chain_id"),
+                gross_amount: r.get("gross_amount"),
+                expected_decimals: r.get("expected_decimals"),
+                flat_fee_usd_micros: r.get("flat_fee_usd_micros"),
+                platform_fee_bps: r.get("platform_fee_bps"),
+                operator_fee_bps: r.get("operator_fee_bps"),
+                operator_collector: r.get("operator_collector"),
+            })
+            .collect())
+    }
+
     /// Settled volume in the last 7 days, in USD micros, for signed
     /// fee-tier resolution. Complete payments only; received token
     /// units are scaled by token decimals (stablecoin = USD).

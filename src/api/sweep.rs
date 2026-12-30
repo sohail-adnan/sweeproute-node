@@ -256,6 +256,16 @@ pub(super) async fn mark_sweep_confirmed(
             "batch not found or invalid state",
         ));
     }
+    // C46: a manually confirmed batch accrues its platform
+    // fees into the unified ledger, exactly like the sweeper
+    // loop's auto-confirm and reconcile paths.
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    crate::fee_sweep_wiring::FeeSweepHandles::new(
+        state.wallet_registry.clone(),
+        state.wallet_persist.clone(),
+    )
+    .accrue_confirmed_batch(&state.db, batch_id, crate::signed_config::unix_now())
+    .await;
     Ok(Json(
         json!({ "status": "confirmed", "batchId": batch_id, "txHash": verified_tx, "receiptVerified": true }),
     ))
