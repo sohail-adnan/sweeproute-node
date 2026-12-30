@@ -183,6 +183,18 @@ def probe_checkout_ui_contract():
     assert "Setup token from the server" in web_text
     assert "Sign in securely" in web_text
     assert "There is no email reset yet" in web_text
+    # F2 re-pins the Money Core pages here, as the note above
+    # promised: the escrow page carries its retired title and the
+    # old-wallet warning, the sweeps page its queue action, and the
+    # money pages are wired to the same backend routes.
+    assert "Escrowed Funds" in web_text
+    assert "OLD beneficiary wallet" in web_text
+    assert "does NOT move escrow" in web_text
+    assert "Queue sweep batch" in web_text
+    assert "/api/payments" in web_text
+    assert "/api/sweeps/trigger" in web_text
+    assert "/api/watcher/status" in web_text
+    assert "/api/escrow" in web_text
     # The framework entry is a root element and a module script;
     # every panel renders from the app, nothing else is static.
     assert '<div id="root"></div>' in html

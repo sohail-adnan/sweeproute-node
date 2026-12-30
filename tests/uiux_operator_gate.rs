@@ -147,6 +147,9 @@ fn uiux_every_built_route_is_wired() {
     // its log out call. Packet F1 adds the standalone auth family's
     // routes back here: the boot probe, first-run setup, sign in and
     // the one refresh exchange, all wired in web/src/lib/api/hooks.ts.
+    // Packet F2 adds the Money Core routes the ported pages call:
+    // payments (list + create), sweeps and their trigger, the watcher
+    // status and the escrow rows, all in the same hooks module.
     let all = web();
     for route in [
         "/api/overview",
@@ -157,6 +160,11 @@ fn uiux_every_built_route_is_wired() {
         "/api/auth/setup",
         "/api/auth/login",
         "/api/auth/refresh",
+        "/api/payments",
+        "/api/sweeps",
+        "/api/sweeps/trigger",
+        "/api/watcher/status",
+        "/api/escrow",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }
@@ -242,10 +250,37 @@ fn uiux_checkout_safety_contract() {
     let api = read("src/api/checkout.rs");
     assert!(api.contains("remainingAmount") && api.contains("crate::qr::remaining_amount"));
     assert!(read("src/qr.rs").contains(r#""cancelled""#));
-    // The vanilla-UI half of this contract (the operator invoice
-    // form's baseAmount handling and the closed-checkout disabling
-    // rules, asserted as app.js strings) is retired with the vanilla
-    // page. Packet F6 ports the checkout surface as the unified
-    // checkout component (MIGRATION 3.1) and re-pins the contract
-    // against it; the invoices port re-pins the operator form.
+    // The closed-checkout disabling rules half of the vanilla-UI
+    // contract stays retired until packet F6 ports the checkout
+    // surface as the unified checkout component (MIGRATION 3.1) and
+    // re-pins it there. The operator-form half is re-pinned here by
+    // packet F2, which ported the invoices pages: the create form
+    // carries a required numeric baseAmount field, submits the
+    // visible baseAmount value, and refuses when the two amount
+    // boxes disagree — the same three behaviours the vanilla pins
+    // asserted, against the framework sources.
+    let create = read("web/src/pages/create-invoice-page.tsx");
+    assert!(
+        create.contains("name=\"baseAmount\"") && create.contains("inputMode=\"numeric\""),
+        "invoice form must carry a required numeric baseAmount field"
+    );
+    assert!(
+        create.contains("orderId, baseAmount"),
+        "create submit must send the visible baseAmount value"
+    );
+    assert!(
+        create.contains("BigInt(units) !== BigInt(baseAmount)"),
+        "create submit must refuse when the amount boxes disagree"
+    );
+    let all = web();
+    assert!(
+        !all.contains("50000000") && !all.contains("Default Fee"),
+        "no hard-coded default amount or fee label may return"
+    );
+    // The escrow warning needles from the vanilla contract return
+    // with the F2 escrow port: the old-wallet warning is the safety
+    // text of that page.
+    for needle in ["OLD beneficiary wallet", "does NOT move escrow"] {
+        assert!(all.contains(needle), "escrow safety missing {needle}");
+    }
 }

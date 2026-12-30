@@ -9,6 +9,7 @@ import { PageHead } from '../components/ui/page-head';
 import { Panel } from '../components/ui/panel';
 import { StatCard } from '../components/ui/stat-card';
 import { fill, text } from '../config/text';
+import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
 import { api } from '../lib/api/client';
 import { queryKeys, useOverview, usePayments, useProjects } from '../lib/api/hooks';
@@ -22,11 +23,6 @@ import { formatTokenUnits } from '../lib/utils';
 // section 6). Done-rules and sums are faithful ports of
 // setupChecklist() / pageOverview() from the retired app.js.
 const DIGITS = /^\d+$/;
-
-function chainName(chainId: number | undefined): string {
-  if (chainId === undefined) return text.common.unavailable;
-  return text.chains.names[chainId] ?? fill(text.chains.fallback, { id: chainId });
-}
 
 export function OverviewPage() {
   const navigate = useNavigate();

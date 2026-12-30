@@ -1,13 +1,16 @@
 // Frontend visual proof for CI (DESIGN rule 6.3): serves the built app
 // (web/dist) with the node's SPA-fallback behaviour plus fixture answers
-// for the API routes the Overview page reads, then runs the 4-cell
+// for the API routes the pages read, then runs the 4-cell
 // Playwright proof (desktop + mobile x light + dark) over the Overview
 // page, the component catalogue and the standalone Login and Setup
-// pages (packet F1). The Login and Setup cells carry per-page route
-// fixtures for the boot probe, and their desktop-light cells also run
-// the real form flows: a refused sign-in shows the plain-English line,
-// a good sign-in and a completed setup land on the Overview page.
-// Exits non-zero on any page error.
+// pages (packet F1), and the Money Core pages (packet F2): Invoices,
+// Create invoice, Transactions, Sweeps, Watcher and Escrow. The Login
+// and Setup cells carry per-page route fixtures for the boot probe,
+// and their desktop-light cells also run the real form flows: a
+// refused sign-in shows the plain-English line, a good sign-in and a
+// completed setup land on the Overview page. The Create invoice and
+// Sweeps desktop-light cells run their submit flows against an
+// intercepted create/trigger answer. Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
 //   node qa/frontend-proof.mjs
@@ -53,8 +56,12 @@ const FIXTURES = {
   '/api/payments': {
     payments: [
       {
+        id: 'pay-1',
+        projectId: 'p1',
         status: 'complete',
         expectedAmount: '10000000',
+        receivedAmount: '10000000',
+        depositAddress: '0x2222222222222222222222222222222222222222',
         netAmount: '8700000',
         operatorFee: '200000',
         platformFee: '1100000',
@@ -62,6 +69,67 @@ const FIXTURES = {
         tokenSymbol: 'USDC',
         orderId: 'inv-1001',
         chainId: 84532,
+      },
+    ],
+  },
+  // Money Core fixtures (packet F2): the real API shapes for the
+  // sweeps, watcher and escrow routes.
+  '/api/sweeps': {
+    batches: [
+      {
+        id: '12345678-abcd-4abc-8abc-0123456789ab',
+        chainId: 84532,
+        status: 'queued',
+        calldata: '0xdeadbeef',
+        totalGross: '20000000',
+        txHash: null,
+        itemCount: 2,
+      },
+      {
+        id: '87654321-abcd-4abc-8abc-0123456789ab',
+        chainId: 97,
+        status: 'submitted',
+        calldata: null,
+        totalGross: '10000000',
+        txHash: '0xhashfromwallet',
+        itemCount: 1,
+      },
+    ],
+  },
+  '/api/watcher/status': {
+    chains: [
+      {
+        chainId: 84532,
+        rpcConfigured: true,
+        confirmationsRequired: 3,
+        lastProcessedBlock: 12345,
+        lastError: null,
+        integrityVerified: true,
+        integrityError: null,
+      },
+      {
+        chainId: 56,
+        rpcConfigured: false,
+        confirmationsRequired: 0,
+        lastProcessedBlock: 0,
+        lastError: null,
+        integrityVerified: false,
+        integrityError: null,
+      },
+    ],
+  },
+  '/api/escrow': {
+    rows: [
+      {
+        chainId: 84532,
+        factory: '0x2222222222222222222222222222222222222222',
+        beneficiary: '0x1111111111111111111111111111111111111111',
+        label: 'Project Acme Store',
+        tokenSymbol: 'USDC',
+        tokenDecimals: 6,
+        pending: '5000000',
+        rpcConfigured: true,
+        readError: null,
       },
     ],
   },
@@ -188,6 +256,79 @@ const PAGES = [
       await page.waitForSelector('text=Get set up', { timeout: 15000 });
     },
   },
+  // Money Core pages (packet F2): the signed-in boot fixture from
+  // FIXTURES applies; each page reads its own fixture route above.
+  { name: 'invoices', path: '/invoices', waitFor: 'Order inv-1001' },
+  {
+    // Create invoice (F2): the flow fills the form; the create POST
+    // is intercepted with a created payment, and the success block
+    // (deposit address + checkout link) must appear.
+    name: 'create-invoice',
+    path: '/create-invoice',
+    waitFor: 'Create invoice and QR code',
+    routes: async (page) => {
+      await page.route('**/api/payments', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {
+          payment: {
+            id: 'pay-9',
+            projectId: 'p1',
+            status: 'pending',
+            expectedAmount: '10000000',
+            receivedAmount: '0',
+            depositAddress: '0x3333333333333333333333333333333333333333',
+            netAmount: '8700000',
+            operatorFee: '200000',
+            platformFee: '1100000',
+            tokenDecimals: 6,
+            tokenSymbol: 'USDC',
+            orderId: 'inv-2002',
+            chainId: 84532,
+          },
+          checkoutUrl: '/#checkout/pay-9',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Order number').fill('inv-2002');
+      await page.getByLabel('Amount in US dollars').fill('10.00');
+      await page.getByRole('button', { name: 'Create invoice and QR code' }).click();
+      await page.waitForSelector(
+        'text=Invoice created. Deposit address: 0x3333333333333333333333333333333333333333',
+        { timeout: 15000 },
+      );
+    },
+  },
+  {
+    name: 'transactions',
+    path: '/transactions',
+    waitFor: 'Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.',
+  },
+  {
+    // Sweeps (F2): the flow submits the trigger form; the trigger
+    // POST is intercepted as queued, and the status line must say so.
+    name: 'sweeps',
+    path: '/sweeps',
+    waitFor: 'Batch 12345678 on Base Sepolia testnet',
+    routes: async (page) => {
+      await page.route('**/api/sweeps/trigger', (route) =>
+        fulfillJson(route, 200, { queued: true, batch: null }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Queue sweep batch' }).click();
+      await page.waitForSelector(
+        'text=Sweep batch queued. Sign and send it from your wallet, then mark it submitted.',
+        { timeout: 15000 },
+      );
+    },
+  },
+  {
+    name: 'watcher',
+    path: '/watcher',
+    waitFor: 'Last block seen 12345. Needs 3 confirmation(s). Chain identity checked.',
+  },
+  { name: 'escrow', path: '/escrow', waitFor: 'Escrowed: 5.00 USDC (5000000 smallest units)' },
 ];
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });

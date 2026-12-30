@@ -61,6 +61,28 @@ export const text = {
     failed: 'Failed',
     planned: 'Planned',
   },
+  // The retired statusBadge() label map, verbatim (packet F2): a raw
+  // status word becomes this plain-English label; a word missing here
+  // is shown with its underscores as spaces, and an empty status is
+  // the unknown label.
+  statusLabels: {
+    pending: 'Waiting',
+    scanning: 'Watching',
+    confirming: 'Confirming',
+    complete: 'Paid',
+    confirmed: 'Confirmed',
+    swept: 'Swept',
+    queued: 'Queued',
+    submitted: 'Submitted',
+    failed: 'Failed',
+    expired: 'Expired',
+    cancelled: 'Cancelled',
+    delivered: 'Delivered',
+    live: 'Live',
+    planned: 'Planned',
+    submission_unknown: 'Check needed',
+    unknown: 'Unknown',
+  } as Record<string, string>,
   overview: {
     checklist: {
       title: 'Get set up',
@@ -145,6 +167,116 @@ export const text = {
       } as Record<string, string>,
     },
   },
+  // The Money pages (migration packet F2): Invoices, Create invoice,
+  // Transactions, Sweeps, Escrow and Watcher. Every string is carried
+  // over verbatim from the retired web/app.js, web/escrow.js and the
+  // create-invoice template in the retired web/index.html.
+  money: {
+    loadError: {
+      switchedOff: 'This part is switched off on this node, so there is nothing to show here.',
+      failed: 'Could not load this: {message}',
+    },
+    paymentRow: {
+      order: 'Order {orderId}',
+      depositAddress: 'Deposit address {address}',
+      depositMissing: 'Deposit address unavailable',
+      openCheckout: 'Open checkout and QR',
+    },
+    invoices: {
+      panelTitle: 'Invoices',
+      panelSub: 'Each invoice has its own deposit address and checkout page with a QR code.',
+      empty: 'No invoices yet. Create your first invoice.',
+      create: 'Create invoice',
+    },
+    createInvoice: {
+      panelSub:
+        'The customer pays the exact amount to a fresh deposit address. You, the merchant and the platform are paid by the sweep.',
+      projectLabel: 'Merchant project',
+      noProjectOption: 'No active merchant yet. Add one first.',
+      networkLabel: 'Network',
+      orderLabel: 'Order number',
+      orderPlaceholder: 'inv-1001',
+      dollarsLabel: 'Amount in US dollars',
+      dollarsPlaceholder: '10.00',
+      unitsLabel: 'Exact amount in smallest units',
+      unitsPlaceholder: 'Digits only, no decimal point',
+      note: 'The two amount boxes stay in step. Check the exact smallest-units amount before you create the invoice. The platform fee is USD 1.00 plus 1%. Very small invoices are refused, never taken. Testnet networks use test coins with no real value.',
+      submit: 'Create invoice and QR code',
+      noProjectError: 'Add a merchant first, then create an invoice.',
+      noNetworkError: 'Choose a network first.',
+      amountError:
+        'Check the amount. Use a number like 10 or 10.50, and check the exact smallest-units amount matches.',
+      created: 'Invoice created. Deposit address: {address}',
+      openCheckout: 'Open checkout and QR',
+    },
+    transactions: {
+      panelTitle: 'Transactions and commission',
+      panelSub:
+        'Merchant, operator and platform shares come from the saved payment record. They always add up to the amount paid.',
+      empty: 'No transactions yet. Paid invoices will show their split here.',
+      totals: 'Paid totals: merchant {merchant}, operator {operator}, platform {platform} {symbol}.',
+    },
+    sweeps: {
+      panelSub:
+        'A sweep sends paid deposits on to the merchant, operator and platform wallets. This node prepares the batch; your wallet signs it. Old paid deposits always sweep, even if a merchant was removed.',
+      networkLabel: 'Network',
+      queueSubmit: 'Queue sweep batch',
+      queued: 'Sweep batch queued. Sign and send it from your wallet, then mark it submitted.',
+      noneReady: 'No confirmed payments are ready to sweep on this network yet.',
+      batchesTitle: 'Sweep batches',
+      loadingBatches: 'Loading batches.',
+      emptyBatches: 'No sweep batches yet. Queue one above when payments are confirmed.',
+      batchTitle: 'Batch {id} on {chain}',
+      batchSub: '{count} deposit(s), total {total} smallest units.',
+      batchTx: ' Transaction {txHash}',
+      copyData: 'Copy sweep data',
+      copied: 'Sweep data copied for batch {id}.',
+      markSubmitted: 'Mark submitted',
+      txHashLabel: 'Paste the transaction hash you sent from your wallet:',
+      markConfirmed: 'Mark confirmed',
+      requeue: 'Requeue if it failed',
+      requeueReasonLabel: 'Why did it fail? This note is saved with the batch.',
+      requeueDefaultReason: 'reverted or dropped',
+    },
+    watcher: {
+      panelTitle: 'Chain watcher',
+      panelSub: 'The watcher sees payments, waits for confirmations, then marks invoices paid.',
+      loading: 'Checking now.',
+      empty: 'No networks are set up yet.',
+      notConfigured: 'No network connection is set up for this chain yet.',
+      lastBlock: 'Last block seen {block}. Needs {count} confirmation(s).',
+      lastProblem: ' Last problem: {error}',
+      integrityOk: ' Chain identity checked.',
+      integrityUnknown: ' Chain identity not proven yet',
+      integrityErrorSuffix: ': {error}',
+      integrityEnd: '.',
+    },
+    escrow: {
+      back: 'Back to overview',
+      noticeLead: 'Escrow is tied to the OLD beneficiary wallet. ',
+      noticeBody:
+        'Only that old wallet can sign the claim. Changing the dashboard wallet alone does NOT move escrow. A new wallet receives the funds only if the old wallet claims to it. This node never holds keys; your browser wallet signs and pays the network fee.',
+      panelTitle: 'Escrowed Funds',
+      panelSub: 'Money held back because a payout wallet was blocked. It stays claimable by the old wallet.',
+      loading: 'Loading escrow.',
+      unavailable: 'Escrow unavailable: {message}',
+      empty: 'No beneficiary wallets yet. Create a project first.',
+      beneficiary: 'Beneficiary (old wallet): {address}',
+      factory: 'Factory: {address}',
+      escrowed: 'Escrowed: {amount}',
+      amountDetail: '{formatted} {symbol} ({raw} smallest units)',
+      amountUnavailable: 'unavailable ({reason})',
+      destinationLabel: 'Destination wallet (editable)',
+      destinationAria: 'Claim destination wallet',
+      claim: 'Claim escrowed funds',
+      connecting: 'Connecting old beneficiary wallet…',
+      claimSent: 'Claim sent, waiting for confirmation… Tx: {txHash}',
+      claimPending: 'Claim still pending. Tx: {txHash} — check the explorer, then refresh.',
+      claimConfirmed: 'Claim confirmed. Tx: {txHash}',
+      claimFailed:
+        'Claim transaction failed on-chain. Funds stay in escrow; try a clean destination address. Tx: {txHash}',
+    },
+  },
   standalone: {
     login: {
       title: 'Sign in',
@@ -201,6 +333,7 @@ export const text = {
       emptyState: 'Empty state',
       confirmDialog: 'Confirm dialog',
       amounts: 'Amounts and the split rail',
+      paymentRow: 'Payment row and status badges',
       checklist: 'Checklist',
       panels: 'Panels and ledger rows',
     },

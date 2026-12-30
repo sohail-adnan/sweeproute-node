@@ -18,6 +18,7 @@ describe('AmountDisplay', () => {
 describe('SplitRail', () => {
   it('renders the three-way legend with the platform fee note', () => {
     const payment: Payment = {
+      id: 'pay-1',
       status: 'complete',
       expectedAmount: '10000000',
       netAmount: '8700000',

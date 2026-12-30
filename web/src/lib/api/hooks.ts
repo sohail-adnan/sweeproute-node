@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import type {
   CloudStatusResponse,
+  CreatePaymentRequest,
+  CreatePaymentResponse,
+  EscrowResponse,
   HealthResponse,
   LoginRequest,
   LoginResponse,
@@ -12,6 +15,9 @@ import type {
   SetupResponse,
   SetupStatusResponse,
   SweepSettingsResponse,
+  SweepsResponse,
+  SweepTriggerResponse,
+  WatcherStatusResponse,
 } from './types';
 
 // TanStack Query hooks — the only way pages read API data (DESIGN
@@ -25,6 +31,9 @@ export const queryKeys = {
   cloudStatus: ['cloud-status'] as const,
   health: ['health'] as const,
   setupStatus: ['setup-status'] as const,
+  sweeps: ['sweeps'] as const,
+  watcherStatus: ['watcher-status'] as const,
+  escrow: ['escrow'] as const,
 };
 
 export function useOverview() {
@@ -117,5 +126,84 @@ export function useSetup() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
       void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
     },
+  });
+}
+
+// Money hooks (packet F2): invoice creation, sweep batches and their
+// lifecycle actions, the chain watcher and the escrow rows. The
+// retired pages re-read the core lists after every money action
+// (reloadCore / go("sweeps")); the mutations here invalidate the same
+// keys, so the visible result is the same fresh data.
+export function useCreatePayment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreatePaymentRequest) => api.post<CreatePaymentResponse>('/api/payments', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payments });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
+    },
+  });
+}
+
+export function useSweeps() {
+  return useQuery({
+    queryKey: queryKeys.sweeps,
+    queryFn: () => api.get<SweepsResponse>('/api/sweeps'),
+  });
+}
+
+export function useTriggerSweep() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (chainId: number) => api.post<SweepTriggerResponse>('/api/sweeps/trigger', { chainId }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sweeps });
+    },
+  });
+}
+
+function useSweepAction<TVars>(path: (vars: TVars) => string, body: (vars: TVars) => unknown) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: TVars) => api.post(path(vars), body(vars)),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sweeps });
+    },
+  });
+}
+
+export function useMarkSweepSubmitted() {
+  return useSweepAction<{ id: string; txHash: string }>(
+    (v) => '/api/sweeps/' + encodeURIComponent(v.id) + '/submitted',
+    (v) => ({ txHash: v.txHash }),
+  );
+}
+
+export function useMarkSweepConfirmed() {
+  return useSweepAction<{ id: string; txHash: string }>(
+    (v) => '/api/sweeps/' + encodeURIComponent(v.id) + '/confirmed',
+    (v) => ({ txHash: v.txHash }),
+  );
+}
+
+export function useRequeueSweep() {
+  return useSweepAction<{ id: string; reason: string }>(
+    (v) => '/api/sweeps/' + encodeURIComponent(v.id) + '/requeue',
+    (v) => ({ reason: v.reason }),
+  );
+}
+
+export function useWatcherStatus() {
+  return useQuery({
+    queryKey: queryKeys.watcherStatus,
+    queryFn: () => api.get<WatcherStatusResponse>('/api/watcher/status'),
+  });
+}
+
+export function useEscrow() {
+  return useQuery({
+    queryKey: queryKeys.escrow,
+    queryFn: () => api.get<EscrowResponse>('/api/escrow'),
   });
 }
