@@ -710,9 +710,36 @@ export const text = {
       totpLabel: 'Two-factor code, if enabled',
       totpPlaceholder: '123456',
       submit: 'Sign in securely',
-      forgotNote:
-        'Forgot your password? There is no email reset yet. Ask the node owner to help, then change the password under Security after signing in.',
+      forgotLink: 'Forgot your password? Reset it by email.',
+      sessionExpired: 'Your session ended. Sign in again to go back to where you were.',
       wrongCredentials: 'Email, password or two-factor code is wrong. Check them and try again.',
+    },
+    forgotPassword: {
+      title: 'Reset your password',
+      sub: 'Enter your account email and we send a reset code. The code works once and expires in 60 minutes.',
+      emailLabel: 'Email',
+      requestSubmit: 'Send reset code',
+      requested:
+        'If that email has an account, a reset code is on its way. It works for 60 minutes.',
+      codeLabel: 'Reset code from the email',
+      newPasswordLabel: 'New password, at least 12 characters',
+      confirmPasswordLabel: 'Type the new password again',
+      completeSubmit: 'Set the new password',
+      done: 'Password reset. Every session ended. Sign in with the new password.',
+      signInLink: 'Back to sign in',
+      mismatch: 'The two passwords do not match. Type them again.',
+    },
+    cloudLogin: {
+      title: 'Sign in',
+      sub: 'The cloud console signs in with the platform admin token. It is kept in memory in this tab only — never saved in the browser.',
+      tokenLabel: 'Admin token',
+      tokenPlaceholder: 'Paste the admin token',
+      submit: 'Sign in securely',
+      wrongToken: 'That admin token was refused. Check it and try again.',
+      noSignup:
+        'There is no sign-up here: cloud admins are added by the platform operator in the admin identity list, never self-registered.',
+      noReset:
+        'There is no password to reset: the admin token lives in the platform secret store, and a lost token is rotated there by the platform operator.',
     },
     setup: {
       title: 'Set up this node',

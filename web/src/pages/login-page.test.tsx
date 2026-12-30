@@ -16,15 +16,17 @@ vi.mock('../lib/api/client', async (importOriginal) => {
 const get = api.get as unknown as Mock;
 const post = api.post as unknown as Mock;
 
-function renderLogin() {
+function renderLogin(entry = '/login') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/login']}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/setup" element={<p>Setup screen</p>} />
           <Route path="/" element={<p>Dashboard screen</p>} />
+          <Route path="/invoices" element={<p>Invoices screen</p>} />
+          <Route path="/forgot-password" element={<p>Forgot password screen</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -46,7 +48,7 @@ beforeEach(() => {
 });
 
 describe('LoginPage', () => {
-  it('renders the retired form: fields, two-factor box, submit and the no-reset note', async () => {
+  it('renders the retired form: fields, two-factor box, submit and the forgot-password link', async () => {
     renderLogin();
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
@@ -54,8 +56,35 @@ describe('LoginPage', () => {
     expect(totp).toHaveAttribute('maxlength', '6');
     expect(totp).toHaveAttribute('autocomplete', 'one-time-code');
     expect(screen.getByRole('button', { name: 'Sign in securely' })).toBeInTheDocument();
+    // Story U1: the reset flow exists now, so the old no-reset note
+    // is replaced by a working link to the forgot-password screen.
+    expect(screen.getByRole('link', { name: /Forgot your password/ })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+    expect(screen.queryByText(/There is no email reset yet/)).not.toBeInTheDocument();
+  });
+
+  it('returns to the intended page after sign-in when ?next= names one', async () => {
+    post.mockResolvedValue({ user: { email: 'operator@example.com', role: 'root' } });
+    const { container } = renderLogin('/login?next=%2Finvoices');
+    await screen.findByLabelText('Email');
+    fillAndSubmit(container);
+    expect(await screen.findByText('Invoices screen')).toBeInTheDocument();
+  });
+
+  it('never honours an off-site ?next= target', async () => {
+    post.mockResolvedValue({ user: { email: 'operator@example.com', role: 'root' } });
+    const { container } = renderLogin('/login?next=https%3A%2F%2Fevil.example%2F');
+    await screen.findByLabelText('Email');
+    fillAndSubmit(container);
+    expect(await screen.findByText('Dashboard screen')).toBeInTheDocument();
+  });
+
+  it('explains a session expiry when ?reason=expired is present', async () => {
+    renderLogin('/login?reason=expired');
     expect(
-      screen.getByText(/There is no email reset yet\. Ask the node owner to help/),
+      await screen.findByText('Your session ended. Sign in again to go back to where you were.'),
     ).toBeInTheDocument();
   });
 

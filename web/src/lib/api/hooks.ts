@@ -23,6 +23,8 @@ import type {
   LoginResponse,
   MessageResponse,
   OfframpBalancesResponse,
+  PasswordResetCompleteRequest,
+  PasswordResetRequest,
   OfframpConnectionResponse,
   OfframpJobsResponse,
   OverviewResponse,
@@ -160,6 +162,20 @@ export function useLogin() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
       void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
     },
+  });
+}
+
+export function usePasswordResetRequest() {
+  return useMutation({
+    mutationFn: (body: PasswordResetRequest) =>
+      api.post<MessageResponse>('/api/auth/password-reset/request', body),
+  });
+}
+
+export function usePasswordResetComplete() {
+  return useMutation({
+    mutationFn: (body: PasswordResetCompleteRequest) =>
+      api.post<MessageResponse>('/api/auth/password-reset/complete', body),
   });
 }
 

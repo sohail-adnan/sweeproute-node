@@ -3,8 +3,8 @@
 //! tenant/user names frozen).
 
 use super::{
-    Duration, NodeDb, OffsetDateTime, RefreshRotate, RefreshSession, Row, TenantRecord, UserRow,
-    UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
+    Duration, NodeDb, OffsetDateTime, PasswordResetClaim, RefreshRotate, RefreshSession, Row,
+    TenantRecord, UserRow, UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
 };
 
 fn user_row(r: &sqlx::postgres::PgRow) -> UserRow {
@@ -169,23 +169,6 @@ impl NodeDb {
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(user_row))
-    }
-
-    /// User lookup by id for the library session backend
-    /// (`sessions` feature): axum-login reloads the user on every
-    /// request, so a deleted or changed account ends the session.
-    #[cfg(feature = "sessions")]
-    pub async fn find_user_by_id(&self, id: Uuid) -> Result<Option<UserRow>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
-                    totp_pending_secret_ref, totp_pending_secret_fingerprint,
-                    totp_pending_expires_at, totp_enabled, last_totp_step
-             FROM users WHERE id = $1",
-        )
-        .bind(id)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.as_ref().map(user_row))
@@ -455,5 +438,66 @@ impl NodeDb {
         .bind(reason)
         .execute(&self.pool)
         .await;
+    }
+
+    // ---- Password reset tokens (story U1, migration 0033) ----
+
+    /// Issues a reset token for a user: every earlier unused token
+    /// for the user is marked used in the same transaction, so only
+    /// the newest reset link can ever complete. Only the token's
+    /// SHA-256 hash is stored; the raw token exists only in the
+    /// caller's hands and in the reset email it queues.
+    pub async fn create_password_reset_token(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        token_hash: &str,
+        ttl_minutes: i64,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE password_reset_tokens SET used_at = now()
+             WHERE user_id = $1 AND used_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4, now() + make_interval(mins => $5::int))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(token_hash)
+        .bind(ttl_minutes)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Atomically claims a reset token by hash: the row is marked
+    /// used only while it is unused and unexpired, so a replayed,
+    /// raced or expired token claims nothing and returns None.
+    pub async fn claim_password_reset_token(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<PasswordResetClaim>, sqlx::Error> {
+        let row = sqlx::query(
+            "UPDATE password_reset_tokens t SET used_at = now()
+             FROM users u
+             WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+               AND u.id = t.user_id
+             RETURNING t.tenant_id AS tenant_id, t.user_id AS user_id, u.email AS email",
+        )
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| PasswordResetClaim {
+            tenant_id: r.get("tenant_id"),
+            user_id: r.get("user_id"),
+            email: r.get("email"),
+        }))
     }
 }

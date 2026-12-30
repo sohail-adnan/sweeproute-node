@@ -353,7 +353,6 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/secrets/bulk.rs",
     "src/ssrf.rs",
     "src/cache.rs",
-    "src/api/library_session.rs",
     "src/ratelimit.rs",
     "src/observability/mod.rs",
     "src/observability/exporters.rs",
@@ -616,7 +615,6 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/watcher.rs", &[Env, Clock, Network, Chain]),
         ("src/webhooks.rs", &[Env, Clock, Network, Db, Webhook]),
         ("src/cache.rs", &[Effect::Fs]),
-        ("src/api/library_session.rs", &[Clock, Db]),
         // Governor eviction tick (clock); peer SocketAddr in tests.
         ("src/ratelimit.rs", &[Clock, Network]),
         // Observability (default-off feature): config reads env once at

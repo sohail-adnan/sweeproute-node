@@ -762,6 +762,150 @@ pub(super) async fn list_users(
     Ok(Json(json!({ "users": users })))
 }
 
+/// Reset tokens live for one hour: long enough for an operator to
+/// reach their mailbox, short enough that a leaked email ages out.
+const PASSWORD_RESET_TTL_MINUTES: i64 = 60;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PasswordResetRequestReq {
+    email: String,
+}
+
+/// Forgot password, step 1 (story U1). The answer is identical
+/// whether or not the email names an account, so the route cannot be
+/// used to enumerate operators. For a real account a fresh reset
+/// token is issued (hash only in the database, migration 0033) and
+/// the raw token is queued through the one email outbox as the
+/// `password_reset` template — the token is never logged and never
+/// appears in this response. Delivery is the outbox job's work; with
+/// no mail provider configured the row waits in the outbox, which
+/// the response does not hide behind a fake "sent" claim: it says
+/// the same generic line either way.
+pub(super) async fn password_reset_request(
+    State(state): State<Arc<NodeState>>,
+    Json(body): Json<PasswordResetRequestReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let email = body.email.trim().to_lowercase();
+    check_sensitive_auth_rate_limit(&state, &format!("auth:password-reset:request:{email}"))?;
+    if let Some(user) = state
+        .db
+        .find_user_by_email(&email)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        let token = random_hex(32);
+        state
+            .db
+            .create_password_reset_token(
+                user.tenant_id,
+                user.id,
+                &crate::auth::sha256_hex(&token),
+                PASSWORD_RESET_TTL_MINUTES,
+            )
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        state
+            .db
+            .enqueue_email(
+                "password_reset",
+                &user.email,
+                json!({
+                    "token": token,
+                    "resetPath": format!("/forgot-password?token={token}"),
+                    "expiresMinutes": PASSWORD_RESET_TTL_MINUTES.to_string(),
+                }),
+            )
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        state
+            .db
+            .write_audit(
+                user.tenant_id,
+                Some(user.id),
+                "auth.password_reset.requested",
+                json!({ "email": user.email }),
+            )
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "message": "If that email has an account, a reset code is on its way. It works for 60 minutes.",
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PasswordResetCompleteReq {
+    token: String,
+    new_password: String,
+}
+
+/// Forgot password, step 2 (story U1). The token is claimed
+/// atomically in the database (unused and unexpired, or nothing
+/// happens), the new password must pass the same length rule as
+/// setup, and every existing session family ends — a reset proves
+/// mailbox control, so sessions the old password protected must not
+/// survive it. The claim runs before the password rule check burns
+/// nothing: an invalid new password is refused BEFORE the claim, so
+/// the operator can fix the form and resubmit the same code.
+pub(super) async fn password_reset_complete(
+    State(state): State<Arc<NodeState>>,
+    Json(body): Json<PasswordResetCompleteReq>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let token_hash = crate::auth::sha256_hex(body.token.trim());
+    check_sensitive_auth_rate_limit(
+        &state,
+        &format!("auth:password-reset:complete:{}", &token_hash[..12]),
+    )?;
+    if body.new_password.len() < 12 {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "new password must be at least 12 characters",
+        ));
+    }
+    let Some(claim) = state
+        .db
+        .claim_password_reset_token(&token_hash)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    else {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "that reset code is wrong, already used, or expired. Request a new one.",
+        ));
+    };
+    let hash =
+        hash_password(&body.new_password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !state
+        .db
+        .update_user_password(claim.user_id, &hash)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(StatusCode::NOT_FOUND, "user not found"));
+    }
+    state
+        .db
+        .revoke_all_refresh_families(claim.user_id, "password_reset")
+        .await;
+    state
+        .db
+        .write_audit(
+            claim.tenant_id,
+            Some(claim.user_id),
+            "auth.password_reset.completed",
+            json!({ "email": claim.email }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({
+        "ok": true,
+        "message": "Password reset. Every session ended. Sign in with the new password.",
+    })))
+}
+
 /// Core account routes (setup, login, TOTP, change-password and the
 /// user list/invite), mounted by `build_router` in `api.rs`.
 pub(super) fn mount_account_routes(
@@ -776,6 +920,14 @@ pub(super) fn mount_account_routes(
         .route("/api/auth/totp/verify", post(totp_verify))
         .route("/api/auth/totp/disable", post(totp_disable))
         .route("/api/auth/change-password", post(change_password))
+        .route(
+            "/api/auth/password-reset/request",
+            post(password_reset_request),
+        )
+        .route(
+            "/api/auth/password-reset/complete",
+            post(password_reset_complete),
+        )
         .route("/api/users", get(list_users).post(invite_user))
 }
 

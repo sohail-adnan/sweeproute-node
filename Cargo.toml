@@ -52,8 +52,6 @@ jobs = ["dep:apalis", "dep:apalis-sql", "sweeproute-modules/jobs"]
 # default (not in `default`). Builds on the jobs worker; lettre is
 # compiled only under this flag.
 email-outbox = ["jobs", "dep:lettre"]
-# sessions: axum-login + tower-sessions, Postgres store authority, default-off
-sessions = ["dep:axum-login", "dep:tower-sessions", "dep:tower-sessions-sqlx-store"]
 # ratelimit: tower-governor per-IP layer, off by default
 ratelimit = ["dep:tower_governor", "dep:tower"]
 # chains-alloy: Alloy EVM provider boundary, off by default (not in `default`).
@@ -265,10 +263,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 age = { version = "=0.11.5", default-features = false, optional = true }
-# Exact pins, verified compatible with axum 0.8 / sqlx 0.8 on main:
-# axum-login 0.18.0 needs tower-sessions ^0.14 + axum ^0.8.1;
-# tower-sessions 0.14.0 has no sqlx feature (axum-core/memory-store/private/signed);
-# the store is tower-sessions-sqlx-store 0.15.0, postgres feature (sqlx ^0.8).
 # Alloy provider boundary (feature `chains-alloy`, default-off). The
 # provider crate only: EVM primitives/ABI stay in sweeproute-core, and
 # the ci_no_hand_rolled_evm gate forbids the primitive crates here.
@@ -311,14 +305,11 @@ sysinfo = { version = "0.34", optional = true }
 sentry = { version = "0.39", optional = true }
 openbao-sdk = { version = "=2.3.1", default-features = false, features = ["kv2", "token", "sys", "rustls-tls"], optional = true }
 garde = { version = "=0.23.0", default-features = false, optional = true, features = ["derive", "email", "url", "regex"] }
-axum-login = { version = "=0.18.0", optional = true }
 # tracing-appender 0.2.6 (MIT OR Apache-2.0): daily rolling file
 # appender + non-blocking writer for the tracing stack already in
 # the tree (tracing-subscriber 0.3.24 in Cargo.lock). Exact pin.
 tracing-appender = { version = "=0.2.6", optional = true }
 tantivy = { version = "0.25", optional = true }
-tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core"], optional = true }
-tower-sessions-sqlx-store = { version = "=0.15.0", default-features = false, features = ["postgres"], optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 tower_governor = { version = "=0.8.0", default-features = false, features = ["axum"], optional = true }
 # printpdf 0.14.0 (MIT AND BSD-3-Clause): ops-based PDF document,
@@ -380,8 +371,6 @@ strip = true
 # shipped binary; proven absent from `cargo tree -e normal`.
 bdk_chain = "=0.23.4"
 rqrr = "0.9"
-# Test-only in-memory store; never the production session authority.
-tower-sessions = { version = "=0.14.0", default-features = false, features = ["axum-core", "memory-store"] }
 tower = { version = "0.5", features = ["util"] }
 # figment Jail: sandboxed env/file for config tests only.
 figment = { version = "=0.11.0", features = ["test"] }

@@ -130,6 +130,19 @@ export interface LoginResponse {
   user: UserInfo;
 }
 
+// Forgot password (story U1): request queues the reset email through
+// the outbox and always answers the same generic message; complete
+// claims the code atomically server-side. The code itself is never
+// part of a response and is never stored by the browser.
+export interface PasswordResetRequest {
+  email: string;
+}
+
+export interface PasswordResetCompleteRequest {
+  token: string;
+  newPassword: string;
+}
+
 export interface SetupRequest {
   setupToken: string;
   tenantName: string;

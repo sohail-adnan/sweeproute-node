@@ -77,17 +77,31 @@ const standaloneRoutes: RouteEntry[] = [
     title: text.standalone.login.title,
     group: 'Standalone',
     status: 'active',
-    story: 'F1',
+    story: 'U1',
     layout: 'standalone',
   },
   {
+    // Sign up in the node edition is the setup screen: the first
+    // account is created there, and later accounts are created by
+    // an admin on the Users screen (story U1 names the mapping;
+    // the screen itself is unchanged from F1).
     id: 'setup',
     path: '/setup',
     label: text.standalone.setup.title,
     title: text.standalone.setup.title,
     group: 'Standalone',
     status: 'active',
-    story: 'F1',
+    story: 'U1',
+    layout: 'standalone',
+  },
+  {
+    id: 'forgot-password',
+    path: '/forgot-password',
+    label: text.standalone.forgotPassword.title,
+    title: text.standalone.forgotPassword.title,
+    group: 'Standalone',
+    status: 'active',
+    story: 'U1',
     layout: 'standalone',
   },
   {

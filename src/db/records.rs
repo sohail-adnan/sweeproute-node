@@ -285,6 +285,16 @@ pub enum RefreshRotate {
     Replay,
 }
 
+/// A claimed password-reset token (story U1): the account a valid,
+/// unused, unexpired reset token belongs to. The token itself is
+/// never returned — the DB layer only ever sees its SHA-256 hash.
+#[derive(Debug, Clone)]
+pub struct PasswordResetClaim {
+    pub tenant_id: Uuid,
+    pub user_id: Uuid,
+    pub email: String,
+}
+
 /// DB-backed tests each get their own database (`<test_db>_<suffix>`):
 /// they migrate and truncate, so sharing one scratch database races
 /// migration inserts between parallel test threads.

@@ -4,7 +4,10 @@
 // C-story screens (operators, scoped keys, deployments, policies,
 // region switches, licence, secret status, audit) are registered as
 // planned entries with their story ids; they are not routed and
-// never point at a node screen. The account screens are story U1.
+// never point at a node screen. The account screens are story U1:
+// login is active (it binds the cloud admin credential), and
+// sign-up and forgot password are EXCLUDED with their reasons —
+// the cloud's auth shape cannot serve them and they are never faked.
 
 import type { NavGroup, PageDef } from '../config/nav';
 import { text } from '../config/text';
@@ -33,11 +36,44 @@ const routes: RouteEntry[] = [
   entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
   entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'planned', 'C5'),
   entry('secrets', '/secrets', 'Secret status', 'Secret status', 'Platform', 'planned', 'C6'),
-  entry('login', '/login', text.standalone.login.title, text.standalone.login.title, 'Standalone', 'planned', 'U1', 'standalone'),
+  entry('login', '/login', text.standalone.login.title, text.standalone.login.title, 'Standalone', 'active', 'U1', 'standalone'),
+  {
+    id: 'signup',
+    path: '/signup',
+    label: 'Sign up',
+    title: 'Sign up',
+    group: 'Standalone',
+    status: 'excluded',
+    story: 'U1',
+    layout: 'standalone',
+    exclusion:
+      'The cloud has no self-service accounts: admins are provisioned by the platform operator in the Worker admin identity list (a platform secret), never self-registered.',
+  },
+  {
+    id: 'forgot-password',
+    path: '/forgot-password',
+    label: text.standalone.forgotPassword.title,
+    title: text.standalone.forgotPassword.title,
+    group: 'Standalone',
+    status: 'excluded',
+    story: 'U1',
+    layout: 'standalone',
+    exclusion:
+      'The cloud admin credential is a bearer token held in the platform secret store; there is no password to reset. A lost token is rotated in the platform secret store by the platform operator.',
+  },
 ];
 
 function toPage(e: RouteEntry): PageDef {
-  return { id: e.id, path: e.path, label: e.label, title: e.title, sub: '', status: e.status };
+  // Only shell routes reach the navigation; an excluded standalone
+  // entry never does, and anything not active shows as planned.
+  return {
+    id: e.id,
+    path: e.path,
+    label: e.label,
+    title: e.title,
+    sub: '',
+    status: e.status === 'active' ? 'active' : 'planned',
+  };
 }
 
 const navGroups: NavGroup[] = [

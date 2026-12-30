@@ -106,7 +106,7 @@ claim that the library is in the tree.
 | Library | Planned flag | Applicable capabilities (denominator to audit) | Owner packet |
 |---|---|---|---|
 | rmcp | `mcp` | server, Streamable HTTP transport, tools, resources, prompts, schemars schemas | foundation-node-mcp-rmcp |
-| tower-sessions + axum-login | `sessions` | session store, cookie, expiry, login/logout, auth backend, permissions | foundation-node-sessions |
+| tower-sessions + axum-login | `sessions` | session store, cookie, expiry, login/logout, auth backend, permissions | foundation-node-sessions (RETIRED by story U1, 2026-12-30: the parallel library session system was removed and the node standardised on the one custom session system — src/auth.rs + src/api/session.rs — because the library path was default-off, refused every TOTP account instead of serving the login step-up, and had no setup or password-reset routes; the dependencies are out of the tree entirely) |
 | apalis | `jobs` | Postgres storage, workers, retry/backoff, cron, outbox jobs | foundation-node-apalis-outbox |
 | figment + opentelemetry + metrics + tracing | `config-observability` | layered config, profiles, traces, metrics, logs | foundation-node-config-observability |
 | vaultrs / OpenBao client | `secret-openbao` | KV read/write, lease, token auth, health | foundation-node-secret-openbao |

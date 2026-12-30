@@ -30,7 +30,6 @@ Optional dependencies are included because the resolve used
 | `apalis-sql` | 0.6.2 | MIT | None |
 | `argon2` | 0.5.3 | MIT OR Apache-2.0 | None |
 | `axum` | 0.8.9 | MIT | None |
-| `axum-login` | 0.18.0 | MIT | None |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | None |
 | `casbin` | 3.0.0 | Apache-2.0 | None |
 | `chacha20poly1305` | 0.10.1 | Apache-2.0 OR MIT | None |
@@ -64,8 +63,6 @@ Optional dependencies are included because the resolve used
 | `totp-rs` | 5.7.2 | MIT | None |
 | `tower` | 0.5.3 | MIT | None,dev |
 | `tower-http` | 0.6.11 | MIT | None |
-| `tower-sessions` | 0.14.0 | MIT | None,dev |
-| `tower-sessions-sqlx-store` | 0.15.0 | MIT | None |
 | `tower_governor` | 0.8.0 | MIT OR Apache-2.0 | None |
 | `tracing` | 0.1.45 | MIT | None |
 | `tracing-appender` | 0.2.6 | MIT | None |
