@@ -11,18 +11,25 @@
 //!   are project-gated on the same resource. There are no
 //!   inline role checks here; scope is enforced a second time
 //!   inside the registry itself (`WalletScope::may_touch`).
-//! - When a fiat invoice confirms, [`record_fee_pull_on_confirm`]
-//!   records the fee pull against the OPERATOR's main wallet
-//!   allowance in the registry ledger, naming the merchant and
-//!   the invoice, at the FX rate stored on the invoice at
-//!   creation (never a live rate).
+//! - The platform fee is gated BEFORE any fiat invoice may
+//!   confirm ([`ensure_fee_pulled`], the hard fee rule of
+//!   C39.E12 as extended to every fiat confirmation path by
+//!   Sohail's decision of 2026-12-30): the pull is recorded
+//!   against the OPERATOR's main wallet allowance in the
+//!   registry ledger, naming the merchant and the invoice, at
+//!   the FX rate stored on the invoice at creation (never a
+//!   live rate), and only then may the caller confirm. A pull
+//!   that cannot be recorded parks the invoice in `fee_owed`;
+//!   it never confirms first and explains later.
 //! - [`fiat_creation_paused`] is the pause gate checked before
 //!   a NEW fiat invoice is created: once an operator main
 //!   wallet is registered, new invoices pause while every
 //!   operator main wallet is paused or out of allowance.
-//!   In-flight invoices are never blocked by the gate; their
-//!   confirmation still completes (the pull attempt is reported
-//!   in the confirmation response, never hidden).
+//!   The pause gate blocks creation only; confirmation is
+//!   governed by the fee gate above. (An earlier precedent —
+//!   in-flight invoices confirming with the pull merely
+//!   reported in the response — was reversed by the same
+//!   2026-12-30 decision.)
 
 use std::sync::Arc;
 
@@ -448,15 +455,15 @@ fn stored_fx_for(invoice: &FiatInvoiceRecord) -> StoredFxRate {
     }
 }
 
-/// Record the fee pull for a fiat invoice that has just
-/// confirmed. Called by the UPI confirm handlers (operator and
-/// merchant scope) after the database confirmation commits.
-/// The pull always comes from the OPERATOR's main wallet (the
-/// responsible party), names the merchant (the invoice's
-/// project, when it has one) and the invoice, and carries the
-/// stored FX rate. The outcome is returned for the response:
-/// a pull that cannot be recorded (no funded main wallet) is
-/// reported, never silently dropped.
+/// Record the fee pull for one fiat invoice. Called by the
+/// fee gate ([`ensure_fee_pulled`]) BEFORE the invoice may
+/// confirm, on every fiat confirmation path. The pull always
+/// comes from the OPERATOR's main wallet (the responsible
+/// party), names the merchant (the invoice's project, when
+/// it has one) and the invoice, and carries the stored FX
+/// rate. The outcome is returned as JSON: a pull that cannot
+/// be recorded (no funded main wallet) is reported in the
+/// outcome, never silently dropped.
 pub(crate) fn record_fee_pull_on_confirm(
     state: &NodeState,
     actor: &str,
@@ -503,4 +510,64 @@ pub(crate) fn record_fee_pull_on_confirm(
         }
     }
     json!({ "recorded": false, "error": last_error })
+}
+
+/// Whether a fee pull naming this invoice already sits in
+/// the registry ledger — the dedupe every fee-gate caller
+/// shares: a pull is recorded at most once per invoice,
+/// however often a confirmation is attempted or retried.
+pub(crate) fn fee_pull_recorded(state: &NodeState, invoice_id: Uuid) -> bool {
+    let Ok(guard) = state.wallet_registry.lock() else {
+        return false;
+    };
+    guard
+        .fee_pulls()
+        .iter()
+        .any(|pull| pull.invoice_id.as_deref() == Some(invoice_id.to_string().as_str()))
+}
+
+/// The shared fee gate (C39.E12, extended to every fiat
+/// confirmation path 2026-12-30): the platform fee — USD
+/// 1.00 + 1% of the invoice amount, locked at invoice
+/// creation — must be recorded in the registry ledger BEFORE
+/// the invoice may confirm. `Ok` carries the pull outcome
+/// (a pull recorded by an earlier attempt is returned from
+/// the ledger, never pulled twice); `Err` carries the reason
+/// the pull cannot be recorded (no funded operator main
+/// wallet, allowance exhausted, registry unavailable), and
+/// the caller must park the invoice in `fee_owed` instead of
+/// confirming. This is the one gate implementation; the
+/// manual confirm handlers, the Gmail poller and the Whop
+/// webhook all consume it from here.
+pub(crate) fn ensure_fee_pulled(
+    state: &NodeState,
+    actor: &str,
+    invoice: &FiatInvoiceRecord,
+) -> Result<Value, String> {
+    if let Ok(guard) = state.wallet_registry.lock() {
+        if let Some(pull) = guard
+            .fee_pulls()
+            .iter()
+            .find(|pull| pull.invoice_id.as_deref() == Some(invoice.id.to_string().as_str()))
+        {
+            return Ok(json!({
+                "recorded": true,
+                "seq": pull.seq,
+                "walletId": pull.wallet_id,
+                "amountMinor": pull.amount_minor,
+                "merchantId": pull.merchant_id,
+                "invoiceId": pull.invoice_id,
+                "fx": pull.fx,
+            }));
+        }
+    }
+    let outcome = record_fee_pull_on_confirm(state, actor, invoice);
+    if outcome.get("recorded").and_then(Value::as_bool) == Some(true) {
+        return Ok(outcome);
+    }
+    Err(outcome
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("fee pull could not be recorded")
+        .to_string())
 }

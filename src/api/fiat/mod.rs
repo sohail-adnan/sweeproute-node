@@ -35,6 +35,8 @@ use serde_json::{json, Value};
 use super::session::{err, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
+use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
+use crate::fiat::upi;
 use crate::fiat::{FiatError, Money, SandboxTransaction};
 use crate::rbac::{authorize_tenant, Action, Resource};
 use uuid::Uuid;
@@ -256,6 +258,93 @@ fn route_state(
             StatusCode::INTERNAL_SERVER_ERROR,
             "fiat route state unavailable",
         )
+    })
+}
+
+/// JSON view of one rail account (shared by the DB-backed
+/// rail handlers in `upi_rails`).
+pub(super) fn rail_account_json(account: &FiatRailAccountRecord) -> Value {
+    json!({
+        "id": account.id,
+        "projectId": account.project_id,
+        "accountScope": if account.project_id.is_some() { "merchant" } else { "operator" },
+        "rail": account.rail,
+        "vpa": account.vpa,
+        "payeeName": account.payee_name,
+        "verificationStatus": account.verification_status,
+        "verificationMethod": account.verification_method,
+        "verifiedBy": account.verified_by,
+        "verifiedAt": account.verified_at.map(|t| t.to_string()),
+        "createdAt": account.created_at.to_string(),
+    })
+}
+
+/// The public, payer-facing invoice view. The confirmation
+/// state text is part of the contract: it never calls a
+/// payer-reported UTR a verification, and a `fee_owed`
+/// invoice says plainly that its payment arrived but its
+/// confirmation waits on the platform fee pull.
+pub(super) fn invoice_json(invoice: &FiatInvoiceRecord, account: &FiatRailAccountRecord) -> Value {
+    let payable = matches!(invoice.status.as_str(), "awaiting_payment" | "utr_reported");
+    let payload = if payable && account.rail == "upi" {
+        upi::build_upi_payload(
+            &account.vpa,
+            &account.payee_name,
+            invoice.amount_fiat_minor,
+            &invoice.txn_ref,
+        )
+        .ok()
+    } else {
+        None
+    };
+    let confirmation_state = match invoice.status.as_str() {
+        "awaiting_payment" => {
+            "Awaiting payment. No payment has been reported for this invoice yet."
+        }
+        "utr_reported" => {
+            "The payer reported a UTR number. That is the payer's claim only; \
+             the account owner has not confirmed receipt in his bank account yet."
+        }
+        "fee_owed" => {
+            "The payment arrived in the account owner's bank account, but the \
+             platform fee could not be collected yet, so this invoice is not \
+             confirmed. Confirmation completes once the fee pull succeeds."
+        }
+        "operator_confirmed" => {
+            if invoice.confirmation_method.as_deref() == Some("bank_alert_email") {
+                "A bank alert match confirmed this invoice: a bank alert \
+                 email passed sender authentication (SPF and DKIM) and its \
+                 reference matched. An alert is not a bank statement."
+            } else if invoice.confirmation_method.as_deref() == Some("merchant_manual_bank_app") {
+                "The merchant confirmed receipt in his own bank account. \
+                 This was a manual confirmation, recorded with actor and time."
+            } else {
+                "The operator confirmed receipt in his own bank account. \
+                 This was a manual confirmation, recorded with actor and time."
+            }
+        }
+        _ => "This invoice was cancelled by the account owner.",
+    };
+    json!({
+        "id": invoice.id,
+        "projectId": invoice.project_id,
+        "accountScope": if invoice.project_id.is_some() { "merchant" } else { "operator" },
+        "externalRef": invoice.external_ref,
+        "rail": account.rail,
+        "amountFiatMinor": invoice.amount_fiat_minor,
+        "currency": invoice.currency,
+        "amountUsdMicros": invoice.amount_usd_micros,
+        "payeeName": account.payee_name,
+        "payeeVpa": account.vpa,
+        "txnRef": invoice.txn_ref,
+        "status": invoice.status,
+        "confirmationState": confirmation_state,
+        "upiPayload": payload,
+        "payerUtr": invoice.payer_utr,
+        "confirmationMethod": invoice.confirmation_method,
+        "confirmedBy": invoice.confirmed_by,
+        "confirmedAt": invoice.confirmed_at.map(|t| t.to_string()),
+        "createdAt": invoice.created_at.to_string(),
     })
 }
 

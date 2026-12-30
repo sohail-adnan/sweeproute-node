@@ -87,7 +87,7 @@ mod wallet_registry;
 #[cfg(feature = "shopify")]
 pub use shopify::ShopifyAppConfig;
 #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
-pub(crate) use wallet_registry::record_fee_pull_on_confirm;
+pub(crate) use wallet_registry::{ensure_fee_pulled, record_fee_pull_on_confirm};
 #[cfg(feature = "smart-bridge")]
 mod smart_bridge;
 #[cfg(feature = "sweeper")]
