@@ -1140,6 +1140,169 @@ async function pageWalletBalance(main) {
   formBox.appendChild(panel("Exchange connection", "The merchant's own exchange account. A changed bank account or key never applies at once.", [cForm]));
   main.appendChild(formBox);
 }
+/* Whop card payments page (feature `fiat-whop`, CONTRACTS C39).
+ *
+ * The page renders the disclosure text RETURNED BY THE API
+ * (never a copy kept here), shows Whop's published fees
+ * separately from SweepRoute's fee, and never calls Whop a
+ * stablecoin settlement: Whop settles to the merchant's bank.
+ * The category list mirrors the backend vocabulary; the
+ * backend is the judge — a refused category comes back as an
+ * error with Whop's reason, shown as-is.
+ */
+
+const WHOP_CATEGORIES = [
+  ["software", "Software and digital tools"],
+  ["courses", "Online courses"],
+  ["paid_community", "Paid community or membership"],
+  ["coaching", "Coaching and consulting"],
+  ["templates", "Templates and digital downloads"],
+  ["trading_education", "Trading education (no signals-to-trade service, no fund handling)"],
+  ["digital_goods", "Other digital goods"],
+  ["subscriptions", "Subscriptions"],
+  ["other", "Something else (Whop does not name it — see the warning after you connect)"],
+  ["adult", "Adult content or services — Whop refuses this"],
+  ["gambling_platform", "A gambling platform that takes wagers — Whop refuses this"],
+  ["crypto_asset_sales", "Selling crypto or NFTs — Whop refuses this"],
+  ["staking_yield_mining", "Staking, yield or cloud mining — Whop refuses this"],
+  ["cannabis_cbd", "Cannabis or CBD — Whop refuses this"],
+  ["alcohol_tobacco_vape", "Alcohol, tobacco or vapes — Whop refuses this"],
+  ["prop_trading", "A prop-trading firm — Whop refuses this"],
+  ["debt_lending", "Debt or lending services — Whop refuses this"],
+  ["mlm", "Multi-level marketing — Whop refuses this"],
+  ["lifetime_access", "Lifetime-access offers — Whop refuses this"],
+];
+
+async function pageWhop(main) {
+  await reloadCore();
+  const sel = projectSelect("whop-project");
+  const box = el("div", {});
+  main.appendChild(panel("Whop card payments", "Customers pay by card through your own Whop account, inside your checkout. Whop settles to your bank account — not in stablecoin.", [
+    el("label", {}, ["Merchant ", sel]), box,
+  ]));
+  const load = async () => {
+    const projectId = sel.value;
+    clear(box);
+    if (!projectId) { box.appendChild(emptyNote("No active merchant yet. Add one first.")); return; }
+    try {
+      const view = await api("/api/projects/" + encodeURIComponent(projectId) + "/whop/connection");
+      if (!view.connection) {
+        box.appendChild(whopConnectForm(projectId, view, load));
+        return;
+      }
+      box.appendChild(whopConnectionPanel(projectId, view, load));
+      const { sessions } = await api("/api/projects/" + encodeURIComponent(projectId) + "/whop/sessions");
+      box.appendChild(whopSessionsPanel(projectId, sessions || [], load));
+      const { events } = await api("/api/projects/" + encodeURIComponent(projectId) + "/whop/ledger");
+      if (events && events.length) box.appendChild(whopLedgerPanel(events));
+    } catch (err) { box.appendChild(errorNote(err)); }
+  };
+  sel.addEventListener("change", load);
+  await load();
+}
+
+function whopConnectForm(projectId, view, reload) {
+  const account = el("input", { type: "text", placeholder: "biz_… (your Whop account id)" });
+  const apiKeyRef = el("input", { type: "text", placeholder: "secret://file/… (your Whop API key, stored in the secret manager)" });
+  const webhookSecretRef = el("input", { type: "text", placeholder: "secret://file/… (the ws_… webhook secret, stored in the secret manager)" });
+  const category = el("select", {}, WHOP_CATEGORIES.map(([value, label]) => el("option", { value, text: label })));
+  const ack = el("input", { type: "checkbox" });
+  const note = el("p", {});
+  const submit = el("button", { text: "Connect my Whop account" });
+  submit.addEventListener("click", async () => {
+    clear(note);
+    try {
+      const result = await post("/api/projects/" + encodeURIComponent(projectId) + "/whop/connect", {
+        accountId: account.value.trim(),
+        apiKeyRef: apiKeyRef.value.trim(),
+        webhookSecretRef: webhookSecretRef.value.trim(),
+        category: category.value,
+        termsAcknowledged: ack.checked,
+      });
+      if (result.connection && result.connection.categoryNote) {
+        note.appendChild(el("p", { text: result.connection.categoryNote }));
+      }
+      await reload();
+    } catch (err) { note.appendChild(errorNote(err)); }
+  });
+  return panel("Connect Whop", "You connect your own Whop account. SweepRoute never sees your key: you put the key and the webhook secret into this node's secret manager yourself and paste only the secret:// references here. Before connecting, register this node's webhook in your Whop Developer settings: the URL ends with /api/whop/webhook/ plus the connection id you get after connecting, with the payment, refund and dispute events switched on.", [
+    el("pre", { class: "whop-disclosure", text: view.disclosure || "" }),
+    el("p", { text: "Whop's published fees: cards " + view.publishedFees.cardDomestic + " (" + view.publishedFees.cardInternationalExtra + " international, " + view.publishedFees.currencyConversionExtra + " currency conversion), disputes " + view.publishedFees.disputeFee + ". Settlement: " + view.publishedFees.settlement + ". Whop's fees are separate from SweepRoute's fee." }),
+    el("label", {}, ["Whop account id ", account]),
+    el("label", {}, ["API key reference ", apiKeyRef]),
+    el("label", {}, ["Webhook secret reference ", webhookSecretRef]),
+    el("label", {}, ["What do you sell? ", category]),
+    el("label", {}, [ack, " I have read the Whop terms above and I accept them for my own Whop account."]),
+    submit, note,
+  ]);
+}
+
+function whopConnectionPanel(projectId, view, reload) {
+  const connection = view.connection;
+  const disconnect = el("button", { text: "Disconnect Whop" });
+  disconnect.addEventListener("click", async () => {
+    try {
+      await post("/api/projects/" + encodeURIComponent(projectId) + "/whop/disconnect", {});
+      await reload();
+    } catch (err) { /* the reload below re-reads state */ await reload(); }
+  });
+  const children = [
+    el("p", { text: "Account " + connection.accountId + " · category " + connection.category + " · status " + connection.status }),
+    el("p", { text: "Webhook URL for your Whop Developer settings: /api/whop/webhook/" + connection.id }),
+  ];
+  if (connection.categoryNote) children.push(el("p", { text: connection.categoryNote }));
+  if (connection.termsVersion !== view.disclosureVersion) {
+    children.push(el("p", { text: "The Whop terms disclosure has changed. Disconnect and connect again to read and accept the current version; new checkouts are paused until you do." }));
+  }
+  children.push(disconnect);
+  return panel("Connected to Whop", "Whop settles your card payments to your bank. Whop's fees are Whop's; SweepRoute's fee is separate and unchanged.", children);
+}
+
+function whopSessionsPanel(projectId, sessions, reload) {
+  if (!sessions.length) return emptyNote("No Whop checkouts yet. A session appears here when a customer chooses card payment at checkout.");
+  const rows = sessions.map((session) => {
+    const children = [
+      el("p", { text: (session.amountMinor / 100).toFixed(2) + " " + session.currency + " · " + session.status + (session.whopPaymentId ? " · " + session.whopPaymentId : "") }),
+    ];
+    if (session.status === "paid" || session.status === "dispute_won") {
+      const refund = el("button", { text: "Refund in full" });
+      refund.addEventListener("click", async () => {
+        try {
+          await post("/api/projects/" + encodeURIComponent(projectId) + "/whop/sessions/" + encodeURIComponent(session.id) + "/refund", {});
+        } catch (err) { /* state is re-read below */ }
+        await reload();
+      });
+      children.push(refund);
+    }
+    if (session.status === "needs_review") {
+      children.push(el("p", { text: "Needs a human look: Whop reported an amount that does not match the invoice. Nothing was auto-confirmed." }));
+    }
+    if (session.status === "fee_owed") {
+      children.push(el("p", { text: "Fee owed: the customer paid, but SweepRoute's platform fee could not be collected from the fee wallet, so this payment is not confirmed yet. Top up the fee wallet \u2014 Whop's automatic retry completes the confirmation once the fee pull succeeds." }));
+    }
+    return el("div", {}, children);
+  });
+  return panel("Whop sessions", "One row per card checkout. Disputes and refunds appear in the ledger below.", rows);
+}
+
+function whopLedgerPanel(events) {
+  const labels = {
+    refund: "Refund",
+    dispute_opened: "Dispute opened",
+    dispute_updated: "Dispute update",
+    dispute_won: "Dispute won",
+    dispute_lost: "Dispute lost — the money is gone; Whop issues no refund record for a lost dispute",
+    dispute_alert: "Early dispute alert",
+  };
+  const rows = events.map((event) => el("p", {
+    text: (labels[event.kind] || event.kind)
+      + (event.amountMinor != null ? " · " + (event.amountMinor / 100).toFixed(2) + " " + (event.currency || "") : "")
+      + (event.disputeStatus ? " · " + event.disputeStatus : "")
+      + " · " + event.createdAt,
+  }));
+  return panel("Refunds and disputes at Whop", "First-class ledger states. A dispute does not rewrite the invoice; this ledger is the record.", rows);
+}
+
 async function pageConversions(main) {
   await reloadCore();
   const sel = projectSelect("offramp-conversions-project");
@@ -1989,7 +2152,7 @@ const NAV = [
   ["Overview", [["overview", "Overview"], ["health", "Health"], ["alerts", "Alerts"], ["backup", "Backup"], ["cloud", "Cloud link"]]],
   ["Merchants", [["merchants", "All merchants"], ["add-merchant", "Add merchant"], ["merchant-view", "Merchant view (planned)"]]],
   ["Projects", [["projects", "All projects"], ["create-project", "Create project"], ["sweep-settings", "Sweep settings"]]],
-  ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"], ["wallet-balance", "Wallet balance"], ["conversions", "Conversions"]]],
+  ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"], ["wallet-balance", "Wallet balance"], ["conversions", "Conversions"], ["whop", "Whop card payments"]]],
   ["Fiat rails", [["fiat-rails", "Fiat rails"]]],
   ["Connect", [["api-keys", "API keys"], ["webhooks", "Webhooks"], ["deliveries", "Deliveries"]]],
   ["Admin", [["users", "Users"], ["security", "Security"], ["settings", "Settings"]]],
@@ -2015,6 +2178,7 @@ const PAGES = {
   "wallet-balance": ["Wallet balance", "Your contract wallet balances and one-click conversion to your bank.", pageWalletBalance],
   "fiat-rails": ["Fiat rails", "Bank rails that pay your own bank account directly.", pageFiatRails],
   "conversions": ["Conversions", "One-click conversions to your bank account, stage by stage.", pageConversions],
+  "whop": ["Whop card payments", "Customers pay by card through your own Whop account. Whop settles to your bank.", pageWhop],
   "api-keys": ["API keys", "Shown once, stored as a fingerprint only.", pageApiKeys],
   "webhooks": ["Webhooks", "Paid messages to the merchant system.", pageWebhooks],
   "deliveries": ["Deliveries", "Did the merchant system get the message?", pageDeliveries],

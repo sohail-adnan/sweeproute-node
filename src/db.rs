@@ -26,6 +26,8 @@ mod shopify;
 #[cfg(feature = "fiat")]
 mod unified_checkout;
 mod users;
+#[cfg(feature = "fiat-whop")]
+mod whop;
 #[cfg(feature = "blacklist-monitor")]
 pub use blacklist::{BlacklistPauseRecord, BlacklistStateRecord, BlacklistTargetRecord};
 #[cfg(feature = "email-outbox")]
@@ -47,6 +49,11 @@ pub use records::*;
 pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
 #[cfg(feature = "fiat")]
 pub use unified_checkout::{UnifiedCheckoutRecord, UnifiedCloseOutcome};
+#[cfg(feature = "fiat-whop")]
+pub use whop::{
+    connection_json, ledger_json, session_json, WhopConnectionRecord, WhopLedgerInsert,
+    WhopLedgerRecord, WhopSessionRecord,
+};
 #[cfg(feature = "sweeper")]
 mod sweeps;
 #[cfg(feature = "webhook")]

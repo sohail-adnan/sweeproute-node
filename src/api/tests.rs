@@ -55,6 +55,7 @@ mod wallet_registry_tests;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::auth::{issue_session_token, SessionClaims};
+use crate::secrets::SecretProvider;
 
 pub(super) fn test_state(
     rate_limiter: RateLimiter,
@@ -62,16 +63,17 @@ pub(super) fn test_state(
     session_secret: Vec<u8>,
 ) -> (Arc<NodeState>, std::path::PathBuf) {
     let secrets_dir = std::env::temp_dir().join(format!("sweeproute-api-test-{}", Uuid::new_v4()));
+    let secrets_provider: Arc<dyn SecretProvider> = Arc::new(
+        crate::secrets::FileSecretProvider::with_master_key(
+            &secrets_dir,
+            &secrecy::SecretString::from("api-test-master-key-material-32-chars".to_string()),
+        )
+        .expect("test secret directory"),
+    );
     let state = NodeState {
         db: NodeDb::connect_lazy("postgres://test:test@127.0.0.1/sweeproute")
             .expect("lazy test database pool"),
-        secrets: Arc::new(
-            crate::secrets::FileSecretProvider::with_master_key(
-                &secrets_dir,
-                &secrecy::SecretString::from("api-test-master-key-material-32-chars".to_string()),
-            )
-            .expect("test secret directory"),
-        ),
+        secrets: Arc::clone(&secrets_provider),
         setup_token: Some("setup-test-token".to_string()),
         allowed_origin: None,
         session_secret,
@@ -109,6 +111,15 @@ pub(super) fn test_state(
         onramp: Arc::new(crate::onramp_embed::OnrampRuntime {
             provider: None,
             fee_bearer: crate::onramp_embed::FeeBearer::Payer,
+            unconfigured_reason: Some("test state".to_string()),
+        }),
+        #[cfg(feature = "fiat-whop")]
+        whop: Arc::new(crate::whop_gateway::WhopRuntime {
+            environment: crate::whop_gateway::WhopEnvironment::Sandbox,
+            api_base_url: crate::whop_gateway::SANDBOX_API_BASE.to_string(),
+            resolver: Arc::new(crate::whop_gateway::NodeSecretResolver(Arc::clone(
+                &secrets_provider,
+            ))),
             unconfigured_reason: Some("test state".to_string()),
         }),
     };

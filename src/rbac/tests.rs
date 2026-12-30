@@ -63,6 +63,7 @@ async fn merchant_admin_matrix_is_own_project_subset_only() {
         Resource::Fiat,
         Resource::Wallet,
         Resource::RailIdentity,
+        Resource::Whop,
     ];
     let allowed_actions = [
         Action::Read,
@@ -120,6 +121,7 @@ async fn project_lead_matrix_and_viewer_matrix() {
                             | Resource::Fiat
                             | Resource::Wallet
                             | Resource::RailIdentity
+                            | Resource::Whop
                             | Resource::FeeRecord
                             | Resource::Policy
                     ));
@@ -149,6 +151,7 @@ async fn project_lead_matrix_and_viewer_matrix() {
                         | Resource::Dashboard
                         | Resource::Wallet
                         | Resource::RailIdentity
+                        | Resource::Whop
                         | Resource::FeeRecord
                         | Resource::File
                         | Resource::Policy

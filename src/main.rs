@@ -116,6 +116,8 @@ mod wallet_registry;
 mod watcher;
 #[cfg(feature = "webhook")]
 mod webhooks;
+#[cfg(feature = "fiat-whop")]
+mod whop_gateway;
 #[cfg(feature = "x402")]
 mod x402;
 
@@ -573,6 +575,8 @@ async fn main() {
         db,
         #[cfg(feature = "onramp-embed")]
         onramp: onramp_embed::build_runtime(&cfg, &secret_provider),
+        #[cfg(feature = "fiat-whop")]
+        whop: whop_gateway::build_runtime(&cfg, &secret_provider),
         secrets: secret_provider,
         setup_token: cfg
             .setup_token_ref

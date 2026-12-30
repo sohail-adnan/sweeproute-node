@@ -100,10 +100,11 @@ pub enum Resource {
     Policy,
     File,
     Blacklist,
+    Whop,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 21] = [
+    pub const ALL: [Resource; 22] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -125,6 +126,7 @@ impl Resource {
         Resource::Policy,
         Resource::File,
         Resource::Blacklist,
+        Resource::Whop,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -150,6 +152,7 @@ impl Resource {
             Resource::Policy => "policy",
             Resource::File => "file",
             Resource::Blacklist => "blacklist",
+            Resource::Whop => "whop",
         }
     }
 }
@@ -180,6 +183,7 @@ impl FromStr for Resource {
             "policy" => Ok(Resource::Policy),
             "file" => Ok(Resource::File),
             "blacklist" => Ok(Resource::Blacklist),
+            "whop" => Ok(Resource::Whop),
             _ => Err(UnknownRbacValue),
         }
     }
@@ -335,6 +339,7 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 // own project, never another merchant's.
                 Resource::Wallet,
                 Resource::RailIdentity,
+                Resource::Whop,
             ] {
                 for action in [
                     Action::Read,
@@ -370,6 +375,7 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 (Resource::Fiat, Action::Read),
                 (Resource::Wallet, Action::Read),
                 (Resource::RailIdentity, Action::Read),
+                (Resource::Whop, Action::Read),
                 (Resource::FeeRecord, Action::Read),
                 (Resource::Policy, Action::Read),
             ] {
@@ -394,6 +400,7 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 Resource::Dashboard,
                 Resource::Wallet,
                 Resource::RailIdentity,
+                Resource::Whop,
                 Resource::FeeRecord,
                 Resource::File,
                 Resource::Policy,
