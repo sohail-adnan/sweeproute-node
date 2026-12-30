@@ -114,6 +114,7 @@ const ENV_KEYS: &[&str] = &[
     "VAULT_ADDR",
     "OPENBAO_MOUNT",
     "OPENBAO_SKIP_VERIFY",
+    "SECRET_PROVIDER",
     "SWEEPROUTE_REMOTE_PATCH_PUBKEY_HEX",
     "SECRET_BACKUP_PASSPHRASE_FILE",
     "SECRET_BACKUP_AGE_RECIPIENT",
@@ -255,6 +256,9 @@ pub struct Config {
     pub openbao_mount: Option<String>,
     /// Presence alone is the signal, as with the legacy reader.
     pub openbao_skip_verify: Option<String>,
+    /// Secret provider selection (`encrypted-file` or `openbao`);
+    /// raw and untrimmed, validated by `secrets::validate_provider_selection`.
+    pub secret_provider: Option<String>,
     /// Raw public-key hex for the remote-patch verifier; the legacy
     /// reader passed the value through untrimmed.
     pub sweeproute_remote_patch_pubkey_hex: Option<String>,
@@ -429,6 +433,14 @@ fn env_non_empty(key: &str) -> Option<String> {
     env_non_empty_value(std::env::var(key).ok())
 }
 
+/// Read a single environment variable by name without storing it in
+/// `Config`. Used by the secret-manager and OpenBao token accessors
+/// so `std::env::var` lives only in `src/config.rs` and plaintext
+/// secret values are never stored in the config snapshot.
+fn env_var(key: &str) -> Option<String> {
+    std::env::var(key).ok()
+}
+
 /// Bootstrap read: the one-time `SETUP_TOKEN` setup credential.
 /// It is a secret value, and this struct refuses plaintext secret
 /// fields by design, so `main` imports it once through here.
@@ -560,6 +572,7 @@ impl Config {
         self.vault_addr = self.vault_addr.take();
         self.openbao_mount = self.openbao_mount.take();
         self.openbao_skip_verify = self.openbao_skip_verify.take();
+        self.secret_provider = self.secret_provider.take();
         self.sweeproute_remote_patch_pubkey_hex = self.sweeproute_remote_patch_pubkey_hex.take();
         // Raw field whose only reader sits behind the default-off `fiat-gmail` feature: re-assigned untouched, its accessor owns the parsing, like the other raw fields.
         self.gmail_poll_secs = self.gmail_poll_secs.take();

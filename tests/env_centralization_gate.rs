@@ -266,59 +266,7 @@ struct Bootstrap {
     dynamic: bool,
 }
 
-const BOOTSTRAP: &[Bootstrap] = &[
-    // Provider selection: the provider resolves the snapshot's
-    // secret references, so it cannot be chosen by the snapshot.
-    Bootstrap {
-        file: "src/secrets.rs",
-        fn_name: "provider_from_env",
-        literals: &["SECRET_PROVIDER"],
-        dynamic: false,
-    },
-    // Provider construction re-validates the selection and probes
-    // for a rotation-window master key by name.
-    Bootstrap {
-        file: "src/secrets.rs",
-        fn_name: "from_env",
-        literals: &["SECRET_PROVIDER"],
-        dynamic: true,
-    },
-    // Master-key import: the provider's own key, read from the
-    // file/value variable pair it is handed.
-    Bootstrap {
-        file: "src/secrets.rs",
-        fn_name: "master_from_named_env",
-        literals: &[
-            "SECRET_MASTER_KEY_FILE",
-            "SECRET_MASTER_KEY",
-            "SECRET_MASTER_KEY_OLD_FILE",
-            "SECRET_MASTER_KEY_OLD",
-        ],
-        dynamic: true,
-    },
-    // The by-name secret resolver itself: values are resolved per
-    // caller-named variable and never stored in typed config.
-    Bootstrap {
-        file: "src/secrets.rs",
-        fn_name: "env_secret",
-        literals: &[],
-        dynamic: true,
-    },
-    Bootstrap {
-        file: "src/secrets.rs",
-        fn_name: "env_secret_or_plain",
-        literals: &[],
-        dynamic: true,
-    },
-    // The OpenBao provider's own token: a provider cannot fetch
-    // its credential through itself.
-    Bootstrap {
-        file: "src/openbao.rs",
-        fn_name: "from_env",
-        literals: &["OPENBAO_TOKEN", "BAO_TOKEN", "VAULT_TOKEN"],
-        dynamic: false,
-    },
-];
+const BOOTSTRAP: &[Bootstrap] = &[];
 
 /// Name of the function enclosing byte offset `at`: the last
 /// `fn <name>` before it.

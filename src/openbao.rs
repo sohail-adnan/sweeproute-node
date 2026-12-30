@@ -72,10 +72,9 @@ impl OpenBaoProviderConfig {
         let address = settings
             .openbao_address()
             .ok_or_else(|| "OPENBAO_ADDR environment variable not set".to_string())?;
-        let token = std::env::var("OPENBAO_TOKEN")
-            .or_else(|_| std::env::var("BAO_TOKEN"))
-            .or_else(|_| std::env::var("VAULT_TOKEN"))
-            .map_err(|_| "OPENBAO_TOKEN environment variable not set".to_string())?;
+        let token = settings
+            .openbao_token()
+            .ok_or_else(|| "OPENBAO_TOKEN environment variable not set".to_string())?;
         let mount = settings
             .openbao_mount
             .clone()
@@ -339,5 +338,63 @@ mod tests {
             mount: KV2_MOUNT.to_string(),
         };
         assert!(OpenBaoProvider::from_config(config).is_err());
+    }
+
+    #[test]
+    fn openbao_token_precedence_prefers_openbao_then_bao_then_vault() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("OPENBAO_ADDR", "https://bao.example.com:8200");
+            jail.set_env("VAULT_TOKEN", "vault-tok");
+            jail.set_env("BAO_TOKEN", "bao-tok");
+            jail.set_env("OPENBAO_TOKEN", "openbao-tok");
+            assert_eq!(
+                OpenBaoProviderConfig::from_env()
+                    .expect("OPENBAO_TOKEN wins")
+                    .token,
+                "openbao-tok"
+            );
+
+            // Present-but-empty OPENBAO_TOKEN stops the chain, matching std::env::var.
+            jail.set_env("OPENBAO_TOKEN", "");
+            assert_eq!(
+                OpenBaoProviderConfig::from_env()
+                    .expect("empty OPENBAO_TOKEN stops chain")
+                    .token,
+                ""
+            );
+            Ok(())
+        });
+
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("OPENBAO_ADDR", "https://bao.example.com:8200");
+            jail.set_env("VAULT_TOKEN", "vault-tok");
+            jail.set_env("BAO_TOKEN", "bao-tok");
+            assert_eq!(
+                OpenBaoProviderConfig::from_env()
+                    .expect("BAO_TOKEN beats VAULT_TOKEN")
+                    .token,
+                "bao-tok"
+            );
+            Ok(())
+        });
+
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("OPENBAO_ADDR", "https://bao.example.com:8200");
+            jail.set_env("VAULT_TOKEN", "vault-tok");
+            assert_eq!(
+                OpenBaoProviderConfig::from_env()
+                    .expect("VAULT_TOKEN fallback")
+                    .token,
+                "vault-tok"
+            );
+            Ok(())
+        });
+
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("OPENBAO_ADDR", "https://bao.example.com:8200");
+            let err = OpenBaoProviderConfig::from_env().unwrap_err();
+            assert_eq!(err, "OPENBAO_TOKEN environment variable not set");
+            Ok(())
+        });
     }
 }

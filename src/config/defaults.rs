@@ -74,6 +74,7 @@ impl Default for Config {
             vault_addr: None,
             openbao_mount: None,
             openbao_skip_verify: None,
+            secret_provider: None,
             sweeproute_remote_patch_pubkey_hex: None,
             secret_backup_passphrase_file: None,
             secret_backup_age_recipient: None,
