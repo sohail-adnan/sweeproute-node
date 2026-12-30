@@ -625,3 +625,26 @@ fn c32_bsc_testnet_runbook_covers_parked_leg() {
         );
     }
 }
+
+#[test]
+fn fiat_region_local_exact_true_false_only() {
+    use sweeproute_core::signedconfig::RailRegion;
+    // Absent everywhere: every region is undecided.
+    let cfg = from_toml("").unwrap();
+    for region in RailRegion::ALL {
+        assert_eq!(cfg.fiat_region_local(region), None, "{}", region.wire());
+    }
+    // Exact "true" is on and exact "false" is off, per region;
+    // the keys are independent.
+    let cfg = from_toml("fiat_region_upi = \"false\"\nfiat_region_gulf = \"true\"\n").unwrap();
+    assert_eq!(cfg.fiat_region_local(RailRegion::Upi), Some(false));
+    assert_eq!(cfg.fiat_region_local(RailRegion::Gulf), Some(true));
+    assert_eq!(cfg.fiat_region_local(RailRegion::Spei), None);
+    // Anything else is undecided, never a guess: capitalised,
+    // padded and numeric forms all stay undecided (untrimmed
+    // raw semantics, like the other exact opt-ins).
+    for raw in ["True", "FALSE", " true", "false ", "1", "0", "yes"] {
+        let cfg = from_toml(&format!("fiat_region_upi = \"{raw}\"")).unwrap();
+        assert_eq!(cfg.fiat_region_local(RailRegion::Upi), None, "{raw:?}");
+    }
+}
