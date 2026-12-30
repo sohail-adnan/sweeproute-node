@@ -16,6 +16,8 @@ use users::{
 
 use super::NodeState;
 
+/// Core account routes (setup, login, TOTP, change-password and the
+/// user list/invite), mounted by `build_router` in `api.rs`.
 pub(super) fn mount_account_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {

@@ -317,9 +317,6 @@ pub(super) async fn password_reset_complete(
     })))
 }
 
-/// Core account routes (setup, login, TOTP, change-password and the
-/// user list/invite), mounted by `build_router` in `api.rs`.
-
 #[cfg(test)]
 mod password_tests {
     use super::validate_new_password;
