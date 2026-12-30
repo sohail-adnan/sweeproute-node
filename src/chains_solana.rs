@@ -518,8 +518,8 @@ mod tests {
     /// and its contents are never printed. The flow is the
     /// module's own sweep path against the public devnet
     /// endpoint: read the balance, sweep through the caller-owned
-    /// signer, then poll until the cluster reports confirmations
-    /// for the sweep signature.
+    /// signer, then poll signature status until the sweep reaches
+    /// finalized commitment.
     ///
     /// Amount rule: an explicit amount variable wins; otherwise
     /// the proof sweeps 500,000,000 lamports when the balance is
