@@ -116,7 +116,7 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "a76a76957439df2d693f5c216ccf2b53a6d6baf5" Cargo.toml
+          grep -q "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c" Cargo.toml
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -129,7 +129,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "a76a76957439df2d693f5c216ccf2b53a6d6baf5", features = \["signedconfig-serde"\] }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c", features = \["signedconfig-serde"\] }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -141,8 +141,8 @@ jobs:
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "a76a76957439df2d693f5c216ccf2b53a6d6baf5", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=a76a76957439df2d693f5c216ccf2b53a6d6baf5#a76a76957439df2d693f5c216ccf2b53a6d6baf5"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=106890a7f1c0e3eaa6ea2845e1637278b37d3f5c#106890a7f1c0e3eaa6ea2845e1637278b37d3f5c"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
           # The contract test parses the real grep above, so the gate
           # cannot silently lose a banned name or a searched folder.
