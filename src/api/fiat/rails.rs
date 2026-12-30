@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, route_state, RegisterSepaAccountBody, SepaMatchBody, SepaQrBody};
+use super::{gate, region_gate, route_state, RegisterSepaAccountBody, SepaMatchBody, SepaQrBody};
 use crate::rbac::Action;
 
 // ── EMVCo native rails (src/emvco_rails.rs) ─────────────────────────
@@ -32,6 +32,22 @@ use crate::rbac::Action;
 
 fn emvco_error(error: &crate::emvco_rails::EmvcoError) -> (StatusCode, Json<Value>) {
     err(StatusCode::BAD_REQUEST, error.to_string())
+}
+
+/// C42: the EMVCo rail's switch region, one per scheme.
+fn emvco_region(
+    rail: crate::emvco_rails::EmvcoRail,
+) -> sweeproute_core::signedconfig::RailRegion {
+    use crate::emvco_rails::EmvcoRail;
+    use sweeproute_core::signedconfig::RailRegion;
+    match rail {
+        EmvcoRail::PromptPay => RailRegion::PromptPay,
+        EmvcoRail::VietQr => RailRegion::VietQr,
+        EmvcoRail::PayNow => RailRegion::PayNow,
+        EmvcoRail::DuitNow => RailRegion::DuitNow,
+        EmvcoRail::QrPh => RailRegion::QrPh,
+        EmvcoRail::Qris => RailRegion::Qris,
+    }
 }
 
 fn emvco_payment_json(invoice_id: &str, record: &crate::fiat::EmvcoPaymentRecord) -> Value {
@@ -139,6 +155,7 @@ pub(super) async fn emvco_qr(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
+    region_gate(&state, emvco_region(rail))?;
     let mut guard = route_state(&state)?;
     let account_id = guard
         .emvco_registration(rail)
@@ -279,6 +296,7 @@ pub(super) async fn merchant_emvco_qr(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
+    region_gate(&state, emvco_region(rail))?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
     let (account_id, account_scope) = {
@@ -388,6 +406,7 @@ pub(super) async fn merchant_sepa_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Sepa)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
     let (payload, chosen) = {

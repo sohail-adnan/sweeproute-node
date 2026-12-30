@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, route_state};
+use super::{gate, region_gate, route_state};
 use crate::khqr_rail::{
     KhqrAccountKind, KhqrCurrency, KhqrError, KhqrRegistration, KHQR_FEE_REALITY,
 };
@@ -225,6 +225,7 @@ async fn khqr_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Khqr)?;
     let mut guard = route_state(&state)?;
     let (registration, currency) = guard
         .khqr_registration()
@@ -350,6 +351,7 @@ async fn merchant_khqr_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Khqr)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
     let (registration, account_scope, currency) = {

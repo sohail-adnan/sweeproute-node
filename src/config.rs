@@ -138,6 +138,19 @@ const ENV_KEYS: &[&str] = &[
     "BLACKLIST_CHECK_SECS",
     "BLACKLIST_AUTO_PAUSE",
     "WHOP_API_BASE_URL",
+    "FIAT_REGION_UPI",
+    "FIAT_REGION_SEPA",
+    "FIAT_REGION_KHQR",
+    "FIAT_REGION_EUROPE",
+    "FIAT_REGION_SPEI",
+    "FIAT_REGION_EGYPT",
+    "FIAT_REGION_GULF",
+    "FIAT_REGION_PROMPTPAY",
+    "FIAT_REGION_VIETQR",
+    "FIAT_REGION_PAYNOW",
+    "FIAT_REGION_DUITNOW",
+    "FIAT_REGION_QRPH",
+    "FIAT_REGION_QRIS",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -332,6 +345,24 @@ pub struct Config {
     /// Whop runtime defaults to the sandbox base and refuses
     /// the production host at construction (C39).
     pub whop_api_base_url: Option<String>,
+    // Per-region fiat rail switches (C42): the local fallback
+    // for the cloud-controlled region switches, used only
+    // before the first signed config arrives. Raw strings;
+    // the `fiat_region_local` accessor owns the exact
+    // `true`/`false` comparison, like `mainnet_enabled`.
+    pub fiat_region_upi: Option<String>,
+    pub fiat_region_sepa: Option<String>,
+    pub fiat_region_khqr: Option<String>,
+    pub fiat_region_europe: Option<String>,
+    pub fiat_region_spei: Option<String>,
+    pub fiat_region_egypt: Option<String>,
+    pub fiat_region_gulf: Option<String>,
+    pub fiat_region_promptpay: Option<String>,
+    pub fiat_region_vietqr: Option<String>,
+    pub fiat_region_paynow: Option<String>,
+    pub fiat_region_duitnow: Option<String>,
+    pub fiat_region_qrph: Option<String>,
+    pub fiat_region_qris: Option<String>,
 }
 
 impl Default for Config {
@@ -435,6 +466,19 @@ impl Default for Config {
             blacklist_check_secs: None,
             blacklist_auto_pause: None,
             whop_api_base_url: None,
+            fiat_region_upi: None,
+            fiat_region_sepa: None,
+            fiat_region_khqr: None,
+            fiat_region_europe: None,
+            fiat_region_spei: None,
+            fiat_region_egypt: None,
+            fiat_region_gulf: None,
+            fiat_region_promptpay: None,
+            fiat_region_vietqr: None,
+            fiat_region_paynow: None,
+            fiat_region_duitnow: None,
+            fiat_region_qrph: None,
+            fiat_region_qris: None,
         }
     }
 }
@@ -744,44 +788,6 @@ impl Config {
         env_number_or_value(self.bsc_testnet_confirmations.clone(), 3).max(1)
     }
 
-    /// `COOKIE_SECURE`: exact `true` only, untrimmed.
-    pub fn cookie_secure(&self) -> bool {
-        env_bool_true_value(self.cookie_secure.clone())
-    }
-
-    /// `ALLOW_INSECURE_HTTP_WEBHOOKS`: exact `true` only, untrimmed.
-    pub fn allow_insecure_http_webhooks(&self) -> bool {
-        env_bool_true_value(self.allow_insecure_http_webhooks.clone())
-    }
-
-    /// `TELEMETRY_ENABLED`: exact `true` only, untrimmed.
-    #[cfg_attr(not(feature = "observability"), allow(dead_code))]
-    pub fn telemetry_enabled(&self) -> bool {
-        env_bool_true_value(self.telemetry_enabled.clone())
-    }
-
-    /// OpenBao address: `OPENBAO_ADDR`, else `BAO_ADDR`, else
-    /// `VAULT_ADDR` — the legacy fallback chain, in order. A
-    /// present-but-empty value stops the chain, as before.
-    #[cfg_attr(not(feature = "secret-openbao"), allow(dead_code))]
-    pub fn openbao_address(&self) -> Option<String> {
-        self.openbao_addr
-            .clone()
-            .or_else(|| self.bao_addr.clone())
-            .or_else(|| self.vault_addr.clone())
-    }
-
-    /// `PLATFORM_COLLECTOR_<chainId>` for the four chains a
-    /// factory can be configured for.
-    pub fn platform_collector(&self, chain_id: u64) -> Option<String> {
-        match chain_id {
-            8453 => self.platform_collector_8453.clone(),
-            84532 => self.platform_collector_84532.clone(),
-            56 => self.platform_collector_56.clone(),
-            97 => self.platform_collector_97.clone(),
-            _ => None,
-        }
-    }
 }
 
 mod accessors;

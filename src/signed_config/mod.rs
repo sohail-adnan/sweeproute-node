@@ -9,6 +9,7 @@
 //! pre-signed fixture configs against a fixed test public key.
 
 mod collector;
+mod region_gate;
 pub(crate) mod safe_proposal;
 mod sync;
 
@@ -187,12 +188,20 @@ impl GateInner {
 
 pub struct SignedConfigGate {
     inner: Option<GateInner>,
+    /// Test-only local-fallback override for the C42 region
+    /// switches, indexed by region bit. Always all-`None` in
+    /// production builds (only `#[cfg(test)]` code sets it);
+    /// `region_gate` falls through to central config.
+    local_override: Mutex<[Option<bool>; 13]>,
 }
 
 impl SignedConfigGate {
     #[must_use]
     pub fn disabled() -> Self {
-        Self { inner: None }
+        Self {
+            inner: None,
+            local_override: Mutex::new([None; 13]),
+        }
     }
 
     #[cfg(test)]
@@ -226,7 +235,10 @@ impl SignedConfigGate {
             operator_key,
         };
         inner.load_cached();
-        Self { inner: Some(inner) }
+        Self {
+            inner: Some(inner),
+            local_override: Mutex::new([None; 13]),
+        }
     }
 
     pub fn from_env(

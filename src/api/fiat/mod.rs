@@ -70,6 +70,7 @@ pub(super) fn mount_fiat_routes(
             axum::routing::post(simulate_failure),
         )
         .route("/api/fiat/webhook", axum::routing::post(receive_webhook))
+        .route("/api/fiat/regions", axum::routing::get(regions))
         .route("/api/fiat/sepa/info", axum::routing::get(sepa_info))
         .route(
             "/api/fiat/sepa/accounts",
@@ -190,6 +191,53 @@ pub(super) async fn gate_project(
                 .to_string(),
         ))
     }
+}
+
+/// C42 region switch: refuse NEW instruction creation on a
+/// region the signed config has switched off (or, before the
+/// first signed config arrives, the local `FIAT_REGION_*`
+/// fallback). Creation paths only: claims, confirms and
+/// statement matches never consult this gate, so money
+/// already moving always completes.
+pub(super) fn region_gate(
+    state: &NodeState,
+    region: sweeproute_core::signedconfig::RailRegion,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let decision = state.signed_config.region_decision(region);
+    if decision.enabled {
+        Ok(())
+    } else {
+        Err(err(
+            StatusCode::FORBIDDEN,
+            format!(
+                "the {} region is switched off (source: {}); new instructions are refused, payments already created still complete",
+                region.wire(),
+                decision.source.wire(),
+            ),
+        ))
+    }
+}
+
+/// The operator's answer to "why is this region off": every
+/// region's effective state and where the value came from.
+pub(super) async fn regions(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    gate(&state, &claims, Action::Read).await?;
+    let regions: Vec<Value> = sweeproute_core::signedconfig::RailRegion::ALL
+        .iter()
+        .map(|region| {
+            let decision = state.signed_config.region_decision(*region);
+            json!({
+                "region": region.wire(),
+                "enabled": decision.enabled,
+                "source": decision.source.wire(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "regions": regions })))
 }
 
 fn route_state(
@@ -460,6 +508,7 @@ pub(super) async fn sepa_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Sepa)?;
     let mut guard = route_state(&state)?;
     let account = guard
         .sepa_account(&body.iban)

@@ -30,6 +30,10 @@ pub(super) struct Fixture {
     pub(super) secrets_dir: std::path::PathBuf,
     pub(super) token: String,
     pub(super) tenant_id: Uuid,
+    /// C42 test seam: the server's signed-config gate, whose
+    /// local-fallback override stands in for the `FIAT_REGION_*`
+    /// central-config keys in region-switch tests.
+    pub(super) region_gate: Arc<crate::signed_config::SignedConfigGate>,
 }
 
 impl Fixture {
@@ -94,8 +98,10 @@ pub(super) async fn fixture(role: &str) -> Fixture {
         RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
         session_secret,
     );
+    let region_gate = Arc::new(crate::signed_config::SignedConfigGate::disabled());
     let state_mut = Arc::get_mut(&mut state).expect("unique test state");
     state_mut.db = db.clone();
+    state_mut.signed_config = Arc::clone(&region_gate);
     let (base, server) = start_test_server(Arc::clone(&state)).await;
     Fixture {
         base,
@@ -103,6 +109,7 @@ pub(super) async fn fixture(role: &str) -> Fixture {
         secrets_dir,
         token,
         tenant_id: tenant.id,
+        region_gate,
     }
 }
 
@@ -320,6 +327,8 @@ pub(super) struct MerchantFixture {
     pub(super) other_merchant_token: String,
     pub(super) project_a: Uuid,
     pub(super) project_b: Uuid,
+    /// C42 test seam, as on [`Fixture`].
+    pub(super) region_gate: Arc<crate::signed_config::SignedConfigGate>,
 }
 
 impl MerchantFixture {
@@ -457,8 +466,10 @@ pub(super) async fn merchant_fixture() -> MerchantFixture {
         RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
         session_secret,
     );
+    let region_gate = Arc::new(crate::signed_config::SignedConfigGate::disabled());
     let state_mut = Arc::get_mut(&mut state).expect("unique test state");
     state_mut.db = db.clone();
+    state_mut.signed_config = Arc::clone(&region_gate);
     let (base, server) = start_test_server(Arc::clone(&state)).await;
     MerchantFixture {
         db,
@@ -470,6 +481,7 @@ pub(super) async fn merchant_fixture() -> MerchantFixture {
         other_merchant_token,
         project_a,
         project_b,
+        region_gate,
     }
 }
 
