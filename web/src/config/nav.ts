@@ -10,6 +10,11 @@ export interface PageDef {
   label: string;
   title: string;
   sub: string;
+  /** Set by an edition registry (story U0): a 'planned' page is
+   *  named in the navigation but has no route yet, so the shell
+   *  renders it as a labelled entry, never as a link. Node pages
+   *  leave this unset — every node page is routed. */
+  status?: 'active' | 'planned';
 }
 
 export interface NavGroup {

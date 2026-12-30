@@ -5,6 +5,7 @@ import { NavLinks } from '../components/shell/nav-links';
 import { TopBar } from '../components/shell/top-bar';
 import { Button } from '../components/ui/button';
 import { text } from '../config/text';
+import { edition } from '../editions';
 import { api } from '../lib/api/client';
 import { useOverview } from '../lib/api/hooks';
 
@@ -41,7 +42,7 @@ export function DashboardShell() {
             </span>
             <span className="flex flex-col leading-tight">
               <strong>{text.brand.name}</strong>
-              <span className="text-xs text-muted">{text.brand.sub}</span>
+              <span className="text-xs text-muted">{edition.environmentLabel}</span>
             </span>
           </div>
           <p className="mb-2 text-sm text-muted wrap-anywhere">{user?.email ?? text.shell.signedIn}</p>

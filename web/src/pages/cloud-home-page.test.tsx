@@ -1,0 +1,34 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { CloudHomePage } from './cloud-home-page';
+
+// The cloud edition's home (story U0): the shared shell's one active
+// cloud screen tonight. It names the edition plainly and lists the
+// C-story screens from the cloud route registry as planned — it
+// does not borrow a node page and does not fake a working screen.
+describe('CloudHomePage', () => {
+  it('renders the console title and the architecture line', () => {
+    render(<CloudHomePage />);
+    expect(screen.getByRole('heading', { name: 'Cloud console' })).toBeInTheDocument();
+    expect(screen.getByText(/holds no money, no merchant data/)).toBeInTheDocument();
+  });
+
+  it('lists every planned C-story screen with its story id and a planned badge', () => {
+    render(<CloudHomePage />);
+    for (const title of [
+      'Operators',
+      'Scoped keys',
+      'Region switches',
+      'Licence',
+      'Deployments',
+      'Policies',
+      'Audit log',
+      'Secret status',
+    ]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+    expect(screen.getByText('Story C1')).toBeInTheDocument();
+    expect(screen.getByText('Story C6')).toBeInTheDocument();
+    expect(screen.getAllByText('Planned')).toHaveLength(8);
+  });
+});

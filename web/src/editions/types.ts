@@ -1,0 +1,54 @@
+// The edition types (story U0 — one codebase, two editions). An
+// edition is build configuration, never a fork: the shell, the
+// component library, the typed client and the one token source
+// (src/theme/tokens.json) are shared, and each edition only declares
+// its name, title, environment label, API base path and route set.
+
+import type { NavGroup, PageDef } from '../config/nav';
+
+export type EditionName = 'node' | 'cloud';
+
+/** active: the route is registered in this edition's router.
+ *  planned: the route is named for a later story and is NOT
+ *  registered — it never points at another edition's screen. */
+export type RouteStatus = 'active' | 'planned';
+
+/** shell: rendered inside the dashboard shell. standalone: rendered
+ *  in the standalone (checkout) layout, outside the shell. */
+export type RouteLayout = 'shell' | 'standalone';
+
+/** One row of an edition's route registry — the data the GATE-4
+ *  route-coverage check consumes. Hand-maintained per edition
+ *  (src/editions/node.ts, src/editions/cloud.ts), following the
+ *  registry shape the unified-front-end story set names. */
+export interface RouteEntry {
+  id: string;
+  path: string;
+  label: string;
+  title: string;
+  group: string;
+  status: RouteStatus;
+  story: string;
+  layout: RouteLayout;
+}
+
+export interface EditionConfig {
+  name: EditionName;
+  /** The document title for this edition's build. */
+  title: string;
+  /** The environment label the shared shell shows next to the brand. */
+  environmentLabel: string;
+  /** The base path the shared typed client is pointed at. Both
+   *  editions are served same-origin with their API today, so both
+   *  declare '/api'; the value lives here so a future split changes
+   *  configuration, not code. */
+  apiBasePath: string;
+  /** This edition's route registry (active and planned routes). */
+  routes: RouteEntry[];
+  /** The navigation groups the shared shell renders for this edition. */
+  navGroups: NavGroup[];
+  /** The fixed entries of the mobile bottom nav, by page id. */
+  bottomNavIds: readonly string[];
+  /** Look a page up by id within this edition's own registry. */
+  pageById: (id: string) => PageDef;
+}

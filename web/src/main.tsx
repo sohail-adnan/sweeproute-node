@@ -4,7 +4,13 @@ import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import './theme/tokens.css';
 import './index.css';
+import { edition } from './editions';
 import { router } from './router';
+
+// The document title is the active edition's (story U0): the node
+// edition keeps the title index.html has always carried; the cloud
+// edition names the cloud console.
+document.title = edition.title;
 
 // Theme init before first paint, exactly as the retired shell behaved:
 // the sr-theme cookie wins, then the system preference, then light.

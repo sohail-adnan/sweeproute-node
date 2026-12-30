@@ -822,6 +822,19 @@ export const text = {
       },
     },
   },
+  // The cloud edition's console home (story U0): the one cloud
+  // screen that exists in framework form tonight. It lists the
+  // C-story screens from the cloud route registry — the wording
+  // here is generic; the screen names and story ids arrive from
+  // the registry, never typed into the page.
+  cloudConsole: {
+    title: 'Cloud console',
+    sub: 'Operator control only. The cloud holds no money, no merchant data and no secret values. It sends signed settings to operator nodes.',
+    plannedTitle: 'Screens still to come',
+    plannedSub:
+      'Each screen below arrives with its own story. Until then it is listed here and in the menu as planned, and no cloud screen borrows a node page.',
+    storyLine: 'Story {story}',
+  },
   placeholder: {
     badge: 'Planned',
     note: 'This page is part of the framework migration. It is being ported from the current dashboard without behaviour change, in the order set by the migration plan.',

@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { RequireSession } from './components/shell/require-session';
+import { edition, type RouteEntry } from './editions';
 import { CheckoutPage } from './layouts/checkout-page';
 import { DashboardShell } from './layouts/dashboard-shell';
-import { ALL_PAGES } from './config/nav';
 import { AlertsPage } from './pages/alerts-page';
 import { ApiKeysPage } from './pages/api-keys-page';
 import { BackupPage } from './pages/backup-page';
 import { CataloguePage } from './pages/catalogue-page';
 import { PublicCheckoutPage } from './pages/checkout-page';
+import { CloudHomePage } from './pages/cloud-home-page';
 import { CloudPage } from './pages/cloud-page';
 import { ConversionsPage } from './pages/conversions-page';
 import { CreateInvoicePage } from './pages/create-invoice-page';
@@ -66,53 +67,68 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   settings: <SettingsPage />,
 };
 
-// The route table is built from the one navigation registry
-// (config/nav.ts). Pages whose port packet has not landed render the
-// honest placeholder; Overview is a real page from the scaffold on.
-// The shell sits behind the boot gate (RequireSession): the retired
-// shell showed Setup or Login before the dashboard, and the gate
-// keeps that order. Standalone routes (login, setup, public checkout)
-// use the CheckoutPage layout; login and setup were ported by packet
-// F1, the public checkout is ported by F6.
-export const router = createBrowserRouter([
-  {
-    path: '/',
-    element: (
+// The standalone (outside-the-shell) screens that exist in framework
+// form, by registry id. Node: login and setup (packet F1) and the
+// public checkout (story N2, PR 350). Cloud: none yet — its account
+// screens are story U1, registered as planned until then.
+const STANDALONE_PAGES: Record<string, ReactNode> = {
+  login: <LoginPage />,
+  setup: <SetupPage />,
+  checkout: <PublicCheckoutPage />,
+};
+
+function shellElement(entry: RouteEntry): ReactNode {
+  if (edition.name === 'cloud') {
+    // The cloud edition's only active shell route tonight is its
+    // console home; the C-story screens register as they land.
+    return <CloudHomePage />;
+  }
+  if (entry.id === 'overview') return <OverviewPage />;
+  if (entry.id === 'catalogue') return <CataloguePage />;
+  return PORTED_PAGES[entry.id] ?? <PlaceholderPage title={entry.title} sub={edition.pageById(entry.id).sub} />;
+}
+
+// The route table is built from the active edition's route registry
+// (src/editions/, story U0): only routes the edition marks active are
+// registered, each edition registers only its own routes, and a
+// planned route is never routed at another edition's screen. On the
+// node edition this reproduces the previous table exactly — the
+// registry is derived from config/nav.ts, Overview is the index
+// page, and standalone routes (login, setup, public checkout) use
+// the CheckoutPage layout. The shell sits behind the boot gate
+// (RequireSession) on the node edition: the retired shell showed
+// Setup or Login before the dashboard, and the gate keeps that
+// order. The cloud edition has no account screens until story U1,
+// so its shell is served ungated tonight.
+const shellRoutes = edition.routes.filter((r) => r.layout === 'shell' && r.status === 'active');
+const homeEntry = shellRoutes.find((r) => r.path === '/') ?? shellRoutes[0];
+
+const shellRoute: RouteObject = {
+  path: '/',
+  element:
+    edition.name === 'cloud' ? (
+      <DashboardShell />
+    ) : (
       <RequireSession>
         <DashboardShell />
       </RequireSession>
     ),
-    children: [
-      { index: true, element: <OverviewPage /> },
-      { path: 'catalogue', element: <CataloguePage /> },
-      ...ALL_PAGES.filter((p) => p.id !== 'overview').map((p) => ({
-        path: p.path.replace(/^\//, ''),
-        element: PORTED_PAGES[p.id] ?? <PlaceholderPage title={p.title} sub={p.sub} />,
+  children: [
+    ...(homeEntry ? [{ index: true, element: shellElement(homeEntry) }] : []),
+    ...shellRoutes
+      .filter((r) => r !== homeEntry)
+      .map((r) => ({
+        path: r.path.replace(/^\//, ''),
+        element: shellElement(r),
       })),
-    ],
-  },
-  {
-    path: '/login',
-    element: (
-      <CheckoutPage>
-        <LoginPage />
-      </CheckoutPage>
-    ),
-  },
-  {
-    path: '/setup',
-    element: (
-      <CheckoutPage>
-        <SetupPage />
-      </CheckoutPage>
-    ),
-  },
-  {
-    path: '/checkout/:id',
-    element: (
-      <CheckoutPage>
-        <PublicCheckoutPage />
-      </CheckoutPage>
-    ),
-  },
-]);
+  ],
+};
+
+const standaloneRoutes: RouteObject[] = edition.routes
+  .filter((r) => r.layout === 'standalone' && r.status === 'active' && STANDALONE_PAGES[r.id])
+  .map((r) => ({
+    path: r.path,
+    element: <CheckoutPage>{STANDALONE_PAGES[r.id]}</CheckoutPage>,
+  }));
+
+export const router = createBrowserRouter([shellRoute, ...standaloneRoutes]);

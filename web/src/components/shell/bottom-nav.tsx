@@ -1,11 +1,13 @@
 import { NavLink } from 'react-router-dom';
-import { BOTTOM_NAV_IDS, pageById } from '../../config/nav';
 import { text } from '../../config/text';
+import { edition } from '../../editions';
 import { cn } from '../../lib/utils';
 
-// The mobile bottom nav: the four fixed entries from the retired shell
-// plus the Menu button that opens the full menu sheet. Short labels
-// live in the text module, as they differ from the rail labels.
+// The mobile bottom nav: the edition's fixed entries (four on the
+// node edition, from the retired shell) plus the Menu button that
+// opens the full menu sheet. Short labels live in the text module,
+// as they differ from the rail labels. Since story U0 the entries
+// and the page lookup come from the active edition's registry.
 const SHORT_LABELS: Record<string, string> = {
   overview: text.shell.bottomNav.overview,
   merchants: text.shell.bottomNav.merchants,
@@ -20,8 +22,8 @@ export interface BottomNavProps {
 export function BottomNav({ onMenu }: BottomNavProps) {
   return (
     <nav aria-label={text.shell.mainMenu} className="pb-safe fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel rail:hidden">
-      {BOTTOM_NAV_IDS.map((id) => {
-        const p = pageById(id);
+      {edition.bottomNavIds.map((id) => {
+        const p = edition.pageById(id);
         return (
           <NavLink
             key={id}
