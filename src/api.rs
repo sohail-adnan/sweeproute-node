@@ -40,8 +40,6 @@ use uuid::Uuid;
 mod account;
 mod dashboard;
 mod health_routes;
-#[cfg(feature = "sessions")]
-mod library_session;
 mod mcp_route;
 mod merchant;
 mod merchant_keys;
@@ -215,8 +213,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     }
     #[cfg(feature = "websocket")]
     let router = websocket::mount(router);
-    #[cfg(feature = "sessions")]
-    let router = library_session::apply(router, &state);
     #[cfg(feature = "ratelimit")]
     let router = crate::ratelimit::attach(router);
     router

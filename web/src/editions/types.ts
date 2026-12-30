@@ -10,8 +10,12 @@ export type EditionName = 'node' | 'cloud';
 
 /** active: the route is registered in this edition's router.
  *  planned: the route is named for a later story and is NOT
- *  registered — it never points at another edition's screen. */
-export type RouteStatus = 'active' | 'planned';
+ *  registered — it never points at another edition's screen.
+ *  excluded: the screen deliberately does NOT exist in this
+ *  edition because the edition's backend cannot serve it; the
+ *  entry must carry the reason in `exclusion` (story U1: cloud
+ *  sign-up and password reset). Never registered, never faked. */
+export type RouteStatus = 'active' | 'planned' | 'excluded';
 
 /** shell: rendered inside the dashboard shell. standalone: rendered
  *  in the standalone (checkout) layout, outside the shell. */
@@ -30,6 +34,8 @@ export interface RouteEntry {
   status: RouteStatus;
   story: string;
   layout: RouteLayout;
+  /** Why the screen is absent; required when status is 'excluded'. */
+  exclusion?: string;
 }
 
 export interface EditionConfig {

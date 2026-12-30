@@ -460,6 +460,52 @@ const PAGES = [
       await page.waitForSelector('text=Get set up', { timeout: 15000 });
     },
   },
+  {
+    // Forgot password (U1): request + complete on the one session
+    // system. A wrong code answers with the server's refusal line;
+    // the right code completes and the done message points back to
+    // sign-in. The fixture code is a test-only value.
+    name: 'forgot-password',
+    path: '/forgot-password',
+    waitFor: 'Send reset code',
+    routes: async (page) => {
+      await page.route('**/api/auth/password-reset/request', (route) =>
+        fulfillJson(route, 200, {
+          ok: true,
+          message: 'If that email has an account, a reset code is on its way. It works for 60 minutes.',
+        }),
+      );
+      await page.route('**/api/auth/password-reset/complete', (route) => {
+        const body = route.request().postDataJSON() ?? {};
+        if (body.token !== 'proof-reset-code') {
+          return fulfillJson(route, 401, {
+            error: 'that reset code is wrong, already used, or expired. Request a new one.',
+          });
+        }
+        return fulfillJson(route, 200, {
+          ok: true,
+          message: 'Password reset. Every session ended. Sign in with the new password.',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Email', { exact: true }).fill('operator@sweeproute.test');
+      await page.getByRole('button', { name: 'Send reset code' }).click();
+      await page.waitForSelector('text=If that email has an account, a reset code is on its way.', {
+        timeout: 15000,
+      });
+      await page.getByLabel('Reset code from the email').fill('wrong-code');
+      await page.getByLabel('New password, at least 12 characters').fill('a-new-password-1');
+      await page.getByLabel('Type the new password again').fill('a-new-password-1');
+      await page.getByRole('button', { name: 'Set the new password' }).click();
+      await page.waitForSelector('text=that reset code is wrong, already used, or expired.', {
+        timeout: 15000,
+      });
+      await page.getByLabel('Reset code from the email').fill('proof-reset-code');
+      await page.getByRole('button', { name: 'Set the new password' }).click();
+      await page.waitForSelector('text=Password reset. Every session ended.', { timeout: 15000 });
+    },
+  },
   // Money Core pages (packet F2): the signed-in boot fixture from
   // FIXTURES applies; each page reads its own fixture route above.
   { name: 'invoices', path: '/invoices', waitFor: 'Order inv-1001' },

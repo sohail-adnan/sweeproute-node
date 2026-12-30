@@ -6,7 +6,7 @@
 //! (default-features off; `builder`, `smtp-transport`,
 //! `rustls`, `aws-lc-rs`, `rustls-platform-verifier`) — pure
 //! Rust TLS, no native-tls/openssl in the tree. Everything
-//! except the two templates and the outbox drain is the
+//! except the templates and the outbox drain is the
 //! library's work.
 //!
 //! Provider rule: there is exactly ONE operator-configured
@@ -22,7 +22,8 @@
 //!
 //! Templates are plain placeholder rendering in this module
 //! (the library report found no template engine justified):
-//! `payment_received` and `allowance_low`.
+//! `payment_received`, `allowance_low` and `password_reset`
+//! (story U1; the reset token travels only inside this email).
 
 use std::sync::{Arc, OnceLock};
 
@@ -256,6 +257,15 @@ pub fn render_template(record: &EmailOutboxRecord) -> Result<(String, String), E
                 param(params, "amount"),
                 param(params, "currency"),
                 param(params, "rail"),
+            ),
+        )),
+        "password_reset" => Ok((
+            "Reset your SweepRoute password".to_string(),
+            format!(
+                "A password reset was requested for this operator account.\n\nOpen your node, go to the sign-in screen, choose \"Forgot password\", and enter this reset code:\n\n{}\n\nOr open this path on your node: {}\n\nThe code works once and expires in {} minutes. If you did not request it, ignore this email — your password has not changed.\n",
+                param(params, "token"),
+                param(params, "resetPath"),
+                param(params, "expiresMinutes"),
             ),
         )),
         "allowance_low" => Ok((

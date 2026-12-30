@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
+import { CloudRequireSession } from './components/shell/cloud-require-session';
 import { RequireSession } from './components/shell/require-session';
 import { edition, type RouteEntry } from './editions';
 import { CheckoutPage } from './layouts/checkout-page';
@@ -10,7 +11,9 @@ import { BackupPage } from './pages/backup-page';
 import { CataloguePage } from './pages/catalogue-page';
 import { PublicCheckoutPage } from './pages/checkout-page';
 import { CloudHomePage } from './pages/cloud-home-page';
+import { CloudLoginPage } from './pages/cloud-login-page';
 import { CloudPage } from './pages/cloud-page';
+import { ForgotPasswordPage } from './pages/forgot-password-page';
 import { ConversionsPage } from './pages/conversions-page';
 import { CreateInvoicePage } from './pages/create-invoice-page';
 import { DeliveriesPage } from './pages/deliveries-page';
@@ -68,14 +71,22 @@ const PORTED_PAGES: Record<string, ReactNode> = {
 };
 
 // The standalone (outside-the-shell) screens that exist in framework
-// form, by registry id. Node: login and setup (packet F1) and the
-// public checkout (story N2, PR 350). Cloud: none yet — its account
-// screens are story U1, registered as planned until then.
-const STANDALONE_PAGES: Record<string, ReactNode> = {
-  login: <LoginPage />,
-  setup: <SetupPage />,
-  checkout: <PublicCheckoutPage />,
-};
+// form, by registry id. Node: login and setup (packet F1), the
+// public checkout (story N2, PR 350) and forgot password (story
+// U1). Cloud: its login screen (story U1) binds the admin
+// credential; sign-up and forgot password are excluded in the cloud
+// registry with their reasons, so they have no entry here.
+const STANDALONE_PAGES: Record<string, ReactNode> =
+  edition.name === 'cloud'
+    ? {
+        login: <CloudLoginPage />,
+      }
+    : {
+        login: <LoginPage />,
+        setup: <SetupPage />,
+        'forgot-password': <ForgotPasswordPage />,
+        checkout: <PublicCheckoutPage />,
+      };
 
 function shellElement(entry: RouteEntry): ReactNode {
   if (edition.name === 'cloud') {
@@ -98,8 +109,10 @@ function shellElement(entry: RouteEntry): ReactNode {
 // the CheckoutPage layout. The shell sits behind the boot gate
 // (RequireSession) on the node edition: the retired shell showed
 // Setup or Login before the dashboard, and the gate keeps that
-// order. The cloud edition has no account screens until story U1,
-// so its shell is served ungated tonight.
+// order. The cloud edition's shell sits behind its own gate
+// (CloudRequireSession, story U1): the in-memory admin token is
+// the cloud session, and without it the visitor is sent to the
+// cloud login screen with the intended page attached.
 const shellRoutes = edition.routes.filter((r) => r.layout === 'shell' && r.status === 'active');
 const homeEntry = shellRoutes.find((r) => r.path === '/') ?? shellRoutes[0];
 
@@ -107,7 +120,9 @@ const shellRoute: RouteObject = {
   path: '/',
   element:
     edition.name === 'cloud' ? (
-      <DashboardShell />
+      <CloudRequireSession>
+        <DashboardShell />
+      </CloudRequireSession>
     ) : (
       <RequireSession>
         <DashboardShell />

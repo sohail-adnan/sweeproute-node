@@ -197,8 +197,8 @@ fn uiux_every_built_route_is_wired() {
     // asserted above — it is never routed.
     let edition_types = read("web/src/editions/types.ts");
     assert!(
-        edition_types.contains("export type RouteStatus = 'active' | 'planned';"),
-        "editions registry must carry planned as a route status"
+        edition_types.contains("export type RouteStatus = 'active' | 'planned' | 'excluded';"),
+        "editions registry must carry planned and excluded as route statuses"
     );
     let cloud_edition = read("web/src/editions/cloud.ts");
     assert!(
@@ -207,8 +207,12 @@ fn uiux_every_built_route_is_wired() {
         "unbuilt cloud screens must be registered as planned in the editions registry"
     );
     assert!(
-        cloud_edition.contains("'planned', 'U1', 'standalone')"),
-        "unbuilt cloud account screens must be registered as planned in the editions registry"
+        cloud_edition.contains("'active', 'U1', 'standalone')"),
+        "the built cloud login must be registered active under story U1"
+    );
+    assert!(
+        cloud_edition.contains("status: 'excluded',") && cloud_edition.contains("exclusion:"),
+        "cloud screens its auth shape cannot serve must be registered excluded with the reason stated"
     );
     let nav = read("web/src/config/nav.ts");
     assert!(
@@ -390,7 +394,10 @@ fn uiux_no_web_storage() {
         "boot gate must follow the setup-status canRefresh flag"
     );
     read("web/src/components/shell/require-session.tsx");
-    let account = read("src/api/account.rs");
+    // The setup/login handlers live in the account module's auth
+    // submodule since the account.rs split (U1 fix round); the pin
+    // follows the handler to its new home, at the same strength.
+    let account = read("src/api/account/auth.rs");
     assert!(
         account.contains("\"canRefresh\": can_refresh"),
         "setup-status must report the session-derived boot state"

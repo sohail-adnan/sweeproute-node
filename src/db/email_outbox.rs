@@ -1,8 +1,15 @@
-//! Email outbox persistence (feature `email-outbox`, migration
-//! 0022): producers enqueue rows; the `SendEmailOutbox` job
-//! claims pending rows, sends them and records the outcome on
-//! the same row. `last_error` holds a sanitised error category
-//! only — never a provider response and never a credential.
+//! Email outbox persistence (migration 0022): producers enqueue
+//! rows; the `SendEmailOutbox` job claims pending rows, sends them
+//! and records the outcome on the same row. `last_error` holds a
+//! sanitised error category only — never a provider response and
+//! never a credential.
+//!
+//! This persistence layer is compiled in every build: it is pure
+//! sqlx and producers (the story U1 password reset among them)
+//! enqueue in the default build too. Only the lettre drain
+//! (src/email_outbox.rs, feature `email-outbox`) is feature-gated,
+//! so a build without the feature queues mail that a later
+//! feature-on run sends — rows are never silently dropped.
 
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 

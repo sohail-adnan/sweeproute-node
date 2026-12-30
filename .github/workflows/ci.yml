@@ -572,7 +572,7 @@ jobs:
           fi
 
   matrix-tests-sessions-cache:
-    name: feature matrix tests (sessions + cache)
+    name: feature matrix tests (cache)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -613,11 +613,12 @@ jobs:
       - name: sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: ci_feature_matrix_tests_sessions
-        run: |
-          # Sessions are default-off: prove login/expiry/logout tests run.
-          cargo test --locked --features sessions library_session
-
+      # Story U1 retired the parallel axum-login/tower-sessions
+      # system (the `sessions` feature) and standardised on the one
+      # custom session system, whose account-cycle tests run in the
+      # default test jobs (api::tests::account_tests). The job id is
+      # kept so the `verify` needs list is unchanged; it now carries
+      # the cache feature tests that shared it.
       - name: ci_cache_feature_tests
         run: cargo test --locked --features cache cache::tests
 
@@ -660,7 +661,7 @@ jobs:
             exit 1
           fi
           if cargo tree --locked -e normal | grep -E "axum-login|tower-sessions"; then
-            echo "FAIL: sessions dependency present in default build (sessions is default-off)"
+            echo "FAIL: retired library-session dependency present in default build (story U1 removed it entirely)"
             exit 1
           fi
           if cargo tree --locked -e normal | grep -E "rmcp"; then
@@ -909,7 +910,7 @@ jobs:
       - name: Build
         working-directory: web
         run: npm run build
-      - name: Visual proof (4 cells x Overview + catalogue + Login + Setup + Money Core + Merchants + Projects + Overview remainders + Connect + Admin + Off-ramp)
+      - name: Visual proof (4 cells x Overview + catalogue + Login + Setup + Forgot password + Money Core + Merchants + Projects + Overview remainders + Connect + Admin + Off-ramp)
         run: |
           (cd web && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium)
           node qa/frontend-proof.mjs

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { FormField, Input } from '../components/ui/form-field';
 import { PageHead } from '../components/ui/page-head';
@@ -8,28 +8,39 @@ import { text } from '../config/text';
 import { ApiError } from '../lib/api/client';
 import { useLogin, useSetupStatus } from '../lib/api/hooks';
 import type { LoginRequest } from '../lib/api/types';
+import { safeReturnTo } from '../lib/return-to';
 
-// Login (packet F1): the retired shell's sign-in form, behaviour
-// identical — same fields (email, password, the optional two-factor
-// code), same routes, same wording. An empty two-factor box is left
-// out of the request, exactly as the retired form dropped it; a 401
-// shows the one plain-English line, any other failure shows the
-// server's message. There is no email reset, and the page says so.
+// Login (packet F1, story U1): the retired shell's sign-in form,
+// behaviour identical — same fields (email, password, the optional
+// two-factor code, which is the one-time-code step-up for accounts
+// that have it enabled), same routes, same wording. An empty
+// two-factor box is left out of the request, exactly as the retired
+// form dropped it; a 401 shows the one plain-English line, any other
+// failure shows the server's message. Story U1 adds the two things
+// F1 did not have: the forgot-password link (the reset flow now
+// exists) and return-to-intended-page — a ?next= target left by the
+// session gate or the expired-session redirect is honoured after
+// sign-in, through safeReturnTo so it can only ever be an in-app
+// path.
 export function LoginPage() {
   const t = text.standalone.login;
   const status = useSetupStatus();
   const login = useLogin();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeReturnTo(params.get('next'));
+  const expired = params.get('reason') === 'expired';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [error, setError] = useState('');
 
   // The standalone boot rules, as the retired showAuth() applied
-  // them: a live session goes to the dashboard, and a node that is
-  // not initialized yet goes to Setup first.
+  // them: a live session goes to the dashboard (or back to the
+  // intended page), and a node that is not initialized yet goes to
+  // Setup first.
   if (status.data?.user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={next} replace />;
   }
   if (status.data && !status.data.initialized) {
     return <Navigate to="/setup" replace />;
@@ -44,7 +55,7 @@ export function LoginPage() {
     }
     login.mutate(body, {
       onSuccess: () => {
-        navigate('/');
+        navigate(next);
       },
       onError: (err) => {
         setError(err instanceof ApiError && err.status === 401 ? t.wrongCredentials : err.message);
@@ -57,6 +68,11 @@ export function LoginPage() {
       <PageHead title={t.title} sub={t.sub} />
       <Panel>
         <form onSubmit={onSubmit}>
+          {expired ? (
+            <p className="mb-3 text-sm text-muted" role="status">
+              {t.sessionExpired}
+            </p>
+          ) : null}
           <FormField label={t.emailLabel}>
             <Input
               name="email"
@@ -97,7 +113,9 @@ export function LoginPage() {
               {error}
             </p>
           ) : null}
-          <p className="mt-3 text-sm text-muted">{t.forgotNote}</p>
+          <p className="mt-3 text-sm">
+            <Link to="/forgot-password">{t.forgotLink}</Link>
+          </p>
         </form>
       </Panel>
     </>

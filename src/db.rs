@@ -9,7 +9,6 @@ mod analytics;
 pub use analytics::FunnelRow;
 #[cfg(feature = "blacklist-monitor")]
 mod blacklist;
-#[cfg(feature = "email-outbox")]
 mod email_outbox;
 #[cfg(feature = "fiat")]
 mod fiat;
@@ -36,7 +35,6 @@ mod wallet_registry;
 mod whop;
 #[cfg(feature = "blacklist-monitor")]
 pub use blacklist::{BlacklistPauseRecord, BlacklistStateRecord, BlacklistTargetRecord};
-#[cfg(feature = "email-outbox")]
 pub use email_outbox::EmailOutboxRecord;
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
@@ -104,13 +102,6 @@ impl NodeDb {
     /// Pool clone for the apalis Postgres storage (jobs feature only).
     #[cfg(feature = "jobs")]
     pub(crate) fn pool(&self) -> PgPool {
-        self.pool.clone()
-    }
-
-    /// Pool clone for the Postgres session store (`sessions` feature).
-    /// The database is the session authority, never a cache.
-    #[cfg(feature = "sessions")]
-    pub(crate) fn session_pool(&self) -> PgPool {
         self.pool.clone()
     }
 

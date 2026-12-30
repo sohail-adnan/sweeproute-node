@@ -51,6 +51,26 @@ fn allowance_low_template_renders_wallet_and_remaining() {
 }
 
 #[test]
+fn password_reset_template_carries_code_path_and_expiry() {
+    let (subject, body) = render_template(&record(
+        "password_reset",
+        serde_json::json!({
+            "token": "reset-code-123",
+            "resetPath": "/forgot-password?token=reset-code-123",
+            "expiresMinutes": "60",
+        }),
+    ))
+    .expect("render");
+    assert_eq!(subject, "Reset your SweepRoute password");
+    assert!(body.contains("reset-code-123"), "{body}");
+    assert!(
+        body.contains("/forgot-password?token=reset-code-123"),
+        "{body}"
+    );
+    assert!(body.contains("60 minutes"), "{body}");
+}
+
+#[test]
 fn unknown_template_and_bad_recipient_are_build_errors() {
     assert!(render_template(&record("invoice_created", serde_json::json!({}))).is_err());
     let mut bad = record("payment_received", serde_json::json!({}));

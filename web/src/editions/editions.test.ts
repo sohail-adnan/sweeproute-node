@@ -36,6 +36,15 @@ describe('node edition', () => {
       expect(entry?.status).toBe('active');
       expect(entry?.layout).toBe('standalone');
     }
+    // Story U1: forgot password (request + complete) is an active
+    // standalone route, and the account screens carry the U1 story.
+    const forgot = nodeEdition.routes.find((r) => r.id === 'forgot-password');
+    expect(forgot?.status).toBe('active');
+    expect(forgot?.layout).toBe('standalone');
+    expect(forgot?.path).toBe('/forgot-password');
+    for (const id of ['login', 'setup', 'forgot-password']) {
+      expect(nodeEdition.routes.find((r) => r.id === id)?.story).toBe('U1');
+    }
     const catalogue = nodeEdition.routes.find((r) => r.id === 'catalogue');
     expect(catalogue?.status).toBe('active');
     expect(catalogue?.path).toBe('/catalogue');
@@ -65,12 +74,14 @@ describe('cloud edition', () => {
     expect(cloudEdition.apiBasePath).toBe('/api');
   });
 
-  it('has exactly one active route: its own console home', () => {
+  it('has exactly two active routes: its console home and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
-    expect(active).toHaveLength(1);
-    expect(active[0].id).toBe('cloud-overview');
+    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'login']);
     expect(active[0].path).toBe('/');
     expect(active[0].story).toBe('U0');
+    expect(active[1].path).toBe('/login');
+    expect(active[1].story).toBe('U1');
+    expect(active[1].layout).toBe('standalone');
   });
 
   it('registers the C-story screens as planned, each with its story id', () => {
@@ -86,8 +97,18 @@ describe('cloud edition', () => {
       policies: 'C4',
       audit: 'C5',
       secrets: 'C6',
-      login: 'U1',
     });
+  });
+
+  it('excludes sign-up and forgot password with their reasons (story U1)', () => {
+    const excluded = cloudEdition.routes.filter((r) => r.status === 'excluded');
+    expect(excluded.map((r) => r.id)).toEqual(['signup', 'forgot-password']);
+    for (const entry of excluded) {
+      expect(entry.story).toBe('U1');
+      expect(entry.exclusion).toBeTruthy();
+    }
+    expect(excluded[0].exclusion).toMatch(/no self-service accounts/);
+    expect(excluded[1].exclusion).toMatch(/no password to reset/);
   });
 
   it('never registers a node screen', () => {

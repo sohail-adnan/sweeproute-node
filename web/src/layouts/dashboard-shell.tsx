@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { text } from '../config/text';
 import { edition } from '../editions';
 import { api } from '../lib/api/client';
+import { clearCloudSession } from '../lib/api/cloud-session';
 import { useOverview } from '../lib/api/hooks';
 
 // Layout 1 of 6 (DESIGN rule 2): the dashboard shell — the PR 316 shell
@@ -20,8 +21,16 @@ export function DashboardShell() {
   const overview = useOverview();
   const user = overview.data?.user;
 
+  // Log out (story U1): one button, one session system per edition.
+  // Node: the server logout revokes the whole refresh family.
+  // Cloud: the session is the in-memory admin token, so clearing it
+  // is the logout — there is no server session to revoke.
   const onLogout = () => {
-    void api.post('/api/auth/logout').catch(() => undefined);
+    if (edition.name === 'cloud') {
+      clearCloudSession();
+    } else {
+      void api.post('/api/auth/logout').catch(() => undefined);
+    }
     navigate('/login');
   };
 
