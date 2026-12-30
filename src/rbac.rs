@@ -99,10 +99,11 @@ pub enum Resource {
     FeeRecord,
     Policy,
     File,
+    Blacklist,
 }
 
 impl Resource {
-    pub const ALL: [Resource; 20] = [
+    pub const ALL: [Resource; 21] = [
         Resource::Merchant,
         Resource::Project,
         Resource::Invoice,
@@ -123,6 +124,7 @@ impl Resource {
         Resource::FeeRecord,
         Resource::Policy,
         Resource::File,
+        Resource::Blacklist,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -147,6 +149,7 @@ impl Resource {
             Resource::FeeRecord => "fee_record",
             Resource::Policy => "policy",
             Resource::File => "file",
+            Resource::Blacklist => "blacklist",
         }
     }
 }
@@ -176,6 +179,7 @@ impl FromStr for Resource {
             "fee_record" => Ok(Resource::FeeRecord),
             "policy" => Ok(Resource::Policy),
             "file" => Ok(Resource::File),
+            "blacklist" => Ok(Resource::Blacklist),
             _ => Err(UnknownRbacValue),
         }
     }

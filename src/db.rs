@@ -3,6 +3,8 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+#[cfg(feature = "blacklist-monitor")]
+mod blacklist;
 #[cfg(feature = "email-outbox")]
 mod email_outbox;
 #[cfg(feature = "fiat")]
@@ -24,6 +26,8 @@ mod shopify;
 #[cfg(feature = "fiat")]
 mod unified_checkout;
 mod users;
+#[cfg(feature = "blacklist-monitor")]
+pub use blacklist::{BlacklistPauseRecord, BlacklistStateRecord, BlacklistTargetRecord};
 #[cfg(feature = "email-outbox")]
 pub use email_outbox::EmailOutboxRecord;
 #[cfg(feature = "fiat")]

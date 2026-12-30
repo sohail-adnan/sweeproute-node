@@ -10,6 +10,8 @@ mod api;
 mod auth;
 #[cfg(feature = "backup")]
 mod backup;
+#[cfg(feature = "blacklist-monitor")]
+mod blacklist_monitor;
 #[cfg(feature = "cache")]
 mod cache;
 #[cfg(feature = "card-onramp")]
@@ -421,6 +423,21 @@ async fn main() {
     if modules.is_enabled(sweeproute_modules::Module::Alerts) {
         worker_handles.push(tokio::spawn(alerts::run_alerts_loop(
             Arc::clone(&chain_integrity),
+            shutdown_rx.clone(),
+        )));
+    }
+    // Issuer blacklist monitor (feature `blacklist-monitor`,
+    // C33): a watcher-side companion, not a registry module —
+    // it spawns whenever the feature is compiled and at least
+    // one chain has RPC endpoints. It only reads (through
+    // rpc.rs), alerts, audits and pauses new invoices; it
+    // never moves funds.
+    #[cfg(feature = "blacklist-monitor")]
+    if !chain_rpcs.is_empty() {
+        worker_handles.push(tokio::spawn(blacklist_monitor::run_blacklist_monitor_loop(
+            db.clone(),
+            chain_rpcs.clone(),
+            factories.clone(),
             shutdown_rx.clone(),
         )));
     }

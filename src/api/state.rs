@@ -13,6 +13,25 @@ use crate::secrets::SecretProvider;
 #[cfg(feature = "shopify")]
 use super::shopify;
 
+/// Issuer blacklist routes (feature `blacklist-monitor`,
+/// C33). Declared here rather than in `super` because
+/// `src/api.rs` sits at its ratcheted line cap; the routes
+/// hang off this shared state, like the state itself.
+#[cfg(feature = "blacklist-monitor")]
+#[path = "blacklist.rs"]
+pub(super) mod blacklist;
+
+/// Mounts the default-off feature routes declared beside
+/// the shared state (today: the blacklist monitor's routes).
+/// Called from `build_router` in the mount chain.
+pub(super) fn mount_state_feature_routes(
+    router: axum::Router<Arc<NodeState>>,
+) -> axum::Router<Arc<NodeState>> {
+    #[cfg(feature = "blacklist-monitor")]
+    let router = blacklist::mount_blacklist_routes(router);
+    router
+}
+
 pub struct NodeState {
     pub db: NodeDb,
     pub secrets: Arc<dyn SecretProvider>,

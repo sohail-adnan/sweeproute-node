@@ -91,6 +91,13 @@ wallet-registry = []
 offramp = ["fiat", "wallet-registry"]
 # smart-bridge: bridge quote validation boundary, off by default (not in `default`).
 smart-bridge = []
+# blacklist-monitor: issuer (Tether/Circle) blacklist monitoring for
+# the pinned stablecoins — watcher-side event scan plus state checks
+# through rpc.rs only (C27.E1), alert + audit on detection, optional
+# auto-pause of the affected party's new invoices. Off by default
+# (not in `default`). No new dependency: reqwest/serde_json/tokio
+# are already in the tree and keccak lives in sweeproute-core.
+blacklist-monitor = []
 # shopify: Shopify webhook/OAuth HMAC boundary, off by default (not in `default`).
 shopify = []
 # observability: correlation ids, redacted defect fingerprints, sysinfo

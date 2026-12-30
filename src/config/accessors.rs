@@ -5,7 +5,7 @@
 //! `config.rs` for the file line cap, following the
 //! `config::mainnet` / `config::bsc_testnet` split pattern.
 
-use super::{env_number_or_value, Config};
+use super::{env_bool_true_value, env_number_or_value, Config};
 
 impl Config {
     /// `ALERT_CHECK_SECS`: default 300, clamped to 30..=3600.
@@ -51,6 +51,24 @@ impl Config {
     #[cfg_attr(not(feature = "offramp"), allow(dead_code))]
     pub fn offramp_change_cooling_secs(&self) -> u64 {
         env_number_or_value(self.offramp_change_cooling_secs.clone(), 86_400).clamp(0, 604_800)
+    }
+
+    /// `BLACKLIST_CHECK_SECS`: default 300, clamped to 30..=3600.
+    /// Check interval for the issuer blacklist monitor
+    /// (feature `blacklist-monitor`).
+    #[cfg_attr(not(feature = "blacklist-monitor"), allow(dead_code))]
+    pub fn blacklist_check_secs(&self) -> u64 {
+        env_number_or_value(self.blacklist_check_secs.clone(), 300).clamp(30, 3600)
+    }
+
+    /// `BLACKLIST_AUTO_PAUSE`: exact `true` only, default OFF.
+    /// When on, the blacklist monitor pauses the affected
+    /// party's new invoices itself on a detection; when off,
+    /// the pause is the operator's one-step action on the
+    /// alert (FREEZE-PLAYBOOK Layer E, step 2).
+    #[cfg_attr(not(feature = "blacklist-monitor"), allow(dead_code))]
+    pub fn blacklist_auto_pause(&self) -> bool {
+        env_bool_true_value(self.blacklist_auto_pause.clone())
     }
 
     /// `WATCHER_POLL_SECS`: default 10, clamped to 3..=300.
