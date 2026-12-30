@@ -195,6 +195,19 @@ def probe_checkout_ui_contract():
     assert "/api/sweeps/trigger" in web_text
     assert "/api/watcher/status" in web_text
     assert "/api/escrow" in web_text
+    # F3 re-pins the Merchants and Projects pages here: the merchant
+    # list carries its remove action and removal wording, the shared
+    # merchant form its shown-once secrets block, and the sweep
+    # settings page its save action, all wired to the same backend
+    # routes (project create/list, enable/disable, sweep-settings).
+    assert "Remove merchant" in web_text
+    assert "Old paid deposits still sweep to the merchant wallet" in web_text
+    assert "Save these now. They are shown once only." in web_text
+    assert "Save sweep settings" in web_text
+    assert "/api/projects" in web_text
+    assert "/sweep-settings" in web_text
+    assert "/disable" in web_text
+    assert "/enable" in web_text
     # The framework entry is a root element and a module script;
     # every panel renders from the app, nothing else is static.
     assert '<div id="root"></div>' in html

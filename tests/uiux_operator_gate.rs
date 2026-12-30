@@ -150,6 +150,11 @@ fn uiux_every_built_route_is_wired() {
     // Packet F2 adds the Money Core routes the ported pages call:
     // payments (list + create), sweeps and their trigger, the watcher
     // status and the escrow rows, all in the same hooks module.
+    // Packet F3 adds the Merchants and Projects routes: projects
+    // (list + create), the per-project enable/disable actions and
+    // the sweep-settings read and save, all in the same hooks
+    // module. The merchant view stays unbuilt and planned (above):
+    // F3 ports the operator-side pages only.
     let all = web();
     for route in [
         "/api/overview",
@@ -165,6 +170,10 @@ fn uiux_every_built_route_is_wired() {
         "/api/sweeps/trigger",
         "/api/watcher/status",
         "/api/escrow",
+        "/api/projects",
+        "/sweep-settings",
+        "/disable",
+        "/enable",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }

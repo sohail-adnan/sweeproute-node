@@ -55,4 +55,7 @@ export const api = {
   post<T>(path: string, body?: unknown): Promise<T> {
     return request<T>(path, { method: 'POST', body: body ?? {} });
   },
+  put<T>(path: string, body?: unknown): Promise<T> {
+    return request<T>(path, { method: 'PUT', body: body ?? {} });
+  },
 };
