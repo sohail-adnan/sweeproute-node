@@ -1,5 +1,5 @@
 use super::*;
-use sweeproute_core::signedconfig::{FeePolicy, RevocationMode, SignedConfig};
+use sweeproute_core::signedconfig::{FeePolicy, RegionSwitches, RevocationMode, SignedConfig};
 
 // Pre-signed fixture configs. The node holds no signing key, in
 // production or in tests (the zero-signing-keys gate scans all of
@@ -50,6 +50,7 @@ fn base_config(epoch: u64) -> SignedConfig {
         revocation_second_approver: String::new(),
         fee_policy: FeePolicy::platform_default(),
         flags: 0,
+        region_switches: RegionSwitches::empty(),
     }
 }
 
