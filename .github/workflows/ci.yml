@@ -222,6 +222,11 @@ jobs:
           python3 scripts/verify_contracts.py --self-test
           python3 scripts/verify_contracts.py --gate pr --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
 
+      - name: ci_hand_rolled_registry
+        run: |
+          python3 scripts/check_hand_rolled_registry.py --self-test
+          python3 scripts/check_hand_rolled_registry.py
+
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
