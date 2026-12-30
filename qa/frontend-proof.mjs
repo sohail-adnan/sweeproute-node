@@ -3,14 +3,19 @@
 // for the API routes the pages read, then runs the 4-cell
 // Playwright proof (desktop + mobile x light + dark) over the Overview
 // page, the component catalogue and the standalone Login and Setup
-// pages (packet F1), and the Money Core pages (packet F2): Invoices,
-// Create invoice, Transactions, Sweeps, Watcher and Escrow. The Login
+// pages (packet F1), the Money Core pages (packet F2): Invoices,
+// Create invoice, Transactions, Sweeps, Watcher and Escrow, and the
+// Merchants and Projects pages (packet F3): Merchants, Add merchant,
+// Create project, Projects and Sweep settings. The Login
 // and Setup cells carry per-page route fixtures for the boot probe,
 // and their desktop-light cells also run the real form flows: a
 // refused sign-in shows the plain-English line, a good sign-in and a
 // completed setup land on the Overview page. The Create invoice and
 // Sweeps desktop-light cells run their submit flows against an
-// intercepted create/trigger answer. Exits non-zero on any page error.
+// intercepted create/trigger answer, and the F3 desktop-light cells
+// run the merchant remove/enable actions, the merchant create form
+// and the sweep-settings save against intercepted answers. Exits
+// non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
 //   node qa/frontend-proof.mjs
@@ -51,7 +56,26 @@ const FIXTURES = {
     tenant: { name: 'Acme Payments', mode: 'hybrid', operatorCollector: '0x1111111111111111111111111111111111111111' },
   },
   '/api/projects': {
-    projects: [{ id: 'p1', name: 'Acme Store', disabledAt: null, webhookUrl: 'https://merchant.example/webhook' }],
+    projects: [
+      {
+        id: 'p1',
+        name: 'Acme Store',
+        recipientAddress: '0x4444444444444444444444444444444444444444',
+        feePayerMode: 'merchant_absorbs',
+        webhookUrl: 'https://merchant.example/webhook',
+        operatorFeeBps: 200,
+        disabledAt: null,
+      },
+      {
+        id: 'p2',
+        name: 'Old Store',
+        recipientAddress: '0x5555555555555555555555555555555555555555',
+        feePayerMode: 'customer_pays',
+        webhookUrl: null,
+        operatorFeeBps: 0,
+        disabledAt: '2026-12-01T00:00:00Z',
+      },
+    ],
   },
   '/api/payments': {
     payments: [
@@ -133,7 +157,26 @@ const FIXTURES = {
       },
     ],
   },
-  '/api/projects/p1/sweep-settings': { settings: [{ id: 's1' }] },
+  // Merchants and Projects fixtures (packet F3): a full sweep
+  // setting row for the first project, in the real API shape.
+  '/api/projects/p1/sweep-settings': {
+    settings: [
+      {
+        id: 's1',
+        projectId: 'p1',
+        chainId: 84532,
+        tokenAddress: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+        tokenSymbol: 'USDC',
+        tokenDecimals: 6,
+        addressActivationBalance: '0',
+        minSweepAmount: '5000000',
+        maxSweepWaitSecs: 21600,
+        feeStatus: 'live',
+        contractRateBps: 100,
+      },
+    ],
+  },
+  '/api/projects/p2/sweep-settings': { settings: [] },
   '/api/cloud/status': { healthy: true },
   // The boot probe for the signed-in cells: a live session, so the
   // shell renders. The Login and Setup pages override this per page
@@ -329,6 +372,97 @@ const PAGES = [
     waitFor: 'Last block seen 12345. Needs 3 confirmation(s). Chain identity checked.',
   },
   { name: 'escrow', path: '/escrow', waitFor: 'Escrowed: 5.00 USDC (5000000 smallest units)' },
+  // Merchants and Projects pages (packet F3): the signed-in boot
+  // fixture applies; the merchants and add-merchant and
+  // sweep-settings desktop-light cells run their action flows
+  // against intercepted answers.
+  {
+    name: 'merchants',
+    path: '/merchants',
+    waitFor: 'Operator commission so far: 0.20.',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1/disable', (route) =>
+        fulfillJson(route, 200, {
+          project: { id: 'p1' },
+          openDeposits: 1,
+          paidDeposits: 1,
+          message:
+            'Merchant removed. New invoices are stopped and the API key no longer creates invoices. Nothing was deleted: 1 open invoice(s) keep their record and 1 paid deposit(s) still sweep to the merchant wallet.',
+        }),
+      );
+      await page.route('**/api/projects/p2/enable', (route) =>
+        fulfillJson(route, 200, {
+          project: { id: 'p2' },
+          openDeposits: 0,
+          paidDeposits: 0,
+          message: 'Merchant is active again. New invoices are allowed.',
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Make active again' }).click();
+      await page.waitForSelector('text=Merchant is active again. New invoices are allowed.', {
+        timeout: 15000,
+      });
+      await page.getByRole('button', { name: 'Remove merchant' }).first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Remove merchant' }).click();
+      await page.waitForSelector('text=Merchant removed. New invoices are stopped', { timeout: 15000 });
+    },
+  },
+  {
+    // Add merchant (F3): the flow fills the shared form; the create
+    // POST is intercepted with the one-time secrets, and the
+    // shown-once block must appear.
+    name: 'add-merchant',
+    path: '/add-merchant',
+    waitFor: 'Your operator markup in percent, 0 to 15',
+    routes: async (page) => {
+      await page.route('**/api/projects', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {
+          project: { id: 'p9', name: 'New Store' },
+          apiKey: 'sr_live_proofkey',
+          webhookSecret: 'whsec_proofsecret',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Merchant or project name').fill('New Store');
+      await page.getByLabel('Merchant wallet address').fill('0x6666666666666666666666666666666666666666');
+      await page.getByRole('button', { name: 'Add merchant' }).click();
+      await page.waitForSelector('text=API key: sr_live_proofkey', { timeout: 15000 });
+      await page.waitForSelector('text=Webhook secret: whsec_proofsecret', { timeout: 15000 });
+    },
+  },
+  {
+    name: 'create-project',
+    path: '/create-project',
+    waitFor: 'Fee status is shown on the merchant list before you rely on it.',
+  },
+  {
+    name: 'projects',
+    path: '/projects',
+    waitFor: 'Wallet 0x4444444444444444444444444444444444444444. Webhook: https://merchant.example/webhook.',
+  },
+  {
+    // Sweep settings (F3): the flow saves the form; the PUT is
+    // intercepted, and the saved line must appear.
+    name: 'sweep-settings',
+    path: '/sweep-settings',
+    waitFor: 'Smallest sweep 5.00 USDC. Longest wait 6 hour(s). Fee status live.',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1/sweep-settings', (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        return fulfillJson(route, 200, { setting: { id: 's1' } });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Smallest sweep amount in US dollars').fill('5.50');
+      await page.getByRole('button', { name: 'Save sweep settings' }).click();
+      await page.waitForSelector('text=Sweep settings saved.', { timeout: 15000 });
+    },
+  },
 ];
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });

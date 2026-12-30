@@ -277,6 +277,83 @@ export const text = {
         'Claim transaction failed on-chain. Funds stay in escrow; try a clean destination address. Tx: {txHash}',
     },
   },
+  // The Merchants and Projects pages (migration packet F3): All
+  // merchants, the shared Add merchant / Create project form, All
+  // projects and Sweep settings. Every string is carried over
+  // verbatim from the retired web/app.js merchantForm(),
+  // pageMerchants(), pageProjects() and pageSweepSettings().
+  merchants: {
+    list: {
+      panelTitle: 'All merchants',
+      panelSub:
+        'Each merchant is a project with its own wallet, API key and webhook. Removing a merchant stops new invoices and never deletes records, so old paid deposits still sweep.',
+      empty: 'No merchants yet. Add your first merchant to start taking payments.',
+      addMerchant: 'Add merchant',
+      wallet: 'Wallet {address}',
+      feePayerCustomer: 'Customer pays the fee. ',
+      feePayerMerchant: 'Merchant absorbs the fee. ',
+      feeLine: '{feePayer}Your markup is {markup}%. Operator commission so far: {commission}.',
+      remove: 'Remove merchant',
+      makeActive: 'Make active again',
+      removeTitle: 'Remove merchant',
+      removeBody:
+        'Remove {name}? New invoices stop. Nothing is deleted. Old paid deposits still sweep to the merchant wallet.',
+      removeCancel: 'Keep merchant',
+    },
+    form: {
+      nameLabel: 'Merchant or project name',
+      namePlaceholder: 'Online store',
+      walletLabel: 'Merchant wallet address',
+      walletPlaceholder: '0x wallet address',
+      webhookLabel: 'Webhook address, optional',
+      webhookPlaceholder: 'https://example.com/webhooks/sweeproute',
+      feePayerLabel: 'Who pays the fee',
+      feeMerchantAbsorbs: 'Merchant absorbs the fee',
+      feeCustomerPays: 'Customer pays the fee on top',
+      markupLabel: 'Your operator markup in percent, 0 to 15',
+      secretTitle: 'Save these now. They are shown once only.',
+      apiKeyLine: 'API key: {key}',
+      webhookSecretLine: 'Webhook secret: {secret}',
+      addMerchantSub:
+        'The merchant keeps their own wallet. You never hold their money. After saving, give the merchant their API key once, in a safe way.',
+      createProjectSub:
+        'Fee status is shown on the merchant list before you rely on it. The API key and webhook secret are shown once.',
+    },
+    projects: {
+      panelTitle: 'All projects',
+      panelSub: 'A project is one merchant store with its own wallet, key and webhook.',
+      empty: 'No projects yet. Create your first project.',
+      walletWebhook: 'Wallet {address}. Webhook: {webhook}.',
+      webhookNotSet: 'not set',
+      create: 'Create project',
+      sweepSettings: 'Sweep settings',
+    },
+    sweep: {
+      panelTitle: 'Sweep settings',
+      panelSub: 'When paid deposits are sent on to the merchant, operator and platform wallets.',
+      projectLabel: 'Project',
+      noProjectOption: 'No active merchant yet. Add one first.',
+      removedSuffix: ' (removed)',
+      pickProject: 'Pick a project to see its sweep settings.',
+      loadingSettings: 'Loading settings.',
+      noSettings: 'No sweep settings saved for this project yet. Save one below.',
+      settingSub: 'Smallest sweep {amount} {symbol}. Longest wait {hours} hour(s). Fee status {status}.',
+      savePanelTitle: 'Save sweep settings',
+      networkLabel: 'Network',
+      minDollarsLabel: 'Smallest sweep amount in US dollars',
+      waitHoursLabel: 'Longest wait in hours',
+      feeStatusLabel: 'Fee status',
+      feeStatusOptions: {
+        planned: 'Planned',
+        pending: 'Pending',
+        live: 'Live',
+      } as Record<string, string>,
+      save: 'Save sweep settings',
+      needProject: 'Add a merchant first, then save sweep settings.',
+      badAmount: 'Check the smallest sweep amount. Use a number like 5 or 5.50.',
+      saved: 'Sweep settings saved.',
+    },
+  },
   standalone: {
     login: {
       title: 'Sign in',

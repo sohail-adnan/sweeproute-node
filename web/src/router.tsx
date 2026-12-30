@@ -10,15 +10,22 @@ import { CreateInvoicePage } from './pages/create-invoice-page';
 import { EscrowPage } from './pages/escrow-page';
 import { InvoicesPage } from './pages/invoices-page';
 import { LoginPage } from './pages/login-page';
+import { MerchantFormPage } from './pages/merchant-form-page';
+import { MerchantsPage } from './pages/merchants-page';
 import { OverviewPage } from './pages/overview-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { ProjectsPage } from './pages/projects-page';
 import { SetupPage } from './pages/setup-page';
+import { SweepSettingsPage } from './pages/sweep-settings-page';
 import { SweepsPage } from './pages/sweeps-page';
 import { TransactionsPage } from './pages/transactions-page';
 import { WatcherPage } from './pages/watcher-page';
 
-// Pages ported by packet F2 (Money core) render real content; the
-// rest keep the honest placeholder until their packet lands.
+// Pages ported by packets F2 (Money core) and F3 (Merchants and
+// Projects) render real content; the rest keep the honest
+// placeholder until their packet lands. Merchant view is not in
+// this map: it stays the planned placeholder, gated on the
+// tenant-isolation proof (MIGRATION section 3.7).
 const PORTED_PAGES: Record<string, ReactNode> = {
   invoices: <InvoicesPage />,
   'create-invoice': <CreateInvoicePage />,
@@ -26,6 +33,11 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   sweeps: <SweepsPage />,
   escrow: <EscrowPage />,
   watcher: <WatcherPage />,
+  merchants: <MerchantsPage />,
+  'add-merchant': <MerchantFormPage pageId="add-merchant" />,
+  'create-project': <MerchantFormPage pageId="create-project" />,
+  projects: <ProjectsPage />,
+  'sweep-settings': <SweepSettingsPage />,
 };
 
 // The route table is built from the one navigation registry
