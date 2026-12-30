@@ -838,7 +838,48 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [static, deny, audit, vet, test, matrix-tests, matrix-tests-age, matrix-tests-jobs, matrix-tests-sessions-cache, matrix-checks, matrix-checks-all, matrix-checks-modules, clippy, coverage, docker]
+    needs: [static, deny, audit, vet, test, matrix-tests, matrix-tests-age, matrix-tests-jobs, matrix-tests-sessions-cache, matrix-checks, matrix-checks-all, matrix-checks-modules, clippy, coverage, docker, frontend]
     steps:
       - name: All gate jobs green
-        run: 'echo "OK: static, deny, audit, vet, test, matrix-tests (x4), matrix-checks (minimal + all + module shards), clippy, coverage and docker jobs all passed"'
+        run: 'echo "OK: static, deny, audit, vet, test, matrix-tests (x4), matrix-checks (minimal + all + module shards), clippy, coverage, docker and frontend jobs all passed"'
+
+  frontend:
+    name: Frontend (framework)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: Generated theme is fresh
+        working-directory: web
+        run: |
+          npm run gen:theme
+          git diff --exit-code -- src/theme/tokens.css src/theme/theme.generated.ts
+      - name: Typecheck
+        working-directory: web
+        run: npm run typecheck
+      - name: Lint (eslint + token lint + stylelint)
+        working-directory: web
+        run: npm run lint
+      - name: Component tests
+        working-directory: web
+        run: npm run test
+      - name: Build
+        working-directory: web
+        run: npm run build
+      - name: Visual proof (4 cells x Overview + catalogue)
+        run: |
+          cd web && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+          node qa/frontend-proof.mjs
+      - name: Upload proof screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-proof
+          path: qa-screenshots/frontend/

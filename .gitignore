@@ -15,3 +15,4 @@ secrets/
 # ...but the provider unit tests are source, not secret values
 !src/secrets/
 !src/secrets/tests.rs
+web/node_modules/

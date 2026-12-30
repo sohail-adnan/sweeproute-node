@@ -171,7 +171,7 @@ pub(super) async fn escrow_rows(
 
 #[cfg(feature = "dashboard")]
 #[derive(Embed)]
-#[folder = "web/"]
+#[folder = "web/dist/"]
 struct WebAssets;
 
 #[cfg(feature = "dashboard")]

@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import { Outlet, useNavigate } from 'react-router-dom';
+import { BottomNav } from '../components/shell/bottom-nav';
+import { NavLinks } from '../components/shell/nav-links';
+import { TopBar } from '../components/shell/top-bar';
+import { Button } from '../components/ui/button';
+import { text } from '../config/text';
+import { api } from '../lib/api/client';
+import { useOverview } from '../lib/api/hooks';
+
+// Layout 1 of 6 (DESIGN rule 2): the dashboard shell — the PR 316 shell
+// reproduced as a framework layout. Topbar, left rail (brand, signed-in
+// user, grouped nav, log out), main outlet, mobile bottom nav and menu
+// sheet. Every signed-in page renders inside this; no page builds its
+// own frame.
+export function DashboardShell() {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const navigate = useNavigate();
+  const overview = useOverview();
+  const user = overview.data?.user;
+
+  const onLogout = () => {
+    void api.post('/api/auth/logout').catch(() => undefined);
+    navigate('/login');
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <TopBar user={user} onLogout={onLogout} />
+      <div className="mx-auto flex w-full max-w-shell flex-1 items-stretch">
+        <aside
+          aria-label={text.shell.operatorMenu}
+          className="sticky top-0 hidden h-screen w-rail flex-none flex-col overflow-y-auto border-r border-line bg-panel px-4 py-5 rail:flex"
+        >
+          <div className="mb-4 flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-accent text-base font-extrabold text-on-accent"
+            >
+              {text.brand.mark}
+            </span>
+            <span className="flex flex-col leading-tight">
+              <strong>{text.brand.name}</strong>
+              <span className="text-xs text-muted">{text.brand.sub}</span>
+            </span>
+          </div>
+          <p className="mb-2 text-sm text-muted wrap-anywhere">{user?.email ?? text.shell.signedIn}</p>
+          <NavLinks />
+          <div className="mt-auto pt-5">
+            <Button variant="danger" className="w-full" onClick={onLogout}>
+              {text.shell.logout}
+            </Button>
+          </div>
+        </aside>
+        <main className="min-w-0 flex-1 px-4 pb-24 pt-5 rail:pb-10">
+          <Outlet />
+        </main>
+      </div>
+      <BottomNav onMenu={() => setSheetOpen(true)} />
+      {sheetOpen ? (
+        <div
+          role="dialog"
+          aria-label={text.shell.allMenuItems}
+          className="pb-safe fixed inset-x-0 bottom-0 z-40 max-h-screen overflow-y-auto rounded-t-sheet border-t-2 border-line bg-panel p-4"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <h2>{text.shell.menu}</h2>
+            <Button size="sm" variant="ghost" onClick={() => setSheetOpen(false)}>
+              {text.shell.close}
+            </Button>
+          </div>
+          <NavLinks onNavigate={() => setSheetOpen(false)} />
+          <Button variant="danger" className="mt-4 w-full" onClick={onLogout}>
+            {text.shell.logout}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
