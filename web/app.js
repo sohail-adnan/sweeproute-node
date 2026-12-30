@@ -1457,6 +1457,8 @@ const RAIL_TITLES = {
   promptpay: "PromptPay (Thailand)", vietqr: "VietQR (Vietnam)",
   paynow: "PayNow / SGQR (Singapore)", duitnow: "DuitNow QR (Malaysia)",
   qrph: "QR Ph (Philippines)", qris: "QRIS (Indonesia)", khqr: "KHQR (Cambodia)",
+  spayd: "QR Platba / SPAYD (Czechia)", paybysquare: "PAY by square (Slovakia)",
+  upn: "UPN QR (Slovenia)", zbp: "Transfer QR (Poland)",
 };
 function railQrResult(box, r) {
   clear(box);
@@ -1493,18 +1495,40 @@ function railClaimConfirm(kind, invoiceInput, refInput, box) {
     } });
   return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
 }
+function europeClaimConfirm(railSelect, invoiceInput, refInput, box) {
+  const show = (r) => {
+    clear(box);
+    box.appendChild(el("div", { class: "btn-row" }, [
+      statusBadge(r.state),
+      el("span", { class: "muted small", text: r.confirmationSource || "" }),
+    ]));
+  };
+  const call = async (action, body) => {
+    clear(box);
+    try {
+      show(await post("/api/fiat/europe/" + railSelect.value + "/payments/" + encodeURIComponent(invoiceInput.value.trim()) + "/" + action, body));
+    } catch (e) { box.appendChild(errorNote(e)); }
+  };
+  const claimBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Record payer claim",
+    onclick: () => call("claim", { payerReference: refInput.value.trim() }) });
+  const confirmBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Confirm from my bank app",
+    onclick: () => call("confirm", {}) });
+  return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
+}
 async function pageFiatRails(main) {
-  let emvcoInfo, khqrInfo;
+  let emvcoInfo, khqrInfo, europeInfo;
   try {
     emvcoInfo = await api("/api/fiat/emvco/info");
     khqrInfo = await api("/api/fiat/khqr/info");
+    europeInfo = await api("/api/fiat/europe/info");
   } catch (e) { main.appendChild(errorNote(e)); return; }
   const feeRows = (emvcoInfo.rails || []).map((r) => ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null));
   (khqrInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
+  (europeInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   main.appendChild(panel("Rails and their real fees",
     "Every rail here pays your own bank account directly. The fee words are each rail's own, exactly as researched; a rail is only called free when the scheme itself charges nothing. The SweepRoute platform fee (USD 1 plus 1%) is separate and is settled in stablecoin. Nothing on these rails confirms by itself: a payer reference is a claim, and only you confirm, from your own bank app or statement.",
     [el("div", { class: "ledger" }, feeRows)]));
-  main.appendChild(el("p", { class: "muted small", text: "UPI and SEPA accounts are managed through their own API endpoints today. This page manages the six EMVCo rails and KHQR." }));
+  main.appendChild(el("p", { class: "muted small", text: "UPI and SEPA accounts are managed through their own API endpoints today. This page manages the six EMVCo rails, KHQR and the Europe pack." }));
 
   /* KHQR: register, build, claim, confirm. */
   const kMsg = el("div", { role: "status" });
@@ -1643,6 +1667,84 @@ async function pageFiatRails(main) {
     el("div", { class: "form-grid" }, [field("Invoice reference", eClaimInvoice), field("Payer reference", eClaimRef)]),
     railClaimConfirm("emvco", eClaimInvoice, eClaimRef, eClaimBox),
     eClaimBox,
+  ]));
+
+  /* Europe pack: SPAYD, PAY by square, UPN QR, ZBP. Hungary parked. */
+  const uMsg = el("div", { role: "status" });
+  const uRail = el("select", { name: "rail" },
+    (europeInfo.rails || []).map((r) => el("option", { value: r.rail, text: RAIL_TITLES[r.rail] || r.rail })));
+  const uIban = textInput("iban", { placeholder: "IBAN (Czechia, Slovakia, Slovenia)" });
+  const uBic = textInput("bic", { placeholder: "BIC (optional)" });
+  const uName = textInput("recipientName", { placeholder: "Account holder name the bank holds" });
+  const uCurrency = textInput("currency", { placeholder: "Currency: CZK or EUR" });
+  const uNip = textInput("recipientId", { placeholder: "Poland only: recipient NIP, 10 digits (optional)" });
+  const uNrb = textInput("accountNrb", { placeholder: "Poland only: account number NRB, 26 digits" });
+  const uStreet = textInput("recipientStreet", { placeholder: "Slovenia only: street and number" });
+  const uCity = textInput("recipientCity", { placeholder: "Slovenia only: postcode and city" });
+  const uPurpose = textInput("purposeCode", { placeholder: "Slovenia only: purpose code, 4 capitals, e.g. OTHR" });
+  const uForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Rail", uRail), field("IBAN", uIban), field("BIC", uBic),
+      field("Account holder name", uName), field("Currency", uCurrency),
+      field("Recipient NIP (Poland)", uNip), field("Account NRB (Poland)", uNrb),
+      field("Street (Slovenia)", uStreet), field("City (Slovenia)", uCity),
+      field("Purpose code (Slovenia)", uPurpose),
+    ]),
+    el("p", { class: "muted small", text: "Fill the fields for the rail you pick; the other fields are ignored. Slovakia needs the account holder name (the beneficiary name is required by the PAY by square specification). A new registration starts unverified." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register Europe account" }),
+    uMsg,
+  ]);
+  uForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(uMsg);
+    try {
+      const r = await post("/api/fiat/europe/" + uRail.value + "/accounts", {
+        iban: uIban.value.trim() || null, bic: uBic.value.trim() || null,
+        recipientName: uName.value.trim() || null, beneficiaryName: uName.value.trim() || null,
+        currency: uCurrency.value.trim() || null,
+        recipientId: uNip.value.trim() || null, accountNrb: uNrb.value.trim() || null,
+        recipientStreet: uStreet.value.trim() || null, recipientCity: uCity.value.trim() || null,
+        purposeCode: uPurpose.value.trim() || null,
+      });
+      uMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered " + r.account + " on " + (RAIL_TITLES[r.rail] || r.rail) + "." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { uMsg.appendChild(errorNote(e)); }
+  });
+  const uInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const uAmount = textInput("amountText", { placeholder: "Amount, for example 450.00; empty lets the payer type it (Slovenia, Poland)" });
+  const uReference = textInput("reference", { placeholder: "Invoice reference; for Slovenia the full SI or RF reference; for Poland the payment title", required: "required" });
+  const uQrBox = el("div", {});
+  const uBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Invoice reference", uInvoice), field("Amount", uAmount), field("Reference", uReference),
+    ]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build Europe code" }),
+    uQrBox,
+  ]);
+  uBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(uQrBox);
+    const body = { invoiceId: uInvoice.value.trim(), reference: uReference.value.trim() };
+    if (uAmount.value.trim()) body.amountText = uAmount.value.trim();
+    try { railQrResult(uQrBox, await post("/api/fiat/europe/" + uRail.value + "/qr", body)); }
+    catch (e) { uQrBox.appendChild(errorNote(e)); }
+  });
+  const uClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const uClaimRef = textInput("payerReference", { placeholder: "Reference the payer gives you" });
+  const uClaimBox = el("div", {});
+  const parkedNote = (europeInfo.parked && europeInfo.parked[0])
+    ? "Hungary is not built: " + europeInfo.parked[0].reason + "."
+    : "";
+  main.appendChild(panel("Europe pack", "Czechia (SPAYD), Slovakia (PAY by square), Slovenia (UPN QR) and Poland (ZBP) transfer codes, each built from its own national standard. " + parkedNote, [
+    uForm,
+    el("h3", { text: "Build a code" }),
+    uBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", uClaimInvoice), field("Payer reference", uClaimRef)]),
+    europeClaimConfirm(uRail, uClaimInvoice, uClaimRef, uClaimBox),
+    uClaimBox,
   ]));
 }
 

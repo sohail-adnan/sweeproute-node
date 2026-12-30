@@ -39,6 +39,7 @@ use crate::fiat::{FiatError, Money, SandboxTransaction};
 use crate::rbac::{authorize_tenant, Action, Resource};
 use uuid::Uuid;
 
+mod europe_rails;
 #[cfg(feature = "fiat-gmail")]
 mod gmail_rails;
 mod khqr_rails;
@@ -133,6 +134,7 @@ pub(super) fn mount_fiat_routes(
         );
     let router = upi_rails::mount_upi_rail_routes(router);
     let router = khqr_rails::mount_khqr_routes(router);
+    let router = europe_rails::mount_europe_routes(router);
     #[cfg(feature = "fiat-gmail")]
     let router = gmail_rails::mount_gmail_routes(router);
     router
