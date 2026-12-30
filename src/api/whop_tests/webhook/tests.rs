@@ -27,6 +27,17 @@ fn sign(secret: &str, webhook_id: &str, timestamp: i64, body: &str) -> String {
     format!("v1,{signature}")
 }
 
+/// One signed delivery: the timestamp is captured once and
+/// used for both the signature and the webhook-timestamp
+/// header. A real Whop delivery always carries a matched
+/// pair; reading the clock twice (once to sign, once to
+/// send) produces an invalid delivery whenever a second
+/// boundary falls between the two reads.
+fn signed(secret: &str, webhook_id: &str, body: &str) -> (String, i64) {
+    let ts = now_unix();
+    (sign(secret, webhook_id, ts, body), ts)
+}
+
 async fn post_webhook(
     fx: &Fixture,
     connection_id: Uuid,
@@ -105,8 +116,8 @@ async fn c39_webhook_with_a_bad_signature_applies_and_records_nothing() {
         AMOUNT_MINOR,
     );
     // Signed with the wrong secret: a 401, and nothing moves.
-    let bad = sign("ws_wrong_secret", &webhook_id, now_unix(), &body);
-    let (status, _) = post_webhook(&fx, connection_id, &webhook_id, &body, &bad, now_unix()).await;
+    let (bad, bad_ts) = signed("ws_wrong_secret", &webhook_id, &body);
+    let (status, _) = post_webhook(&fx, connection_id, &webhook_id, &body, &bad, bad_ts).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let invoice = fx
         .db
@@ -143,14 +154,14 @@ async fn c39_webhook_success_confirms_and_closes_exactly_once() {
         invoice_id,
         AMOUNT_MINOR,
     );
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, response) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "response: {response}");
@@ -187,7 +198,7 @@ async fn c39_webhook_success_confirms_and_closes_exactly_once() {
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -222,14 +233,14 @@ async fn c39_fee_pull_failure_blocks_confirmation_and_marks_fee_owed() {
         invoice_id,
         AMOUNT_MINOR,
     );
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, response) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(
@@ -280,13 +291,16 @@ async fn c39_fee_pull_failure_blocks_confirmation_and_marks_fee_owed() {
     // the retry pulls the fee, and only then confirms and
     // closes — exactly once.
     fund_operator_main_wallet(&fx.base, &fx.operator_token).await;
+    // Whop's retry is a fresh delivery of the same webhook
+    // id and body, signed over a fresh timestamp.
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, response) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK, "response: {response}");
@@ -357,14 +371,14 @@ async fn c39_webhook_for_another_account_is_ignored() {
     .expect("envelope");
     envelope["account_id"] = json!("biz_someone_else");
     let body = envelope.to_string();
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, response) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -399,14 +413,14 @@ async fn c39_webhook_amount_mismatch_goes_to_review_not_confirmed() {
         invoice_id,
         AMOUNT_MINOR + 500,
     );
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, _) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -447,16 +461,9 @@ async fn paid_session(fx: &Fixture) -> (Uuid, Uuid, Uuid) {
         invoice_id,
         AMOUNT_MINOR,
     );
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
-    let (status, _) = post_webhook(
-        fx,
-        connection_id,
-        &webhook_id,
-        &body,
-        &signature,
-        now_unix(),
-    )
-    .await;
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
+    let (status, _) =
+        post_webhook(fx, connection_id, &webhook_id, &body, &signature, signed_ts).await;
     assert_eq!(status, StatusCode::OK);
     (connection_id, session_id, invoice_id)
 }
@@ -492,14 +499,14 @@ async fn c39_dispute_events_become_first_class_ledger_states() {
     // The dispute opens: session moves, ledger records it.
     let webhook_id = format!("msg_{}", Uuid::new_v4().simple());
     let body = dispute_body(&webhook_id, "dispute.created", session_id, "needs_response");
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, _) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -514,14 +521,14 @@ async fn c39_dispute_events_become_first_class_ledger_states() {
     // No refund record will ever exist for this money at Whop.
     let webhook_id = format!("msg_{}", Uuid::new_v4().simple());
     let body = dispute_body(&webhook_id, "dispute.updated", session_id, "lost");
-    let signature = sign(WEBHOOK_SECRET, &webhook_id, now_unix(), &body);
+    let (signature, signed_ts) = signed(WEBHOOK_SECRET, &webhook_id, &body);
     let (status, _) = post_webhook(
         &fx,
         connection_id,
         &webhook_id,
         &body,
         &signature,
-        now_unix(),
+        signed_ts,
     )
     .await;
     assert_eq!(status, StatusCode::OK);

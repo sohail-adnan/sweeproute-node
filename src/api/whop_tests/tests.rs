@@ -59,6 +59,11 @@ fn test_db_url() -> String {
 }
 
 struct Fixture {
+    // The mock Whop must outlive the fixture: dropping the
+    // MockServer shuts its HTTP server down, and provider
+    // calls after that race the shutdown and fail as
+    // transport errors (intermittent 502s at session create).
+    _whop: MockServer,
     base: String,
     server: tokio::task::JoinHandle<()>,
     secrets_dir: std::path::PathBuf,
@@ -304,6 +309,7 @@ async fn fixture_with_fee_wallet(fund_fee_wallet: bool) -> Fixture {
         fund_operator_main_wallet(&base, &operator_token).await;
     }
     Fixture {
+        _whop: whop,
         base,
         server,
         secrets_dir,
