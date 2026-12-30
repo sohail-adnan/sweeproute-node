@@ -20,6 +20,8 @@ use super::shopify;
 #[cfg(feature = "blacklist-monitor")]
 #[path = "blacklist.rs"]
 pub(super) mod blacklist;
+#[path = "creation_queue.rs"]
+pub mod creation_queue;
 
 /// Whop fiat-gateway routes (feature `fiat-whop`, C39).
 /// Declared here for the same reason as the blacklist
@@ -57,6 +59,11 @@ pub struct NodeState {
     pub signed_config: Arc<crate::signed_config::SignedConfigGate>,
     pub modules: sweeproute_modules::ModuleSet,
     pub rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
+    /// Bounded waiting queue for API-key invoice creation (C43):
+    /// a creation refused by `rate_limiter` waits for the next
+    /// window slot instead of failing at once. Creation path only;
+    /// the sensitive-auth limiter below never waits.
+    pub creation_queue: Arc<creation_queue::CreationWaitQueue>,
     pub sensitive_auth_rate_limiter: Arc<std::sync::Mutex<RateLimiter>>,
     #[cfg(feature = "remote-patch")]
     pub remote_patch: Arc<std::sync::Mutex<crate::remote_patch::PatchBook>>,

@@ -48,6 +48,7 @@ mod merchant_keys;
 mod metrics_routes;
 mod session;
 mod state;
+pub use state::creation_queue;
 pub use state::NodeState;
 mod terms;
 #[cfg(feature = "webhook")]

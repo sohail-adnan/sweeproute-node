@@ -104,6 +104,29 @@ impl Config {
         }
     }
 
+    /// `CREATION_WAIT_MAX_SECS`: default 5, clamped to 0..=60.
+    /// How long an API-key invoice creation may wait for the next
+    /// creation-limiter window slot before it is refused with a
+    /// `Retry-After` header (clause C43). Zero disables waiting:
+    /// creations then refuse at once, as before this packet.
+    pub fn creation_wait_max_secs(&self) -> u64 {
+        env_number_or_value(self.creation_wait_max_secs.clone(), 5).clamp(0, 60)
+    }
+
+    /// `CREATION_WAIT_PER_KEY_CAP`: default 100, clamped to
+    /// 1..=10_000. Most creations that may wait for one API key at
+    /// once (clause C43); past the cap a creation refuses at once.
+    pub fn creation_wait_per_key_cap(&self) -> usize {
+        env_number_or_value(self.creation_wait_per_key_cap.clone(), 100).clamp(1, 10_000) as usize
+    }
+
+    /// `CREATION_WAIT_GLOBAL_CAP`: default 1000, clamped to
+    /// 1..=100_000. Most creations that may wait across all API keys
+    /// at once (clause C43); past the cap a creation refuses at once.
+    pub fn creation_wait_global_cap(&self) -> usize {
+        env_number_or_value(self.creation_wait_global_cap.clone(), 1000).clamp(1, 100_000) as usize
+    }
+
     /// `WATCHER_POLL_SECS`: default 10, clamped to 3..=300.
     pub fn watcher_poll_secs(&self) -> u64 {
         env_number_or_value(self.watcher_poll_secs.clone(), 10).clamp(3, 300)

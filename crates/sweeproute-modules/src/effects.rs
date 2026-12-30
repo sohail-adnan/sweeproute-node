@@ -423,6 +423,10 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/db/whop.rs",
     "src/api/whop_gateway.rs",
     "src/api/whop_gateway/apply.rs",
+    // Invoice-creation waiting queue (C43): the queue reads the
+    // wall clock for the limiter's caller-supplied `now` and
+    // sleeps on the tokio clock between window checks.
+    "src/api/creation_queue.rs",
     // Chain boundaries (features `chains-bitcoin` /
     // `chains-solana`): the production boundaries touch no
     // effect directly; the declarations exist for the ignored
@@ -527,6 +531,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/db/whop.rs", &[Db]),
         ("src/api/whop_gateway.rs", &[Db, Clock]),
         ("src/api/whop_gateway/apply.rs", &[Db]),
+        ("src/api/creation_queue.rs", &[Clock]),
         // Funded-proof live drivers (ignored tests only, never
         // run in CI): the chains-bitcoin driver reads its
         // descriptors from the shell environment and polls on

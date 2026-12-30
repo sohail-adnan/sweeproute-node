@@ -65,13 +65,14 @@ const INVENTORY: &[(&str, &str)] = &[
 ];
 
 const NOT_ENV: &[&str] = &[
-    "CLOUD_CONFIG_KEY_ID", // identifier of the public key, not a value
-    "SECRET_DIR",          // directory path, holds no value itself
-    "OPERATOR_KEY_ID",     // key identifier, not the key value
-    "SECRET_PATH_MARKER",  // path marker constant, not configuration
-    "MASTER_KEY_FILE",     // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
-    "SECRETS_SRC",         // restore-script-local archive path variable
-    "HAVE_SECRETS",        // restore-script-local boolean flag
+    "CLOUD_CONFIG_KEY_ID",       // identifier of the public key, not a value
+    "SECRET_DIR",                // directory path, holds no value itself
+    "OPERATOR_KEY_ID",           // key identifier, not the key value
+    "SECRET_PATH_MARKER",        // path marker constant, not configuration
+    "MASTER_KEY_FILE", // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
+    "SECRETS_SRC",     // restore-script-local archive path variable
+    "HAVE_SECRETS",    // restore-script-local boolean flag
+    "CREATION_WAIT_PER_KEY_CAP", // a count of waiting creations per API key (C43), not a key value
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {

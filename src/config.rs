@@ -137,6 +137,9 @@ const ENV_KEYS: &[&str] = &[
     "GMAIL_POLL_SECS",
     "BLACKLIST_CHECK_SECS",
     "BLACKLIST_AUTO_PAUSE",
+    "CREATION_WAIT_MAX_SECS",
+    "CREATION_WAIT_PER_KEY_CAP",
+    "CREATION_WAIT_GLOBAL_CAP",
     "WHOP_API_BASE_URL",
     "FIAT_REGION_UPI",
     "FIAT_REGION_SEPA",
@@ -341,6 +344,11 @@ pub struct Config {
     /// Raw `BLACKLIST_AUTO_PAUSE` exact-`true` opt-in; the
     /// accessor owns the comparison, like `mainnet_enabled`.
     pub blacklist_auto_pause: Option<String>,
+    /// Raw `CREATION_WAIT_*` fields; the accessors own the
+    /// defaults and clamps.
+    pub creation_wait_max_secs: Option<String>,
+    pub creation_wait_per_key_cap: Option<String>,
+    pub creation_wait_global_cap: Option<String>,
     /// Raw `WHOP_API_BASE_URL` override (fixtures only); the
     /// Whop runtime defaults to the sandbox base and refuses
     /// the production host at construction (C39).
@@ -363,124 +371,6 @@ pub struct Config {
     pub fiat_region_duitnow: Option<String>,
     pub fiat_region_qrph: Option<String>,
     pub fiat_region_qris: Option<String>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            port: 8080,
-            allowed_origin: None,
-            allow_dev_defaults: false,
-            secret_rotation_max_age_days: 90,
-            chain_proof_refresh_secs: 300,
-            signed_config_sync_secs: 300,
-            sweeproute_disabled_modules: String::new(),
-            sweeproute_enabled_modules: String::new(),
-            cloud_control_plane_urls: None,
-            init_code_hash: None,
-            bsc_testnet_usdt: None,
-            base_factory: None,
-            base_sepolia_factory: None,
-            bsc_factory: None,
-            bsc_testnet_factory: None,
-            setup_token_ref: None,
-            data_dir: None,
-            secret_dir: None,
-            signed_config_cache_path: None,
-            operator_id: None,
-            cloud_config_key_id: None,
-            cloud_config_public_key_hex: None,
-            operator_key_id: None,
-            operator_key_secret_ref: None,
-            operator_max_platform_flat_micros: None,
-            operator_max_platform_bps: None,
-            operator_collector_min_notice_secs: None,
-            operator_collector_veto: None,
-            platform_collector_8453: None,
-            platform_collector_84532: None,
-            platform_collector_56: None,
-            platform_collector_97: None,
-            watcher_start_block_8453: None,
-            watcher_start_block_84532: None,
-            watcher_start_block_56: None,
-            watcher_start_block_97: None,
-            base_confirmations: None,
-            base_sepolia_confirmations: None,
-            bsc_confirmations: None,
-            bsc_testnet_confirmations: None,
-            relayer_url: None,
-            relayer_address: None,
-            relayer_min_gas_wei: None,
-            sweeper_interval_secs: None,
-            sweep_stuck_alert_secs: None,
-            sweep_reconcile: None,
-            sweep_reconcile_after_secs: None,
-            watcher_poll_secs: None,
-            watcher_initial_lookback_blocks: None,
-            webhook_poll_secs: None,
-            sweep_reconcile_lookback_blocks: None,
-            alert_check_secs: None,
-            stuck_sweep_alert_secs: None,
-            backup_dir: None,
-            backup_max_age_secs: None,
-            backup_check_secs: None,
-            cookie_secure: None,
-            allow_insecure_http_webhooks: None,
-            telemetry_enabled: None,
-            otlp_endpoint: None,
-            sentry_dsn: None,
-            openbao_addr: None,
-            bao_addr: None,
-            vault_addr: None,
-            openbao_mount: None,
-            openbao_skip_verify: None,
-            sweeproute_remote_patch_pubkey_hex: None,
-            secret_backup_passphrase_file: None,
-            secret_backup_age_recipient: None,
-            secret_backup_age_identity_file: None,
-            fiat_webhook_secret_ref: None,
-            email_provider_secret_ref: None,
-            mainnet_enabled: None,
-            base_mainnet_token: None,
-            bsc_mainnet_token: None,
-            platform_safe_collector: None,
-            platform_treasury_safe: None,
-            shopify_client_id: None,
-            shopify_client_secret_ref: None,
-            shopify_redirect_uri: None,
-            shopify_scopes: None,
-            shopify_api_base_url: None,
-            gmail_oauth_client_id: None,
-            gmail_oauth_client_secret_ref: None,
-            gmail_oauth_redirect_uri: None,
-            gmail_api_base_url: None,
-            gmail_poll_secs: None,
-            onramp_provider: None,
-            onramp_api_key_ref: None,
-            onramp_webhook_secret_ref: None,
-            onramp_api_base_url: None,
-            onramp_fee_bearer: None,
-            onramp_referrer_domain: None,
-            offramp_daily_cap_minor: None,
-            offramp_change_cooling_secs: None,
-            blacklist_check_secs: None,
-            blacklist_auto_pause: None,
-            whop_api_base_url: None,
-            fiat_region_upi: None,
-            fiat_region_sepa: None,
-            fiat_region_khqr: None,
-            fiat_region_europe: None,
-            fiat_region_spei: None,
-            fiat_region_egypt: None,
-            fiat_region_gulf: None,
-            fiat_region_promptpay: None,
-            fiat_region_vietqr: None,
-            fiat_region_paynow: None,
-            fiat_region_duitnow: None,
-            fiat_region_qrph: None,
-            fiat_region_qris: None,
-        }
-    }
 }
 
 /// Accept a TOML boolean or a string; true only for exact `true`.
@@ -676,6 +566,9 @@ impl Config {
         // accessors own the parsing, like the other raw fields.
         self.blacklist_check_secs = self.blacklist_check_secs.take();
         self.blacklist_auto_pause = self.blacklist_auto_pause.take();
+        self.creation_wait_max_secs = self.creation_wait_max_secs.take();
+        self.creation_wait_per_key_cap = self.creation_wait_per_key_cap.take();
+        self.creation_wait_global_cap = self.creation_wait_global_cap.take();
         // Raw field whose only reader sits behind the default-off
         // `fiat-whop` feature: trimmed and re-assigned untouched,
         // the runtime owns the host checks (C39).
@@ -776,6 +669,7 @@ impl Config {
 
 mod accessors;
 mod bsc_testnet;
+mod defaults;
 mod mainnet;
 mod plan;
 
