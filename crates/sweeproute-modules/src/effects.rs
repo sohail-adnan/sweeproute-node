@@ -275,10 +275,10 @@ impl Module {
                 module: self,
                 // Read-only funnel aggregates over the operator
                 // database; the clock only bounds the period.
-                needs: &[Db, Clock],
+                needs: &[Db, Clock, Fs],
                 indirect: &[],
-                failures: &[DbUnavailable, ClockUnavailable],
-                adapters: &["src/analytics.rs"],
+                failures: &[DbUnavailable, ClockUnavailable, FsUnavailable],
+                adapters: &["src/analytics.rs", "src/db/analytics.rs"],
             },
             Self::Payouts => ModuleManifest {
                 module: self,
@@ -339,6 +339,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/rbac_tests/tests.rs",
     "src/auth.rs",
     "src/db.rs",
+    "src/db/analytics.rs",
     "src/db/ledger.rs",
     "src/db/memberships.rs",
     "src/db/payouts.rs",
@@ -503,6 +504,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/auth.rs", &[Clock]),
         ("src/backup.rs", &[Fs, Clock, Env]),
         ("src/cloud.rs", &[Network]),
+        ("src/db/analytics.rs", &[Db]),
         ("src/db/ledger.rs", &[Db, Webhook]),
         ("src/db/memberships.rs", &[Db]),
         ("src/db/payouts.rs", &[Db]),
@@ -627,7 +629,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // OpenBao provider (default-off feature): config from env,
         // worker thread is a process effect, SDK client is network.
         ("src/openbao.rs", &[Env, Network, Process]),
-        ("src/analytics.rs", &[Db, Clock]),
+        ("src/analytics.rs", &[Db, Clock, Fs]),
         ("src/foundation_payouts.rs", &[]),
         ("src/api/foundation_payouts.rs", &[Clock]),
         ("src/remote_patch.rs", &[]),
