@@ -1,0 +1,42 @@
+import { NavLink } from 'react-router-dom';
+import { BOTTOM_NAV_IDS, pageById } from '../../config/nav';
+import { text } from '../../config/text';
+import { cn } from '../../lib/utils';
+
+// The mobile bottom nav: the four fixed entries from the retired shell
+// plus the Menu button that opens the full menu sheet. Short labels
+// live in the text module, as they differ from the rail labels.
+const SHORT_LABELS: Record<string, string> = {
+  overview: text.shell.bottomNav.overview,
+  merchants: text.shell.bottomNav.merchants,
+  invoices: text.shell.bottomNav.invoices,
+  'api-keys': text.shell.bottomNav.connect,
+};
+
+export interface BottomNavProps {
+  onMenu: () => void;
+}
+
+export function BottomNav({ onMenu }: BottomNavProps) {
+  return (
+    <nav aria-label={text.shell.mainMenu} className="pb-safe fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel rail:hidden">
+      {BOTTOM_NAV_IDS.map((id) => {
+        const p = pageById(id);
+        return (
+          <NavLink
+            key={id}
+            to={p.path}
+            className={({ isActive }) =>
+              cn('flex-1 px-1 py-3 text-center text-xs font-extrabold', isActive ? 'text-accent-ink' : 'text-muted')
+            }
+          >
+            {SHORT_LABELS[id] ?? p.label}
+          </NavLink>
+        );
+      })}
+      <button type="button" onClick={onMenu} className="flex-1 cursor-pointer px-1 py-3 text-xs font-extrabold text-muted">
+        {text.shell.menu}
+      </button>
+    </nav>
+  );
+}

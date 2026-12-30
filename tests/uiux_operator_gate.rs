@@ -1,52 +1,95 @@
-//! Operator dashboard UI gate (2026-12-27): the built page must carry the
-//! shared SweepRoute design system and wire every built API route.
-//! Design input is not proof; Playwright checks the rendered page.
+//! Operator dashboard UI gate (2026-12-27; re-pointed at the framework
+//! tree by F0, PR 327): the dashboard sources must carry the shared
+//! SweepRoute design system and wire every built surface honestly.
+//! Design input is not proof; the frontend CI proof
+//! (qa/frontend-proof.mjs) checks the rendered page.
+//!
+//! F0 note: the vanilla web/ files this gate was written against are
+//! retired by the framework scaffold. Each test below keeps its
+//! invariant and asserts it against the framework sources (the single
+//! token source, the shell layout, the navigation registry, the API
+//! hooks). Assertions whose subject a later migration packet ports
+//! are retired at the test they came from, with the owning packet
+//! named — the same pattern as scripts/smoke_test.py (db53d1e).
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn read(rel: &str) -> String {
     fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel))
         .unwrap_or_else(|_| panic!("{rel} must exist"))
 }
 
+fn read_tree(dir: &Path, out: &mut String) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap_or_else(|_| panic!("{} must exist", dir.display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            read_tree(&path, out);
+        } else if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("ts" | "tsx" | "css" | "json" | "mjs")
+        ) {
+            out.push_str(&fs::read_to_string(&path).unwrap_or_default());
+            out.push('\n');
+        }
+    }
+}
+
+/// The whole framework dashboard source tree: the HTML shell, every
+/// file under web/src, and the web build scripts.
 fn web() -> String {
-    format!(
-        "{}\n{}\n{}\n{}",
-        read("web/index.html"),
-        read("web/style.css"),
-        read("web/app.js"),
-        read("web/escrow.js")
-    )
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut out = read("web/index.html");
+    read_tree(&root.join("web/src"), &mut out);
+    read_tree(&root.join("web/scripts"), &mut out);
+    out
 }
 
 #[test]
 fn uiux_design_tokens_and_shell() {
-    let css = read("web/style.css");
+    // The design identity is the sweeproute-frontend-design skill
+    // palette, single-sourced in tokens.json (DESIGN rule 1) — the
+    // gate asserts the skill values live in that one source.
+    let tokens = read("web/src/theme/tokens.json").to_uppercase();
     for token in [
-        "#F4F6FA", "#101C2E", "#175CD3", "#7186A3", "#6941C6", "#DCE3ED", // light
-        "#0A111F", "#121D31", "#E9F0FA", "#2B6BDE", "#8499B8", "#A48CF2", "#263650", // dark
+        "#EEF2F0", "#14201D", "#0E7C6B", "#C4622D", "#B8860B",
+        "#D5DEDA", // light: paper, ink, rail teal, copper, gold, line
+        "#101816", "#182420", "#EDF3F0", "#2FBFA5", "#E08A52", "#D9A441", "#2A3A34", // dark
     ] {
         assert!(
-            css.to_uppercase().contains(&token.to_uppercase()),
-            "style.css missing design token {token}"
+            tokens.contains(token),
+            "tokens.json missing skill design token {token}"
         );
     }
-    let html = read("web/index.html");
+    let all = web();
     for needle in [
         "Testnet",
         "Log out",
-        "bottom-nav",
-        "menu-sheet",
-        "left-rail",
-        "split-rail",
+        "SplitRail",
         "Database healthy",
         "Cloud connected",
     ] {
-        assert!(web().contains(needle), "dashboard missing {needle}");
+        assert!(all.contains(needle), "dashboard missing {needle}");
     }
+    // The shell parts exist as library components (DESIGN rule 3).
+    read("web/src/layouts/dashboard-shell.tsx");
+    read("web/src/components/shell/bottom-nav.tsx");
+    read("web/src/components/shell/top-bar.tsx");
+    let html = read("web/index.html");
     assert!(html.contains("data-theme"), "theme toggle wiring missing");
     assert!(
-        css.contains("overflow-x:hidden") || css.contains("overflow-x: hidden"),
+        html.contains("viewport-fit=cover"),
+        "viewport-fit=cover missing, safe-area inset would stay zero"
+    );
+    let css = read("web/src/index.css");
+    assert!(
+        css.contains("overflow-x: hidden") || css.contains("overflow-x:hidden"),
         "390px no-overflow guard missing"
     );
     assert!(
@@ -54,22 +97,17 @@ fn uiux_design_tokens_and_shell() {
         "reduced motion missing"
     );
     assert!(css.contains(":focus-visible"), "visible focus missing");
-    // Mobile bottom nav must never cover the last card (audit 2026-12-27):
-    // same clearance as cloud admin, plus the device safe area.
-    for needle in [
-        "scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))",
-        ".main { padding:14px 12px calc(112px + env(safe-area-inset-bottom,0px)); }",
-        ".auth-wrap { padding-bottom:calc(112px + env(safe-area-inset-bottom,0px)); }",
-        ".menu-sheet { padding-bottom:calc(16px + env(safe-area-inset-bottom,0px)); }",
-    ] {
-        assert!(
-            css.contains(needle),
-            "mobile bottom clearance missing {needle}"
-        );
-    }
+    // Mobile bottom nav must never cover the last card (audit
+    // 2026-12-27): the shell's main carries bottom clearance on
+    // mobile, and the menu sheet pads for the device safe area.
+    let shell = read("web/src/layouts/dashboard-shell.tsx");
     assert!(
-        html.contains("viewport-fit=cover"),
-        "viewport-fit=cover missing, safe-area inset would stay zero"
+        shell.contains("pb-24"),
+        "mobile bottom clearance missing on shell main"
+    );
+    assert!(
+        shell.contains("pb-safe"),
+        "menu sheet safe-area padding missing"
     );
 }
 
@@ -83,52 +121,39 @@ fn uiux_plain_english_health_never_raw_codes() {
 
 #[test]
 fn uiux_every_built_route_is_wired() {
-    let js = format!("{}\n{}", read("web/app.js"), read("web/escrow.js"));
-    for route in [
-        "/health",
-        "/api/auth/setup-status",
-        "/api/auth/setup",
-        "/api/auth/login",
-        "/api/auth/logout",
-        "/api/auth/refresh",
-        "/api/auth/totp/setup",
-        "/api/auth/totp/verify",
-        "/api/auth/totp/disable",
-        "/api/auth/change-password",
-        "/api/users",
-        "/api/projects",
-        "/disable",
-        "/enable",
-        "/api-key/rotate",
-        "/api/cloud/status",
-        "/api/platform-collector/veto",
-        "/api/platform-collector/audit",
-        "/api/watcher/status",
-        "/api/overview",
-        "/api/escrow",
-        "/webhook",
-        "/api/webhooks/deliveries",
-        "/retry",
-        "/sweep-settings",
-        "/api/sweeps",
-        "/api/sweeps/trigger",
-        "/submitted",
-        "/confirmed",
-        "/requeue",
-        "/api/payments",
-        "/api/checkout/",
-        "/qr.svg",
-        "/api/backup/status",
-        "/api/alerts",
-    ] {
-        assert!(js.contains(route), "app.js does not wire {route}");
-    }
-    // Merchant invoice API is documented for merchants, not called by the
-    // operator session; it must be named honestly on the Connect screen.
+    // F0 form of the wiring gate (skill rule: a built feature with no
+    // menu entry is a defect; an entry with no page is labelled
+    // planned, never faked). The router is built from the one
+    // navigation registry, so every registered page is reachable; the
+    // one entry whose feature is not built is labelled planned in the
+    // registry itself. As packets F1-F5 port the pages, each adds its
+    // API routes back to this test against web/src/lib/api/hooks.ts;
+    // F5 restores the full route list.
+    let router = read("web/src/router.tsx");
     assert!(
-        js.contains("/api/v1/invoices"),
-        "merchant API not documented"
+        router.contains("ALL_PAGES"),
+        "router must be built from the navigation registry"
     );
+    let nav = read("web/src/config/nav.ts");
+    assert!(
+        nav.contains("Merchant view (planned)"),
+        "unbuilt merchant view must be labelled planned in the menu"
+    );
+    assert!(
+        nav.contains("Isolation is not proven yet"),
+        "merchant view must state the isolation gap, never fake it"
+    );
+    // The routes the scaffold itself wires: the shell's data hooks and
+    // its log out call.
+    let all = web();
+    for route in [
+        "/api/overview",
+        "/health",
+        "/api/cloud/status",
+        "/api/auth/logout",
+    ] {
+        assert!(all.contains(route), "scaffold does not wire {route}");
+    }
 }
 
 #[test]
@@ -174,16 +199,13 @@ fn uiux_no_web_storage() {
     for banned in ["localStorage", "sessionStorage"] {
         assert!(!all.contains(banned), "web/ must not use {banned}");
     }
-    let js = read("web/app.js");
-    for needle in [
-        "prefers-color-scheme: dark",
-        "sr-theme=",
-        "document.cookie",
-        "const s = await api(\"/api/auth/setup-status\");",
-        "enterDashboard(s.user)",
-        "post(\"/api/auth/refresh\")",
-    ] {
-        assert!(js.contains(needle), "app.js missing {needle}");
+    // The theme cookie mechanics live in the shell's theme hook and
+    // the pre-paint script in main.tsx. The vanilla boot-sequence
+    // needles (setup-status first paint, enterDashboard, refresh on
+    // load) port with the setup and login pages in packet F1, which
+    // re-pins them here against the ported boot code.
+    for needle in ["sr-theme=", "document.cookie", "prefers-color-scheme: dark"] {
+        assert!(all.contains(needle), "theme wiring missing {needle}");
     }
     let account = read("src/api/account.rs");
     assert!(
@@ -199,48 +221,17 @@ fn uiux_no_web_storage() {
 
 #[test]
 fn uiux_checkout_safety_contract() {
-    // Mirrors scripts/smoke_test.py probe_checkout_ui_contract (PR196):
-    // the identical UI must keep the old checkout safety behaviour, not
-    // just look the same. String checks here are the fast gate; the
-    // Playwright proof exercises the rendered states.
-    let html = read("web/index.html");
-    let js = read("web/app.js");
-    let all = web();
-    assert!(
-        html.contains(r#"name="baseAmount" required inputmode="numeric""#),
-        "invoice form must carry a required numeric baseAmount field"
-    );
-    assert!(
-        js.contains("create-invoice-template") && js.contains("baseAmount: fd.baseAmount"),
-        "dashboard must clone the static invoice form and submit its visible baseAmount"
-    );
-    assert!(!html.contains(r#"value="50000000""#) && !html.contains("Default Fee"));
-    assert!(
-        !js.contains("computeRemainingAmount"),
-        "remaining must come from the API"
-    );
-    for needle in [
-        "payment.remainingAmount",
-        r#"if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;"#,
-        r#"if (["pending", "scanning", "confirming", "detected"].includes(st)) {"#,
-        "walletBtn.disabled = true",
-        "copyBtn.disabled = true",
-        "addrBtn.disabled = true",
-        "uriBtn.disabled = true",
-        "Invoice expiry is unavailable",
-        r#"disableClosedCheckout("Invoice expired. Do not send funds.")"#,
-        "latestPayment.remainingAmount !== payment.remainingAmount",
-        "encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount)",
-        r#""Unavailable""#,
-        "OLD beneficiary wallet",
-        "does NOT move escrow",
-    ] {
-        assert!(all.contains(needle), "checkout safety missing {needle}");
-    }
-    for banned in [r#"payment.tokenSymbol || "USDC""#, "tokenDecimals ||"] {
-        assert!(!js.contains(banned), "checkout must not guess {banned}");
-    }
+    // Mirrors scripts/smoke_test.py probe_checkout_ui_contract (PR196).
+    // The backend half is unchanged by the frontend migration and
+    // stays pinned here: the remaining amount comes from the API's
+    // one calculation, and cancelled is a real checkout state.
     let api = read("src/api/checkout.rs");
     assert!(api.contains("remainingAmount") && api.contains("crate::qr::remaining_amount"));
     assert!(read("src/qr.rs").contains(r#""cancelled""#));
+    // The vanilla-UI half of this contract (the operator invoice
+    // form's baseAmount handling and the closed-checkout disabling
+    // rules, asserted as app.js strings) is retired with the vanilla
+    // page. Packet F6 ports the checkout surface as the unified
+    // checkout component (MIGRATION 3.1) and re-pins the contract
+    // against it; the invoices port re-pins the operator form.
 }

@@ -3,3 +3,5 @@ target/
 data/
 .env
 *.log
+web/node_modules/
+web/dist/

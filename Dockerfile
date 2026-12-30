@@ -1,4 +1,15 @@
 # All-in-one self-hosted SweepRoute Node (Rust API + Embedded SPA + PostgreSQL)
+# Frontend build: the dashboard is a Vite/React app (web/). Its output
+# (web/dist) is embedded into the Rust binary by rust-embed, so it must
+# exist before the application-layer cargo build below. The final
+# image gains nothing at runtime — the assets are inside the binary.
+FROM node:24-alpine AS webbuild
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 FROM rust:alpine AS builder
 RUN apk add --no-cache musl-dev git ca-certificates curl
 RUN rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add x86_64-unknown-linux-musl
@@ -36,7 +47,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # is timestamp based) while reusing the dependency artifacts baked into
 # the dependency layer above.
 COPY migrations ./migrations
-COPY web ./web
+COPY --from=webbuild /web/dist ./web/dist
 COPY src ./src
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

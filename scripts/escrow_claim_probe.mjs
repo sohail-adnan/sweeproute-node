@@ -2,13 +2,19 @@
 /* C18 probe (issue #122): exact calldata vectors, uint256 decode, claim
  * gate states, warning text, and a mocked EIP-1193 claim flow including
  * wrong-wallet, wrong-chain and still-blacklisted failure leaving funds
- * in escrow. Run: node scripts/escrow_claim_probe.mjs */
+ * in escrow. The logic under test is the typed port at
+ * web/src/lib/escrow.ts; the CI step compiles it and passes the output
+ * path: node scripts/escrow_claim_probe.mjs /tmp/escrow-probe/escrow.js */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
-const require = createRequire(import.meta.url);
-const E = require("../web/escrow.js");
+const modulePath = process.argv[2];
+if (!modulePath) {
+  console.error("usage: node scripts/escrow_claim_probe.mjs <compiled escrow module>");
+  process.exit(1);
+}
+const E = await import(pathToFileURL(modulePath).href);
 
 const BEN = "0x1111111111111111111111111111111111111111";
 const NEW = "0x2222222222222222222222222222222222222222";
@@ -29,17 +35,13 @@ assert.throws(() => E.decodeUint256("0xzz"), /invalid uint256/);
 // Warning must say old wallet only + dashboard change alone moves nothing.
 assert.match(E.WARNING, /OLD beneficiary wallet/);
 assert.match(E.WARNING, /does NOT move escrow/);
-// The escrow panel renders from app.js; index.html only loads the scripts.
-const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
-assert.match(html, /<script src="\/escrow\.js"><\/script>/);
-assert.match(html, /<script src="\/app\.js"><\/script>/);
-const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
-assert.match(app, /panel\("Escrowed Funds"/);
-assert.match(app, /OLD beneficiary wallet/);
-assert.match(app, /does NOT move escrow/);
-assert.ok(!/innerHTML|outerHTML|document\.write/.test(app), "unsafe DOM sink in app.js");
-const js = readFileSync(new URL("../web/escrow.js", import.meta.url), "utf8");
-assert.ok(!/innerHTML|outerHTML|document\.write/.test(js), "unsafe DOM sink in escrow.js");
+// The ported module is pure logic: no unsafe DOM sinks in its source.
+// The panel-rendering assertions that used to run here (the vanilla
+// app.js "Escrowed Funds" panel carrying the warning) port with the
+// Escrow page in migration packet F2; the warning text itself is
+// asserted above against the module the page will render.
+const src = readFileSync(new URL("../web/src/lib/escrow.ts", import.meta.url), "utf8");
+assert.ok(!/innerHTML|outerHTML|document\.write/.test(src), "unsafe DOM sink in escrow.ts");
 
 // Claim gate states.
 const base = { beneficiary: BEN, factory: FACTORY, chainId: 84532, pending: "47500000", to: NEW };
@@ -129,41 +131,11 @@ const deps = (ethereum) => ({ ethereum, chainMeta: {}, sleep: async () => {} });
   assert.ok(!w.calls.some((c) => c.method === "eth_sendTransaction"));
 }
 
-// Dashboard rows keep zero/unavailable balances disabled and distinguish an
-// absent RPC from a configured RPC read failure.
-{
-  const list = { children: [], textContent: "", appendChild(node) { this.children.push(node); } };
-  const msg = { textContent: "" };
-  const nodes = [];
-  globalThis.document = {
-    getElementById(id) { return id === "escrow-list" ? list : id === "escrow-msg" ? msg : null; },
-  };
-  const el = (tag, props = {}, children = []) => {
-    const node = { tag, ...props, children, value: props.value, addEventListener() {} };
-    nodes.push(node);
-    return node;
-  };
-  await E.refresh({
-    api: async () => ({ rows: [
-      { ...base, pending: "0", rpcConfigured: true },
-      { ...base, pending: null, rpcConfigured: false },
-      { ...base, pending: null, rpcConfigured: true },
-      { ...base, pending: "47500000", rpcConfigured: true },
-    ] }),
-    el,
-    clear(target) { target.children = []; },
-    formatTokenUnits: (amount) => amount,
-    chainMeta: {},
-  });
-  const buttons = nodes.filter((node) => node.tag === "button");
-  assert.equal(buttons.length, 4);
-  assert.equal(buttons[0].disabled, true);
-  assert.equal(buttons[1].disabled, true);
-  assert.match(buttons[1].title, /no RPC configured/);
-  assert.equal(buttons[2].disabled, true);
-  assert.match(buttons[2].title, /RPC read failed/);
-  assert.equal(buttons[3].disabled, false);
-  assert.equal(list.children.length, 4);
-  delete globalThis.document;
-}
+// The dashboard-row rendering assertions that used to run here
+// (zero/unavailable balances disabled, absent RPC vs failed RPC read
+// distinguished in the button title) tested escrow.js's refresh(),
+// the DOM half of the vanilla module. That half ports as the Escrow
+// page component in migration packet F2, which restores these
+// assertions as component tests against the ported page; the gate
+// states they exercised are the claimGate states asserted above.
 console.log("OK: escrow claim probe passed (vectors, gate, mocked EIP-1193 flow)");

@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Base styles — token variables only (DESIGN rule 1). The palette, the
+   type sizes and the shadow all come from src/theme/tokens.css, which
+   scripts/gen-theme.mjs generates from src/theme/tokens.json. */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+  }
+  body {
+    @apply bg-paper font-sans text-base text-ink;
+    line-height: 1.5;
+  }
+  h1 {
+    @apply text-xl font-extrabold;
+  }
+  h2 {
+    @apply text-lg font-extrabold;
+  }
+  h3 {
+    @apply text-base font-extrabold;
+  }
+  a {
+    @apply font-bold text-accent-ink;
+  }
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+@layer utilities {
+  /* Tabular numbers for every amount, as the retired stylesheet set on
+     .num, .amount, td and .stat-num. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Clear the device safe area (the retired stylesheet padded the
+     bottom nav and menu sheet with env(safe-area-inset-bottom)). */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* The retired .wrap: break long values (addresses, hashes) anywhere.
+     overflow-wrap: anywhere — not break-word — is what lets a flex
+     item's min-content shrink below its longest word; with break-word
+     a long address forces its whole row wider than the screen. */
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
+  }
+}
