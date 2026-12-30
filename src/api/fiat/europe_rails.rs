@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, region_gate, route_state};
+use super::{bad, gate, region_gate, route_state};
 use crate::europe_rails::{
     fee_reality, EuropeRailKind, EuropeRegistration, PayBySquareRegistration, SpaydRegistration,
     UpnRegistration, ZbpRegistration,
@@ -57,10 +57,6 @@ pub(super) fn mount_europe_routes(router: Router<Arc<NodeState>>) -> Router<Arc<
             "/api/fiat/merchant/europe/{rail}/payments/{invoice_id}/confirm",
             post(merchant_europe_confirm),
         )
-}
-
-fn bad(message: String) -> (StatusCode, Json<Value>) {
-    err(StatusCode::BAD_REQUEST, message)
 }
 
 fn parse_rail(rail: &str) -> Result<EuropeRailKind, (StatusCode, Json<Value>)> {
@@ -233,7 +229,7 @@ fn build_qr_response(
     let amount_minor = body
         .amount_text
         .as_deref()
-        .map(crate::europe_rails::amount_text_to_minor)
+        .map(|text| crate::europe_rails::amount_text_to_minor_for(text, 2))
         .transpose()
         .map_err(bad)?
         .map(|minor| i64::try_from(minor).unwrap_or(i64::MAX));

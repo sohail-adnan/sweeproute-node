@@ -22,7 +22,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 #[cfg(test)]
 mod tests;
@@ -119,6 +119,12 @@ pub struct SpeiRegistration {
     verification: VerificationState,
 }
 
+impl OperatorAttestation for SpeiRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
+    }
+}
+
 impl SpeiRegistration {
     /// Register a SPEI account at operator scope. Starts
     /// `unverified`, always.
@@ -151,12 +157,6 @@ impl SpeiRegistration {
             scope,
             verification: VerificationState::Unverified,
         })
-    }
-
-    /// Record the operator's attestation for this
-    /// registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// The registered CLABE.
@@ -192,7 +192,7 @@ impl SpeiRegistration {
         invoice_id: &str,
         amount_text: &str,
     ) -> Result<SpeiInstruction, String> {
-        crate::europe_rails::validate_amount_text(amount_text)?;
+        crate::europe_rails::validate_amount_text_for(amount_text, 2)?;
         Ok(SpeiInstruction {
             clabe: self.clabe.clone(),
             beneficiary_name: self.beneficiary_name.clone(),

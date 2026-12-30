@@ -147,6 +147,14 @@ pub(super) fn mount_fiat_routes(
     router
 }
 
+/// The fiat handlers' shared 400 answer for a plain
+/// message, in the standard error body. (Before the
+/// 2026-12-30 dedup pass, four rail handler files each
+/// carried a private copy of this wrapper.)
+pub(super) fn bad(message: String) -> (StatusCode, Json<Value>) {
+    err(StatusCode::BAD_REQUEST, message)
+}
+
 pub(super) async fn gate(
     state: &NodeState,
     claims: &SessionClaims,

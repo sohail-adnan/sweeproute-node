@@ -54,6 +54,26 @@ jobs:
           # against the push/PR base and fail on deleted clauses.
           fetch-depth: 0
 
+      # The core pin is read ONCE from its single home (Cargo.toml) and
+      # passed to the later gates as a step output. No gate below may
+      # carry its own copy of the rev string: a hand-copied literal in
+      # four greps is what turned the 2026-12-30 core bump into two
+      # separate CI blockers (PR 322, PR 323). ci_core_pin_single_home
+      # fails the build if the literal ever reappears outside Cargo.toml,
+      # Cargo.lock (generated) and CONTRACTS.md (the historical record).
+      - name: ci_core_pin_extract
+        id: core_pin
+        run: |
+          python3 -c "
+          import os, pathlib, sys
+          sys.path.insert(0, 'scripts')
+          from check_core_pin_drift import pinned_rev
+          pin = pinned_rev(pathlib.Path('Cargo.toml').read_text())
+          assert pin, 'no sweeproute-core rev pin parsed from Cargo.toml'
+          open(os.environ['GITHUB_OUTPUT'], 'a').write(f'rev={pin}\n')
+          print(f'core pin read from Cargo.toml: {pin}')
+          "
+
       - name: ci_secret_scan_gitleaks
         run: |
           curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
@@ -116,7 +136,10 @@ jobs:
             exit 1
           fi
           grep -qx "INIT_CODE_HASH=" .env.example
-          grep -q "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c" Cargo.toml
+          # The core pin's presence is proven by ci_core_pin_extract
+          # (fails closed when Cargo.toml carries no parseable pin) and
+          # its currency by ci_core_pin_drift; this probe no longer
+          # restates the rev literal (single home: Cargo.toml).
 
       - name: ci_no_hand_rolled_evm
         run: |
@@ -129,7 +152,7 @@ jobs:
             exit 1
           fi
           test ! -e crates/sweeproute-evm
-          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c", features = \["signedconfig-serde"\] }' Cargo.toml
+          grep -q 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "${{ steps.core_pin.outputs.rev }}", features = \["signedconfig-serde"\] }' Cargo.toml
           echo "OK: EVM/fee/SSRF/webhook/rate-limit logic only via pinned sweeproute-core"
 
       - name: ci_core_duplication_gate
@@ -141,8 +164,8 @@ jobs:
             echo "FAIL: duplicate core logic defined in node; consume sweeproute-core at the pinned rev (C21.E7)"
             exit 1
           fi
-          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "106890a7f1c0e3eaa6ea2845e1637278b37d3f5c", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
-          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=106890a7f1c0e3eaa6ea2845e1637278b37d3f5c#106890a7f1c0e3eaa6ea2845e1637278b37d3f5c"' Cargo.lock
+          test "$(grep -c 'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "${{ steps.core_pin.outputs.rev }}", features = \["signedconfig-serde"\] }' Cargo.toml)" = "1"
+          grep -q 'source = "git+https://github.com/sohail-adnan/sweeproute-core?rev=${{ steps.core_pin.outputs.rev }}#${{ steps.core_pin.outputs.rev }}"' Cargo.lock
           echo "OK: no duplicate core logic; single pinned sweeproute-core rev"
           # The contract test parses the real grep above, so the gate
           # cannot silently lose a banned name or a searched folder.
@@ -152,6 +175,11 @@ jobs:
         run: |
           python3 scripts/check_core_pin_drift.py --self-test
           python3 scripts/check_core_pin_drift.py
+
+      - name: ci_core_pin_single_home
+        run: |
+          python3 scripts/check_core_pin_single_home.py --self-test
+          python3 scripts/check_core_pin_single_home.py
 
       - name: ci_cloud_outage_proof_self_test
         run: |

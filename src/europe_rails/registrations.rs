@@ -3,11 +3,11 @@
 //! Split out of `super` for the file cap.
 
 use super::{
-    amount_text_to_minor, build_paybysquare_payload, build_spayd_payload, build_upn_record,
+    amount_text_to_minor_for, build_paybysquare_payload, build_spayd_payload, build_upn_record,
     build_zbp_payload, zbp_text, EuropeRailKind, PayBySquarePayment, SpaydPayment, UpnPayment,
     ZbpPayment,
 };
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 /// A registered Czech SPAYD account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,6 +314,17 @@ pub enum EuropeRegistration {
     Zbp(ZbpRegistration),
 }
 
+impl OperatorAttestation for EuropeRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        match self {
+            Self::Spayd(r) => &mut r.verification,
+            Self::PayBySquare(r) => &mut r.verification,
+            Self::Upn(r) => &mut r.verification,
+            Self::Zbp(r) => &mut r.verification,
+        }
+    }
+}
+
 impl EuropeRegistration {
     #[must_use]
     pub fn kind(&self) -> EuropeRailKind {
@@ -342,16 +353,6 @@ impl EuropeRegistration {
             Self::PayBySquare(r) => r.verification,
             Self::Upn(r) => r.verification,
             Self::Zbp(r) => r.verification,
-        }
-    }
-
-    /// Record the operator's attestation for this registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        match self {
-            Self::Spayd(r) => r.verification = VerificationState::Verified,
-            Self::PayBySquare(r) => r.verification = VerificationState::Verified,
-            Self::Upn(r) => r.verification = VerificationState::Verified,
-            Self::Zbp(r) => r.verification = VerificationState::Verified,
         }
     }
 
@@ -403,11 +404,15 @@ impl EuropeRegistration {
                 build_paybysquare_payload(&r.payment_for(amount, reference))
             }
             Self::Upn(r) => {
-                let minor = amount_text.map(amount_text_to_minor).transpose()?;
+                let minor = amount_text
+                    .map(|text| amount_text_to_minor_for(text, 2))
+                    .transpose()?;
                 build_upn_record(&r.payment_for(minor, reference))
             }
             Self::Zbp(r) => {
-                let minor = amount_text.map(amount_text_to_minor).transpose()?;
+                let minor = amount_text
+                    .map(|text| amount_text_to_minor_for(text, 2))
+                    .transpose()?;
                 build_zbp_payload(&r.payment_for(minor, reference))
             }
         }

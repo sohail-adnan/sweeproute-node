@@ -102,7 +102,12 @@ fn claim_never_confirms_and_operator_confirmation_is_labelled() {
 
 #[test]
 fn merchant_registration_wins_over_operator_for_an_invoice() {
-    let operator = EmvcoRegistration::register(EmvcoRail::Qris, "OPERATOR-NMID").expect("operator");
+    let operator = EmvcoRegistration::register_scoped(
+        EmvcoRail::Qris,
+        "OPERATOR-NMID",
+        RailAccountScope::Operator,
+    )
+    .expect("operator");
     let merchant = EmvcoRegistration::register_scoped(
         EmvcoRail::Qris,
         "MERCHANT-NMID",
@@ -121,9 +126,13 @@ fn merchant_registration_wins_over_operator_for_an_invoice() {
 #[test]
 fn registration_starts_unverified() {
     let mut registration =
-        EmvcoRegistration::register(EmvcoRail::DuitNow, "MID-1").expect("register");
+        EmvcoRegistration::register_scoped(EmvcoRail::DuitNow, "MID-1", RailAccountScope::Operator)
+            .expect("register");
     assert_eq!(registration.verification().as_str(), "unverified");
     registration.mark_verified_by_operator();
     assert_eq!(registration.verification().as_str(), "verified");
-    assert!(EmvcoRegistration::register(EmvcoRail::Qris, " ").is_err());
+    assert!(
+        EmvcoRegistration::register_scoped(EmvcoRail::Qris, " ", RailAccountScope::Operator)
+            .is_err()
+    );
 }

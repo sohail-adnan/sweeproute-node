@@ -139,12 +139,13 @@ fn corporate_without_merchant_id_is_refused() {
         build_khqr_payload(&payment),
         Err(KhqrError::MerchantIdMismatch(_))
     ));
-    assert!(KhqrRegistration::register(
+    assert!(KhqrRegistration::register_scoped(
         "shop@devb",
         KhqrAccountKind::Corporate,
         None,
         None,
         KhqrCurrency::Khr,
+        RailAccountScope::Operator,
     )
     .is_err());
 }
@@ -246,12 +247,13 @@ fn category_code_must_be_four_digits() {
 
 #[test]
 fn registration_starts_unverified_and_selects_by_scope() {
-    let mut operator = KhqrRegistration::register(
+    let mut operator = KhqrRegistration::register_scoped(
         "operator@devb",
         KhqrAccountKind::Individual,
         None,
         None,
         KhqrCurrency::Khr,
+        RailAccountScope::Operator,
     )
     .unwrap();
     assert_eq!(operator.verification(), VerificationState::Unverified);

@@ -49,9 +49,34 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Runtime attack-surface trim (2026-12-30 dedup and
+# surface audit): procps is not installed (nothing in the
+# image calls ps, pgrep or any procps tool: the docker
+# scripts use only su, setpriv, timeout, kill, sleep,
+# openssl, the kept PostgreSQL tools and coreutils, and
+# the node binary spawns no subprocesses outside tests).
+# Of the PostgreSQL tool set only the six binaries the
+# entrypoint, backup and restore scripts actually call
+# are kept (initdb, pg_ctl, postgres, psql, pg_dump,
+# createdb); the rest (pg_restore, pg_basebackup, vacuumdb
+# and friends) are deleted in this same layer so they
+# never persist in the image. libllvm14 is removed: it is
+# present only as PostgreSQL's JIT dependency, the
+# entrypoint forces jit = off at every boot, and without
+# the plugin an accidental jit = on fails closed instead
+# of loading it. The throwaway-instance proof for this
+# trim (dashboard, money path, backup, restore, forced
+# JIT attempt) is recorded in the audit report.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates openssl procps tini postgresql \
+      ca-certificates openssl tini postgresql \
     && rm -rf /var/lib/apt/lists/* \
+    && for tool in /usr/lib/postgresql/*/bin/*; do \
+         case "$(basename "$tool")" in \
+           initdb|pg_ctl|postgres|psql|pg_dump|createdb) ;; \
+           *) rm -f "$tool" ;; \
+         esac; \
+       done \
+    && dpkg --remove --force-depends libllvm14 \
     && groupadd --system sweeproute \
     && useradd --system --gid sweeproute --no-create-home --shell /usr/sbin/nologin sweeproute
 

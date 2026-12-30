@@ -112,6 +112,29 @@ impl VerificationState {
     }
 }
 
+/// The operator-attestation transition every rail
+/// registration shares. A registration starts
+/// [`VerificationState::Unverified`], always; the operator
+/// alone moves it to [`VerificationState::Verified`] after
+/// confirming the holder name against the bank record, and
+/// the node never sets it from a payload, a statement or a
+/// payer claim. The transition lives here, once; each
+/// registration type exposes only its stored state. (Before
+/// the 2026-12-30 dedup pass, seven registration types each
+/// carried a private copy of this body, and the pedantic
+/// clippy set flagged the copies in the newer rails as dead
+/// code.)
+pub trait OperatorAttestation {
+    /// Mutable access to the stored verification state.
+    fn verification_mut(&mut self) -> &mut VerificationState;
+
+    /// Record the operator's attestation for this
+    /// registration.
+    fn mark_verified_by_operator(&mut self) {
+        *self.verification_mut() = VerificationState::Verified;
+    }
+}
+
 /// Why a SEPA rail operation was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SepaError {
@@ -159,6 +182,12 @@ pub struct OperatorBankAccount {
     verification: VerificationState,
 }
 
+impl OperatorAttestation for OperatorBankAccount {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
+    }
+}
+
 impl OperatorBankAccount {
     /// Register an account. The IBAN is validated by the `sepa`
     /// crate and stored without spaces. The registration starts
@@ -197,13 +226,6 @@ impl OperatorBankAccount {
             scope,
             verification: VerificationState::Unverified,
         })
-    }
-
-    /// Record the operator's own confirmation that the holder
-    /// name matches the bank record. This is an operator
-    /// attestation, not a node verification.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// The validated IBAN, without spaces.

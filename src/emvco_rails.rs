@@ -33,7 +33,7 @@
 //! for an ID the operator already holds; it cannot issue one,
 //! and the acquirer's fee applies whatever payload we build.
 
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 /// Exact label for the payer-reference step. A submitted
 /// reference is a claim that can be checked later; it is not
@@ -538,15 +538,13 @@ pub struct EmvcoRegistration {
     verification: VerificationState,
 }
 
-impl EmvcoRegistration {
-    /// Register an identifier. Starts `unverified`, always.
-    ///
-    /// # Errors
-    /// Returns [`EmvcoError`] for an empty identifier.
-    pub fn register(rail: EmvcoRail, account_id: &str) -> Result<Self, EmvcoError> {
-        Self::register_scoped(rail, account_id, RailAccountScope::Operator)
+impl OperatorAttestation for EmvcoRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
     }
+}
 
+impl EmvcoRegistration {
     /// Register an identifier at an explicit scope: the
     /// operator's own, or one merchant's own (merchant scope
     /// pays the merchant's bank account directly; the
@@ -570,11 +568,6 @@ impl EmvcoRegistration {
             scope,
             verification: VerificationState::Unverified,
         })
-    }
-
-    /// Record the operator's attestation for this registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// The rail.
