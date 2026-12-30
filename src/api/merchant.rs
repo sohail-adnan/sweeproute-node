@@ -301,6 +301,27 @@ pub(super) async fn create_payment_inner(
                 format!("new invoices paused: signed config state {licence_state}"),
             )
         })?;
+    // C33: issuer blacklist pause. A party paused by a
+    // blacklist detection (or by the operator's one-step
+    // action on the alert) creates no NEW invoices on the
+    // paused chain; existing deposits are untouched and keep
+    // sweeping, exactly like the licence gate above.
+    #[cfg(feature = "blacklist-monitor")]
+    if let Some(pause) = state
+        .db
+        .blacklist_pause_for(chain_id as i64, tenant_id, proj.id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            format!(
+                "new invoices paused for this party on chain {chain_id}: \
+                 issuer blacklist pause ({}) set by {}",
+                pause.scope_kind, pause.source
+            ),
+        ));
+    }
     let pinned_factory = state.factories.get(&chain_id).ok_or_else(|| {
         err(
             StatusCode::BAD_REQUEST,

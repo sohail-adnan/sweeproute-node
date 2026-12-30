@@ -135,6 +135,8 @@ const ENV_KEYS: &[&str] = &[
     "GMAIL_OAUTH_REDIRECT_URI",
     "GMAIL_API_BASE_URL",
     "GMAIL_POLL_SECS",
+    "BLACKLIST_CHECK_SECS",
+    "BLACKLIST_AUTO_PAUSE",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -319,6 +321,12 @@ pub struct Config {
     pub offramp_daily_cap_minor: Option<String>,
     /// Raw `OFFRAMP_CHANGE_COOLING_SECS` field; the accessor owns the default and clamp.
     pub offramp_change_cooling_secs: Option<String>,
+    /// Raw `BLACKLIST_CHECK_SECS` field; the accessor owns the
+    /// default and clamp, like the other poll intervals.
+    pub blacklist_check_secs: Option<String>,
+    /// Raw `BLACKLIST_AUTO_PAUSE` exact-`true` opt-in; the
+    /// accessor owns the comparison, like `mainnet_enabled`.
+    pub blacklist_auto_pause: Option<String>,
 }
 
 impl Default for Config {
@@ -419,6 +427,8 @@ impl Default for Config {
             onramp_referrer_domain: None,
             offramp_daily_cap_minor: None,
             offramp_change_cooling_secs: None,
+            blacklist_check_secs: None,
+            blacklist_auto_pause: None,
         }
     }
 }
@@ -611,6 +621,11 @@ impl Config {
         self.onramp_fee_bearer = self.onramp_fee_bearer.take();
         self.offramp_daily_cap_minor = self.offramp_daily_cap_minor.take();
         self.offramp_change_cooling_secs = self.offramp_change_cooling_secs.take();
+        // Raw fields whose only readers sit behind the default-off
+        // `blacklist-monitor` feature: re-assigned untouched, their
+        // accessors own the parsing, like the other raw fields.
+        self.blacklist_check_secs = self.blacklist_check_secs.take();
+        self.blacklist_auto_pause = self.blacklist_auto_pause.take();
     }
 
     fn validate(&self) -> Result<(), String> {

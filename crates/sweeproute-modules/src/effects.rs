@@ -398,6 +398,11 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/onramp_embed.rs",
     "src/onramp_embed.rs",
     "src/onramp_embed/transak.rs",
+    // Issuer blacklist monitoring (feature `blacklist-monitor`):
+    // the monitor worker, its database layer and its routes.
+    "src/blacklist_monitor.rs",
+    "src/db/blacklist.rs",
+    "src/api/blacklist.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact effects allowed in it. The gate test enforces this table.
@@ -464,6 +469,13 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // The on-ramp boundary itself: it constructs the
         // provider client (like exchange_conversion.rs).
         ("src/onramp_embed.rs", &[Network]),
+        // Blacklist monitor: the worker reads the chain only
+        // through rpc.rs (Network + the chain call shapes) on
+        // its interval clock; its DB layer is DB only; the
+        // routes touch no effect directly.
+        ("src/blacklist_monitor.rs", &[Clock, Network, Chain]),
+        ("src/db/blacklist.rs", &[Db]),
+        ("src/api/blacklist.rs", &[]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),

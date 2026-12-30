@@ -56,6 +56,11 @@ mod webhook_config;
 mod websocket;
 #[cfg(test)]
 use terms::{resolve_invoice_fees_with_signed, CreatePaymentReq};
+#[cfg(feature = "blacklist-monitor")]
+mod blacklist;
+#[cfg(all(test, feature = "blacklist-monitor"))]
+#[path = "api/blacklist_tests/tests.rs"]
+mod blacklist_tests;
 #[cfg(feature = "card-onramp")]
 mod card_onramp;
 #[cfg(feature = "invoice")]
@@ -116,6 +121,8 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     let mut router = foundation_payouts::mount_payout_routes(router, modules);
     #[cfg(feature = "remote-patch")]
     let mut router = remote_patch::mount_remote_patch_routes(router, modules);
+    #[cfg(feature = "blacklist-monitor")]
+    let mut router = blacklist::mount_blacklist_routes(router);
     #[cfg(feature = "card-onramp")]
     let mut router = card_onramp::mount_card_onramp_routes(router);
     #[cfg(feature = "smart-bridge")]

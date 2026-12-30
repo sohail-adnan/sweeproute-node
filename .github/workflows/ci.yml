@@ -393,6 +393,11 @@ jobs:
           # operator cannot click, cross-merchant isolation,
           # maker-checker approval + cooling.
           cargo test --locked --features offramp offramp_tests::
+          # Blacklist monitor is default-off: prove its pure
+          # encoding/transition tests and its DB-backed route
+          # and pause proofs (this job's Postgres) run.
+          cargo test --locked --features blacklist-monitor blacklist_monitor::
+          cargo test --locked --features blacklist-monitor blacklist_tests::
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND
