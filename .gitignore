@@ -16,3 +16,8 @@ secrets/
 !src/secrets/
 !src/secrets/tests.rs
 web/node_modules/
+# The framework build output stays ignored, except the one tracked
+# placeholder that keeps the Rust embed compiling in a fresh checkout.
+!/web/dist/
+/web/dist/*
+!/web/dist/index.html
