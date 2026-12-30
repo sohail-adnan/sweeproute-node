@@ -23,8 +23,8 @@ fn web() -> String {
 fn uiux_design_tokens_and_shell() {
     let css = read("web/style.css");
     for token in [
-        "#EEF2F0", "#14201D", "#0E7C6B", "#C4622D", "#B8860B", "#D5DEDA", // light
-        "#101816", "#182420", "#EDF3F0", "#2FBFA5", "#E08A52", "#D9A441", "#2A3A34", // dark
+        "#F4F6FA", "#101C2E", "#175CD3", "#7186A3", "#6941C6", "#DCE3ED", // light
+        "#0A111F", "#121D31", "#E9F0FA", "#2B6BDE", "#8499B8", "#A48CF2", "#263650", // dark
     ] {
         assert!(
             css.to_uppercase().contains(&token.to_uppercase()),
