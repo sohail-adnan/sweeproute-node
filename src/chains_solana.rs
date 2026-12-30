@@ -511,6 +511,73 @@ mod tests {
         );
     }
 
+    /// Live funded sweep proof (not run in CI): the funded leg
+    /// the read-only live test above stops short of. The signer
+    /// arrives only as a keypair file path in a shell environment
+    /// variable at run time; the file itself is never committed
+    /// and its contents are never printed. The flow is the
+    /// module's own sweep path against the public devnet
+    /// endpoint: read the balance, sweep through the caller-owned
+    /// signer, then poll until the cluster reports confirmations
+    /// for the sweep signature.
+    ///
+    /// Amount rule: an explicit amount variable wins; otherwise
+    /// the proof sweeps 500,000,000 lamports when the balance is
+    /// at least 1,000,000,000 lamports, and half the balance
+    /// below that, mirroring the funded-proof preparation report.
+    #[test]
+    #[ignore = "live funded devnet sweep; run manually with --ignored"]
+    fn live_funded_sweep_proof() {
+        let keypair_path = std::env::var("SWEEPROUTE_SOL_SIGNER_FILE")
+            .expect("SWEEPROUTE_SOL_SIGNER_FILE must be set in the shell");
+        let destination = std::env::var("SWEEPROUTE_SOL_SWEEP_DESTINATION")
+            .expect("SWEEPROUTE_SOL_SWEEP_DESTINATION must be set in the shell");
+        let rpc_url = std::env::var("SWEEPROUTE_SOL_CLUSTER_URL")
+            .unwrap_or_else(|_| "https://api.devnet.solana.com".to_string());
+
+        let config = SolanaChainConfig::new(&rpc_url).unwrap();
+        let client = SolanaChainClient::new(config);
+        let payer = solana_keypair::read_keypair_file(&keypair_path)
+            .expect("signer file must hold a Solana CLI JSON keypair");
+        let funded = payer.pubkey().to_string();
+        if let Ok(expected) = std::env::var("SWEEPROUTE_SOL_EXPECTED_ADDRESS") {
+            assert_eq!(funded, expected, "funded account mismatch");
+        }
+        println!("funded account: {funded}");
+
+        let balance = client.balance_lamports(&funded).unwrap();
+        println!("confirmed balance: {balance} lamports");
+        assert!(
+            balance >= 100_000_000,
+            "devnet funding must reach 100,000,000 lamports, got {balance}"
+        );
+        let amount = match std::env::var("SWEEPROUTE_SOL_SWEEP_LAMPORTS") {
+            Ok(text) => text
+                .trim()
+                .parse()
+                .expect("live amount must be a whole number"),
+            Err(_) if balance >= 1_000_000_000 => 500_000_000,
+            Err(_) => balance / 2,
+        };
+
+        let signature = client.sweep_sol(&destination, &payer, amount).unwrap();
+        println!("sweep signature: {signature}");
+
+        // Devnet slots are fast; poll for up to about five
+        // minutes for the cluster to report the sweep.
+        let mut reported = None;
+        for _ in 0..60 {
+            let statuses = client.signature_confirmations(&[&signature]).unwrap();
+            if let Some(Some(count)) = statuses.into_iter().next() {
+                reported = Some(count);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+        let count = reported.expect("sweep must be reported by the cluster");
+        println!("sweep reported with {count} confirmation(s)");
+    }
+
     #[test]
     fn zero_amounts_and_bad_keys_fail_closed() {
         let config = SolanaChainConfig::new("https://api.devnet.solana.com").unwrap();

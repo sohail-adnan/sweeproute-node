@@ -641,6 +641,89 @@ mod tests {
         wallet.sync_revealed().await.unwrap();
     }
 
+    /// Read one required shell environment variable for a live
+    /// driver. The value is never committed and never printed;
+    /// only the variable name appears in the failure text.
+    fn live_env(name: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set in the shell"))
+    }
+
+    fn live_env_u64(name: &str) -> Option<u64> {
+        std::env::var(name).ok().map(|text| {
+            text.trim()
+                .parse()
+                .expect("live amount must be a whole number")
+        })
+    }
+
+    /// Live funded sweep proof (not run in CI): the funded leg
+    /// the zero-balance live test above stops short of. Inputs
+    /// arrive only through shell environment variables at run
+    /// time — the two public descriptors, the caller-owned
+    /// signing descriptor and the sweep destination — so nothing
+    /// secret or proof-specific is committed. The flow is the
+    /// module's own sweep path end to end against the public
+    /// Blockstream testnet endpoint: sync, build, sign through
+    /// the caller-owned key path, extract, broadcast, then poll
+    /// until the sweep transaction has a confirmation.
+    ///
+    /// Amount rule: an explicit amount variable wins; otherwise
+    /// the proof sweeps 50,000 sat when the confirmed balance is
+    /// at least 60,000 sat, and half the confirmed balance below
+    /// that, mirroring the funded-proof preparation report.
+    #[tokio::test]
+    #[ignore = "live funded testnet sweep; run manually with --ignored"]
+    async fn live_funded_sweep_proof() {
+        let external = live_env("SWEEPROUTE_BTC_EXTERNAL_DESCRIPTOR");
+        let internal = live_env("SWEEPROUTE_BTC_INTERNAL_DESCRIPTOR");
+        let signer = live_env("SWEEPROUTE_BTC_SIGNING_DESCRIPTOR");
+        let destination = live_env("SWEEPROUTE_BTC_SWEEP_DESTINATION");
+        let esplora_url = std::env::var("SWEEPROUTE_BTC_ESPLORA_URL")
+            .unwrap_or_else(|_| "https://blockstream.info/testnet/api".to_string());
+        let fee_rate = live_env_u64("SWEEPROUTE_BTC_FEE_RATE_SAT_VB").unwrap_or(2);
+
+        let config = BitcoinChainConfig::new(Network::Testnet, &esplora_url).unwrap();
+        let mut wallet = BitcoinWatchWallet::new(config, &external, &internal).unwrap();
+
+        let (deposit, index) = wallet.reveal_next_address();
+        assert_eq!(index, 0);
+        if let Ok(expected) = std::env::var("SWEEPROUTE_BTC_EXPECTED_DEPOSIT") {
+            assert_eq!(deposit, expected, "funded deposit address mismatch");
+        }
+        println!("deposit address: {deposit}");
+
+        wallet.sync_full_scan().await.unwrap();
+        let balance = wallet.balance_sat();
+        println!("confirmed balance: {balance} sat");
+        let amount = match live_env_u64("SWEEPROUTE_BTC_SWEEP_SAT") {
+            Some(amount) => amount,
+            None if balance >= 60_000 => 50_000,
+            None => balance / 2,
+        };
+        assert!(amount > 0, "nothing sweepable: balance {balance} sat");
+
+        let psbt = wallet
+            .build_sweep_psbt(&destination, amount, fee_rate)
+            .unwrap();
+        let signed = wallet.sign_psbt(&psbt, &signer).unwrap();
+        let tx = BitcoinWatchWallet::extract_transaction(&signed).unwrap();
+        let txid = wallet.broadcast(&tx).await.unwrap();
+        println!("sweep txid: {txid}");
+
+        // Testnet blocks arrive roughly every ten minutes; poll
+        // for up to about thirty minutes before giving up.
+        let mut confirmed = None;
+        for _ in 0..60 {
+            if let Ok(Some(count)) = wallet.confirmations(&txid).await {
+                confirmed = Some(count);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+        let count = confirmed.expect("sweep must confirm on testnet");
+        println!("sweep confirmed with {count} confirmation(s)");
+    }
+
     #[test]
     fn network_kind_is_test_for_testnet() {
         // Guards the signer-descriptor parsing path used above.
