@@ -1481,6 +1481,7 @@ function railDetailsResult(box, r) {
   const addRow = (label, value) => { if (value) rows.push(ledgerRow(label, value, null)); };
   addRow("Account (CLABE)", ins.clabe);
   addRow("Account (IPA)", ins.ipa);
+  addRow("IBAN", ins.iban);
   addRow("Account number", ins.accountNumber);
   addRow("Mobile number", ins.mobileNumber);
   addRow("Beneficiary name", ins.beneficiaryName);
@@ -1493,6 +1494,7 @@ function railDetailsResult(box, r) {
   if (r.nameCheckNote) box.appendChild(el("p", { class: "muted small", text: r.nameCheckNote }));
   if (r.trackingKeyNote) box.appendChild(el("p", { class: "muted small", text: r.trackingKeyNote }));
   if (r.limitNote) box.appendChild(el("p", { class: "muted small", text: r.limitNote }));
+  if (r.addressNote) box.appendChild(el("p", { class: "muted small", text: r.addressNote }));
   box.appendChild(el("div", { class: "btn-row" }, [statusBadge(r.state || "awaiting")]));
 }
 function railClaimConfirm(kind, invoiceInput, refInput, box) {
@@ -1540,17 +1542,19 @@ function europeClaimConfirm(railSelect, invoiceInput, refInput, box) {
   return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
 }
 async function pageFiatRails(main) {
-  let emvcoInfo, khqrInfo, europeInfo, speiInfo;
+  let emvcoInfo, khqrInfo, europeInfo, speiInfo, egyptInfo;
   try {
     emvcoInfo = await api("/api/fiat/emvco/info");
     khqrInfo = await api("/api/fiat/khqr/info");
     europeInfo = await api("/api/fiat/europe/info");
     speiInfo = await api("/api/fiat/spei/info");
+    egyptInfo = await api("/api/fiat/egypt/info");
   } catch (e) { main.appendChild(errorNote(e)); return; }
   const feeRows = (emvcoInfo.rails || []).map((r) => ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null));
   (khqrInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   (europeInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
   (speiInfo.rails || []).forEach((r) => feeRows.push(ledgerRow("SPEI (Mexico)", r.feeReality, null)));
+  (egyptInfo.rails || []).forEach((r) => feeRows.push(ledgerRow("InstaPay / IPN (Egypt)", r.feeReality, null)));
   main.appendChild(panel("Rails and their real fees",
     "Every rail here pays your own bank account directly. The fee words are each rail's own, exactly as researched; a rail is only called free when the scheme itself charges nothing. The SweepRoute platform fee (USD 1 plus 1%) is separate and is settled in stablecoin. Nothing on these rails confirms by itself: a payer reference is a claim, and only you confirm, from your own bank app or statement.",
     [el("div", { class: "ledger" }, feeRows)]));
@@ -1823,6 +1827,65 @@ async function pageFiatRails(main) {
     el("div", { class: "form-grid" }, [field("Invoice reference", sClaimInvoice), field("Payer reference", sClaimRef)]),
     railClaimConfirm("spei", sClaimInvoice, sClaimRef, sClaimBox),
     sClaimBox,
+  ]));
+
+  /* Egypt IPN: details plus reference, no QR exists for merchants. */
+  const gMsg = el("div", { role: "status" });
+  const gForm2 = el("select", { name: "addressForm" }, [
+    el("option", { value: "ipa", text: "Instant Payment Address (name@instapay)" }),
+    el("option", { value: "mobile", text: "Mobile number" }),
+    el("option", { value: "account", text: "Bank account number" }),
+    el("option", { value: "iban", text: "Egyptian IBAN" }),
+  ]);
+  const gAddress = textInput("addressValue", { placeholder: "The address exactly as your bank shows it", required: "required" });
+  const gName = textInput("beneficiaryName", { placeholder: "Name the bank holds for the account", required: "required" });
+  const gForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Address form", gForm2), field("Address", gAddress), field("Beneficiary name", gName),
+    ]),
+    el("p", { class: "muted small", text: "An IPA is stored exactly as you enter it; no format rule is invented for it. A new registration starts unverified." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register Egypt account" }),
+    gMsg,
+  ]);
+  gForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(gMsg);
+    try {
+      const r = await post("/api/fiat/egypt/accounts", {
+        addressForm: gForm2.value, addressValue: gAddress.value.trim(), beneficiaryName: gName.value.trim(),
+      });
+      gMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered " + r.address + " for " + r.beneficiaryName + "." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { gMsg.appendChild(errorNote(e)); }
+  });
+  const gInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const gAmount = textInput("amountText", { placeholder: "Amount in Egyptian pounds, for example 250.00", required: "required" });
+  const gBox = el("div", {});
+  const gBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [field("Invoice reference", gInvoice), field("Amount (EGP)", gAmount)]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build Egypt instruction" }),
+    gBox,
+  ]);
+  gBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(gBox);
+    try {
+      railDetailsResult(gBox, await post("/api/fiat/egypt/instructions", { invoiceId: gInvoice.value.trim(), amountText: gAmount.value.trim() }));
+    } catch (e) { gBox.appendChild(errorNote(e)); }
+  });
+  const gClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const gClaimRef = textInput("payerReference", { placeholder: "Reference the payer gives you" });
+  const gClaimBox = el("div", {});
+  main.appendChild(panel("InstaPay / IPN (Egypt)", (egyptInfo.rails && egyptInfo.rails[0] ? egyptInfo.rails[0].feeReality : "") + " There is no InstaPay merchant QR; this rail is details plus reference only.", [
+    gForm,
+    el("h3", { text: "Build an instruction" }),
+    gBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", gClaimInvoice), field("Payer reference", gClaimRef)]),
+    railClaimConfirm("egypt", gClaimInvoice, gClaimRef, gClaimBox),
+    gClaimBox,
   ]));
 }
 

@@ -35,6 +35,8 @@ mod checkout_popup;
 mod cloud;
 mod config;
 pub mod db;
+#[cfg(feature = "fiat")]
+mod egypt_rail;
 #[cfg(feature = "email-outbox")]
 mod email_outbox;
 #[cfg(feature = "fiat")]
