@@ -664,7 +664,7 @@ pub(super) async fn get_merchant_invoice(
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
-    let account = invoice_account(state, claims.tenant_id, &invoice).await?;
+    let account = invoice_account(&state, claims.tenant_id, &invoice).await?;
     Ok(Json(invoice_json(&invoice, &account)))
 }
 
@@ -727,6 +727,6 @@ pub(super) async fn submit_utr(
                 "invoice is not awaiting a payment report".to_string(),
             )
         })?;
-    let account = invoice_account(state, invoice.tenant_id, &invoice).await?;
+    let account = invoice_account(&state, invoice.tenant_id, &invoice).await?;
     Ok(Json(json!({ "invoice": invoice_json(&invoice, &account) })))
 }
