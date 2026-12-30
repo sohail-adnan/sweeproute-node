@@ -43,8 +43,12 @@ export interface PaymentSplit {
 }
 
 export interface Payment {
+  id: string;
+  projectId?: string;
   status: string;
   expectedAmount?: string;
+  receivedAmount?: string;
+  depositAddress?: string;
   netAmount?: string;
   operatorFee?: string;
   platformFee?: string;
@@ -105,4 +109,70 @@ export interface SetupRequest {
 
 export interface SetupResponse {
   tenant: TenantInfo;
+}
+
+// Money shapes (packet F2): invoice creation, sweep batches, the
+// chain watcher and the escrow rows. Field names are the API's own
+// camelCase serializations (PaymentRecord / SweepBatchRecord in the
+// node's db records, the watcher and escrow handlers' json! shapes).
+export interface CreatePaymentRequest {
+  projectId: string;
+  chainId: number;
+  orderId: string;
+  baseAmount: string;
+}
+
+export interface CreatePaymentResponse {
+  payment: Payment;
+  checkoutUrl: string;
+}
+
+export interface SweepBatch {
+  id: string;
+  chainId: number;
+  status: string;
+  factoryAddress?: string | null;
+  calldata?: string | null;
+  totalGross: string;
+  txHash?: string | null;
+  itemCount: number;
+}
+
+export interface SweepsResponse {
+  batches: SweepBatch[];
+}
+
+export interface SweepTriggerResponse {
+  queued: boolean;
+}
+
+export interface WatcherChain {
+  chainId: number;
+  rpcConfigured: boolean;
+  confirmationsRequired: number;
+  lastProcessedBlock: number;
+  lastError?: string | null;
+  integrityVerified: boolean;
+  integrityError?: string | null;
+}
+
+export interface WatcherStatusResponse {
+  chains: WatcherChain[];
+}
+
+export interface EscrowApiRow {
+  chainId: number;
+  factory: string;
+  beneficiary: string;
+  label: string;
+  tokenSymbol: string;
+  tokenDecimals: number;
+  /** Escrowed balance in smallest units; null when the read is unavailable. */
+  pending: string | null;
+  rpcConfigured: boolean;
+  readError?: string | null;
+}
+
+export interface EscrowResponse {
+  rows: EscrowApiRow[];
 }

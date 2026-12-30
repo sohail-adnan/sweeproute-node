@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AmountDisplay, SplitRail } from '../components/ui/amount-display';
-import { Badge, statusTone } from '../components/ui/badge';
+import { Badge, StatusBadge, statusTone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Checklist } from '../components/ui/checklist';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
@@ -9,6 +9,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { FieldSet, FormField, Input, Select, Textarea } from '../components/ui/form-field';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { PageHead } from '../components/ui/page-head';
+import { PaymentRow } from '../components/ui/payment-row';
 import { Panel } from '../components/ui/panel';
 import { StatCard } from '../components/ui/stat-card';
 import { text } from '../config/text';
@@ -33,8 +34,12 @@ const SAMPLE_ROWS: SampleRow[] = [
 ];
 
 const SAMPLE_PAYMENT: Payment = {
+  id: 'pay-1',
+  projectId: 'p1',
   status: 'complete',
   expectedAmount: '10000000',
+  receivedAmount: '10000000',
+  depositAddress: '0x2222222222222222222222222222222222222222',
   netAmount: '8700000',
   operatorFee: '200000',
   platformFee: '1100000',
@@ -139,6 +144,16 @@ export function CataloguePage() {
 
       <Panel title={c.sections.amounts}>
         <SplitRail payment={SAMPLE_PAYMENT} />
+      </Panel>
+
+      <Panel title={c.sections.paymentRow}>
+        <PaymentRow payment={SAMPLE_PAYMENT} projectName={c.sampleRows.first} withSplit />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <StatusBadge status="confirming" />
+          <StatusBadge status="submission_unknown" />
+          <StatusBadge status="swept" />
+          <StatusBadge status="" />
+        </div>
       </Panel>
 
       <Panel title={c.sections.checklist}>
