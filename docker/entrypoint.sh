@@ -85,6 +85,16 @@ if [ ! -f "${PG_DATA}/PG_VERSION" ]; then
   } >> "${PG_DATA}/postgresql.conf"
 fi
 
+# Force JIT off at every boot: the image ships without the
+# LLVM libraries PostgreSQL's JIT plugin needs (removed in
+# the Dockerfile), so no data volume, old or new, may run
+# with JIT enabled.
+if grep -qE '^[[:space:]]*jit[[:space:]]*=' "${PG_DATA}/postgresql.conf"; then
+  sed -i -E 's/^[[:space:]]*jit[[:space:]]*=.*/jit = off/' "${PG_DATA}/postgresql.conf"
+else
+  echo "jit = off" >> "${PG_DATA}/postgresql.conf"
+fi
+
 # Upgrade any legacy trust entries on loopback to scram-sha-256
 if grep -qE '^host\s+all\s+all\s+(127\.0\.0\.1/32|::1/128)\s+trust' "${PG_DATA}/pg_hba.conf"; then
   sed -i -E 's/^(host\s+all\s+all\s+(127\.0\.0\.1\/32|::1\/128)\s+)trust/\1scram-sha-256/' "${PG_DATA}/pg_hba.conf"

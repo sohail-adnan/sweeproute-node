@@ -4,11 +4,18 @@
 //! three-fraction-digit amount scale.
 
 use super::*;
+use crate::europe_rails::{amount_text_to_minor_for, validate_amount_text_for};
 
 fn aani_tag_registration() -> GulfRegistration {
     let address = GulfAddress::from_form(GulfRail::Aani, "tag", "shop.tag.001")
         .expect("merchant tag address");
-    GulfRegistration::register(GulfRail::Aani, address, "Shop Dubai").expect("registration")
+    GulfRegistration::register_scoped(
+        GulfRail::Aani,
+        address,
+        "Shop Dubai",
+        RailAccountScope::Operator,
+    )
+    .expect("registration")
 }
 
 #[test]

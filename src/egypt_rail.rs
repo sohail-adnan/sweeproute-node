@@ -20,7 +20,7 @@
 //! reference he used (a claim, never proof), and only the
 //! account owner confirms, from his own bank app.
 
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 #[cfg(test)]
 mod tests;
@@ -142,17 +142,13 @@ pub struct EgyptRegistration {
     verification: VerificationState,
 }
 
-impl EgyptRegistration {
-    /// Register an IPN account at operator scope. Starts
-    /// `unverified`, always.
-    ///
-    /// # Errors
-    /// Returns a message for a bad address or an empty
-    /// beneficiary name.
-    pub fn register(address: EgyptAddress, beneficiary_name: &str) -> Result<Self, String> {
-        Self::register_scoped(address, beneficiary_name, RailAccountScope::Operator)
+impl OperatorAttestation for EgyptRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
     }
+}
 
+impl EgyptRegistration {
     /// Register an IPN account at an explicit scope.
     ///
     /// # Errors
@@ -172,12 +168,6 @@ impl EgyptRegistration {
             scope,
             verification: VerificationState::Unverified,
         })
-    }
-
-    /// Record the operator's attestation for this
-    /// registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// The registered payment address.
@@ -215,7 +205,7 @@ impl EgyptRegistration {
         invoice_id: &str,
         amount_text: &str,
     ) -> Result<EgyptInstruction, String> {
-        crate::europe_rails::validate_amount_text(amount_text)?;
+        crate::europe_rails::validate_amount_text_for(amount_text, 2)?;
         Ok(EgyptInstruction {
             address: self.address.clone(),
             beneficiary_name: self.beneficiary_name.clone(),

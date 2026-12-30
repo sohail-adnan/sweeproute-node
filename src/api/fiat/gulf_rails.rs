@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, region_gate, route_state};
+use super::{bad, gate, region_gate, route_state};
 use crate::gulf_rail::{GulfAddress, GulfRail, GulfRegistration};
 use crate::rbac::Action;
 use crate::sepa_rail::RailAccountScope;
@@ -65,10 +65,6 @@ pub(super) fn mount_gulf_routes(router: Router<Arc<NodeState>>) -> Router<Arc<No
             "/api/fiat/merchant/gulf/payments/{invoice_id}/confirm",
             post(merchant_gulf_confirm),
         )
-}
-
-fn bad(message: String) -> (StatusCode, Json<Value>) {
-    err(StatusCode::BAD_REQUEST, message)
 }
 
 fn parse_rail(name: &str) -> Result<GulfRail, (StatusCode, Json<Value>)> {
@@ -237,7 +233,7 @@ fn build_instruction_response(
     let instruction = registration
         .instruction_for(&body.invoice_id, &body.amount_text, body.purpose.as_deref())
         .map_err(bad)?;
-    let amount_minor = crate::gulf_rail::amount_text_to_minor_for(
+    let amount_minor = crate::europe_rails::amount_text_to_minor_for(
         &body.amount_text,
         registration.rail().fraction_digits(),
     )

@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, region_gate, route_state};
+use super::{bad, gate, region_gate, route_state};
 use crate::egypt_rail::{
     EgyptAddress, EgyptRegistration, EGYPT_FEE_REALITY, EGYPT_IPA_NOTE, EGYPT_LIMIT_NOTE,
 };
@@ -55,10 +55,6 @@ pub(super) fn mount_egypt_routes(router: Router<Arc<NodeState>>) -> Router<Arc<N
             "/api/fiat/merchant/egypt/payments/{invoice_id}/confirm",
             post(merchant_egypt_confirm),
         )
-}
-
-fn bad(message: String) -> (StatusCode, Json<Value>) {
-    err(StatusCode::BAD_REQUEST, message)
 }
 
 fn registration_json(registration: &EgyptRegistration) -> Value {
@@ -153,7 +149,7 @@ fn build_instruction_response(
     let instruction = registration
         .instruction_for(&body.invoice_id, &body.amount_text)
         .map_err(bad)?;
-    let amount_minor = crate::europe_rails::amount_text_to_minor(&body.amount_text)
+    let amount_minor = crate::europe_rails::amount_text_to_minor_for(&body.amount_text, 2)
         .map(|minor| i64::try_from(minor).unwrap_or(i64::MAX))
         .map_err(bad)?;
     let address = instruction.address.value();

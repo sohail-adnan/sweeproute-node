@@ -55,7 +55,7 @@
 //! builder, which is the remainder the research assigns.
 
 use crate::emvco_rails::{tlv, with_crc, EmvcoError};
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 /// The fee-reality label for KHQR, exactly as researched.
 /// Exposed verbatim by the operator API and the dashboard.
@@ -474,30 +474,13 @@ pub struct KhqrRegistration {
     verification: VerificationState,
 }
 
-impl KhqrRegistration {
-    /// Register a Bakong identity at operator scope. Starts
-    /// `unverified`, always.
-    ///
-    /// # Errors
-    /// Returns [`KhqrError`] for a bad account ID or a
-    /// merchant ID mismatch for the account kind.
-    pub fn register(
-        account_id: &str,
-        kind: KhqrAccountKind,
-        merchant_id: Option<&str>,
-        acquiring_bank: Option<&str>,
-        currency: KhqrCurrency,
-    ) -> Result<Self, KhqrError> {
-        Self::register_scoped(
-            account_id,
-            kind,
-            merchant_id,
-            acquiring_bank,
-            currency,
-            RailAccountScope::Operator,
-        )
+impl OperatorAttestation for KhqrRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
     }
+}
 
+impl KhqrRegistration {
     /// Register a Bakong identity at an explicit scope: the
     /// operator's own, or one merchant's own (merchant scope
     /// pays the merchant's bank account directly).
@@ -544,12 +527,6 @@ impl KhqrRegistration {
             scope,
             verification: VerificationState::Unverified,
         })
-    }
-
-    /// Record the operator's attestation for this
-    /// registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// The registered Bakong account ID.

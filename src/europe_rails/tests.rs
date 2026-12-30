@@ -6,7 +6,7 @@
 //! worked example, including its field 20 length total of 193.
 
 use super::*;
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 fn spayd_payment() -> SpaydPayment {
     SpaydPayment {
@@ -258,11 +258,11 @@ fn zbp_refusals() {
 
 #[test]
 fn amount_minor_conversion_is_exact() {
-    assert_eq!(amount_text_to_minor("450.00").expect("ok"), 45_000);
-    assert_eq!(amount_text_to_minor("0.01").expect("ok"), 1);
-    assert_eq!(amount_text_to_minor("7").expect("ok"), 700);
-    assert!(amount_text_to_minor("1.005").is_err());
-    assert!(amount_text_to_minor("0").is_err());
+    assert_eq!(amount_text_to_minor_for("450.00", 2).expect("ok"), 45_000);
+    assert_eq!(amount_text_to_minor_for("0.01", 2).expect("ok"), 1);
+    assert_eq!(amount_text_to_minor_for("7", 2).expect("ok"), 700);
+    assert!(amount_text_to_minor_for("1.005", 2).is_err());
+    assert!(amount_text_to_minor_for("0", 2).is_err());
 }
 
 #[test]

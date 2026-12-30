@@ -121,10 +121,20 @@ fn char_len(value: &str) -> usize {
     value.chars().count()
 }
 
-/// Validate the shared decimal amount text (dot decimal separator,
-/// at most two fraction digits, positive). Same rule as the KHQR
-/// rail: the caller's rendering is carried, never reformatted.
-pub fn validate_amount_text(amount: &str) -> Result<(), String> {
+/// Validate a decimal amount text (dot decimal separator,
+/// positive) allowing at most `fraction_digits` fraction
+/// digits. This is the one amount-text rule for every rail
+/// that carries the caller's rendering into a payload: the
+/// Europe pack, SPEI and Egypt pass two fraction digits, the
+/// Gulf pack passes the rail's own scale (three for the
+/// Kuwaiti dinar). The caller's rendering is carried, never
+/// reformatted. (The KHQR rail keeps its own validator: it
+/// trims whitespace and has no length cap, so its rule is
+/// deliberately not this one.)
+///
+/// # Errors
+/// Returns a message for a malformed or non-positive amount.
+pub fn validate_amount_text_for(amount: &str, fraction_digits: usize) -> Result<(), String> {
     let valid = !amount.is_empty()
         && amount.len() <= 12
         && amount.chars().all(|c| c.is_ascii_digit() || c == '.')
@@ -134,7 +144,7 @@ pub fn validate_amount_text(amount: &str) -> Result<(), String> {
         && amount
             .split('.')
             .nth(1)
-            .is_none_or(|fraction| fraction.len() <= 2)
+            .is_none_or(|fraction| fraction.len() <= fraction_digits)
         && amount
             .trim_start_matches('0')
             .trim_start_matches('.')
@@ -144,15 +154,20 @@ pub fn validate_amount_text(amount: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "amount '{amount}' must be a positive decimal with at most two fraction digits"
+            "amount '{amount}' must be a positive decimal with at most {fraction_digits} fraction digits"
         ))
     }
 }
 
 /// Convert a validated decimal amount text to minor units
-/// (cents / grosze) exactly, refusing sub-minor precision.
-pub fn amount_text_to_minor(amount: &str) -> Result<u64, String> {
-    validate_amount_text(amount)?;
+/// at the given fraction scale (100 at two digits, 1000 at
+/// three), exactly, refusing sub-minor precision.
+///
+/// # Errors
+/// Returns a message for a malformed or overflowing amount.
+pub fn amount_text_to_minor_for(amount: &str, fraction_digits: usize) -> Result<u64, String> {
+    validate_amount_text_for(amount, fraction_digits)?;
+    let scale = 10u64.pow(u32::try_from(fraction_digits).unwrap_or(2));
     let (whole, fraction) = match amount.split_once('.') {
         Some((w, f)) => (w, f),
         None => (amount, ""),
@@ -160,14 +175,17 @@ pub fn amount_text_to_minor(amount: &str) -> Result<u64, String> {
     let whole: u64 = whole
         .parse()
         .map_err(|_| format!("amount '{amount}' is too large"))?;
-    let fraction: u64 = match fraction.len() {
-        0 => 0,
-        1 => fraction.parse::<u64>().map_err(|_| "bad fraction")? * 10,
-        _ => fraction.parse().map_err(|_| "bad fraction")?,
+    let mut fraction_value: u64 = if fraction.is_empty() {
+        0
+    } else {
+        fraction.parse().map_err(|_| "bad fraction")?
     };
+    for _ in fraction.len()..fraction_digits {
+        fraction_value *= 10;
+    }
     whole
-        .checked_mul(100)
-        .and_then(|w| w.checked_add(fraction))
+        .checked_mul(scale)
+        .and_then(|w| w.checked_add(fraction_value))
         .ok_or_else(|| format!("amount '{amount}' is too large"))
 }
 
@@ -243,7 +261,7 @@ pub fn build_spayd_payload(payment: &SpaydPayment) -> Result<String, String> {
     if account.len() > 46 {
         return Err("ACC (IBAN plus BIC) must be at most 46 characters".to_string());
     }
-    validate_amount_text(&payment.amount_text)?;
+    validate_amount_text_for(&payment.amount_text, 2)?;
     let amount = rust_decimal::Decimal::from_str_exact(&payment.amount_text)
         .map_err(|_| "amount is not an exact decimal".to_string())?;
     if amount > rust_decimal::Decimal::from(9_999_999u32) + rust_decimal::Decimal::new(99, 2) {
@@ -351,7 +369,7 @@ fn tab_safe(value: &str) -> String {
 /// Returns a clear message for invalid fields or a sequence over
 /// the 550-character QR cap.
 pub fn paybysquare_sequence(payment: &PayBySquarePayment) -> Result<String, String> {
-    validate_amount_text(&payment.amount_text)?;
+    validate_amount_text_for(&payment.amount_text, 2)?;
     if payment.currency.len() != 3 || !payment.currency.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err("currency must be exactly three upper-case letters".to_string());
     }
@@ -469,7 +487,7 @@ pub fn build_paybysquare_payload(payment: &PayBySquarePayment) -> Result<String,
 /// Slovenia UPN QR lives in its own submodule (file cap).
 mod upn;
 
-pub use upn::{build_upn_record, validate_slovenian_reference, UpnPayment};
+pub use upn::{build_upn_record, UpnPayment};
 // ---------------------------------------------------------------------------
 // Poland: ZBP transfer QR (ZBP recommendation, December 2013).
 // ---------------------------------------------------------------------------

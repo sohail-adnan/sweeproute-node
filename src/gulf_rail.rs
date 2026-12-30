@@ -35,7 +35,7 @@
 //! only the account owner confirms, from his own bank
 //! app.
 
-use crate::sepa_rail::{RailAccountScope, VerificationState};
+use crate::sepa_rail::{OperatorAttestation, RailAccountScope, VerificationState};
 
 #[cfg(test)]
 mod tests;
@@ -344,68 +344,6 @@ impl GulfAddress {
     }
 }
 
-/// Validate an amount text for a rail, mirroring the
-/// shared `europe_rails` rules but allowing the rail's
-/// own fraction digits (the dinar's three).
-///
-/// # Errors
-/// Returns a message for a malformed or non-positive
-/// amount.
-pub fn validate_amount_text_for(amount: &str, fraction_digits: usize) -> Result<(), String> {
-    let valid = !amount.is_empty()
-        && amount.len() <= 12
-        && amount.chars().all(|c| c.is_ascii_digit() || c == '.')
-        && amount.matches('.').count() <= 1
-        && !amount.starts_with('.')
-        && !amount.ends_with('.')
-        && amount
-            .split('.')
-            .nth(1)
-            .is_none_or(|fraction| fraction.len() <= fraction_digits)
-        && amount
-            .trim_start_matches('0')
-            .trim_start_matches('.')
-            .chars()
-            .any(|c| c != '0');
-    if valid {
-        Ok(())
-    } else {
-        Err(format!(
-            "amount '{amount}' must be a positive decimal with at most {fraction_digits} fraction digits"
-        ))
-    }
-}
-
-/// Convert a validated amount text to minor units at
-/// the rail's fraction scale (100, or 1000 for KWD).
-///
-/// # Errors
-/// Returns a message for a malformed or overflowing
-/// amount.
-pub fn amount_text_to_minor_for(amount: &str, fraction_digits: usize) -> Result<u64, String> {
-    validate_amount_text_for(amount, fraction_digits)?;
-    let scale = 10u64.pow(u32::try_from(fraction_digits).unwrap_or(2));
-    let (whole, fraction) = match amount.split_once('.') {
-        Some((w, f)) => (w, f),
-        None => (amount, ""),
-    };
-    let whole: u64 = whole
-        .parse()
-        .map_err(|_| format!("amount '{amount}' is too large"))?;
-    let mut fraction_value: u64 = if fraction.is_empty() {
-        0
-    } else {
-        fraction.parse().map_err(|_| "bad fraction")?
-    };
-    for _ in fraction.len()..fraction_digits {
-        fraction_value *= 10;
-    }
-    whole
-        .checked_mul(scale)
-        .and_then(|w| w.checked_add(fraction_value))
-        .ok_or_else(|| format!("amount '{amount}' is too large"))
-}
-
 /// One Gulf payment instruction: everything the payer
 /// needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,21 +371,13 @@ pub struct GulfRegistration {
     bank_terms_on_file: bool,
 }
 
-impl GulfRegistration {
-    /// Register a Gulf account at operator scope. Starts
-    /// `unverified`, always, with the bank merchant
-    /// terms NOT on file.
-    ///
-    /// # Errors
-    /// Returns a message for an empty beneficiary name.
-    pub fn register(
-        rail: GulfRail,
-        address: GulfAddress,
-        beneficiary_name: &str,
-    ) -> Result<Self, String> {
-        Self::register_scoped(rail, address, beneficiary_name, RailAccountScope::Operator)
+impl OperatorAttestation for GulfRegistration {
+    fn verification_mut(&mut self) -> &mut VerificationState {
+        &mut self.verification
     }
+}
 
+impl GulfRegistration {
     /// Register a Gulf account at an explicit scope.
     ///
     /// # Errors
@@ -470,12 +400,6 @@ impl GulfRegistration {
             verification: VerificationState::Unverified,
             bank_terms_on_file: false,
         })
-    }
-
-    /// Record the operator's attestation for this
-    /// registration.
-    pub fn mark_verified_by_operator(&mut self) {
-        self.verification = VerificationState::Verified;
     }
 
     /// Record that the account holder's bank merchant
@@ -543,7 +467,7 @@ impl GulfRegistration {
                 self.rail.display_name()
             ));
         }
-        validate_amount_text_for(amount_text, self.rail.fraction_digits())?;
+        crate::europe_rails::validate_amount_text_for(amount_text, self.rail.fraction_digits())?;
         Ok(GulfInstruction {
             rail: self.rail,
             address: self.address.clone(),

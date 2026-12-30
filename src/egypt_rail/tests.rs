@@ -46,9 +46,10 @@ fn fee_label_is_the_exact_researched_words() {
 
 #[test]
 fn registration_starts_unverified_and_selects_by_scope() {
-    let operator = EgyptRegistration::register(
+    let operator = EgyptRegistration::register_scoped(
         EgyptAddress::from_form("ipa", "shop@instapay").expect("ipa"),
         "Shop Cairo",
+        RailAccountScope::Operator,
     )
     .expect("operator");
     assert_eq!(operator.verification(), VerificationState::Unverified);
@@ -70,9 +71,10 @@ fn registration_starts_unverified_and_selects_by_scope() {
 
 #[test]
 fn instruction_carries_the_researched_fields() {
-    let registration = EgyptRegistration::register(
+    let registration = EgyptRegistration::register_scoped(
         EgyptAddress::from_form("ipa", "shop@instapay").expect("ipa"),
         "Shop Cairo",
+        RailAccountScope::Operator,
     )
     .expect("register");
     let instruction = registration

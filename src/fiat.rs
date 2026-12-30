@@ -28,6 +28,7 @@
 //! before any verification is attempted, so a misconfigured node
 //! accepts nothing instead of everything.
 
+use crate::sepa_rail::OperatorAttestation;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::collections::HashMap;
