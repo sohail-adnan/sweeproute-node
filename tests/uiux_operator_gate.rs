@@ -344,7 +344,8 @@ fn uiux_checkout_safety_contract() {
     let checkout_page = read("web/src/pages/checkout-page.tsx");
     let checkout_lib = read("web/src/lib/checkout.ts");
     assert!(
-        checkout_lib.contains("isPaymentPayable") && checkout_lib.contains("ALLOWLISTED_CHAIN_TOKENS"),
+        checkout_lib.contains("isPaymentPayable")
+            && checkout_lib.contains("ALLOWLISTED_CHAIN_TOKENS"),
         "checkout safety gate must check payable status and allowlisted tokens"
     );
     assert!(
