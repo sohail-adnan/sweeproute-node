@@ -35,9 +35,7 @@ fn emvco_error(error: &crate::emvco_rails::EmvcoError) -> (StatusCode, Json<Valu
 }
 
 /// C42: the EMVCo rail's switch region, one per scheme.
-fn emvco_region(
-    rail: crate::emvco_rails::EmvcoRail,
-) -> sweeproute_core::signedconfig::RailRegion {
+fn emvco_region(rail: crate::emvco_rails::EmvcoRail) -> sweeproute_core::signedconfig::RailRegion {
     use crate::emvco_rails::EmvcoRail;
     use sweeproute_core::signedconfig::RailRegion;
     match rail {

@@ -259,10 +259,7 @@ async fn region_switch_refuses_gulf_creation_when_local_off() {
 async fn region_switch_refuses_emvco_creation_per_scheme_when_local_off() {
     let fx = fixture("root").await;
     let http = client();
-    for (rail, account_id) in [
-        ("promptpay", "0066812345678"),
-        ("vietqr", "1234567890"),
-    ] {
+    for (rail, account_id) in [("promptpay", "0066812345678"), ("vietqr", "1234567890")] {
         let created = http
             .post(format!("{}/api/fiat/emvco/accounts", fx.base))
             .bearer_auth(&fx.token)
@@ -338,7 +335,10 @@ async fn region_switch_in_flight_upi_completes_after_switch_off() {
         .expect("report utr while off");
     assert_eq!(reported.status(), StatusCode::OK);
     let confirmed = http
-        .post(format!("{}/api/fiat/invoices/{invoice_id}/confirm", fx.base))
+        .post(format!(
+            "{}/api/fiat/invoices/{invoice_id}/confirm",
+            fx.base
+        ))
         .bearer_auth(&fx.token)
         .send()
         .await

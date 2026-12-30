@@ -163,4 +163,18 @@ impl Config {
             _ => None,
         }
     }
+    /// `RELAYER_MIN_GAS_WEI`: the legacy reader trimmed, then
+    /// parsed-or-defaulted to 0.001 ETH in wei.
+    pub fn relayer_min_gas_wei(&self) -> u128 {
+        self.relayer_min_gas_wei
+            .as_deref()
+            .map(str::trim)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1_000_000_000_000_000)
+    }
+
+    /// `WEBHOOK_POLL_SECS`: default 5, clamped to 2..=120.
+    pub fn webhook_poll_secs(&self) -> u64 {
+        env_number_or_value(self.webhook_poll_secs.clone(), 5).clamp(2, 120)
+    }
 }

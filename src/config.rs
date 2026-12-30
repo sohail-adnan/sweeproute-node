@@ -746,21 +746,6 @@ impl Config {
         .max(60)
     }
 
-    /// `RELAYER_MIN_GAS_WEI`: the legacy reader trimmed, then
-    /// parsed-or-defaulted to 0.001 ETH in wei.
-    pub fn relayer_min_gas_wei(&self) -> u128 {
-        self.relayer_min_gas_wei
-            .as_deref()
-            .map(str::trim)
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1_000_000_000_000_000)
-    }
-
-    /// `WEBHOOK_POLL_SECS`: default 5, clamped to 2..=120.
-    pub fn webhook_poll_secs(&self) -> u64 {
-        env_number_or_value(self.webhook_poll_secs.clone(), 5).clamp(2, 120)
-    }
-
     /// `SWEEP_RECONCILE_LOOKBACK_BLOCKS`: default 50000, clamped
     /// to 1000..=500000.
     pub fn sweep_reconcile_lookback_blocks(&self) -> u64 {
@@ -787,7 +772,6 @@ impl Config {
     pub fn bsc_testnet_confirmations(&self) -> u64 {
         env_number_or_value(self.bsc_testnet_confirmations.clone(), 3).max(1)
     }
-
 }
 
 mod accessors;
