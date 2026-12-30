@@ -4,11 +4,11 @@ import { RequireSession } from './components/shell/require-session';
 import { CheckoutPage } from './layouts/checkout-page';
 import { DashboardShell } from './layouts/dashboard-shell';
 import { ALL_PAGES } from './config/nav';
-import { text } from './config/text';
 import { AlertsPage } from './pages/alerts-page';
 import { ApiKeysPage } from './pages/api-keys-page';
 import { BackupPage } from './pages/backup-page';
 import { CataloguePage } from './pages/catalogue-page';
+import { PublicCheckoutPage } from './pages/checkout-page';
 import { CloudPage } from './pages/cloud-page';
 import { ConversionsPage } from './pages/conversions-page';
 import { CreateInvoicePage } from './pages/create-invoice-page';
@@ -111,7 +111,7 @@ export const router = createBrowserRouter([
     path: '/checkout/:id',
     element: (
       <CheckoutPage>
-        <PlaceholderPage title={text.standalone.checkout.title} sub={text.standalone.checkout.sub} />
+        <PublicCheckoutPage />
       </CheckoutPage>
     ),
   },

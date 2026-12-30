@@ -205,6 +205,10 @@ fn uiux_every_built_route_is_wired() {
         "/offramp/balances",
         "/offramp/jobs",
         "/transfer",
+        "/api/checkout/",
+        "/api/checkout/unified/",
+        "/card-session",
+        "/whop-session",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }
@@ -222,14 +226,19 @@ fn uiux_backend_routes_exist() {
     // pins the backend half of its pages: the balances, the
     // connection and its approval pair, the jobs and the transfer
     // record.
+    // Packet E1 extends the read set with the unified checkout,
+    // card on-ramp, and Whop gateway modules.
     let api = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         read("src/api.rs"),
         read("src/api/account.rs"),
         read("src/api/merchant.rs"),
         read("src/api/health_routes.rs"),
         read("src/api/webhook_config.rs"),
-        read("src/api/offramp.rs")
+        read("src/api/offramp.rs"),
+        read("src/api/unified_checkout.rs"),
+        read("src/api/onramp_embed.rs"),
+        read("src/api/whop_gateway.rs")
     );
     for route in [
         "/api/auth/change-password",
@@ -253,6 +262,13 @@ fn uiux_backend_routes_exist() {
         "/api/projects/{projectId}/offramp/connection/cancel-change",
         "/api/projects/{projectId}/offramp/jobs",
         "/api/projects/{projectId}/offramp/jobs/{jobId}/transfer",
+        "/api/checkout/{id}",
+        "/api/checkout/{id}/qr.svg",
+        "/api/checkout/unified/{id}",
+        "/api/checkout/unified/{id}/qr.svg",
+        "/api/checkout/unified/{id}/choose",
+        "/api/checkout/unified/{id}/card-session",
+        "/api/checkout/unified/{id}/whop-session",
     ] {
         assert!(
             api.contains(route),
@@ -320,14 +336,21 @@ fn uiux_checkout_safety_contract() {
     assert!(api.contains("remainingAmount") && api.contains("crate::qr::remaining_amount"));
     assert!(read("src/qr.rs").contains(r#""cancelled""#));
     // The closed-checkout disabling rules half of the vanilla-UI
-    // contract stays retired until packet F6 ports the checkout
-    // surface as the unified checkout component (MIGRATION 3.1) and
-    // re-pins it there. The operator-form half is re-pinned here by
-    // packet F2, which ported the invoices pages: the create form
-    // carries a required numeric baseAmount field, submits the
-    // visible baseAmount value, and refuses when the two amount
-    // boxes disagree — the same three behaviours the vanilla pins
-    // asserted, against the framework sources.
+    // contract is re-pinned here by packet E1 against the ported
+    // public checkout page and helpers: non-payable invoices disable
+    // the wallet/copy/QR controls and hide the QR, and expiry is
+    // checked before allowing payment. The operator-form half was
+    // re-pinned by packet F2.
+    let checkout_page = read("web/src/pages/checkout-page.tsx");
+    let checkout_lib = read("web/src/lib/checkout.ts");
+    assert!(
+        checkout_lib.contains("isPaymentPayable") && checkout_lib.contains("ALLOWLISTED_CHAIN_TOKENS"),
+        "checkout safety gate must check payable status and allowlisted tokens"
+    );
+    assert!(
+        checkout_page.contains("disabled={!payable}") && checkout_page.contains("SplitRail"),
+        "checkout page must disable payable actions when closed and render SplitRail"
+    );
     let create = read("web/src/pages/create-invoice-page.tsx");
     assert!(
         create.contains("name=\"baseAmount\"") && create.contains("inputMode=\"numeric\""),

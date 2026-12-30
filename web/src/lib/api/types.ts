@@ -49,9 +49,12 @@ export interface Payment {
   id: string;
   projectId?: string;
   status: string;
+  baseAmount?: string;
   expectedAmount?: string;
   receivedAmount?: string;
+  remainingAmount?: string;
   depositAddress?: string;
+  tokenAddress?: string;
   netAmount?: string;
   operatorFee?: string;
   platformFee?: string;
@@ -59,6 +62,10 @@ export interface Payment {
   tokenSymbol?: string;
   orderId?: string;
   chainId?: number;
+  feePayerMode?: string;
+  confirmations?: number;
+  expiresAt?: string;
+  createdAt?: string;
   split?: PaymentSplit;
 }
 
@@ -489,4 +496,108 @@ export interface CreateOfframpJobResponse {
 
 export interface RecordOfframpTransferResponse {
   job: OfframpJob;
+}
+
+// Public checkout and unified checkout shapes (packet E1).
+export interface PublicCheckoutResponse {
+  payment: Payment;
+}
+
+export interface UnifiedCheckoutCryptoOption {
+  rail: 'crypto';
+  tokenSymbol: string;
+  chainId: number;
+  expectedAmount: string;
+}
+
+export interface UnifiedCheckoutFiatOption {
+  rail: 'fiat';
+  currency: string;
+  amountFiatMinor: number;
+}
+
+export type UnifiedCheckoutOption = UnifiedCheckoutCryptoOption | UnifiedCheckoutFiatOption;
+
+export interface UnifiedCheckout {
+  id: string;
+  projectId: string;
+  paymentId: string;
+  fiatInvoiceId: string;
+  status: string;
+  closedVia?: string | null;
+  closedBy?: string | null;
+  closedAt?: string | null;
+  checkoutLink: string;
+  qrPayload: string;
+  createdAt: string;
+  options: UnifiedCheckoutOption[];
+}
+
+export interface PublicUnifiedCheckoutResponse {
+  checkout: UnifiedCheckout;
+}
+
+export interface ChooseUnifiedCryptoResponse {
+  rail: 'crypto';
+  depositAddress: string;
+  expectedAmount: string;
+  tokenSymbol: string;
+  chainId: number;
+  qrSvgUrl: string;
+}
+
+export interface ChooseUnifiedFiatResponse {
+  rail: 'fiat';
+  upiPayload: string;
+  qrSvgUrl: string;
+}
+
+export type ChooseUnifiedRailResponse = ChooseUnifiedCryptoResponse | ChooseUnifiedFiatResponse;
+
+export interface CardOnrampSession {
+  id: string;
+  unifiedCheckoutId: string;
+  paymentId: string;
+  projectId: string;
+  provider: string;
+  destinationAddress: string;
+  chainId: number;
+  asset: string;
+  fiatCurrency: string;
+  fiatAmountMinor: number;
+  expectedCryptoMinor: string;
+  feeBearer: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CardOnrampSessionResponse {
+  session: CardOnrampSession;
+  provider: string;
+  widgetUrl: string;
+  widgetExpiresAt?: string | null;
+  feeBearer: string;
+  providerFeeNote: string;
+}
+
+export interface WhopSession {
+  id: string;
+  unifiedCheckoutId: string;
+  fiatInvoiceId: string;
+  status: string;
+  amountFiatMinor?: number;
+  currency?: string;
+  purchaseUrl?: string | null;
+}
+
+export interface WhopSessionResponse {
+  session: WhopSession;
+  purchaseUrl?: string | null;
+  providerFees?: {
+    domesticCard?: string;
+    internationalCard?: string;
+    note?: string;
+  };
+  feeNote?: string;
 }
