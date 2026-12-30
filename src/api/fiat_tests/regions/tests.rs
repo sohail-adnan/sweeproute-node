@@ -507,11 +507,11 @@ const UPI_OFF_EPOCH9_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":
 const UPI_ON_EPOCH10_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":"op-A","epoch":10,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":0,"revocationMode":"grace","revocationGraceDays":0,"revocationReasonCode":0,"revocationEffectiveAt":0,"revocationRequestedBy":"","revocationSecondApprover":"","feePolicy":{"defaultTerms":{"flatMicros":1000000,"platformBps":100},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500},"flags":0,"regionSwitches":[{"region":"upi","enabled":true}],"signatureHex":"127cfe43d6818348e8e914fac07b86ed96c509400326d842f7a2bee9911f8370837fcbd818dc79f013fc2b0a946157104826a70043074a1a57dbfb041e055a01"}"#;
 
 #[tokio::test]
-async fn cloud_wire_switches_upi_off_and_back_on_over_http() {
-    let public_key: [u8; 32] = hex::decode(CLOUD_PUBLIC_KEY_HEX)
-        .expect("fixture public key hex")
+async fn cloud_wire_switches_upi_off_and_back_on_over_http(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let public_key: [u8; 32] = hex::decode(CLOUD_PUBLIC_KEY_HEX)?
         .try_into()
-        .expect("fixture public key length");
+        .map_err(|_| "fixture public key length")?;
     let cache_path = std::env::temp_dir().join(format!(
         "sweeproute-c42-http-{}.json",
         uuid::Uuid::new_v4().simple()
@@ -534,21 +534,17 @@ async fn cloud_wire_switches_upi_off_and_back_on_over_http() {
             "beneficiaryName": "Tienda SA",
         }))
         .send()
-        .await
-        .expect("create spei account");
+        .await?;
     assert_eq!(spei_account.status(), StatusCode::CREATED);
 
     // Epoch 9 switches UPI off; SPEI is undecided in the signed payload.
-    let epoch9: WireConfig =
-        serde_json::from_str(UPI_OFF_EPOCH9_WIRE_JSON).expect("epoch 9 wire JSON parses");
-    fx.region_gate
-        .apply_wire(&epoch9, 1_000)
-        .expect("epoch 9 applies");
+    let epoch9: WireConfig = serde_json::from_str(UPI_OFF_EPOCH9_WIRE_JSON)?;
+    fx.region_gate.apply_wire(&epoch9, 1_000)?;
 
     let refused = create_upi_invoice(&fx, &account_id, "order-cloud-off").await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    let refused: serde_json::Value = refused.json().await.expect("refusal json");
-    let error = refused["error"].as_str().expect("error text");
+    let refused: serde_json::Value = refused.json().await?;
+    let error = refused["error"].as_str().ok_or("error text")?;
     assert!(error.contains("upi"), "refusal names the region: {error}");
     assert!(
         error.contains("source: cloud"),
@@ -563,19 +559,16 @@ async fn cloud_wire_switches_upi_off_and_back_on_over_http() {
             "amountText": "1250.50",
         }))
         .send()
-        .await
-        .expect("spei instruction while upi cloud-off");
+        .await?;
     assert_eq!(spei_ok.status(), StatusCode::OK);
 
     // Epoch 10 switches UPI back on.
-    let epoch10: WireConfig =
-        serde_json::from_str(UPI_ON_EPOCH10_WIRE_JSON).expect("epoch 10 wire JSON parses");
-    fx.region_gate
-        .apply_wire(&epoch10, 1_100)
-        .expect("epoch 10 applies");
+    let epoch10: WireConfig = serde_json::from_str(UPI_ON_EPOCH10_WIRE_JSON)?;
+    fx.region_gate.apply_wire(&epoch10, 1_100)?;
     let created = create_upi_invoice(&fx, &account_id, "order-cloud-on").await;
     assert_eq!(created.status(), StatusCode::CREATED);
 
     let _ = std::fs::remove_file(&cache_path);
     fx.cleanup();
+    Ok(())
 }

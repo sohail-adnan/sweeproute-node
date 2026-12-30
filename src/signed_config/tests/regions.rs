@@ -92,14 +92,13 @@ const UPI_OFF_EPOCH9_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":
 const UPI_ON_EPOCH10_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":"op-A","epoch":10,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":0,"revocationMode":"grace","revocationGraceDays":0,"revocationReasonCode":0,"revocationEffectiveAt":0,"revocationRequestedBy":"","revocationSecondApprover":"","feePolicy":{"defaultTerms":{"flatMicros":1000000,"platformBps":100},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500},"flags":0,"regionSwitches":[{"region":"upi","enabled":true}],"signatureHex":"127cfe43d6818348e8e914fac07b86ed96c509400326d842f7a2bee9911f8370837fcbd818dc79f013fc2b0a946157104826a70043074a1a57dbfb041e055a01"}"#;
 
 #[test]
-fn cloud_wire_switches_upi_off_and_back_on() {
+fn cloud_wire_switches_upi_off_and_back_on() -> Result<(), Box<dyn std::error::Error>> {
     let gate = test_gate(temp_cache_path("cloud-region-switch"));
     gate.set_local_fallback(RailRegion::Upi, Some(true));
     gate.set_local_fallback(RailRegion::Spei, Some(false));
 
-    let epoch9: WireConfig =
-        serde_json::from_str(UPI_OFF_EPOCH9_WIRE_JSON).expect("epoch 9 wire JSON parses");
-    gate.apply_wire(&epoch9, 1_000).expect("epoch 9 applies");
+    let epoch9: WireConfig = serde_json::from_str(UPI_OFF_EPOCH9_WIRE_JSON)?;
+    gate.apply_wire(&epoch9, 1_000)?;
     assert_eq!(
         gate.region_decision(RailRegion::Upi),
         RegionDecision {
@@ -116,9 +115,8 @@ fn cloud_wire_switches_upi_off_and_back_on() {
         }
     );
 
-    let epoch10: WireConfig =
-        serde_json::from_str(UPI_ON_EPOCH10_WIRE_JSON).expect("epoch 10 wire JSON parses");
-    gate.apply_wire(&epoch10, 1_100).expect("epoch 10 applies");
+    let epoch10: WireConfig = serde_json::from_str(UPI_ON_EPOCH10_WIRE_JSON)?;
+    gate.apply_wire(&epoch10, 1_100)?;
     assert_eq!(
         gate.region_decision(RailRegion::Upi),
         RegionDecision {
@@ -126,4 +124,5 @@ fn cloud_wire_switches_upi_off_and_back_on() {
             source: SwitchSource::Cloud,
         }
     );
+    Ok(())
 }
