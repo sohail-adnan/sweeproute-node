@@ -12,7 +12,8 @@ use rust_decimal::Decimal;
 use super::verify::verify_whop_webhook;
 use super::{
     apply_payment_event, category_verdict, category_vocabulary, minor_to_major, CategoryVerdict,
-    SessionStatus, WhopEventKind,
+    SessionStatus, WhopEventKind, DISCLOSURE, DISCLOSURE_VERSION, PAYOUT_TARGET_ASSET,
+    PAYOUT_TARGET_NETWORK, PAYOUT_TARGET_STEPS, PAYOUT_TARGET_WARNINGS,
 };
 
 #[test]
@@ -176,6 +177,43 @@ fn c39_session_status_strings_round_trip() {
         assert_eq!(SessionStatus::parse(status.as_str()), Some(status));
     }
     assert_eq!(SessionStatus::parse("settled"), None);
+}
+
+#[test]
+fn c44_payout_target_is_base_usdc_only() {
+    // The target's asset and network are exactly the one
+    // pairing with any evidence behind it (C44.E1).
+    assert_eq!(PAYOUT_TARGET_ASSET, "USDC");
+    assert_eq!(PAYOUT_TARGET_NETWORK, "Base");
+    // The copy a merchant acts on names no other asset or
+    // network: no USDT, no BSC, nothing on the BNB chain.
+    // (The disclosure below names USDT and the BNB chain
+    // only to forbid them; the target's own steps and
+    // warnings never present them as choices.)
+    for text in PAYOUT_TARGET_STEPS
+        .iter()
+        .chain(PAYOUT_TARGET_WARNINGS.iter())
+    {
+        for banned in ["USDT", "BSC", "BEP20", "BNB"] {
+            assert!(
+                !text.contains(banned),
+                "payout-target copy must not name {banned}: {text}"
+            );
+        }
+    }
+    // The steps keep their shape: heading, introduction,
+    // the numbered steps, the closing note.
+    assert_eq!(PAYOUT_TARGET_STEPS.len(), 7);
+    assert!(PAYOUT_TARGET_STEPS[3].contains("Choose USDC, and the Base network"));
+    assert!(PAYOUT_TARGET_STEPS[6].contains("does not change the status of any invoice"));
+    assert_eq!(PAYOUT_TARGET_WARNINGS.len(), 5);
+    // Disclosure version 2 carries the addendum's payout
+    // bullet in place of the old one.
+    assert_eq!(DISCLOSURE_VERSION, 2);
+    assert!(DISCLOSURE.contains("Whop settles to your bank account by default"));
+    assert!(DISCLOSURE.contains("recorded here as a payout receipt"));
+    assert!(DISCLOSURE.contains("names no USDT or BNB-chain payout at all"));
+    assert!(!DISCLOSURE.contains("It does not settle in USDT or USDC"));
 }
 
 #[test]

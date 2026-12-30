@@ -26,6 +26,16 @@
 //!   confirms the fiat invoice, through the same confirm path
 //!   and the same fee-pull recording as every other fiat rail.
 //!   An unverified webhook confirms nothing, ever.
+//! - The payout target (C44 addendum) is display only: the
+//!   connection view shows the merchant the platform wallet
+//!   SweepRoute provisioned for his project, with the steps
+//!   to register it as a crypto payout method inside his own
+//!   Whop account, USDC on Base only. Registration is the
+//!   merchant's step in Whop's dashboard; this adapter calls
+//!   no Whop API for it and holds no new credential. When a
+//!   payout lands, the Base watcher records it as a payout
+//!   receipt — informational money truth that confirms no
+//!   invoice and closes no checkout.
 //!
 //! Library-first: HTTP and JSON via `reqwest`/`serde_json`,
 //! webhook signatures via `hmac` + `sha2` (constant-time
@@ -46,6 +56,7 @@ use secrecy::ExposeSecret;
 use crate::exchange_conversion::SecretResolver;
 use crate::secrets::{resolve_config_secret, SecretProvider};
 
+pub mod payout;
 pub mod verify;
 pub mod whop_api;
 
@@ -217,7 +228,11 @@ pub fn category_vocabulary() -> Vec<&'static str> {
 /// The current disclosure version. Bump when the disclosure
 /// text changes; connections stored on an older version stop
 /// creating sessions until the merchant re-acknowledges.
-pub const DISCLOSURE_VERSION: i32 = 1;
+/// Version 2 is the payout-target addendum (C44): the payout
+/// bullet now describes Whop's own crypto payout aimed at
+/// the merchant's platform wallet, so every connected
+/// merchant re-acknowledges before new sessions.
+pub const DISCLOSURE_VERSION: i32 = 2;
 
 /// The Whop terms disclosure, shown verbatim in the connect
 /// UI and returned by the connect and connection routes.
@@ -231,9 +246,15 @@ stay yours unless you turn on Whop's tax collect-and-remit option (2% extra, US/
 - Chargebacks are taken out of your Whop balance as they happen: the disputed amount plus a $15 fee.\n\
 - Whop's terms allow it to hold a reserve of up to 100% of your funds for up to 180 days. If your \
 account is suspended, the remaining balance is generally withdrawable only 120 days after the suspension.\n\
-- Whop settles to your bank account. It does not settle in USDT or USDC, and SweepRoute does not \
-convert Whop payouts. (Whop offers its own crypto payout inside your Whop account at 5% + $1; \
-that is Whop's product, not a SweepRoute feature.)\n\
+- Whop settles to your bank account by default. Whop also offers its own crypto payout inside \
+your Whop account (5% + $1 per payout, Whop's published schedule). If you register the wallet \
+address shown on this page as a crypto payout method in Whop, choosing USDC on the Base network, \
+Whop sends that payout to your platform wallet and it is recorded here as a payout receipt. \
+SweepRoute does not operate, convert or charge for that payout: the registration and the asset \
+and network choices are yours, inside your Whop account. Whop's published documentation does not \
+name the crypto payout asset or network, and names no USDT or BNB-chain payout at all — choose \
+only USDC on Base for this wallet. A payout sent in another asset or on another network does not \
+arrive in this wallet, and SweepRoute cannot intercept, redirect or recover it.\n\
 - Whop's published fee schedule: 2.7% + $0.30 per domestic card payment, +1.5% for international \
 cards, +1% for currency conversion, $15 per dispute. Whop's fees are charged by Whop and are \
 separate from SweepRoute's fee.\n\
@@ -268,6 +289,55 @@ pub const PUBLISHED_FEES: PublishedFees = PublishedFees {
     dispute_fee: "$15",
     settlement: "bank (USD/EUR/GBP/CAD/AUD), standard up to 5 business days",
 };
+
+/// The payout target's asset (C44). These two constants are
+/// the ONLY asset and network strings the payout-target
+/// feature may present: of the node's two watched settlement
+/// pins, only Base USDC has any evidence behind it as a Whop
+/// payout (live-product evidence, not Whop documentation —
+/// see the disclosure). BEP20 USDT is excluded entirely: no
+/// source of any kind shows Whop paying out USDT or paying
+/// out on BSC.
+pub const PAYOUT_TARGET_ASSET: &str = "USDC";
+
+/// The payout target's network. See [`PAYOUT_TARGET_ASSET`].
+pub const PAYOUT_TARGET_NETWORK: &str = "Base";
+
+/// The payout-target steps, verbatim dashboard copy (design
+/// addendum §4.2). The first entry is the block's heading,
+/// the second its introduction, the last its closing note;
+/// the entries between them are the numbered steps, in
+/// order.
+pub const PAYOUT_TARGET_STEPS: &[&str] = &[
+    "Get Whop payouts into your platform wallet",
+    "Whop can pay your balance out in crypto instead of to your bank. To receive it in the \
+wallet SweepRoute provisioned for you:",
+    "In your Whop dashboard, go to Balances → Payout methods → Add payout method, and choose Crypto.",
+    "Choose USDC, and the Base network. No other asset or network reaches this wallet.",
+    "Paste the address shown here, exactly.",
+    "Confirm in Whop. Whop charges 5% + $1 per crypto payout (its published schedule) and its \
+minimum withdrawal is $10.",
+    "When a payout lands, it appears below as a payout receipt. A payout is a withdrawal of \
+your Whop balance, minus Whop's fee and anything Whop holds in reserve — it is not tied to \
+any single sale, and it does not change the status of any invoice.",
+];
+
+/// The payout-target warnings, verbatim dashboard copy
+/// (design addendum §4.3). The first entry is the notice's
+/// heading; the rest are the warnings, in order.
+pub const PAYOUT_TARGET_WARNINGS: &[&str] = &[
+    "Read before you register:",
+    "The address and the network are a pair. USDC sent on any network other than Base, and \
+any asset other than USDC, will not arrive in this wallet. SweepRoute cannot intercept, \
+redirect or recover a payout sent the wrong way — the choice is made by you, inside Whop.",
+    "Whop's rules say a payout method must belong to you or your verified business, and Whop \
+can pause payouts and ask for proof of ownership. Register this address only as your own \
+payout method, and only if the wallet is yours to prove.",
+    "Whop does not publish whether its crypto payout offers USDC, the Base network, or payouts \
+to merchants in the UAE. If your Whop dashboard does not offer USDC on Base, do not substitute \
+another asset or network — use a bank payout instead.",
+    "Whop does not offer crypto payouts at all in Egypt, Kenya or Ghana (its published restriction).",
+];
 
 /// A session's lifecycle. Only these states exist; each is
 /// justified in the design (§7). Dispute and refund states are

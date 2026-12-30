@@ -398,6 +398,13 @@ async fn main() {
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
+    // The wallet registry is created once and shared: the
+    // API state holds it, and under `fiat-whop` the watcher
+    // also reads it to resolve Whop payout targets (C44).
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    let wallet_registry =
+        std::sync::Arc::new(std::sync::Mutex::new(wallet_registry::WalletRegistry::new()));
+
     // A disabled module spawns no worker (C28). The local watcher,
     // sweeper and webhook workers do not depend on the cloud control
     // plane, so a cloud outage never stops settlement work.
@@ -408,6 +415,8 @@ async fn main() {
             db.clone(),
             chain_rpcs.clone(),
             shutdown_rx.clone(),
+            #[cfg(feature = "fiat-whop")]
+            wallet_registry.clone(),
         )));
     }
     #[cfg(feature = "sweeper")]
@@ -622,9 +631,7 @@ async fn main() {
             fiat_webhook_secret,
         ))),
         #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
-        wallet_registry: std::sync::Arc::new(std::sync::Mutex::new(
-            wallet_registry::WalletRegistry::new(),
-        )),
+        wallet_registry,
         #[cfg(feature = "shopify")]
         shopify: shopify_app,
         #[cfg(feature = "fiat-gmail")]

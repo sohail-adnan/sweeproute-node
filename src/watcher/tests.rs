@@ -30,6 +30,16 @@ fn parses_erc20_transfer_and_reorg_flag() {
     assert_eq!(parsed.amount, 50_000_000);
     assert!(parsed.removed);
     assert_eq!(parsed.block_number, 256);
+    // Sender and recipient come from topics 1 and 2 (the
+    // payout-receipt hook records both, C42).
+    assert_eq!(
+        parsed.from_address,
+        "0x1111111111111111111111111111111111111111"
+    );
+    assert_eq!(
+        parsed.to_address,
+        "0x2222222222222222222222222222222222222222"
+    );
 }
 
 #[test]
@@ -376,9 +386,16 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
 
     // 1. Rescan absence: a complete unswept payment whose deposit vanished
     //    from canonical eth_getLogs is downgraded, never left complete.
-    sync_chain_once(&db, &http, &cfg, &mut cursor)
-        .await
-        .expect("absence rescan succeeds");
+    sync_chain_once(
+        &db,
+        &http,
+        &cfg,
+        &mut cursor,
+        #[cfg(feature = "fiat-whop")]
+        None,
+    )
+    .await
+    .expect("absence rescan succeeds");
     assert_eq!(
         payment_state(&db, payment).await,
         ("pending".to_string(), "0".to_string()),
@@ -426,9 +443,16 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
     //    complete payment is not downgraded on missing data.
     *state.latest_block.lock().expect("latest lock") = 1030;
     *state.logs_mode.lock().expect("mode lock") = LogsMode::RpcError;
-    let err = sync_chain_once(&db, &http, &cfg, &mut cursor)
-        .await
-        .expect_err("chunk error must fail the sync");
+    let err = sync_chain_once(
+        &db,
+        &http,
+        &cfg,
+        &mut cursor,
+        #[cfg(feature = "fiat-whop")]
+        None,
+    )
+    .await
+    .expect_err("chunk error must fail the sync");
     assert!(err.contains("chunk boom"), "unexpected error: {err}");
     assert_eq!(
         db.get_last_processed_block(CHAIN_ID).await.expect("cursor"),
@@ -444,9 +468,16 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
     // 3. DB-layer error (recorded event key replayed with a different
     //    amount): sync fails and the cursor still does not advance.
     *state.logs_mode.lock().expect("mode lock") = LogsMode::ConflictingAmount;
-    let err = sync_chain_once(&db, &http, &cfg, &mut cursor)
-        .await
-        .expect_err("conflicting deposit event must fail the sync");
+    let err = sync_chain_once(
+        &db,
+        &http,
+        &cfg,
+        &mut cursor,
+        #[cfg(feature = "fiat-whop")]
+        None,
+    )
+    .await
+    .expect_err("conflicting deposit event must fail the sync");
     assert!(
         err.contains("apply_deposit_event"),
         "unexpected error: {err}"

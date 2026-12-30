@@ -19,6 +19,7 @@ pub const ERC20_TRANSFER_TOPIC: &str =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedTransferLog {
     pub token_address: String,
+    pub from_address: String,
     pub to_address: String,
     pub amount: u128,
     pub tx_hash: String,
@@ -36,6 +37,8 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
         return None;
     }
 
+    let from_bytes = parse_bytes32(topics[1].as_str()?).ok()?;
+    let from_address = format!("0x{}", hex::encode(&from_bytes[12..32]));
     let to_bytes = parse_bytes32(topics[2].as_str()?).ok()?;
     let to_address = format!("0x{}", hex::encode(&to_bytes[12..32]));
     let token_address = log.get("address")?.as_str()?.to_lowercase();
@@ -47,6 +50,7 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
 
     Some(ParsedTransferLog {
         token_address,
+        from_address,
         to_address,
         amount,
         tx_hash,
@@ -56,10 +60,18 @@ pub fn parse_transfer_log(log: &Value) -> Option<ParsedTransferLog> {
     })
 }
 
+/// The wallet registry handle the Whop payout-receipt hook
+/// resolves payout targets through (feature `fiat-whop`
+/// only; other builds never name the type).
+#[cfg(feature = "fiat-whop")]
+type WalletRegistryHandle =
+    std::sync::Arc<std::sync::Mutex<crate::wallet_registry::WalletRegistry>>;
+
 pub async fn run_watcher_loop(
     db: NodeDb,
     rpcs: HashMap<u64, ChainRpcConfig>,
     mut shutdown: watch::Receiver<bool>,
+    #[cfg(feature = "fiat-whop")] wallet_registry: WalletRegistryHandle,
 ) {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -84,7 +96,16 @@ pub async fn run_watcher_loop(
                 }
                 for cfg in rpcs.values() {
                     let cursor = cursors.entry(cfg.chain_id).or_insert(0);
-                    if let Err(e) = sync_chain_once(&db, &http, cfg, cursor).await {
+                    if let Err(e) = sync_chain_once(
+                        &db,
+                        &http,
+                        cfg,
+                        cursor,
+                        #[cfg(feature = "fiat-whop")]
+                        Some(&wallet_registry),
+                    )
+                    .await
+                    {
                         warn!(chain_id = cfg.chain_id, error = %e, "watcher cycle error");
                         let _ = db.record_chain_error(cfg.chain_id as i64, &e).await;
                     }
@@ -218,7 +239,11 @@ pub async fn fetch_logs_chunks_isolated(
     (ok_chunks, errors)
 }
 
-async fn load_all_watched_addresses(db: &NodeDb, chain_id: i64) -> Result<Vec<String>, String> {
+async fn load_all_watched_addresses(
+    db: &NodeDb,
+    chain_id: i64,
+    #[cfg(feature = "fiat-whop")] wallet_registry: Option<&WalletRegistryHandle>,
+) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     let mut after: Option<String> = None;
     loop {
@@ -247,6 +272,26 @@ async fn load_all_watched_addresses(db: &NodeDb, chain_id: i64) -> Result<Vec<St
             .await
             .map_err(|e| format!("list_onramp_watched_addresses failed: {e}"))?;
         for addr in onramp_addrs {
+            if !out
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&addr))
+            {
+                out.push(addr);
+            }
+        }
+    }
+    // Whop payout targets (merchant platform wallets of
+    // Whop-connected projects) are watched on the same pass,
+    // so a Whop crypto payout landing in one is observed and
+    // recorded as a payout receipt (C44). Base chains only;
+    // the resolver itself enforces that.
+    #[cfg(feature = "fiat-whop")]
+    if let Some(registry) = wallet_registry {
+        let payout_addrs =
+            crate::whop_gateway::payout::watched_payout_addresses(db, registry, chain_id)
+                .await
+                .map_err(|e| format!("watched_payout_addresses failed: {e}"))?;
+        for addr in payout_addrs {
             if !out
                 .iter()
                 .any(|existing| existing.eq_ignore_ascii_case(&addr))
@@ -291,11 +336,22 @@ async fn sync_chain_once(
     http: &reqwest::Client,
     cfg: &ChainRpcConfig,
     cursor: &mut usize,
+    #[cfg(feature = "fiat-whop")] wallet_registry: Option<&WalletRegistryHandle>,
 ) -> Result<(), String> {
     let mut last_error = "RPC not configured for watcher".to_string();
     for (index, rpc_url) in cfg.rpc_urls.iter().enumerate() {
         let mut cycle_cursor = *cursor;
-        match sync_chain_once_on_endpoint(db, http, cfg, rpc_url, &mut cycle_cursor).await {
+        match sync_chain_once_on_endpoint(
+            db,
+            http,
+            cfg,
+            rpc_url,
+            &mut cycle_cursor,
+            #[cfg(feature = "fiat-whop")]
+            wallet_registry,
+        )
+        .await
+        {
             Ok(()) => {
                 *cursor = cycle_cursor;
                 return Ok(());
@@ -322,6 +378,7 @@ async fn sync_chain_once_on_endpoint(
     cfg: &ChainRpcConfig,
     rpc_url: &str,
     cursor: &mut usize,
+    #[cfg(feature = "fiat-whop")] wallet_registry: Option<&WalletRegistryHandle>,
 ) -> Result<(), SyncError> {
     // Verify RPC actually serves the expected chainId before trusting any log.
     rpc::verify_chain_id_single(http, rpc_url, cfg.chain_id).await?;
@@ -334,7 +391,13 @@ async fn sync_chain_once_on_endpoint(
     let start_block_override: Option<u64> = settings.watcher_start_block(cfg.chain_id);
     let overlap = cfg.confirmations.max(20);
 
-    let addrs = load_all_watched_addresses(db, cfg.chain_id as i64).await?;
+    let addrs = load_all_watched_addresses(
+        db,
+        cfg.chain_id as i64,
+        #[cfg(feature = "fiat-whop")]
+        wallet_registry,
+    )
+    .await?;
     let (addr_refs, next_cursor) = rotate_watched_addresses(&addrs, *cursor, LOG_ADDR_CHUNK_SIZE);
     *cursor = next_cursor;
 
@@ -421,6 +484,21 @@ async fn sync_chain_once_on_endpoint(
                     )
                     .await
                     .map_err(|e| format!("record_onramp_arrival failed: {e}"))?;
+                    // The same transfer may be a Whop crypto
+                    // payout landing in a merchant's platform
+                    // wallet; recording the payout receipt is
+                    // a no-op when it is not (C44).
+                    #[cfg(feature = "fiat-whop")]
+                    if let Some(registry) = wallet_registry {
+                        crate::whop_gateway::payout::record_payout_receipt(
+                            db,
+                            registry,
+                            cfg.chain_id as i64,
+                            &tx,
+                        )
+                        .await
+                        .map_err(|e| format!("record_payout_receipt failed: {e}"))?;
+                    }
                 }
 
                 // Reorg-absence reconciliation: active events recorded in [from_block, to_block]

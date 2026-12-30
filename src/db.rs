@@ -51,8 +51,9 @@ pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};
 pub use unified_checkout::{UnifiedCheckoutRecord, UnifiedCloseOutcome};
 #[cfg(feature = "fiat-whop")]
 pub use whop::{
-    connection_json, ledger_json, session_json, WhopConnectionRecord, WhopLedgerInsert,
-    WhopLedgerRecord, WhopSessionRecord,
+    connection_json, ledger_json, payout_receipt_json, session_json, WhopConnectionRecord,
+    WhopLedgerInsert, WhopLedgerRecord, WhopPayoutReceiptInsert, WhopPayoutReceiptRecord,
+    WhopSessionRecord,
 };
 #[cfg(feature = "sweeper")]
 mod sweeps;

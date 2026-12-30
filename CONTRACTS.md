@@ -603,3 +603,11 @@ confirmation is a defect, not the design.
 
 
 
+
+### C44. Whop payout target: Base USDC display only, watcher-recorded receipts that confirm nothing (Sohail, 2026-12-30)
+
+- **Ensures:** `C44.E1`: the payout target is Base USDC only and is a display, never a money path: the merchant's own connection view (the connect response and the connection read) carries the project's provisioned wallet address with asset `USDC` and network `Base`, plus the verbatim registration steps and warnings; no other asset or network is named anywhere in the payout-target copy; the operator tenant list does not carry the target; registering the address is the merchant's own step inside his Whop account — the adapter calls no Whop API for it and holds no new credential → `c44_payout_target_is_base_usdc_only`
+- **Ensures:** `C44.E2`: with no provisioned wallet for the project, the target is null and no address, placeholder or example is shown in its place → `c44_payout_target_absent_until_wallet_provisioned`
+- **Ensures:** `C44.E3`: a watcher-observed inbound transfer of the chain's pinned USDC to that wallet is recorded exactly once as a payout receipt against the connection — the (tx_hash, log_index) pair is the dedupe anchor and a reorged-out transfer's receipt is removed — at the amount observed on-chain, never adjusted to an invoice or balance figure; a receipt confirms no invoice, closes no checkout and changes no session state → `c44_payout_receipt_is_recorded_once_and_confirms_nothing`
+- **Ensures:** `C44.E4`: receipts are money truth about the merchant's wallet, not about the connection's status: they keep recording after a disconnect; the merchant reads his receipts inside his project scope, and the operator reads them read-only per connection inside his own tenant only → `c44_payout_receipts_survive_a_disconnect`
+- **Failure/Rollback:** `C44.F1`: the feature stays behind `fiat-whop`, default-off; disabling it leaves migration 0030's table inert and no other feature reads it. The disclosure bump to version 2 makes existing connections re-acknowledge before new sessions, under the same rule as C39 → `c44_payout_target_is_base_usdc_only`, `c44_payout_receipt_is_recorded_once_and_confirms_nothing`

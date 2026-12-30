@@ -610,3 +610,6 @@ async fn c39_session_create_prices_from_the_invoice_and_is_idempotent() {
 
 #[path = "webhook/tests.rs"]
 mod webhook_tests;
+
+#[path = "payout/tests.rs"]
+mod payout_tests;

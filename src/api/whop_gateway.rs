@@ -58,6 +58,9 @@ mod tests;
 #[path = "whop_gateway/apply.rs"]
 mod apply;
 
+#[path = "whop_gateway/payout.rs"]
+mod payout;
+
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 pub(super) fn mount_whop_routes(
@@ -83,6 +86,14 @@ pub(super) fn mount_whop_routes(
         .route(
             "/api/projects/{projectId}/whop/ledger",
             axum::routing::get(list_ledger),
+        )
+        .route(
+            "/api/projects/{projectId}/whop/payout-receipts",
+            axum::routing::get(payout::list_payout_receipts),
+        )
+        .route(
+            "/api/whop/connections/{connectionId}/payout-receipts",
+            axum::routing::get(payout::operator_connection_payout_receipts),
         )
         .route(
             "/api/projects/{projectId}/whop/sessions/{sessionId}/refund",
@@ -266,6 +277,7 @@ async fn connect(
         "disclosure": DISCLOSURE,
         "disclosureVersion": DISCLOSURE_VERSION,
         "publishedFees": published_fees_json(),
+        "payoutTarget": payout::payout_target_json(&state, project_id)?,
     })))
 }
 
@@ -290,6 +302,7 @@ async fn get_connection(
         "disclosure": DISCLOSURE,
         "disclosureVersion": DISCLOSURE_VERSION,
         "publishedFees": published_fees_json(),
+        "payoutTarget": payout::payout_target_json(&state, project_id)?,
     })))
 }
 
