@@ -41,6 +41,7 @@ use uuid::Uuid;
 
 #[cfg(feature = "fiat-gmail")]
 mod gmail_rails;
+mod khqr_rails;
 mod rails;
 mod upi_rails;
 
@@ -131,6 +132,7 @@ pub(super) fn mount_fiat_routes(
             axum::routing::post(rails::merchant_emvco_confirm),
         );
     let router = upi_rails::mount_upi_rail_routes(router);
+    let router = khqr_rails::mount_khqr_routes(router);
     #[cfg(feature = "fiat-gmail")]
     let router = gmail_rails::mount_gmail_routes(router);
     router

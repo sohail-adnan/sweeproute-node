@@ -200,7 +200,10 @@ impl std::fmt::Display for EmvcoError {
 impl std::error::Error for EmvcoError {}
 
 /// One TLV field: two-digit id, two-digit length, value.
-fn tlv(id: &str, value: &str) -> Result<String, EmvcoError> {
+/// Shared with the KHQR profile (`src/khqr_rail.rs`), whose
+/// templates do not fit this module's GUI-based profile shape:
+/// one TLV builder for every EMVCo-family payload, never two.
+pub(crate) fn tlv(id: &str, value: &str) -> Result<String, EmvcoError> {
     if value.len() > 99 {
         return Err(EmvcoError::FieldTooLong(id.to_string()));
     }
@@ -227,8 +230,9 @@ pub fn crc16_ccitt(data: &[u8]) -> u16 {
 }
 
 /// Close a payload body with field 63 (the CRC over the body
-/// plus the literal `6304`).
-fn with_crc(body: &str) -> String {
+/// plus the literal `6304`). Shared with the KHQR profile for
+/// the same reason as [`tlv`].
+pub(crate) fn with_crc(body: &str) -> String {
     let seed = format!("{body}6304");
     format!("{seed}{:04X}", crc16_ccitt(seed.as_bytes()))
 }
