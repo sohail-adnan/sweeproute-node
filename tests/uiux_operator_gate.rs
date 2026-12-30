@@ -394,7 +394,10 @@ fn uiux_no_web_storage() {
         "boot gate must follow the setup-status canRefresh flag"
     );
     read("web/src/components/shell/require-session.tsx");
-    let account = read("src/api/account.rs");
+    // The setup/login handlers live in the account module's auth
+    // submodule since the account.rs split (U1 fix round); the pin
+    // follows the handler to its new home, at the same strength.
+    let account = read("src/api/account/auth.rs");
     assert!(
         account.contains("\"canRefresh\": can_refresh"),
         "setup-status must report the session-derived boot state"
