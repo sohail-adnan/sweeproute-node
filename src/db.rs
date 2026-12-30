@@ -3,6 +3,10 @@ use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+#[cfg(feature = "analytics")]
+mod analytics;
+#[cfg(feature = "analytics")]
+pub use analytics::FunnelRow;
 #[cfg(feature = "blacklist-monitor")]
 mod blacklist;
 #[cfg(feature = "email-outbox")]

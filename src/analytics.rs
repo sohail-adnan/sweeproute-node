@@ -10,8 +10,8 @@
 //! names; access is the caller's session tenant, nothing wider.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{types::Uuid, Row};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::db::NodeDb;
 
@@ -72,68 +72,33 @@ pub async fn query_funnel_data(
     token_address: Option<&str>,
     period_start: OffsetDateTime,
     period_end: OffsetDateTime,
-) -> Result<Vec<MerchantFunnel>, sqlx::Error> {
-    // Filter clauses are appended only for present filters, and the
-    // binds below follow exactly the same order.
-    let mut sql = String::from(
-        "SELECT p.id as project_id, p.name as project_name, pay.chain_id, \
-         pay.token_address, pay.token_symbol, \
-         COUNT(*) as total_created, \
-         COUNT(*) FILTER (WHERE pay.status = 'complete') as total_paid, \
-         COUNT(*) FILTER (WHERE pay.sweep_batch_id IS NOT NULL) as total_swept \
-         FROM payments pay JOIN projects p ON pay.project_id = p.id \
-         WHERE p.tenant_id = $1 AND pay.created_at >= $2 AND pay.created_at <= $3",
-    );
-    let mut next = 4;
-    if project_id.is_some() {
-        sql.push_str(&format!(" AND pay.project_id = ${next}"));
-        next += 1;
-    }
-    if chain_id.is_some() {
-        sql.push_str(&format!(" AND pay.chain_id = ${next}"));
-        next += 1;
-    }
-    if token_address.is_some() {
-        sql.push_str(&format!(" AND pay.token_address = ${next}"));
-    }
-    sql.push_str(
-        " GROUP BY p.id, p.name, pay.chain_id, pay.token_address, pay.token_symbol \
-         ORDER BY p.name, pay.chain_id, pay.token_symbol",
-    );
+) -> Result<Vec<MerchantFunnel>, String> {
+    let rows = db
+        .query_funnel_rows(
+            tenant_id,
+            project_id,
+            chain_id,
+            token_address,
+            period_start,
+            period_end,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
-    let mut query = sqlx::query(&sql)
-        .bind(tenant_id)
-        .bind(period_start)
-        .bind(period_end);
-    if let Some(pid) = project_id {
-        query = query.bind(pid);
-    }
-    if let Some(cid) = chain_id {
-        query = query.bind(cid);
-    }
-    if let Some(token) = token_address {
-        query = query.bind(token);
-    }
-    let pool = db.pool();
-    let rows = query.fetch_all(&pool).await?;
-
-    let mut funnels = Vec::new();
+    let mut funnels = Vec::with_capacity(rows.len());
     for row in rows {
-        let total_created: i64 = row.get("total_created");
-        let total_paid: i64 = row.get("total_paid");
-        let total_swept: i64 = row.get("total_swept");
         let (created_to_paid_rate, paid_to_swept_rate, overall_conversion_rate) =
-            rates(total_created, total_paid, total_swept);
+            rates(row.total_created, row.total_paid, row.total_swept);
         funnels.push(MerchantFunnel {
-            project_id: row.get("project_id"),
-            project_name: row.get("project_name"),
-            chain_id: row.get("chain_id"),
-            token_address: row.get("token_address"),
-            token_symbol: row.get("token_symbol"),
+            project_id: row.project_id,
+            project_name: row.project_name,
+            chain_id: row.chain_id,
+            token_address: row.token_address,
+            token_symbol: row.token_symbol,
             funnel: ConversionFunnel {
-                total_created,
-                total_paid,
-                total_swept,
+                total_created: row.total_created,
+                total_paid: row.total_paid,
+                total_swept: row.total_swept,
                 created_to_paid_rate,
                 paid_to_swept_rate,
                 overall_conversion_rate,
@@ -161,5 +126,19 @@ mod tests {
     fn rates_zero_denominators_are_zero_not_nan() {
         assert_eq!(rates(0, 0, 0), (0.0, 0.0, 0.0));
         assert_eq!(rates(10, 0, 0), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn analytics_module_contains_no_sqlx_or_pool_bypass() {
+        let src = include_str!("analytics.rs");
+        let prod_src = src.split("#[cfg(test)]").next().unwrap_or(src);
+        assert!(
+            !prod_src.contains("sqlx"),
+            "src/analytics.rs must not reference sqlx directly; move queries to src/db/"
+        );
+        assert!(
+            !prod_src.contains(".pool("),
+            "src/analytics.rs must not call db.pool(); use NodeDb methods"
+        );
     }
 }
