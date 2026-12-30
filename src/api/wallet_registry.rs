@@ -26,7 +26,10 @@
 //!   wallet is registered, new invoices pause while every
 //!   operator main wallet is paused or out of allowance.
 //!   The pause gate blocks creation only; confirmation is
-//!   governed by the fee gate above. (An earlier precedent —
+//!   governed by the fee gate above. [`crypto_creation_paused`]
+//!   is the matching gate for NEW crypto invoices: the same
+//!   hard-cap decision with no allowance component, because
+//!   the cap pauses crypto and fiat creation alike. (An earlier precedent —
 //!   in-flight invoices confirming with the pull merely
 //!   reported in the response — was reversed by the same
 //!   2026-12-30 decision.)
@@ -472,6 +475,29 @@ pub(super) fn fiat_creation_paused(state: &NodeState) -> bool {
         && wallets
             .iter()
             .all(|entry| !guard.may_create_fiat_invoice(&entry.id))
+}
+
+/// The pause gate for NEW crypto invoice creation (G-4).
+/// The fee-sweep hard cap pauses new invoices "crypto and
+/// fiat alike" (docs/fee-auto-sweep.md): the fiat gate above
+/// folds the cap into `may_create_fiat_invoice` alongside the
+/// fiat-only allowance, while crypto creation consults the
+/// registry's shared hard-cap decision
+/// (`may_create_new_invoice`) directly — there is no second
+/// cap rule. With no operator main wallet registered the
+/// registry is not yet configured for fee sweeps and creation
+/// is not gated; once one exists, creation pauses while
+/// every operator main wallet is at or above its hard cap.
+#[must_use]
+pub(super) fn crypto_creation_paused(state: &NodeState) -> bool {
+    let Ok(guard) = state.wallet_registry.lock() else {
+        return true;
+    };
+    let wallets = operator_main_wallets(&guard);
+    !wallets.is_empty()
+        && wallets
+            .iter()
+            .all(|entry| !guard.may_create_new_invoice(&entry.id))
 }
 
 /// The platform fee for one fiat invoice, in USD micros:

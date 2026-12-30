@@ -10,10 +10,22 @@
 //! (`super::fiat_tests`), so this file carries no second copy
 //! of the tenant/project setup.
 
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use reqwest::StatusCode;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
-use super::fiat_tests::{client, fixture, merchant_fixture};
+use super::fiat_tests::{client, fixture, merchant_fixture, test_db_url};
+use super::{start_test_server, test_state};
+use crate::api::{RateLimiter, SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
+use crate::auth::{issue_session_token, SessionClaims};
+use crate::db::NodeDb;
+use crate::wallet_registry::{
+    ChainKind, PlatformFeeSweeper, SignedWalletPolicy, Verification, WalletEntry, WalletKind,
+    WalletScope, WalletStatus,
+};
 
 const MAIN_WALLET: &str = "op-main-base";
 
@@ -558,6 +570,22 @@ async fn registry_routes_refuse_unauthenticated_and_ungranted_roles() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     fx.cleanup();
 }
+
+struct SweepOk;
+
+impl PlatformFeeSweeper for SweepOk {
+    fn sweep_platform_fees(
+        &self,
+        _wallet_id: &str,
+        _collector: &str,
+        _amount_minor: u64,
+    ) -> Result<String, String> {
+        Ok("0xconfirmedsweep".to_string())
+    }
+}
+
+#[path = "hard_cap/tests.rs"]
+mod hard_cap_tests;
 
 #[path = "persistence/tests.rs"]
 mod persistence_tests;

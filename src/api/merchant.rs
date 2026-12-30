@@ -302,6 +302,24 @@ pub(super) async fn create_payment_inner(
                 format!("new invoices paused: signed config state {licence_state}"),
             )
         })?;
+    // G-4: fee-sweep hard-cap gate. The hard cap pauses NEW
+    // invoices crypto and fiat alike (docs/fee-auto-sweep.md);
+    // fiat creation was gated but this crypto path was not, so
+    // it could create invoices whose fee could never be swept.
+    // The check routes through the registry's one shared cap
+    // decision (`may_create_new_invoice`, via the wiring
+    // helper) — never a second cap rule here. Every crypto
+    // creation entry point (session, API key, Shopify webhook)
+    // funnels through this function, so this one gate covers
+    // them all. In-flight deposits are untouched and keep
+    // sweeping, exactly like the fiat gate.
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    if super::wallet_registry::crypto_creation_paused(state) {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "crypto invoice creation is paused: the operator main wallet has reached its fee-sweep hard cap",
+        ));
+    }
     // C33: issuer blacklist pause. A party paused by a
     // blacklist detection (or by the operator's one-step
     // action on the alert) creates no NEW invoices on the
