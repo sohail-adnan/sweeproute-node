@@ -149,10 +149,27 @@ export const text = {
     login: {
       title: 'Sign in',
       sub: 'Merchants talk only to this operator node. The cloud is operator control only and holds no money.',
+      emailLabel: 'Email',
+      passwordLabel: 'Password',
+      totpLabel: 'Two-factor code, if enabled',
+      totpPlaceholder: '123456',
+      submit: 'Sign in securely',
+      forgotNote:
+        'Forgot your password? There is no email reset yet. Ask the node owner to help, then change the password under Security after signing in.',
+      wrongCredentials: 'Email, password or two-factor code is wrong. Check them and try again.',
     },
     setup: {
       title: 'Set up this node',
       sub: 'Create the first account. This node never holds customer money or private keys.',
+      tokenLabel: 'Setup token from the server',
+      businessLabel: 'Business name',
+      businessPlaceholder: 'Acme Payments',
+      modeLabel: 'How will you use this node?',
+      collectorLabel: 'Operator fee wallet, optional',
+      collectorPlaceholder: '0x wallet address',
+      emailLabel: 'Email',
+      passwordLabel: 'Password, at least 12 characters',
+      submit: 'Create account',
     },
     checkout: {
       title: 'Pay this invoice',
