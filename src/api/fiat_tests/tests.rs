@@ -44,6 +44,17 @@ impl Fixture {
 }
 
 pub(super) async fn fixture(role: &str) -> Fixture {
+    fixture_with_gate(
+        role,
+        Arc::new(crate::signed_config::SignedConfigGate::disabled()),
+    )
+    .await
+}
+
+pub(super) async fn fixture_with_gate(
+    role: &str,
+    region_gate: Arc<crate::signed_config::SignedConfigGate>,
+) -> Fixture {
     let url = test_db_url();
     let suffix = format!("fiat_{}_{}", role, Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -98,7 +109,6 @@ pub(super) async fn fixture(role: &str) -> Fixture {
         RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
         session_secret,
     );
-    let region_gate = Arc::new(crate::signed_config::SignedConfigGate::disabled());
     let state_mut = Arc::get_mut(&mut state).expect("unique test state");
     state_mut.db = db.clone();
     state_mut.signed_config = Arc::clone(&region_gate);

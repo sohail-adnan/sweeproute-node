@@ -7,10 +7,14 @@
 //! keep claiming, confirming and statement-matching — money
 //! already moving always completes.
 
+use std::sync::Arc;
+
 use reqwest::StatusCode;
 use sweeproute_core::signedconfig::RailRegion;
 
-use super::fiat_tests::{client, fixture, merchant_fixture};
+use crate::signed_config::WireConfig;
+
+use super::fiat_tests::{client, fixture, fixture_with_gate, merchant_fixture};
 
 async fn register_upi_operator(fx: &super::fiat_tests::Fixture) -> String {
     let http = client();
@@ -495,4 +499,76 @@ async fn regions_endpoint_reports_local_and_default_sources() {
     assert_eq!(find("gulf")["enabled"], true);
     assert_eq!(find("gulf")["source"], "default");
     fx.cleanup();
+}
+
+const CLOUD_PUBLIC_KEY_HEX: &str =
+    "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+const UPI_OFF_EPOCH9_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":"op-A","epoch":9,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":0,"revocationMode":"grace","revocationGraceDays":0,"revocationReasonCode":0,"revocationEffectiveAt":0,"revocationRequestedBy":"","revocationSecondApprover":"","feePolicy":{"defaultTerms":{"flatMicros":1000000,"platformBps":100},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500},"flags":0,"regionSwitches":[{"region":"upi","enabled":false}],"signatureHex":"76628f1dbf31b30ad1071e3025d30c18e84aebe329e85dc911f1f654ed6573a5f61f44be80acef3a663f15ab69696057af17bf38d8bc20417e32d2db16c5680c"}"#;
+const UPI_ON_EPOCH10_WIRE_JSON: &str = r#"{"keyId":"platform-test","operatorId":"op-A","epoch":10,"issuedAt":1000,"expiresAt":10000,"graceSecs":1000,"revokedAt":0,"revocationMode":"grace","revocationGraceDays":0,"revocationReasonCode":0,"revocationEffectiveAt":0,"revocationRequestedBy":"","revocationSecondApprover":"","feePolicy":{"defaultTerms":{"flatMicros":1000000,"platformBps":100},"tiers":[],"operatorOverride":null,"merchantOverrides":[],"operatorMarkupBps":0,"operatorBpsCap":1500},"flags":0,"regionSwitches":[{"region":"upi","enabled":true}],"signatureHex":"127cfe43d6818348e8e914fac07b86ed96c509400326d842f7a2bee9911f8370837fcbd818dc79f013fc2b0a946157104826a70043074a1a57dbfb041e055a01"}"#;
+
+#[tokio::test]
+async fn cloud_wire_switches_upi_off_and_back_on_over_http(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let public_key: [u8; 32] = hex::decode(CLOUD_PUBLIC_KEY_HEX)?
+        .try_into()
+        .map_err(|_| "fixture public key length")?;
+    let cache_path = std::env::temp_dir().join(format!(
+        "sweeproute-c42-http-{}.json",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let gate = Arc::new(crate::signed_config::SignedConfigGate::enabled(
+        "op-A",
+        "platform-test".to_string(),
+        public_key,
+        cache_path.clone(),
+    ));
+    let fx = fixture_with_gate("root", gate).await;
+    let http = client();
+
+    let account_id = register_upi_operator(&fx).await;
+    let spei_account = http
+        .post(format!("{}/api/fiat/spei/accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "clabe": "002010077777777771",
+            "beneficiaryName": "Tienda SA",
+        }))
+        .send()
+        .await?;
+    assert_eq!(spei_account.status(), StatusCode::CREATED);
+
+    // Epoch 9 switches UPI off; SPEI is undecided in the signed payload.
+    let epoch9: WireConfig = serde_json::from_str(UPI_OFF_EPOCH9_WIRE_JSON)?;
+    fx.region_gate.apply_wire(&epoch9, 1_000)?;
+
+    let refused = create_upi_invoice(&fx, &account_id, "order-cloud-off").await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await?;
+    let error = refused["error"].as_str().ok_or("error text")?;
+    assert!(error.contains("upi"), "refusal names the region: {error}");
+    assert!(
+        error.contains("source: cloud"),
+        "refusal names cloud source: {error}"
+    );
+
+    let spei_ok = http
+        .post(format!("{}/api/fiat/spei/instructions", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "invoiceId": "inv-mx-undecided",
+            "amountText": "1250.50",
+        }))
+        .send()
+        .await?;
+    assert_eq!(spei_ok.status(), StatusCode::OK);
+
+    // Epoch 10 switches UPI back on.
+    let epoch10: WireConfig = serde_json::from_str(UPI_ON_EPOCH10_WIRE_JSON)?;
+    fx.region_gate.apply_wire(&epoch10, 1_100)?;
+    let created = create_upi_invoice(&fx, &account_id, "order-cloud-on").await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    let _ = std::fs::remove_file(&cache_path);
+    fx.cleanup();
+    Ok(())
 }
