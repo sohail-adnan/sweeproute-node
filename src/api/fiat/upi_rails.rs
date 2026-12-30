@@ -1,6 +1,5 @@
 //! Native UPI rail HTTP handlers (feature `fiat`): rail accounts, fiat
-//! invoices and the public checkout, in both scopes. Design rules live
-//! in the parent module's documentation.
+//! invoices and the public checkout, in both scopes (see parent docs).
 
 use std::sync::Arc;
 
@@ -295,8 +294,7 @@ async fn create_invoice_in_scope(
     project_scope: Option<Uuid>,
     body: &CreateInvoiceBody,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    // C42: both creation handlers delegate here; one shared gate.
-    region_gate(state, sweeproute_core::signedconfig::RailRegion::Upi)?;
+    region_gate(state, sweeproute_core::signedconfig::RailRegion::Upi)?; // C42, both handlers
     let external_ref = body.external_ref.trim();
     if external_ref.is_empty() || external_ref.len() > 100 {
         return Err(err(
