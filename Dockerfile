@@ -50,11 +50,13 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Runtime attack-surface trim (2026-12-30 dedup and
-# surface audit): procps is not installed (nothing in the
-# image calls ps, pgrep or any procps tool: the docker
-# scripts use only su, setpriv, timeout, kill, sleep,
-# openssl, the kept PostgreSQL tools and coreutils, and
-# the node binary spawns no subprocesses outside tests).
+# surface audit): procps STAYS — it was removed in the
+# first cut of this trim and the hardened smoke probe
+# proved it load-bearing: scripts/smoke_test.py runs
+# `ps -eo user,comm` inside the container to verify the
+# processes run as non-root (exit 127 without it). Nothing
+# else in the image calls a procps tool, but that one
+# security probe is reason enough to keep the package.
 # Of the PostgreSQL tool set only the six binaries the
 # entrypoint, backup and restore scripts actually call
 # are kept (initdb, pg_ctl, postgres, psql, pg_dump,
@@ -68,7 +70,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # trim (dashboard, money path, backup, restore, forced
 # JIT attempt) is recorded in the audit report.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates openssl tini postgresql \
+      ca-certificates openssl procps tini postgresql \
     && rm -rf /var/lib/apt/lists/* \
     && for tool in /usr/lib/postgresql/*/bin/*; do \
          case "$(basename "$tool")" in \
