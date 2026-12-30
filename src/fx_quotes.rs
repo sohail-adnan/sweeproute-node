@@ -27,6 +27,8 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use quick_xml::events::Event;
+use quick_xml::{Reader, XmlVersion};
 use rust_decimal::Decimal;
 
 /// Attribution recorded for the ECB feed, in code and in the
@@ -151,29 +153,54 @@ impl FxQuoteProvider for EcbProvider {
     }
 
     fn parse(&self, body: &str, fetched_at_unix: i64) -> Result<Vec<FxRate>, FxError> {
-        // The rate date is the `time` attribute of the outer
-        // Cube element — the provider's own date for the rates.
-        let date = extract_attr(body, "time")?;
+        let mut reader = Reader::from_str(body);
+        let mut date: Option<String> = None;
         let mut rates = Vec::new();
-        let mut rest = body;
-        while let Some(start) = rest.find("currency='") {
-            let tail = &rest[start + "currency='".len()..];
-            let Some(end) = tail.find('\'') else {
-                return Err(FxError::Parse(
-                    "unterminated currency attribute".to_string(),
-                ));
-            };
-            let currency = check_currency(&tail[..end])?;
-            let rate_text = extract_attr(tail, "rate")?;
-            rates.push(FxRate {
-                provider: self.name().to_string(),
-                base_currency: "EUR".to_string(),
-                quote_currency: currency,
-                rate: parse_decimal(&rate_text)?,
-                rate_date: date.clone(),
-                fetched_at_unix,
-            });
-            rest = &tail[end..];
+
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == b"Cube" => {
+                    let mut currency: Option<String> = None;
+                    let mut rate_text: Option<String> = None;
+
+                    for attr_res in e.attributes() {
+                        let attr = attr_res.map_err(|err| FxError::Parse(err.to_string()))?;
+                        let value = attr
+                            .normalized_value(XmlVersion::Explicit1_0)
+                            .map_err(|err| FxError::Parse(err.to_string()))?;
+                        match attr.key.as_ref() {
+                            b"time" if date.is_none() => date = Some(value.into_owned()),
+                            b"currency" => currency = Some(value.into_owned()),
+                            b"rate" => rate_text = Some(value.into_owned()),
+                            _ => {}
+                        }
+                    }
+
+                    if let Some(raw_currency) = currency {
+                        let quote_currency = check_currency(&raw_currency)?;
+                        let raw_rate = rate_text
+                            .ok_or_else(|| FxError::Parse("attribute rate missing".to_string()))?;
+                        let rate_date = date
+                            .clone()
+                            .ok_or_else(|| FxError::Parse("attribute time missing".to_string()))?;
+                        rates.push(FxRate {
+                            provider: self.name().to_string(),
+                            base_currency: "EUR".to_string(),
+                            quote_currency,
+                            rate: parse_decimal(&raw_rate)?,
+                            rate_date,
+                            fetched_at_unix,
+                        });
+                    }
+                }
+                Ok(Event::Eof) => break,
+                Err(err) => return Err(FxError::Parse(err.to_string())),
+                _ => {}
+            }
+        }
+
+        if date.is_none() {
+            return Err(FxError::Parse("attribute time missing".to_string()));
         }
         if rates.is_empty() {
             return Err(FxError::Parse(
@@ -182,26 +209,6 @@ impl FxQuoteProvider for EcbProvider {
         }
         Ok(rates)
     }
-}
-
-fn extract_attr(text: &str, attr: &str) -> Result<String, FxError> {
-    let needle = format!("{attr}='");
-    let Some(start) = text.find(&needle) else {
-        let needle_dq = format!("{attr}=\"");
-        let Some(start) = text.find(&needle_dq) else {
-            return Err(FxError::Parse(format!("attribute {attr} missing")));
-        };
-        let tail = &text[start + needle_dq.len()..];
-        let end = tail
-            .find('"')
-            .ok_or_else(|| FxError::Parse(format!("attribute {attr} unterminated")))?;
-        return Ok(tail[..end].to_string());
-    };
-    let tail = &text[start + needle.len()..];
-    let end = tail
-        .find('\'')
-        .ok_or_else(|| FxError::Parse(format!("attribute {attr} unterminated")))?;
-    Ok(tail[..end].to_string())
 }
 
 /// Frankfurter adapter: keyless JSON API republishing ECB
@@ -350,8 +357,79 @@ mod tests {
 <Cube><Cube time='2026-07-14'><Cube currency='USD' rate='1.0842'/><Cube currency='GBP' rate='0.8546'/><Cube currency='AED' rate='3.9815'/></Cube></Cube>
 </gesmes:Envelope>"#;
 
+    const ECB_REALISTIC_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+	<gesmes:subject>Reference rates</gesmes:subject>
+	<gesmes:Sender>
+		<gesmes:name>European Central Bank</gesmes:name>
+	</gesmes:Sender>
+	<Cube>
+		<Cube time='2026-07-14'>
+			<Cube currency='USD' rate='1.0842'/>
+			<Cube currency='JPY' rate='172.55'/>
+			<Cube currency='GBP' rate='0.8546'/>
+			<Cube currency='CHF' rate='0.9618'/>
+			<Cube currency='AED' rate='3.9815'/>
+		</Cube>
+	</Cube>
+</gesmes:Envelope>"#;
+
     const FRANKFURTER_JSON: &str =
         r#"{"amount":1.0,"base":"EUR","date":"2026-07-14","rates":{"USD":1.0842,"AED":3.9815}}"#;
+
+    #[test]
+    fn ecb_parse_realistic_document_and_error_cases() {
+        let rates = EcbProvider
+            .parse(ECB_REALISTIC_XML, 1_784_000_000)
+            .expect("realistic ECB XML should parse");
+        assert_eq!(rates.len(), 5);
+        let expected = [
+            ("USD", "1.0842"),
+            ("JPY", "172.55"),
+            ("GBP", "0.8546"),
+            ("CHF", "0.9618"),
+            ("AED", "3.9815"),
+        ];
+        for (currency, rate_str) in expected {
+            let entry = rates
+                .iter()
+                .find(|r| r.quote_currency == currency)
+                .expect("expected currency present");
+            assert_eq!(entry.provider, "ecb");
+            assert_eq!(entry.base_currency, "EUR");
+            assert_eq!(entry.rate.to_string(), rate_str);
+            assert_eq!(entry.rate_date, "2026-07-14");
+            assert_eq!(entry.fetched_at_unix, 1_784_000_000);
+        }
+
+        // Malformed / incomplete inputs must fail with Parse or InvalidCurrency.
+        assert!(matches!(
+            EcbProvider.parse("<Cube><Cube currency='USD' rate='1.0'/></Cube>", 0),
+            Err(FxError::Parse(_))
+        ));
+        assert!(matches!(
+            EcbProvider.parse("<Cube><Cube time='2026-07-14'></Cube></Cube>", 0),
+            Err(FxError::Parse(_))
+        ));
+        assert!(matches!(
+            EcbProvider.parse(
+                "<Cube><Cube time='2026-07-14'><Cube currency='USD' rate='not-a-num'/></Cube></Cube>",
+                0
+            ),
+            Err(FxError::Parse(_))
+        ));
+        assert!(matches!(
+            EcbProvider.parse(
+                "<Cube><Cube time='2026-07-14'><Cube currency='US' rate='1.0'/></Cube></Cube>",
+                0
+            ),
+            Err(FxError::InvalidCurrency(_))
+        ));
+        assert!(matches!(
+            EcbProvider.parse("<Cube><Cube time='2026-07-14'><Cube currency='USD'", 0),
+            Err(FxError::Parse(_))
+        ));
+    }
 
     #[test]
     fn ecb_parse_keeps_rate_date_and_fetch_time_separate() {

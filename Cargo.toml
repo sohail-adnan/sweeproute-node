@@ -71,7 +71,7 @@ card-onramp = []
 # fiat: MVP2 operator fiat boundary (sandbox provider only), off by default (not in `default`).
 # Also carries the native rails: SEPA (sepa crate + qrcode), EMVCo and
 # the DB-backed UPI rail (rail accounts, invoices, public checkout).
-fiat = ["dep:sepa", "dep:qrcode", "dep:rust_decimal", "dep:spayd", "dep:liblzma", "dep:crc32fast", "dep:data-encoding"]
+fiat = ["dep:sepa", "dep:qrcode", "dep:rust_decimal", "dep:spayd", "dep:liblzma", "dep:crc32fast", "dep:data-encoding", "dep:quick-xml"]
 # fiat-gmail: merchant Gmail bank-alert detection channel (OAuth
 # connect, polling, trust gate, matching), off by default (not in
 # `default`). Builds on the fiat rails; the OAuth flow itself is
@@ -242,6 +242,10 @@ data-encoding = { version = "=2.11.1", optional = true }
 # f64. Optional, compiled only under the default-off `fiat`
 # feature (FX quotes live there, default-off with it).
 rust_decimal = { version = "=1.43.0", optional = true }
+# quick-xml 0.41.0 (MIT): streaming XML reader for the ECB daily
+# FX reference feed (already in Cargo.lock via sepa). Optional,
+# compiled only under the default-off `fiat` feature.
+quick-xml = { version = "=0.41.0", optional = true }
 # oauth2 5.1.0 (MIT OR Apache-2.0): the OAuth 2.0 client library
 # (authorization-code flow, PKCE, refresh-token exchange) for the
 # Gmail bank-alert channel. Optional, compiled only under the
