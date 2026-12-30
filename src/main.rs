@@ -596,6 +596,11 @@ async fn main() {
         rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(60, 60),
         )),
+        creation_queue: std::sync::Arc::new(api::creation_queue::CreationWaitQueue::new(
+            std::time::Duration::from_secs(cfg.creation_wait_max_secs()),
+            cfg.creation_wait_per_key_cap(),
+            cfg.creation_wait_global_cap(),
+        )),
         sensitive_auth_rate_limiter: std::sync::Arc::new(std::sync::Mutex::new(
             sweeproute_core::ratelimit::RateLimiter::new(
                 SENSITIVE_AUTH_MAX_ATTEMPTS,

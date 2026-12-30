@@ -7,7 +7,8 @@ use std::sync::Arc;
 use axum::{
     body::Bytes,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
@@ -19,7 +20,7 @@ use sweeproute_core::evm::{
 use sweeproute_core::fees::{quote_split, SplitRequest};
 use uuid::Uuid;
 
-use super::session::{check_rate_limit, delete_secret_ref, err, require_auth, resolve_chain_token};
+use super::session::{delete_secret_ref, err, require_auth, resolve_chain_token};
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{is_safe_webhook_url, random_hex, sha256_hex, NodeState};
 
@@ -554,29 +555,62 @@ pub(super) async fn create_payment_via_api_key(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
     bytes: Bytes,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let key = headers
+) -> Response {
+    let Some(key) = headers
         .get("x-api-key")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing X-API-Key header"))?;
-    check_rate_limit(&state, &format!("apikey:{}", &sha256_hex(key)[..12]))?;
-    let proj = state
+    else {
+        return err(StatusCode::UNAUTHORIZED, "missing X-API-Key header").into_response();
+    };
+    // Clause C43: a creation refused by the per-key limiter waits
+    // for the next window slot (bounded by the central-config
+    // CREATION_WAIT_* caps) instead of failing at once. A refusal
+    // after the wait, or with a waiting cap full, is the same 429
+    // as before plus a `Retry-After` header carrying the core
+    // wait report — but only when waiting is enabled: with
+    // CREATION_WAIT_MAX_SECS=0 the refusal is the plain pre-C43
+    // 429 with no header. No other limited path waits.
+    let limit_key = format!("apikey:{}", &sha256_hex(key)[..12]);
+    if let Err(retry_after_secs) = state
+        .creation_queue
+        .acquire(&state.rate_limiter, &limit_key)
+        .await
+    {
+        let mut response =
+            err(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded").into_response();
+        if state.creation_queue.waits() {
+            let value = HeaderValue::from_str(&retry_after_secs.max(1).to_string())
+                .unwrap_or_else(|_| HeaderValue::from_static("1"));
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return response;
+    }
+    let proj = match state
         .db
         .find_project_by_api_key_hash(&sha256_hex(key))
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "invalid API key"))?;
-    let body: ApiInvoiceReq = parse_body(&headers, &bytes)?;
+    {
+        Ok(Some(proj)) => proj,
+        Ok(None) => return err(StatusCode::UNAUTHORIZED, "invalid API key").into_response(),
+        Err(e) => {
+            return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+        }
+    };
+    let body: ApiInvoiceReq = match parse_body(&headers, &bytes) {
+        Ok(body) => body,
+        Err(pair) => return pair.into_response(),
+    };
     #[cfg(feature = "validation")]
     if let Err(report) = garde::Validate::validate(&body) {
-        return Err(err(
+        return err(
             StatusCode::BAD_REQUEST,
             crate::validation::first_validation_error(report),
-        ));
+        )
+        .into_response();
     }
-    let res = create_payment_inner(
+    match create_payment_inner(
         &state,
         proj.tenant_id,
         proj,
@@ -585,8 +619,11 @@ pub(super) async fn create_payment_via_api_key(
         &body.base_amount,
         body.expires_minutes,
     )
-    .await?;
-    Ok((StatusCode::CREATED, Json(res)))
+    .await
+    {
+        Ok(res) => (StatusCode::CREATED, Json(res)).into_response(),
+        Err(pair) => pair.into_response(),
+    }
 }
 
 #[cfg(feature = "watcher")]

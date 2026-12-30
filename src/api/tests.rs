@@ -9,6 +9,8 @@ use super::terms::{effective_operator_collector, resolve_invoice_fees};
 use super::*;
 use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MICROS};
 
+#[path = "creation_queue_tests/tests.rs"]
+mod creation_queue_tests;
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/egypt/tests.rs"]
 mod egypt_api_tests;
@@ -91,6 +93,7 @@ pub(super) fn test_state(
         signed_config: Arc::new(crate::signed_config::SignedConfigGate::disabled()),
         modules: sweeproute_modules::ModuleSet::all_compiled(),
         rate_limiter: Arc::new(std::sync::Mutex::new(rate_limiter)),
+        creation_queue: Arc::new(super::creation_queue::CreationWaitQueue::disabled()),
         sensitive_auth_rate_limiter: Arc::new(std::sync::Mutex::new(sensitive_auth_rate_limiter)),
         #[cfg(feature = "remote-patch")]
         remote_patch: Arc::new(std::sync::Mutex::new(

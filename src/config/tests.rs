@@ -143,6 +143,9 @@ fn accessor_defaults_match_legacy_call_sites() {
     assert_eq!(cfg.backup_check_secs(), 3600);
     assert_eq!(cfg.gmail_poll_secs(), 60);
     assert_eq!(cfg.watcher_poll_secs(), 10);
+    assert_eq!(cfg.creation_wait_max_secs(), 5);
+    assert_eq!(cfg.creation_wait_per_key_cap(), 100);
+    assert_eq!(cfg.creation_wait_global_cap(), 1000);
     assert_eq!(cfg.watcher_initial_lookback_blocks(), 2000);
     assert_eq!(cfg.sweeper_interval_secs(), 60);
     assert_eq!(cfg.sweep_stuck_alert_secs(), 900);
@@ -647,4 +650,36 @@ fn fiat_region_local_exact_true_false_only() {
         let cfg = from_toml(&format!("fiat_region_upi = \"{raw}\"")).unwrap();
         assert_eq!(cfg.fiat_region_local(RailRegion::Upi), None, "{raw:?}");
     }
+}
+
+/// C43: the creation-wait bounds come from central config only —
+/// the raw fields flow through the typed accessors with their
+/// defaults and clamps, so a deployment changes the queue's bounds
+/// with no code change.
+#[test]
+fn creation_wait_accessors_read_central_config_with_clamps() {
+    let mut cfg = Config {
+        creation_wait_max_secs: Some("9".to_string()),
+        creation_wait_per_key_cap: Some("7".to_string()),
+        creation_wait_global_cap: Some("42".to_string()),
+        ..Config::default()
+    };
+    assert_eq!(cfg.creation_wait_max_secs(), 9);
+    assert_eq!(cfg.creation_wait_per_key_cap(), 7);
+    assert_eq!(cfg.creation_wait_global_cap(), 42);
+    // Clamps: the wait never exceeds a minute, the caps never
+    // reach zero (a zero cap would refuse every waited creation).
+    cfg.creation_wait_max_secs = Some("3600".to_string());
+    cfg.creation_wait_per_key_cap = Some("0".to_string());
+    cfg.creation_wait_global_cap = Some("0".to_string());
+    assert_eq!(cfg.creation_wait_max_secs(), 60);
+    assert_eq!(cfg.creation_wait_per_key_cap(), 1);
+    assert_eq!(cfg.creation_wait_global_cap(), 1);
+    // Zero is a valid wait: it disables waiting by the operator's
+    // own choice.
+    cfg.creation_wait_max_secs = Some("0".to_string());
+    assert_eq!(cfg.creation_wait_max_secs(), 0);
+    // An unparsable value falls back to the default.
+    cfg.creation_wait_max_secs = Some("soon".to_string());
+    assert_eq!(cfg.creation_wait_max_secs(), 5);
 }
