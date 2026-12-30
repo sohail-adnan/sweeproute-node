@@ -98,6 +98,14 @@ smart-bridge = []
 # (not in `default`). No new dependency: reqwest/serde_json/tokio
 # are already in the tree and keccak lives in sweeproute-core.
 blacklist-monitor = []
+# fiat-whop: Whop fiat-gateway adapter (merchant's own Whop
+# account, sandbox-only build; CONTRACTS C39). Pulls in
+# `wallet-registry` like `onramp-embed` and `offramp`: the
+# confirm path must always be able to pull the platform fee
+# (Sohail's standing rule, 2026-12-30), so the fee machinery
+# is compiled into every build that can confirm a Whop
+# payment. Off by default (not in `default`).
+fiat-whop = ["fiat", "wallet-registry"]
 # shopify: Shopify webhook/OAuth HMAC boundary, off by default (not in `default`).
 shopify = []
 # observability: correlation ids, redacted defect fingerprints, sysinfo

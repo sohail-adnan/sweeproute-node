@@ -415,6 +415,14 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/blacklist_monitor.rs",
     "src/db/blacklist.rs",
     "src/api/blacklist.rs",
+    // Whop fiat gateway (feature `fiat-whop`): the provider
+    // boundary, its wire client, its database layer and its
+    // routes (the webhook apply half included).
+    "src/whop_gateway.rs",
+    "src/whop_gateway/whop_api.rs",
+    "src/db/whop.rs",
+    "src/api/whop_gateway.rs",
+    "src/api/whop_gateway/apply.rs",
     // Chain boundaries (features `chains-bitcoin` /
     // `chains-solana`): the production boundaries touch no
     // effect directly; the declarations exist for the ignored
@@ -507,6 +515,18 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/blacklist_monitor.rs", &[Clock, Network, Chain]),
         ("src/db/blacklist.rs", &[Db]),
         ("src/api/blacklist.rs", &[]),
+        // Whop fiat gateway: the boundary and its wire client
+        // call the provider over the network (the client also
+        // reads the clock for its request timestamps); the DB
+        // layer is DB only; the routes read the clock for the
+        // webhook timestamp tolerance; the apply half is DB
+        // only. `verify.rs` is pure (time is a parameter) and
+        // needs no entry.
+        ("src/whop_gateway.rs", &[Network]),
+        ("src/whop_gateway/whop_api.rs", &[Network, Clock]),
+        ("src/db/whop.rs", &[Db]),
+        ("src/api/whop_gateway.rs", &[Db, Clock]),
+        ("src/api/whop_gateway/apply.rs", &[Db]),
         // Funded-proof live drivers (ignored tests only, never
         // run in CI): the chains-bitcoin driver reads its
         // descriptors from the shell environment and polls on

@@ -21,6 +21,13 @@ use super::shopify;
 #[path = "blacklist.rs"]
 pub(super) mod blacklist;
 
+/// Whop fiat-gateway routes (feature `fiat-whop`, C39).
+/// Declared here for the same reason as the blacklist
+/// routes: `src/api.rs` sits at its ratcheted line cap.
+#[cfg(feature = "fiat-whop")]
+#[path = "whop_gateway.rs"]
+pub(super) mod whop_gateway;
+
 /// Mounts the default-off feature routes declared beside
 /// the shared state (today: the blacklist monitor's routes).
 /// Called from `build_router` in the mount chain.
@@ -29,6 +36,8 @@ pub(super) fn mount_state_feature_routes(
 ) -> axum::Router<Arc<NodeState>> {
     #[cfg(feature = "blacklist-monitor")]
     let router = blacklist::mount_blacklist_routes(router);
+    #[cfg(feature = "fiat-whop")]
+    let router = whop_gateway::mount_whop_routes(router);
     router
 }
 
@@ -63,4 +72,6 @@ pub struct NodeState {
     pub gmail: Option<crate::fiat_gmail::GmailAppConfig>,
     #[cfg(feature = "onramp-embed")]
     pub onramp: std::sync::Arc<crate::onramp_embed::OnrampRuntime>,
+    #[cfg(feature = "fiat-whop")]
+    pub whop: std::sync::Arc<crate::whop_gateway::WhopRuntime>,
 }

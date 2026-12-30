@@ -137,6 +137,7 @@ const ENV_KEYS: &[&str] = &[
     "GMAIL_POLL_SECS",
     "BLACKLIST_CHECK_SECS",
     "BLACKLIST_AUTO_PAUSE",
+    "WHOP_API_BASE_URL",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -327,6 +328,10 @@ pub struct Config {
     /// Raw `BLACKLIST_AUTO_PAUSE` exact-`true` opt-in; the
     /// accessor owns the comparison, like `mainnet_enabled`.
     pub blacklist_auto_pause: Option<String>,
+    /// Raw `WHOP_API_BASE_URL` override (fixtures only); the
+    /// Whop runtime defaults to the sandbox base and refuses
+    /// the production host at construction (C39).
+    pub whop_api_base_url: Option<String>,
 }
 
 impl Default for Config {
@@ -429,6 +434,7 @@ impl Default for Config {
             offramp_change_cooling_secs: None,
             blacklist_check_secs: None,
             blacklist_auto_pause: None,
+            whop_api_base_url: None,
         }
     }
 }
@@ -626,6 +632,10 @@ impl Config {
         // accessors own the parsing, like the other raw fields.
         self.blacklist_check_secs = self.blacklist_check_secs.take();
         self.blacklist_auto_pause = self.blacklist_auto_pause.take();
+        // Raw field whose only reader sits behind the default-off
+        // `fiat-whop` feature: trimmed and re-assigned untouched,
+        // the runtime owns the host checks (C39).
+        self.whop_api_base_url = trimmed(self.whop_api_base_url.take());
     }
 
     fn validate(&self) -> Result<(), String> {

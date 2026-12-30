@@ -398,6 +398,13 @@ jobs:
           # and pause proofs (this job's Postgres) run.
           cargo test --locked --features blacklist-monitor blacklist_monitor::
           cargo test --locked --features blacklist-monitor blacklist::tests::
+          # Whop fiat gateway is default-off: prove its boundary
+          # tests, its wiremock wire tests and its DB-backed
+          # handler tests run (this job's Postgres covers them;
+          # the feature pulls in fiat + wallet-registry, so the
+          # fee-pull gate on the confirm path is compiled in).
+          cargo test --locked --features fiat-whop whop_gateway
+          cargo test --locked --features fiat-whop whop_tests
           # Smart Bridge is default-off: prove its quote-validation tests run.
           cargo test --locked --features smart-bridge smart_bridge::
           # Shopify is default-off: prove its boundary tests AND
