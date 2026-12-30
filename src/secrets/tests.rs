@@ -515,3 +515,62 @@ fn provider_flag_runtime_cannot_enable_absent_or_plaintext() {
         cfg!(feature = "secret-openbao")
     );
 }
+
+#[test]
+fn env_secret_resolves_ref_indirection_and_falls_back_to_plain() {
+    let (provider, dir) = temp_provider("env_secret_pin");
+    let (reference, _) = provider
+        .put(
+            "pinned_db_url",
+            &SecretString::from("postgres://secret-value"),
+        )
+        .expect("put pinned secret");
+    let ref_str = reference.as_str().to_string();
+
+    figment::Jail::expect_with(|jail| {
+        // `_REF` takes precedence over the plain variable.
+        jail.set_env("PIN_DB_URL_REF", &ref_str);
+        jail.set_env("PIN_DB_URL", "postgres://plain-fallback");
+        let resolved = env_secret(&provider, "PIN_DB_URL")
+            .expect("resolve _REF")
+            .expect("some secret");
+        assert_eq!(resolved.expose_secret(), "postgres://secret-value");
+
+        // Blank `_REF` falls back to the plain variable.
+        jail.set_env("PIN_DB_URL_REF", "   ");
+        let fallback = env_secret(&provider, "PIN_DB_URL")
+            .expect("resolve plain fallback")
+            .expect("some secret");
+        assert_eq!(fallback.expose_secret(), "postgres://plain-fallback");
+
+        // Invalid `_REF` fails closed without falling back.
+        jail.set_env("PIN_DB_URL_REF", "not-a-secret-ref");
+        let err = env_secret(&provider, "PIN_DB_URL").unwrap_err();
+        assert!(err.contains("PIN_DB_URL_REF is not a valid secret reference"));
+
+        // Missing both returns None.
+        let absent = env_secret(&provider, "PIN_UNSET_VAR").expect("unset");
+        assert!(absent.is_none());
+        Ok(())
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn env_secret_or_plain_returns_trimmed_plain_without_provider() {
+    figment::Jail::expect_with(|jail| {
+        jail.set_env("PIN_PLAIN_ONLY", "  https://rpc.example  ");
+        assert_eq!(
+            env_secret_or_plain("PIN_PLAIN_ONLY")
+                .expect("plain")
+                .as_deref(),
+            Some("https://rpc.example")
+        );
+
+        jail.set_env("PIN_PLAIN_ONLY", "   ");
+        assert_eq!(env_secret_or_plain("PIN_PLAIN_ONLY").expect("blank"), None);
+        assert_eq!(env_secret_or_plain("PIN_UNSET_PLAIN").expect("unset"), None);
+        Ok(())
+    });
+}

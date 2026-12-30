@@ -710,3 +710,25 @@ fn fee_sweep_accessors_read_central_config_with_clamps() {
     cfg.fee_sweep_interval_secs = Some("soon".to_string());
     assert_eq!(cfg.fee_sweep_interval_secs(), 60);
 }
+
+#[test]
+fn secret_provider_and_env_ref_accessors_preserve_legacy_semantics() {
+    figment::Jail::expect_with(|jail| {
+        jail.set_env("SECRET_PROVIDER", "  encrypted-file  ");
+        let cfg = Config::load().expect("load with SECRET_PROVIDER");
+        assert_eq!(cfg.secret_provider(), Some("  encrypted-file  "));
+
+        jail.set_env("PIN_CFG_VAR_REF", "secret://file/item");
+        jail.set_env("PIN_CFG_VAR", "plain-val");
+        assert_eq!(
+            cfg.env_ref_value("PIN_CFG_VAR").as_deref(),
+            Some("secret://file/item")
+        );
+        assert_eq!(cfg.env_value("PIN_CFG_VAR").as_deref(), Some("plain-val"));
+
+        jail.set_env("PIN_CFG_VAR_REF", "   ");
+        assert_eq!(cfg.env_ref_value("PIN_CFG_VAR"), None);
+        assert_eq!(cfg.env_value("PIN_CFG_UNSET"), None);
+        Ok(())
+    });
+}

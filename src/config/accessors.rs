@@ -194,6 +194,37 @@ impl Config {
             .or_else(|| self.vault_addr.clone())
     }
 
+    /// OpenBao token: `OPENBAO_TOKEN`, else `BAO_TOKEN`, else
+    /// `VAULT_TOKEN` — the legacy fallback chain, in order. A
+    /// present-but-empty value stops the chain, as before.
+    /// Read directly from the process environment (never stored in
+    /// `Config`) because it is a credential value.
+    #[cfg_attr(not(feature = "secret-openbao"), allow(dead_code))]
+    pub fn openbao_token(&self) -> Option<String> {
+        super::env_var("OPENBAO_TOKEN")
+            .or_else(|| super::env_var("BAO_TOKEN"))
+            .or_else(|| super::env_var("VAULT_TOKEN"))
+    }
+
+    /// `SECRET_PROVIDER`: raw selection string (`encrypted-file` or
+    /// `openbao`, validated by `secrets::validate_provider_selection`).
+    pub fn secret_provider(&self) -> Option<&str> {
+        self.secret_provider.as_deref()
+    }
+
+    /// Read an environment variable by name at runtime without storing
+    /// it in `Config` (used by the secret manager for master keys and
+    /// by-name secret resolution).
+    pub fn env_value(&self, name: &str) -> Option<String> {
+        super::env_var(name)
+    }
+
+    /// Read the `{name}_REF` environment indirection for a secret
+    /// variable, returning `None` if unset or blank.
+    pub fn env_ref_value(&self, name: &str) -> Option<String> {
+        super::env_var(&format!("{name}_REF")).filter(|v| !v.trim().is_empty())
+    }
+
     /// `PLATFORM_COLLECTOR_<chainId>` for the four chains a
     /// factory can be configured for.
     pub fn platform_collector(&self, chain_id: u64) -> Option<String> {

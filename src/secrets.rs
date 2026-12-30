@@ -114,7 +114,7 @@ pub use provider_select::{provider_canary, SelectedSecretProvider};
 /// resolver (`env_secret`, `env_secret_or_plain`) — and the
 /// `env_centralization_gate` test names every one of them.
 pub fn provider_from_env() -> Result<SelectedSecretProvider, String> {
-    provider_select::provider_from_selection(std::env::var("SECRET_PROVIDER").ok().as_deref())
+    provider_select::provider_from_selection(crate::config::settings().secret_provider())
 }
 
 #[cfg(feature = "encrypted-file-secrets")]
@@ -309,11 +309,12 @@ fn master_from_env() -> Result<SecretString, String> {
 }
 
 fn master_from_named_env(file_var: &str, value_var: &str) -> Result<SecretString, String> {
+    let settings = crate::config::settings();
     master_from_named_values(
         file_var,
         value_var,
-        std::env::var(file_var).ok(),
-        std::env::var(value_var).ok(),
+        settings.env_value(file_var),
+        settings.env_value(value_var),
     )
 }
 
@@ -362,12 +363,17 @@ impl EncryptedFileSecretProvider {
     /// secret is re-encrypted under the new key at startup and the old
     /// key can then be removed from the environment.
     pub fn from_env() -> Result<Self, String> {
-        validate_provider_selection(std::env::var("SECRET_PROVIDER").ok().as_deref())?;
+        let settings = crate::config::settings();
+        validate_provider_selection(settings.secret_provider())?;
         let dir = default_secret_dir();
         let new_master = master_from_env()?;
         let old_configured = ["SECRET_MASTER_KEY_OLD_FILE", "SECRET_MASTER_KEY_OLD"]
             .iter()
-            .any(|var| std::env::var(var).is_ok_and(|v| !v.trim().is_empty()));
+            .any(|var| {
+                settings
+                    .env_value(var)
+                    .is_some_and(|v| !v.trim().is_empty())
+            });
         if !old_configured {
             return Self::with_master_key(dir, &new_master);
         }
@@ -734,15 +740,14 @@ pub fn env_secret(
     provider: &dyn SecretProvider,
     var: &str,
 ) -> Result<Option<SecretString>, String> {
-    if let Ok(raw) = std::env::var(format!("{var}_REF"))
-        && !raw.trim().is_empty()
-    {
+    let settings = crate::config::settings();
+    if let Some(raw) = settings.env_ref_value(var) {
         let reference = SecretRef::parse(raw.trim())
             .map_err(|_| format!("{var}_REF is not a valid secret reference"))?;
         return provider.get(&reference).map(Some);
     }
-    match std::env::var(var) {
-        Ok(raw) if !raw.trim().is_empty() => resolve_config_secret(provider, &raw).map(Some),
+    match settings.env_value(var) {
+        Some(raw) if !raw.trim().is_empty() => resolve_config_secret(provider, &raw).map(Some),
         _ => Ok(None),
     }
 }
@@ -753,11 +758,9 @@ pub fn env_secret(
 /// encrypted provider from the environment to resolve a reference.
 /// An unresolved reference is an error, never a silent plain fallback.
 pub fn env_secret_or_plain(var: &str) -> Result<Option<String>, String> {
-    let ref_var = format!("{var}_REF");
-    let ref_value = std::env::var(&ref_var)
-        .ok()
-        .filter(|v| !v.trim().is_empty());
-    let plain_value = std::env::var(var).ok().filter(|v| !v.trim().is_empty());
+    let settings = crate::config::settings();
+    let ref_value = settings.env_ref_value(var);
+    let plain_value = settings.env_value(var).filter(|v| !v.trim().is_empty());
     let needs_provider = ref_value.is_some()
         || plain_value
             .as_deref()
