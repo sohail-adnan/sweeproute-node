@@ -172,12 +172,14 @@ jobs:
           fi
           echo "OK: no Valkey/Redis crate, process, config or health field"
 
-      # ci_escrow_claim_probe is retired by the F0 frontend scaffold:
-      # it probes web/escrow.js, which the framework migration deletes.
-      # Migration packet F2 ports the escrow claim logic as a typed
-      # module (reviewed line-by-line against the original) and
-      # restores this step pointed at the ported module. The probe
-      # script stays in scripts/ for that packet. See PR 327.
+      # F0 (PR 327): the probe's subject moved with the scaffold — the
+      # escrow claim logic is the typed module web/src/lib/escrow.ts,
+      # ported line-by-line from the retired web/escrow.js. The step
+      # compiles that one module and runs the probe against it.
+      - name: ci_escrow_claim_probe
+        run: |
+          (cd web && npm ci --no-audit --no-fund && npx tsc src/lib/escrow.ts --outDir /tmp/escrow-probe --module es2022 --target es2022 --skipLibCheck)
+          node scripts/escrow_claim_probe.mjs /tmp/escrow-probe/escrow.js
 
       - name: ci_rust_quality_gate
         run: |
