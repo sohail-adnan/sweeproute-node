@@ -403,6 +403,12 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/blacklist_monitor.rs",
     "src/db/blacklist.rs",
     "src/api/blacklist.rs",
+    // Chain boundaries (features `chains-bitcoin` /
+    // `chains-solana`): the production boundaries touch no
+    // effect directly; the declarations exist for the ignored
+    // funded-proof live drivers in their test modules.
+    "src/chains_bitcoin.rs",
+    "src/chains_solana.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact effects allowed in it. The gate test enforces this table.
@@ -476,6 +482,16 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/blacklist_monitor.rs", &[Clock, Network, Chain]),
         ("src/db/blacklist.rs", &[Db]),
         ("src/api/blacklist.rs", &[]),
+        // Funded-proof live drivers (ignored tests only, never
+        // run in CI): the chains-bitcoin driver reads its
+        // descriptors from the shell environment and polls on
+        // the tokio clock; the chains-solana driver reads its
+        // signer file path from the shell environment. The
+        // production code in both files touches no effect
+        // directly; the declarations cover the test code, which
+        // the gate scans with the file.
+        ("src/chains_bitcoin.rs", &[Env, Clock]),
+        ("src/chains_solana.rs", &[Env]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),
