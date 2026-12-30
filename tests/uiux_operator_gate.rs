@@ -161,6 +161,12 @@ fn uiux_every_built_route_is_wired() {
     // deliveries and their retry, the user list and invite, and the
     // account security family (change password, two-factor setup,
     // verify and disable), all in the same hooks module.
+    // Packet F5 completes the list with the off-ramp family: the
+    // exchange connection read and save, the pending-change
+    // approval pair, the contract-wallet balances, the conversion
+    // jobs and the transfer record, all in the same hooks module.
+    // With F5 every existing page is a real framework page and the
+    // route list is full.
     let all = web();
     for route in [
         "/api/overview",
@@ -193,6 +199,12 @@ fn uiux_every_built_route_is_wired() {
         "/api/auth/totp/setup",
         "/api/auth/totp/verify",
         "/api/auth/totp/disable",
+        "/offramp/connection",
+        "/approve-change",
+        "/cancel-change",
+        "/offramp/balances",
+        "/offramp/jobs",
+        "/transfer",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }
@@ -206,13 +218,18 @@ fn uiux_backend_routes_exist() {
     // alerts, backup status, the collector audit and veto, the
     // webhook save and deliveries, the users list and the
     // two-factor family.
+    // Packet F5 extends the read set with the off-ramp module and
+    // pins the backend half of its pages: the balances, the
+    // connection and its approval pair, the jobs and the transfer
+    // record.
     let api = format!(
-        "{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}",
         read("src/api.rs"),
         read("src/api/account.rs"),
         read("src/api/merchant.rs"),
         read("src/api/health_routes.rs"),
-        read("src/api/webhook_config.rs")
+        read("src/api/webhook_config.rs"),
+        read("src/api/offramp.rs")
     );
     for route in [
         "/api/auth/change-password",
@@ -230,6 +247,12 @@ fn uiux_backend_routes_exist() {
         "/api/auth/totp/setup",
         "/api/auth/totp/verify",
         "/api/auth/totp/disable",
+        "/api/projects/{projectId}/offramp/balances",
+        "/api/projects/{projectId}/offramp/connection",
+        "/api/projects/{projectId}/offramp/connection/approve-change",
+        "/api/projects/{projectId}/offramp/connection/cancel-change",
+        "/api/projects/{projectId}/offramp/jobs",
+        "/api/projects/{projectId}/offramp/jobs/{jobId}/transfer",
     ] {
         assert!(
             api.contains(route),

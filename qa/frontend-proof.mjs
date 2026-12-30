@@ -9,7 +9,8 @@
 // Create project, Projects and Sweep settings, and the Overview
 // remainders, Connect and Admin pages (packet F4): Health, Alerts,
 // Backup, Cloud link, API keys, Webhooks, Deliveries, Users, Security
-// and Settings. The Login
+// and Settings, and the off-ramp pages (packet F5): Wallet balance
+// and Conversions. The Login
 // and Setup cells carry per-page route fixtures for the boot probe,
 // and their desktop-light cells also run the real form flows: a
 // refused sign-in shows the plain-English line, a good sign-in and a
@@ -21,7 +22,10 @@
 // desktop-light cells run the collector veto, the API-key rotation,
 // the webhook save, the delivery retry, the user invite, the
 // two-factor setup and verify, and the settings theme flip and
-// shortcut navigation against intercepted answers. Exits
+// shortcut navigation against intercepted answers. The Wallet
+// balance desktop-light cell runs the convert flow against an
+// intercepted create answer and the sign step against an injected
+// fake browser wallet, landing on the Conversions page. Exits
 // non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
@@ -229,6 +233,110 @@ const FIXTURES = {
     users: [
       { id: 'u1', email: 'root@sweeproute.test', role: 'root', totpEnabled: true },
       { id: 'u2', email: 'viewer@sweeproute.test', role: 'viewer', totpEnabled: false },
+    ],
+  },
+  // Off-ramp fixtures (packet F5): the real API shapes for the
+  // first project's connection, balances and jobs routes. The key
+  // reference is assembled from fragments (a reference, never a
+  // key) so no key-shaped literal sits in this file.
+  '/api/projects/p1/offramp/connection': {
+    connection: {
+      id: 'c1',
+      exchangeProfile: 'bitoasis-sandbox',
+      baseUrl: 'https://sandbox.example/api',
+      apiKeyRef: 'secret://' + 'file/proof-exchange-key',
+      bankWalletEntryId: 'bank-entry-1',
+      exchangeBankId: 'bank-9',
+      fiatCurrency: 'AED',
+      sellRule: 'market',
+      limitFloorRate: null,
+      dailyCapMinor: null,
+      status: 'active',
+      pendingChange: null,
+    },
+  },
+  '/api/projects/p1/offramp/balances': {
+    balances: [
+      {
+        entryId: 'w1',
+        asset: 'USDC',
+        network: 'base',
+        walletAddress: '0x7777777777777777777777777777777777777777',
+        chainId: 84532,
+        tokenAddress: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+        decimals: 6,
+        rawBalanceMinor: 30000000,
+        availableBalanceMinor: 25500000,
+        note: "available is the contract wallet's own figure: raw balance minus fees its code has accrued",
+      },
+    ],
+  },
+  '/api/projects/p1/offramp/jobs': {
+    jobs: [
+      {
+        id: 'j1',
+        projectId: 'p1',
+        walletEntryId: 'w1',
+        walletAddress: '0x7777777777777777777777777777777777777777',
+        chainId: 84532,
+        asset: 'USDC',
+        network: 'base',
+        decimals: 6,
+        amountMinor: 25500000,
+        fiatCurrency: 'AED',
+        stage: 'credited',
+        failedStage: null,
+        failureReason: null,
+        depositAddress: '0x9999999999999999999999999999999999999999',
+        depositMemo: null,
+        estimateRate: null,
+        estimateFiatMinor: 9300,
+        estimateFeeMinor: 100,
+        transferTxHash: '0xabc123',
+        exchangeDepositId: 'dep-1',
+        creditedAmountMinor: 25500000,
+        sellOrderId: null,
+        grossFiatMinor: null,
+        tradingFeeFiatMinor: null,
+        netFiatMinor: null,
+        withdrawalId: null,
+        withdrawalFeeFiatMinor: null,
+        finalFiatMinor: null,
+        createdAt: 1767000000,
+        updatedAt: 1767000000,
+      },
+      {
+        id: 'j2',
+        projectId: 'p1',
+        walletEntryId: 'w1',
+        walletAddress: '0x7777777777777777777777777777777777777777',
+        chainId: 84532,
+        asset: 'USDC',
+        network: 'base',
+        decimals: 6,
+        amountMinor: 10000000,
+        fiatCurrency: 'AED',
+        stage: 'completed',
+        failedStage: null,
+        failureReason: null,
+        depositAddress: '0x9999999999999999999999999999999999999999',
+        depositMemo: null,
+        estimateRate: null,
+        estimateFiatMinor: 3600,
+        estimateFeeMinor: 40,
+        transferTxHash: '0xdef456',
+        exchangeDepositId: 'dep-2',
+        creditedAmountMinor: 10000000,
+        sellOrderId: 'ord-7',
+        grossFiatMinor: 3650,
+        tradingFeeFiatMinor: 15,
+        netFiatMinor: 3625,
+        withdrawalId: 'wd-3',
+        withdrawalFeeFiatMinor: 10,
+        finalFiatMinor: 3625,
+        createdAt: 1766900000,
+        updatedAt: 1766950000,
+      },
     ],
   },
   // The boot probe for the signed-in cells: a live session, so the
@@ -723,6 +831,92 @@ const PAGES = [
       await page.getByRole('button', { name: 'Cloud link' }).click();
       await page.waitForSelector('text=Cloud connected.', { timeout: 15000 });
     },
+  },
+  {
+    // Wallet balance (F5): the flow converts by percent; the create
+    // POST is intercepted with a created job and its server-built
+    // transfer, the estimate note and the sign button must appear,
+    // and the sign step — against an injected fake browser wallet —
+    // records the transfer and lands on the Conversions page.
+    name: 'wallet-balance',
+    path: '/wallet-balance',
+    waitFor: 'Available to convert: 25.50 USDC',
+    routes: async (page) => {
+      await page.addInitScript(() => {
+        window.ethereum = {
+          request: async ({ method }) => {
+            if (method === 'eth_requestAccounts') return ['0x8888888888888888888888888888888888888888'];
+            if (method === 'wallet_switchEthereumChain') return null;
+            if (method === 'eth_sendTransaction') return '0xproofhash';
+            throw new Error('unexpected ' + method);
+          },
+        };
+      });
+      await page.route('**/api/projects/p1/offramp/jobs', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {
+          job: {
+            id: 'j9',
+            projectId: 'p1',
+            walletEntryId: 'w1',
+            walletAddress: '0x7777777777777777777777777777777777777777',
+            chainId: 84532,
+            asset: 'USDC',
+            network: 'base',
+            decimals: 6,
+            amountMinor: 25500000,
+            fiatCurrency: 'AED',
+            stage: 'awaiting_transfer',
+            failedStage: null,
+            failureReason: null,
+            depositAddress: '0x9999999999999999999999999999999999999999',
+            depositMemo: null,
+            estimateRate: null,
+            estimateFiatMinor: 9300,
+            estimateFeeMinor: 100,
+            transferTxHash: null,
+            exchangeDepositId: null,
+            creditedAmountMinor: null,
+            sellOrderId: null,
+            grossFiatMinor: null,
+            tradingFeeFiatMinor: null,
+            netFiatMinor: null,
+            withdrawalId: null,
+            withdrawalFeeFiatMinor: null,
+            finalFiatMinor: null,
+            createdAt: 1767000000,
+            updatedAt: 1767000000,
+          },
+          transfer: {
+            walletAddress: '0x7777777777777777777777777777777777777777',
+            tokenAddress: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+            to: '0x9999999999999999999999999999999999999999',
+            amountMinor: 25500000,
+            chainId: 84532,
+            calldata: '0xproofcalldata',
+          },
+        });
+      });
+      await page.route('**/api/projects/p1/offramp/jobs/j9/transfer', (route) =>
+        fulfillJson(route, 200, { job: { id: 'j9' } }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByLabel('Percent of available balance').selectOption('100');
+      await page.getByRole('button', { name: 'Convert to bank' }).click();
+      await page.waitForSelector('text=Sign the transfer in your wallet', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Sign the transfer in your wallet' }).click();
+      await page.waitForSelector('text=25.50 USDC → AED · Credited at your exchange', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    // Conversions (F5): the fixture jobs render one running panel
+    // (estimate note) and one completed panel (final note).
+    name: 'conversions',
+    path: '/conversions',
+    waitFor: '25.50 USDC → AED · Credited at your exchange',
   },
 ];
 

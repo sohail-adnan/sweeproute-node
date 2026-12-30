@@ -277,6 +277,132 @@ export const text = {
         'Claim transaction failed on-chain. Funds stay in escrow; try a clean destination address. Tx: {txHash}',
     },
   },
+  // The off-ramp pages (migration packet F5): Wallet balance and
+  // Conversions. Every string is carried over verbatim from the
+  // retired pageWalletBalance(), pageConversions(), the shared
+  // off-ramp helpers and signOfframpTransfer() in web/app.js. The
+  // stage labels, money locations and the estimate/final note
+  // templates are composed by lib/offramp.ts.
+  offramp: {
+    back: 'Back to overview',
+    stages: {
+      awaiting_transfer: 'Waiting for your signed transfer',
+      transfer_submitted: 'Transfer sent — waiting for the chain and your exchange to confirm',
+      credited: 'Credited at your exchange',
+      sell_placed: 'Sell order placed',
+      sold: 'Sold',
+      withdrawal_requested: 'Fiat payout requested to your bank',
+      completed: 'Completed',
+    } as Record<string, string>,
+    locations: {
+      wallet: 'in your contract wallet',
+      exchange: 'in your exchange account',
+      payout: 'being paid out by your exchange to your bank account',
+      bank: 'in your bank account',
+    },
+    stoppedHere: 'Stopped here.',
+    estimateNote:
+      "Estimated: about {currency} {amount}. This is an estimate from the exchange's current quote. The final amount is set by the market price when your sale executes, minus the exchange's fees.",
+    estimateNone:
+      "No live quote from your exchange right now, so no estimate is shown. The final amount is set by the market price when your sale executes, minus the exchange's fees.",
+    finalNote:
+      'Final: {currency} {final}. Difference from the estimate: {diff} — market movement {move}, exchange fees {fees} (trading fee {trading}, withdrawal fee {withdrawal}). SweepRoute charged no fee on this conversion.',
+    noEstimate: 'no estimate was shown',
+    moveUnknown: 'not separable from the quote',
+    wallet: {
+      noticeLead: 'Convert to bank — ',
+      noticeBody:
+        'sends your USDT or USDC to your own exchange account, sells it, and pays the fiat to your registered bank account. SweepRoute charges no fee on this conversion. The exchange charges its own fees, shown itemised on the job.',
+      panelTitle: 'Wallet balance',
+      panelSub: 'Your contract wallet balances, read from the chain. Pick the merchant whose balance to convert.',
+      projectLabel: 'Merchant',
+      noProjectOption: 'No active merchant yet. Add one first.',
+      noProject: 'No active merchant yet. Add one first.',
+      connectionLine:
+        'Exchange connection: {profile} · sells to {currency} · bank account entry {bankEntry} · sell rule {rule} · status {status}',
+      noConnection: 'No exchange connection is set up for this merchant yet. Set one up below before converting.',
+      pendingLead: 'A bank or key change is pending. ',
+      pendingCooling:
+        'It has been approved and is cooling: it takes effect at {when}. Conversions keep using the current bank account until then.',
+      pendingWaiting:
+        'It is waiting for a second project member to approve it. The person who proposed it cannot approve it. After approval, a cooling period runs before it takes effect.',
+      approveChange: 'Approve the change (second member)',
+      cancelChange: 'Cancel the change',
+      approved: 'Approved. The cooling period has started; the change takes effect when it ends.',
+      changeCancelled: 'Change cancelled. The current bank account and key stay in force.',
+      noBalances: 'No active stablecoin wallets are registered for this merchant.',
+      balanceTitle: '{asset} on {network}',
+      balanceWallet: 'Wallet {address}',
+      balanceAmounts: 'Available to convert: {available} {asset} · Raw balance: {raw} {asset}',
+      amountPlaceholder: 'Amount, e.g. 25.5',
+      amountAria: 'Amount to convert',
+      percentAria: 'Percent of available balance',
+      percentNone: 'or percent…',
+      convert: 'Convert to bank',
+      amountError: 'Enter an amount with at most {decimals} decimal places, or pick a percent.',
+      signGuidance:
+        'One signature is needed: your contract wallet only lets its owner key move money, so sign with the account that owns the contract wallet — the contract itself refuses any other account. Your browser wallet signs the transfer to your exchange deposit address. This node never holds keys.',
+      sign: 'Sign the transfer in your wallet',
+      noWallet:
+        'No browser wallet found. Open this page in the browser that holds the wallet which owns this contract wallet.',
+      switchChain: 'Switch your wallet to the chain of this wallet, then try again.',
+      transferSent: 'Transfer signed and sent. Transaction: {txHash}',
+      transferRecorded: 'Transfer recorded. The conversion now continues on its own; watch it under Conversions.',
+      transferFailed: 'The transfer was cancelled or failed: {message}',
+      formPanelTitle: 'Exchange connection',
+      formPanelSub: "The merchant's own exchange account. A changed bank account or key never applies at once.",
+      profileLabel: 'Exchange profile',
+      profilePlaceholder: 'Profile name, e.g. bitoasis-sandbox',
+      baseUrlLabel: 'Exchange API base URL',
+      baseUrlPlaceholder: 'https://sandbox exchange API base URL',
+      apiKeyRefLabel: 'API key reference',
+      apiKeyRefPlaceholder: 'secret:// reference of the trade-only key',
+      bankEntryLabel: 'Bank account registry entry',
+      bankEntryPlaceholder: 'Wallet-registry entry id of your bank account',
+      bankIdLabel: 'Bank account id at the exchange',
+      bankIdPlaceholder: "The same account's id at the exchange",
+      currencyLabel: 'Fiat currency',
+      currencyPlaceholder: 'AED',
+      sellRuleLabel: 'Sell rule',
+      sellMarket: 'Sell at market',
+      sellLimit: 'Limit — never below my floor rate',
+      floorLabel: 'Limit floor rate',
+      floorPlaceholder: 'Floor rate, for the limit rule only',
+      formNote:
+        "Use a trade-only API key from your own exchange account: it must not be able to withdraw crypto to outside addresses, and its fiat withdrawals must be locked to your one registered bank account where the exchange supports that lock. The key itself is never typed here — store it in the node's secret manager and give only its secret:// reference. Check the exchange's deposit networks before converting: at least one large AED exchange lists BSC and Base as unsupported deposit networks in one document while announcing support in another, so confirm your coin and network on the exchange's own deposit page first.",
+      saveConnection: 'Save exchange connection',
+      needProject: 'Pick a merchant first.',
+      savedPending:
+        "Saved. The bank or key change is proposed, not active: it needs a second project member's approval and then a cooling period before conversions can use it.",
+      saved: 'Exchange connection saved.',
+    },
+    conversions: {
+      panelTitle: 'Conversions',
+      panelSub:
+        "One-click conversions to the merchant's bank account, stage by stage. This page refreshes itself while a conversion is running.",
+      projectLabel: 'Merchant',
+      noProjectOption: 'No active merchant yet. Add one first.',
+      noProject: 'No active merchant yet. Add one first.',
+      noJobs: 'No conversions yet. Start one from Wallet balance.',
+      jobTitle: '{amount} {asset} → {currency} · {stage}',
+      amountRow: 'Amount',
+      amountValue: '{amount} {asset} on {network}',
+      depositAddressRow: 'Exchange deposit address',
+      transferTxRow: 'Transfer transaction',
+      exchangeDepositRow: 'Exchange deposit',
+      creditedRow: 'Credited',
+      creditedValue: '{amount} {asset}',
+      sellOrderRow: 'Sell order',
+      saleGrossRow: 'Sale gross',
+      tradingFeeRow: 'Exchange trading fee',
+      bankPayoutRow: 'Bank payout',
+      withdrawalFeeRow: 'Exchange withdrawal fee',
+      fiatValue: '{currency} {amount}',
+      stoppedNote:
+        'Stopped at {stage}: {reason}. Your money is {location}. Nothing further will happen on this job. A new conversion starts a new job.',
+      noReason: 'the exchange gave no reason',
+    },
+  },
   // The Merchants and Projects pages (migration packet F3): All
   // merchants, the shared Add merchant / Create project form, All
   // projects and Sweep settings. Every string is carried over

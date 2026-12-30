@@ -228,6 +228,21 @@ def probe_checkout_ui_contract():
     assert "/api/webhooks/deliveries" in web_text
     assert "/api/users" in web_text
     assert "/api/auth/totp/setup" in web_text
+    # F5 re-pins the off-ramp pages here: the wallet page carries
+    # its convert action, the one-signature step and the missing
+    # wallet wording, the conversions page its no-fee final line,
+    # all wired to the same backend routes (the exchange
+    # connection and its approval pair, the balances, the jobs
+    # and the transfer record).
+    assert "Convert to bank" in web_text
+    assert "Sign the transfer in your wallet" in web_text
+    assert "No browser wallet found" in web_text
+    assert "SweepRoute charged no fee on this conversion" in web_text
+    assert "/offramp/connection" in web_text
+    assert "/approve-change" in web_text
+    assert "/offramp/balances" in web_text
+    assert "/offramp/jobs" in web_text
+    assert "/transfer" in web_text
     # The framework entry is a root element and a module script;
     # every panel renders from the app, nothing else is static.
     assert '<div id="root"></div>' in html

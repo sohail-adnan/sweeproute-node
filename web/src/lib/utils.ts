@@ -45,3 +45,25 @@ export function dollarsToUnits(dollars: string, decimals: number): string | null
   if (frac.length > decimals) return null;
   return (BigInt(m[1]) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, '0') || '0')).toString();
 }
+
+/**
+ * Convert a typed amount to a smallest-unit JSON number — a
+ * faithful port of toMinorUnits() from the retired web/app.js
+ * (packet F5): digits with an optional fraction of at most
+ * `decimals` digits, and the result must be positive and exactly
+ * representable, or null. It is a separate port rather than a
+ * dollarsToUnits() reuse because the off-ramp create body carries
+ * amountMinor as a number with these two extra refusals (zero and
+ * beyond the safe-integer range), which the string-returning
+ * helper does not make.
+ */
+export function toMinorUnits(value: string, decimals: number): number | null {
+  const clean = String(value || '').trim();
+  if (!/^\d+(\.\d+)?$/.test(clean)) return null;
+  const [whole, fracRaw = ''] = clean.split('.');
+  if (fracRaw.length > decimals) return null;
+  const frac = (fracRaw + '0'.repeat(decimals)).slice(0, decimals);
+  const units = BigInt(whole) * 10n ** BigInt(decimals) + BigInt(frac || '0');
+  if (units <= 0n || units > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(units);
+}
