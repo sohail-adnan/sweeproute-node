@@ -42,6 +42,8 @@ mod emvco_rails;
 #[cfg(feature = "escrow")]
 mod escrow;
 #[cfg(feature = "fiat")]
+mod europe_rails;
+#[cfg(feature = "fiat")]
 mod exchange_conversion;
 #[cfg(feature = "export")]
 mod export;

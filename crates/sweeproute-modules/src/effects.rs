@@ -369,6 +369,9 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/api/fiat/upi_rails.rs",
     // KHQR rail (feature `fiat`): clock for tag 99 timestamps.
     "src/api/fiat/khqr_rails.rs",
+    // Europe pack handlers (feature `fiat`): no direct effects;
+    // the builders are pure and time-free.
+    "src/api/fiat/europe_rails.rs",
     // Gmail bank-alert channel (feature `fiat-gmail`).
     "src/db/gmail.rs",
     "src/api/fiat/gmail_rails.rs",
@@ -436,6 +439,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // and expiry timestamps on dynamic codes; the boundary
         // module itself owns no clock.
         ("src/api/fiat/khqr_rails.rs", &[Clock]),
+        // Europe pack handlers touch no effect directly; the
+        // empty list is the declaration, and the gate enforces it.
+        ("src/api/fiat/europe_rails.rs", &[]),
         ("src/exchange_conversion.rs", &[Network]),
         ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its
