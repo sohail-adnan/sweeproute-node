@@ -403,6 +403,12 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/blacklist_monitor.rs",
     "src/db/blacklist.rs",
     "src/api/blacklist.rs",
+    // Chain boundaries (features `chains-bitcoin` /
+    // `chains-solana`): the production boundaries touch no
+    // effect directly; the declarations exist for the ignored
+    // funded-proof live drivers in their test modules.
+    "src/chains_bitcoin.rs",
+    "src/chains_solana.rs",
 ];
 
 /// Every file allowed direct side-effect access, with the exact effects allowed in it. The gate test enforces this table.
