@@ -339,6 +339,14 @@ jobs:
           # db/chain/webhook access outside a declared adapter fails.
           cargo test --locked --test module_effects_gate
 
+      - name: ci_wiring_gate
+        run: |
+          # Central wiring only (GATE-1-NODE): env reads in config,
+          # sqlx queries in db, and Casbin RBAC in rbac, with any
+          # exceptions named in config/wiring-allowlist.json.
+          cargo test --locked --test env_centralization_gate
+          cargo test --locked --test wiring_gate
+
       - name: ci_cargo_test
         # nextest runs every unit and integration test in its own
         # process, in parallel, split across two runners by partition.
