@@ -1,0 +1,109 @@
+# Hand-Rolled Code and Rejected Library Registry (sweeproute-node)
+#
+# Rule: New hand-rolled code in a domain a carried library covers must add its
+# registry entry with its reason in the same pull request.
+#
+# Enforcement honesty:
+# - `scripts/check_hand_rolled_registry.py` (CI step `ci_hand_rolled_registry`)
+#   mechanically verifies that:
+#     (a) this file parses and every entry carries `location`,
+#         `library_considered`, and a non-empty `reason`;
+#     (b) no package listed in `rejected_packages` appears as a dependency in
+#         any `Cargo.toml` or `web/package.json` in this repository;
+#     (c) every entry's `location` (and any listed `symbols`) still exists in
+#         the tree.
+# - The same-pull-request rule for *new* hand-rolled code is review discipline:
+#   the mechanical check enforces the registry's truth once an entry exists.
+#
+# Seeded from the P12 Library Coverage Audit (`COVERAGE.md`, 2026-12-30) and
+# `CONTRACTS.md` (C12.E4, C21, C35.E3-E5, C36.E1, C38.E1-E2) and
+# `docs/LIBRARY-UTILIZATION.md`.
+
+[[entry]]
+id = "node-spei-clabe"
+status = "keep_with_reason"
+location = "src/spei_rail.rs"
+symbols = ["validate_clabe"]
+library_considered = "clabe / spei"
+rejected_packages = ["spei"]
+reason = "Banxico Circular 12/2018 Annex 4 18-digit CLABE check digit. No `clabe` crate exists and `spei` is a CEP reader for a different job (CONTRACTS.md C36.E1; P12 audit item 18)."
+
+[[entry]]
+id = "node-europe-paybysquare"
+status = "keep_with_reason"
+location = "src/europe_rails.rs"
+symbols = ["paybysquare_sequence", "paybysquare_encode"]
+library_considered = "bysqr"
+rejected_packages = ["bysqr"]
+reason = "Slovak PAY by square tab-separated sequence and wire framing over `crc32fast`, `liblzma`, and `data-encoding`. `bysqr` 0.3.1 was audited against the five published SBA vectors and rejected after failing 5/5 because its Amount type normalizes \"1.00\" to \"1\" (CONTRACTS.md C35.E3; P12 audit item 19)."
+
+[[entry]]
+id = "node-sepa-epc-payload"
+status = "keep_with_reason"
+location = "src/sepa_rail.rs"
+symbols = ["build_epc_payload"]
+library_considered = "sepa"
+reason = "EPC069-12 SEPA QR payload built using `sepa::reference::RfReference`. No Rust EPC069-12 payload crate exists (docs/LIBRARY-UTILIZATION.md, `sepa` row; P12 audit item 20)."
+
+[[entry]]
+id = "node-europe-upn-qr"
+status = "keep_with_reason"
+location = "src/europe_rails/upn.rs"
+symbols = ["build_upn_record"]
+library_considered = "none (SPEC-ONLY)"
+reason = "Slovenia UPN QR 20-field plain-text record built from the ZBS specification; IBAN and RF reference validation reuse `sepa`. SPEC-ONLY: no Rust crate exists for UPN QR (CONTRACTS.md C35.E4; P12 audit item 21)."
+
+[[entry]]
+id = "node-europe-zbp-qr"
+status = "keep_with_reason"
+location = "src/europe_rails.rs"
+symbols = ["build_zbp_payload"]
+library_considered = "none (SPEC-ONLY)"
+reason = "Poland ZBP 9-field pipe-separated plain-text QR payload built from the December 2013 ZBP recommendation. SPEC-ONLY: no Rust crate exists for ZBP (CONTRACTS.md C35.E5; P12 audit item 21)."
+
+[[entry]]
+id = "node-emvco-tlv-crc"
+status = "keep_with_reason"
+location = "src/emvco_rails.rs"
+symbols = ["tlv", "with_crc", "verify_crc"]
+library_considered = "none (SPEC-ONLY)"
+reason = "EMVCo TLV framing and CRC16-CCITT verification for PromptPay, VietQR, PayNow/SGQR, DuitNow, QR Ph, QRIS, and KHQR. SPEC-ONLY: no Rust EMVCo payload crate exists (docs/LIBRARY-UTILIZATION.md, `(EMVCo payloads)` row; P12 audit item 22)."
+
+[[entry]]
+id = "node-solana-light-spl"
+status = "keep_with_reason"
+location = "src/chains_solana.rs"
+symbols = [
+  "spl_token_transfer_instruction",
+  "associated_token_address",
+  "create_associated_token_account_instruction",
+  "system_transfer_instruction",
+]
+library_considered = "spl-token, spl-associated-token-account"
+rejected_packages = ["spl-token", "spl-associated-token-account"]
+reason = "SPL Token transfer, ATA derivation/creation, and System transfer instruction encoding. Excluded by the Solana LIGHT set policy in docs/LIBRARY-UTILIZATION.md and src/chains_solana.rs:13-17; only the `solana-rpc-client` LIGHT set is used (P12 audit item 23)."
+
+[[entry]]
+id = "node-egypt-instapay"
+status = "keep_with_reason"
+location = "src/egypt_rail.rs"
+symbols = ["EgyptAddress", "from_form"]
+library_considered = "egypay"
+rejected_packages = ["egypay"]
+reason = "`@instapay` IPA, mobile, and account shape validation (delegating EG IBANs to `sepa::validate_iban`). `egypay` 0.3.2 was audited and rejected as a gateway checkout layer, the wrong layer (CONTRACTS.md C38.E1-E2; P12 audit item 24)."
+
+[[entry]]
+id = "node-core-evm-rejection"
+status = "rejected_library"
+location = "src/sweeper.rs"
+library_considered = "sweeproute-evm, alloy-primitives, alloy-sol-types, tiny-keccak"
+rejected_packages = ["sweeproute-evm", "alloy-primitives", "alloy-sol-types", "tiny-keccak"]
+reason = "EVM keccak256, CREATE2, EIP-55, and sweep ABI encoding live once in external `sweeproute-core` (Cargo.toml); `sweeproute-evm`, `alloy-primitives`, `alloy-sol-types`, and `tiny-keccak` are rejected in node (CONTRACTS.md C12.E4, C21; P12 audit Node summary)."
+
+[[entry]]
+id = "node-core-ssrf-shim"
+status = "core_by_design_shim"
+location = "src/ssrf.rs"
+symbols = ["is_safe_webhook_url", "is_safe_webhook_url_with_policy"]
+library_considered = "sweeproute-core"
+reason = "Core-by-design shim adapting node config (`allow_insecure_http_webhooks`) onto `sweeproute_core::ssrf::validate_webhook_url_with_policy`; SSRF policy lives once in `sweeproute-core` (CONTRACTS.md C21)."
