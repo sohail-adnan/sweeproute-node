@@ -3,6 +3,14 @@ FROM rust:alpine AS builder
 RUN apk add --no-cache musl-dev git ca-certificates curl
 RUN rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add x86_64-unknown-linux-musl
 WORKDIR /src
+# Optional deploy-time feature selection. Empty (the default) builds
+# exactly the default feature set, unchanged. A deployment may pass a
+# comma-separated feature list (for example the testnet deployment
+# passes blacklist-monitor,onramp-embed,offramp) through the build
+# argument; Coolify injects build-time environment variables as build
+# arguments, so the selection lives in the deployment configuration,
+# never in source defaults.
+ARG SWEEPROUTE_FEATURES=""
 # Dependency layer: copy only the Cargo manifests and build every
 # dependency against dummy entry points. This layer stays cached when
 # only application source changes, so a source-only change rebuilds just
@@ -21,7 +29,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     mkdir -p src crates/sweeproute-modules/src \
     && printf 'fn main() {}\n' > src/main.rs \
     && : > crates/sweeproute-modules/src/lib.rs \
-    && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node --target x86_64-unknown-linux-musl
+    && if [ -n "$SWEEPROUTE_FEATURES" ]; then FEATURE_ARGS="--features $SWEEPROUTE_FEATURES"; else FEATURE_ARGS=""; fi \
+    && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node $FEATURE_ARGS --target x86_64-unknown-linux-musl
 # Application layer: real sources replace the dummy entry points. The
 # touch forces Cargo to rebuild the local crates (its fingerprint check
 # is timestamp based) while reusing the dependency artifacts baked into
@@ -33,7 +42,8 @@ COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     touch src/main.rs crates/sweeproute-modules/src/lib.rs \
-    && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node --target x86_64-unknown-linux-musl \
+    && if [ -n "$SWEEPROUTE_FEATURES" ]; then FEATURE_ARGS="--features $SWEEPROUTE_FEATURES"; else FEATURE_ARGS=""; fi \
+    && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --package sweeproute-node $FEATURE_ARGS --target x86_64-unknown-linux-musl \
     && cp target/x86_64-unknown-linux-musl/release/sweeproute-node /sweeproute-node
 
 FROM debian:bookworm-slim
