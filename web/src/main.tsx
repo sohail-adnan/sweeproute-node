@@ -6,17 +6,25 @@ import './theme/tokens.css';
 import './index.css';
 import { router } from './router';
 
-// Theme init before first paint: the stored choice wins, the default
-// is light — as the retired shell behaved. The theme is the token set;
-// this only picks which token block applies (DESIGN rule 1).
-try {
-  const stored = localStorage.getItem('sr-theme');
-  if (stored === 'dark' || stored === 'light') {
-    document.documentElement.dataset.theme = stored;
+// Theme init before first paint, exactly as the retired shell behaved:
+// the sr-theme cookie wins, then the system preference, then light.
+// The theme is the token set; this only picks which token block
+// applies (DESIGN rule 1).
+function initialTheme(): 'light' | 'dark' {
+  let theme: string | null = null;
+  for (const part of document.cookie.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === 'sr-theme') {
+      theme = part.slice(eq + 1).trim();
+    }
   }
-} catch {
-  // Storage unavailable: keep the default light theme.
+  if (theme !== 'dark' && theme !== 'light') {
+    theme =
+      window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return theme === 'dark' ? 'dark' : 'light';
 }
+document.documentElement.dataset.theme = initialTheme();
 
 const queryClient = new QueryClient();
 

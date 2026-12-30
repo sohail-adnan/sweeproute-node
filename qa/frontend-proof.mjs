@@ -107,16 +107,12 @@ let failures = 0;
 for (const pageDef of PAGES) {
   for (const cell of CELLS) {
     const context = await browser.newContext({ viewport: cell.viewport });
+    // The app persists the theme in the sr-theme cookie (never in web
+    // storage), so the proof sets the theme the same way the app does.
+    await context.addCookies([{ name: 'sr-theme', value: cell.theme, url: base }]);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (err) => errors.push(String(err)));
-    await page.addInitScript((theme) => {
-      try {
-        localStorage.setItem('sr-theme', theme);
-      } catch {
-        // storage unavailable; the default theme applies
-      }
-    }, cell.theme);
     await page.goto(base + pageDef.path, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
     // No element may overflow the viewport horizontally (the standing
