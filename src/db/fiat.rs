@@ -21,6 +21,15 @@
 //! owner can confirm: he is the one who can see the payment in
 //! his bank app. A payer-submitted UTR only ever reaches
 //! `utr_reported`.
+//!
+//! Confirmation is gated on the platform fee (C39.E12, extended
+//! to every fiat confirmation path by Sohail's decision of
+//! 2026-12-30): no caller may confirm until the fee pull naming
+//! the invoice is recorded. A payment whose pull cannot be
+//! recorded is parked in `fee_owed` by
+//! [`NodeDb::mark_fiat_invoice_fee_owed`] — visible, audited,
+//! never silently dropped — and confirms from `fee_owed` once
+//! the pull succeeds.
 
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
@@ -399,6 +408,56 @@ impl NodeDb {
         Ok(row.as_ref().map(invoice_record))
     }
 
+    /// The open (unconfirmed, uncancelled) fiat invoices of
+    /// one (tenant, scope): the candidate pool for detection
+    /// channel matching (Gmail alerts, packet G3). `fee_owed`
+    /// invoices stay in the pool on purpose: their payment
+    /// arrived and their alert is still unmatched, so the
+    /// next poll cycle re-attempts the fee pull and confirms
+    /// them once it succeeds (the fee gate's retry road).
+    pub async fn list_open_fiat_invoices(
+        &self,
+        tenant_id: Uuid,
+        project_scope: Option<Uuid>,
+    ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+             WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
+               AND status IN ('awaiting_payment', 'utr_reported', 'fee_owed')
+             ORDER BY created_at ASC"
+        ))
+        .bind(tenant_id)
+        .bind(project_scope)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(invoice_record).collect())
+    }
+
+    /// Shared plumbing for the scoped invoice transitions:
+    /// run the caller's bound UPDATE ... RETURNING in a fresh
+    /// transaction; when it matched a row, write the audit
+    /// row (details built from the updated record) in the
+    /// same transaction and commit; when it matched nothing,
+    /// roll back and return `None` with nothing written.
+    async fn transition_fiat_invoice(
+        &self,
+        tenant_id: Uuid,
+        update: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+        audit_action: &str,
+        audit_details: impl FnOnce(&FiatInvoiceRecord) -> serde_json::Value,
+    ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let row = update.fetch_optional(&mut *tx).await?;
+        let Some(row) = row else {
+            tx.rollback().await?;
+            return Ok(None);
+        };
+        let record = invoice_record(&row);
+        Self::write_audit_tx(&mut tx, tenant_id, audit_action, audit_details(&record)).await?;
+        tx.commit().await?;
+        Ok(Some(record))
+    }
+
     /// Confirm a fiat invoice by the account owner's action:
     /// the owner (operator for his own invoices, merchant for a
     /// merchant invoice) checked his own bank app, saw the
@@ -409,30 +468,12 @@ impl NodeDb {
     /// another merchant's. Records actor, time and the method
     /// (`operator_manual_bank_app` or `merchant_manual_bank_app`),
     /// and writes the audit row in the same transaction. This is
-    /// the only path into `operator_confirmed`. Returns `None`
-    /// when the invoice is unknown in the scope or already in a
+    /// the only path into `operator_confirmed`. An invoice
+    /// parked in `fee_owed` confirms from there once its fee
+    /// pull stands recorded (the fee gate runs before this
+    /// call on every gated path). Returns `None` when the
+    /// invoice is unknown in the scope or already in a
     /// terminal state.
-    /// The open (unconfirmed, uncancelled) fiat invoices of
-    /// one (tenant, scope): the candidate pool for detection
-    /// channel matching (Gmail alerts, packet G3).
-    pub async fn list_open_fiat_invoices(
-        &self,
-        tenant_id: Uuid,
-        project_scope: Option<Uuid>,
-    ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
-             WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
-               AND status IN ('awaiting_payment', 'utr_reported')
-             ORDER BY created_at ASC"
-        ))
-        .bind(tenant_id)
-        .bind(project_scope)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(invoice_record).collect())
-    }
-
     pub async fn confirm_fiat_invoice(
         &self,
         tenant_id: Uuid,
@@ -442,33 +483,23 @@ impl NodeDb {
         method: &str,
         audit_action: &str,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(&format!(
+        let sql = format!(
             "UPDATE fiat_invoices
              SET status = 'operator_confirmed',
                  confirmation_method = $4,
                  confirmed_by = $3, confirmed_at = now(), updated_at = now()
              WHERE tenant_id = $1 AND id = $2
                AND project_id IS NOT DISTINCT FROM $5
-               AND status IN ('awaiting_payment', 'utr_reported')
+               AND status IN ('awaiting_payment', 'utr_reported', 'fee_owed')
              RETURNING {INVOICE_COLUMNS}"
-        ))
-        .bind(tenant_id)
-        .bind(invoice_id)
-        .bind(actor)
-        .bind(method)
-        .bind(project_scope)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(row) = row else {
-            tx.rollback().await?;
-            return Ok(None);
-        };
-        let record = invoice_record(&row);
-        Self::write_audit_tx(
-            &mut tx,
-            tenant_id,
-            audit_action,
+        );
+        let update = sqlx::query(&sql)
+            .bind(tenant_id)
+            .bind(invoice_id)
+            .bind(actor)
+            .bind(method)
+            .bind(project_scope);
+        self.transition_fiat_invoice(tenant_id, update, audit_action, |record| {
             serde_json::json!({
                 "fiatInvoiceId": record.id,
                 "projectId": record.project_id,
@@ -476,11 +507,55 @@ impl NodeDb {
                 "method": method,
                 "actor": actor,
                 "payerUtr": record.payer_utr,
-            }),
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(Some(record))
+            })
+        })
+        .await
+    }
+
+    /// Park an open invoice in `fee_owed`: its payment has
+    /// arrived (a confirmation was attempted) but the platform
+    /// fee pull naming it could not be recorded, so it must
+    /// not confirm (the hard fee rule, C39.E12 as extended
+    /// 2026-12-30). The transition and the audit row
+    /// (`fiat.fee_pull_failed`, with the reason) commit in one
+    /// transaction. Only the transition audits: an invoice
+    /// already in `fee_owed` returns `None` and writes nothing,
+    /// so repeated failed retries never spam the audit log.
+    /// The invoice stays fully visible in every read while it
+    /// waits; it confirms from `fee_owed` through
+    /// [`NodeDb::confirm_fiat_invoice`] once the pull succeeds.
+    /// Returns `None` when the invoice is unknown in the scope
+    /// or not in an open state.
+    pub async fn mark_fiat_invoice_fee_owed(
+        &self,
+        tenant_id: Uuid,
+        project_scope: Option<Uuid>,
+        invoice_id: Uuid,
+        actor: &str,
+        reason: &str,
+    ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
+        let sql = format!(
+            "UPDATE fiat_invoices
+             SET status = 'fee_owed', updated_at = now()
+             WHERE tenant_id = $1 AND id = $2
+               AND project_id IS NOT DISTINCT FROM $3
+               AND status IN ('awaiting_payment', 'utr_reported')
+             RETURNING {INVOICE_COLUMNS}"
+        );
+        let update = sqlx::query(&sql)
+            .bind(tenant_id)
+            .bind(invoice_id)
+            .bind(project_scope);
+        self.transition_fiat_invoice(tenant_id, update, "fiat.fee_pull_failed", |record| {
+            serde_json::json!({
+                "fiatInvoiceId": record.id,
+                "projectId": record.project_id,
+                "externalRef": record.external_ref,
+                "actor": actor,
+                "reason": reason,
+            })
+        })
+        .await
     }
 
     /// One fiat invoice inside one scope of a tenant (see

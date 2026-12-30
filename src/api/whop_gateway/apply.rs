@@ -113,53 +113,29 @@ pub(super) async fn apply_event(
     }
 }
 
-/// Whether a fee pull naming this invoice already sits in
-/// the wallet registry's ledger — the retry dedupe for the
-/// fee gate below: a pull is recorded at most once per
-/// invoice, however often a delivery is re-applied.
-fn fee_pull_recorded(state: &NodeState, invoice_id: Uuid) -> bool {
-    let Ok(guard) = state.wallet_registry.lock() else {
-        return false;
-    };
-    guard
-        .fee_pulls()
-        .iter()
-        .any(|pull| pull.invoice_id.as_deref() == Some(invoice_id.to_string().as_str()))
-}
-
 /// The fee gate (C39.E12, Sohail's standing rule 2026-12-30):
 /// the platform fee — USD 1.00 + 1% of the invoice amount,
 /// locked at invoice creation — must be pulled from the fee
 /// wallet BEFORE the invoice may confirm, on this gateway
-/// exactly as on every other. A pull that cannot be recorded
-/// (no funded operator main wallet, allowance exhausted,
-/// registry unavailable) parks the session in `fee_owed` with
-/// the reason written to the audit log and fails the
-/// delivery, so the webhook claim is released and Whop's
-/// retry re-attempts the pull once the wallet is funded;
-/// the invoice is never confirmed first and explained later.
-/// The pull is attempted against the unconfirmed invoice
-/// record (the shared helper reads only invoice fields);
-/// the Whop path deliberately calls it before confirming,
-/// where the older rails call it after — the gate is the
-/// difference, and it is this adapter's rule to enforce.
-async fn ensure_fee_pulled(
+/// exactly as on every other. The gate itself is the shared
+/// one (`crate::api::ensure_fee_pulled`, consumed by every
+/// fiat confirmation path since the rule was extended to the
+/// native rails on 2026-12-30); what is Whop's own is only
+/// the parking: a pull that cannot be recorded parks the
+/// SESSION in `fee_owed` with the reason written to the audit
+/// log and fails the delivery, so the webhook claim is
+/// released and Whop's retry re-attempts the pull once the
+/// wallet is funded; the invoice is never confirmed first
+/// and explained later.
+async fn ensure_session_fee_pulled(
     state: &NodeState,
     session: &WhopSessionRecord,
     invoice: &FiatInvoiceRecord,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    if fee_pull_recorded(state, invoice.id) {
-        return Ok(());
-    }
-    let outcome = crate::api::record_fee_pull_on_confirm(state, "whop-webhook", invoice);
-    if outcome.get("recorded").and_then(Value::as_bool) == Some(true) {
-        return Ok(());
-    }
-    let reason = outcome
-        .get("error")
-        .and_then(Value::as_str)
-        .unwrap_or("fee pull could not be recorded")
-        .to_string();
+    let reason = match crate::api::ensure_fee_pulled(state, "whop-webhook", invoice) {
+        Ok(_) => return Ok(()),
+        Err(reason) => reason,
+    };
     let db = &state.db;
     db.update_whop_session_status(session.id, &["created", "pending", "fee_owed"], "fee_owed")
         .await
@@ -230,7 +206,7 @@ async fn apply_payment_succeeded(
                 .await
                 .map_err(|_| db_error())?
                 .ok_or_else(db_error)?;
-            ensure_fee_pulled(state, session, &invoice).await?;
+            ensure_session_fee_pulled(state, session, &invoice).await?;
             // Confirm through the shared path. The update is
             // conditional: `None` means another path confirmed
             // the invoice first — the close below records the

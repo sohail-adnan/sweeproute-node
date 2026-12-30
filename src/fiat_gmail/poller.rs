@@ -220,11 +220,24 @@ async fn access_token(
     Ok(grant.access_token)
 }
 
+/// The fee gate a poll cycle applies before any
+/// confirmation: `Ok` when the platform fee pull naming the
+/// invoice is recorded, `Err` with the reason when it is
+/// not. Production wiring (`poll_all`) injects the shared
+/// registry gate (`crate::api::ensure_fee_pulled`); tests
+/// inject stubs. The poller lives below the API layer, so
+/// the gate arrives as a value, never as a state reference.
+pub type FeeGate<'a> =
+    dyn Fn(&crate::db::FiatInvoiceRecord) -> Result<(), String> + Send + Sync + 'a;
+
 /// Poll one connection once: record new judgements, then
 /// run the matcher over the connection's unmatched verified
-/// alerts. Returns the cycle summary and the invoices this
-/// cycle confirmed (the caller applies the fee-pull effect,
-/// which lives in the API layer's wallet registry).
+/// alerts. A matched alert confirms its invoice only after
+/// the fee gate passes (the hard fee rule); a failed gate
+/// parks the invoice in `fee_owed` and leaves the alert
+/// unmatched, so the next cycle retries on the poll
+/// cadence. Returns the cycle summary and the invoices this
+/// cycle confirmed.
 /// Generic over the alert source so the same cycle runs
 /// against the Gmail adapter in production and a stubbed
 /// source in tests.
@@ -234,8 +247,9 @@ pub async fn poll_connection<S: MailAlertSource>(
     app: &GmailAppConfig,
     source: &S,
     connection: &GmailConnectionRecord,
+    fee_gate: &FeeGate<'_>,
 ) -> Result<(PollSummary, Vec<crate::db::FiatInvoiceRecord>), String> {
-    match poll_cycle(db, secrets, app, source, connection).await {
+    match poll_cycle(db, secrets, app, source, connection, fee_gate).await {
         Ok(outcome) => Ok(outcome),
         Err(failure) => {
             let _ = db
@@ -247,13 +261,22 @@ pub async fn poll_connection<S: MailAlertSource>(
 }
 
 /// Run the matcher over one connection's unmatched verified
-/// alerts: confirm through the existing fiat confirmation
+/// alerts: for each match, run the fee gate first — the
+/// hard fee rule (C39.E12 as extended 2026-12-30) binds this
+/// path exactly as it binds the manual handlers. A passed
+/// gate confirms through the existing fiat confirmation
 /// path (method `bank_alert_email`, the design's evidence
-/// label), close any linked unified checkout, and record
-/// the alert outcomes.
+/// label), closes any linked unified checkout, and records
+/// the alert outcome. A failed gate parks the invoice in
+/// `fee_owed` (the transition writes the audit row) and
+/// leaves the alert unmatched: the payment stays visible,
+/// and the next poll cycle re-attempts the pull and
+/// confirms then — exactly one pull, exactly one
+/// confirmation.
 async fn match_connection_alerts(
     db: &NodeDb,
     connection: &GmailConnectionRecord,
+    fee_gate: &FeeGate<'_>,
 ) -> Result<Vec<crate::db::FiatInvoiceRecord>, PollFailure> {
     let alerts = db
         .list_unmatched_gmail_alerts(connection.id)
@@ -270,6 +293,23 @@ async fn match_connection_alerts(
     for alert in &alerts {
         match super::matcher::decide(alert, &remaining) {
             super::matcher::MatchDecision::Confirm(invoice_id) => {
+                let candidate = remaining.iter().find(|invoice| invoice.id == invoice_id);
+                let Some(candidate) = candidate else {
+                    continue;
+                };
+                if let Err(reason) = fee_gate(candidate) {
+                    db.mark_fiat_invoice_fee_owed(
+                        connection.tenant_id,
+                        connection.project_id,
+                        invoice_id,
+                        "gmail-poller",
+                        &reason,
+                    )
+                    .await
+                    .map_err(|e| PollFailure::transient(e.to_string()))?;
+                    remaining.retain(|invoice| invoice.id != invoice_id);
+                    continue;
+                }
                 let record = db
                     .confirm_fiat_invoice(
                         connection.tenant_id,
@@ -309,6 +349,7 @@ async fn poll_cycle<S: MailAlertSource>(
     app: &GmailAppConfig,
     source: &S,
     connection: &GmailConnectionRecord,
+    fee_gate: &FeeGate<'_>,
 ) -> Result<(PollSummary, Vec<crate::db::FiatInvoiceRecord>), PollFailure> {
     let token = access_token(db, secrets, app, connection).await?;
     let profile = source.profile(&token).await.map_err(|e| api_failure(&e))?;
@@ -375,17 +416,21 @@ async fn poll_cycle<S: MailAlertSource>(
             }
         }
     }
-    let confirmed = match_connection_alerts(db, connection).await?;
+    let confirmed = match_connection_alerts(db, connection, fee_gate).await?;
     db.set_gmail_watermark(connection.id, &profile.history_id)
         .await
         .map_err(|e| PollFailure::transient(e.to_string()))?;
     Ok((summary, confirmed))
 }
 
-/// Poll every connected connection once, applying the
-/// fee-pull effect for each invoice a cycle confirms (the
-/// same shared function the HTTP confirmation handler uses,
-/// so a bank-alert confirmation accrues the fee identically).
+/// Poll every connected connection once. Each cycle applies
+/// the shared fee gate before any confirmation it makes
+/// (the same gate the HTTP confirmation handlers use, so a
+/// bank-alert confirmation is fee-gated identically; a
+/// failed gate parks the invoice in `fee_owed` and the next
+/// cycle retries). Builds without the wallet registry have
+/// no fee wallet at all, and their gate admits every match,
+/// exactly as their handlers confirm without a pull.
 pub async fn poll_all(state: &crate::api::NodeState, source: &GmailClient) {
     let Some(app) = state.gmail.clone() else {
         return;
@@ -398,12 +443,23 @@ pub async fn poll_all(state: &crate::api::NodeState, source: &GmailClient) {
         }
     };
     for connection in &connections {
-        match poll_connection(&state.db, &state.secrets, &app, source, connection).await {
+        #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+        let fee_gate: &FeeGate<'_> = &|invoice: &crate::db::FiatInvoiceRecord| {
+            crate::api::ensure_fee_pulled(state, "gmail-poller", invoice).map(|_| ())
+        };
+        #[cfg(not(all(feature = "fiat", feature = "wallet-registry")))]
+        let fee_gate: &FeeGate<'_> = &|_: &crate::db::FiatInvoiceRecord| Ok(());
+        match poll_connection(
+            &state.db,
+            &state.secrets,
+            &app,
+            source,
+            connection,
+            fee_gate,
+        )
+        .await
+        {
             Ok((summary, confirmed)) => {
-                #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
-                for invoice in &confirmed {
-                    let _ = crate::api::record_fee_pull_on_confirm(state, "gmail-poller", invoice);
-                }
                 if summary.verified > 0 || summary.rejected > 0 || !confirmed.is_empty() {
                     info!(
                         connection = %connection.id,

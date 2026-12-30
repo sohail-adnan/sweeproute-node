@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, gate_project, region_gate};
+use super::{gate, gate_project, invoice_json, rail_account_json, region_gate};
 use crate::auth::SessionClaims;
 use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
 use crate::fiat::upi;
@@ -88,84 +88,6 @@ pub(super) fn mount_upi_rail_routes(
 // Native UPI rail: rail accounts, fiat invoices, public checkout.
 // ------------------------------------------------------------------
 
-fn rail_account_json(account: &FiatRailAccountRecord) -> Value {
-    json!({
-        "id": account.id,
-        "projectId": account.project_id,
-        "accountScope": if account.project_id.is_some() { "merchant" } else { "operator" },
-        "rail": account.rail,
-        "vpa": account.vpa,
-        "payeeName": account.payee_name,
-        "verificationStatus": account.verification_status,
-        "verificationMethod": account.verification_method,
-        "verifiedBy": account.verified_by,
-        "verifiedAt": account.verified_at.map(|t| t.to_string()),
-        "createdAt": account.created_at.to_string(),
-    })
-}
-
-/// The public, payer-facing invoice view. The confirmation
-/// state text is part of the contract: it never calls a
-/// payer-reported UTR a verification.
-fn invoice_json(invoice: &FiatInvoiceRecord, account: &FiatRailAccountRecord) -> Value {
-    let payable = matches!(invoice.status.as_str(), "awaiting_payment" | "utr_reported");
-    let payload = if payable && account.rail == "upi" {
-        upi::build_upi_payload(
-            &account.vpa,
-            &account.payee_name,
-            invoice.amount_fiat_minor,
-            &invoice.txn_ref,
-        )
-        .ok()
-    } else {
-        None
-    };
-    let confirmation_state = match invoice.status.as_str() {
-        "awaiting_payment" => {
-            "Awaiting payment. No payment has been reported for this invoice yet."
-        }
-        "utr_reported" => {
-            "The payer reported a UTR number. That is the payer's claim only; \
-             the account owner has not confirmed receipt in his bank account yet."
-        }
-        "operator_confirmed" => {
-            if invoice.confirmation_method.as_deref() == Some("bank_alert_email") {
-                "A bank alert match confirmed this invoice: a bank alert \
-                 email passed sender authentication (SPF and DKIM) and its \
-                 reference matched. An alert is not a bank statement."
-            } else if invoice.confirmation_method.as_deref() == Some("merchant_manual_bank_app") {
-                "The merchant confirmed receipt in his own bank account. \
-                 This was a manual confirmation, recorded with actor and time."
-            } else {
-                "The operator confirmed receipt in his own bank account. \
-                 This was a manual confirmation, recorded with actor and time."
-            }
-        }
-        _ => "This invoice was cancelled by the account owner.",
-    };
-    json!({
-        "id": invoice.id,
-        "projectId": invoice.project_id,
-        "accountScope": if invoice.project_id.is_some() { "merchant" } else { "operator" },
-        "externalRef": invoice.external_ref,
-        "rail": account.rail,
-        "amountFiatMinor": invoice.amount_fiat_minor,
-        "currency": invoice.currency,
-        "amountUsdMicros": invoice.amount_usd_micros,
-        "payeeName": account.payee_name,
-        "payeeVpa": account.vpa,
-        "txnRef": invoice.txn_ref,
-        "status": invoice.status,
-        "confirmationState": confirmation_state,
-        "upiPayload": payload,
-        "payerUtr": invoice.payer_utr,
-        "confirmationMethod": invoice.confirmation_method,
-        "confirmedBy": invoice.confirmed_by,
-        "confirmedAt": invoice.confirmed_at.map(|t| t.to_string()),
-        "createdAt": invoice.created_at.to_string(),
-    })
-}
-
 fn db_err(error: sqlx::Error) -> (StatusCode, Json<Value>) {
     if let Some(db) = error.as_database_error() {
         if db.code().as_deref() == Some("23505") {
@@ -176,6 +98,44 @@ fn db_err(error: sqlx::Error) -> (StatusCode, Json<Value>) {
         }
     }
     err(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+}
+
+/// The rail account an invoice belongs to: every read and
+/// confirm path needs it to render the invoice, and a
+/// missing account is a server error (an invoice cannot
+/// outlive its account).
+async fn invoice_account(
+    state: &NodeState,
+    tenant_id: Uuid,
+    invoice: &FiatInvoiceRecord,
+) -> Result<FiatRailAccountRecord, (StatusCode, Json<Value>)> {
+    state
+        .db
+        .get_fiat_rail_account(tenant_id, invoice.rail_account_id)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "invoice rail account missing".to_string(),
+            )
+        })
+}
+
+/// Render a page of invoices with their rail accounts, in
+/// the `{ invoices: [...] }` envelope both list handlers
+/// (operator and merchant) answer with.
+async fn invoices_json(
+    state: &NodeState,
+    tenant_id: Uuid,
+    invoices: &[FiatInvoiceRecord],
+) -> Result<Value, (StatusCode, Json<Value>)> {
+    let mut list = Vec::with_capacity(invoices.len());
+    for invoice in invoices {
+        let account = invoice_account(state, tenant_id, invoice).await?;
+        list.push(invoice_json(invoice, &account));
+    }
+    Ok(json!({ "invoices": list }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -355,22 +315,9 @@ pub(super) async fn list_invoices(
         .list_fiat_invoices(claims.tenant_id, 100)
         .await
         .map_err(db_err)?;
-    let mut list = Vec::with_capacity(invoices.len());
-    for invoice in &invoices {
-        let account = state
-            .db
-            .get_fiat_rail_account(claims.tenant_id, invoice.rail_account_id)
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| {
-                err(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "invoice rail account missing".to_string(),
-                )
-            })?;
-        list.push(invoice_json(invoice, &account));
-    }
-    Ok(Json(json!({ "invoices": list })))
+    Ok(Json(
+        invoices_json(&state, claims.tenant_id, &invoices).await?,
+    ))
 }
 
 pub(super) async fn get_invoice(
@@ -386,7 +333,11 @@ pub(super) async fn get_invoice(
 
 /// Operator manual confirmation: the operator checked his
 /// own bank app and confirms here; actor, time, method and
-/// the audit row are recorded in the same transaction.
+/// the audit row are recorded in the same transaction. The
+/// shared fee gate runs first (see `confirm_invoice_in_scope`,
+/// which the merchant handler also funnels through): without
+/// a recorded fee pull the invoice parks in `fee_owed` and
+/// the answer is 503, never a confirmation.
 pub(super) async fn confirm_invoice(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -413,6 +364,66 @@ async fn confirm_invoice_in_scope(
     method: &str,
     audit_action: &str,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    // The fee gate (C39.E12, extended to the native rails by
+    // Sohail's decision of 2026-12-30): the platform fee pull
+    // naming this invoice must be recorded BEFORE it may
+    // confirm. A pull that cannot be recorded parks the
+    // invoice in `fee_owed` (visible, audited) and the attempt
+    // answers 503 with the reason; confirming again once the
+    // fee wallet is funded completes the invoice, with
+    // exactly one pull. Builds without the wallet registry
+    // have no fee wallet at all and confirm as before.
+    #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+    let fee_pull = {
+        let current = state
+            .db
+            .get_fiat_invoice_scoped(claims.tenant_id, project_scope, id)
+            .await
+            .map_err(db_err)?;
+        match current {
+            Some(invoice)
+                if matches!(
+                    invoice.status.as_str(),
+                    "awaiting_payment" | "utr_reported" | "fee_owed"
+                ) =>
+            {
+                match super::super::wallet_registry::ensure_fee_pulled(
+                    state,
+                    &claims.email,
+                    &invoice,
+                ) {
+                    Ok(pull) => Some(pull),
+                    Err(reason) => {
+                        let parked = state
+                            .db
+                            .mark_fiat_invoice_fee_owed(
+                                claims.tenant_id,
+                                project_scope,
+                                id,
+                                &claims.email,
+                                &reason,
+                            )
+                            .await
+                            .map_err(db_err)?;
+                        let parked = parked.unwrap_or(invoice);
+                        let account = invoice_account(state, claims.tenant_id, &parked).await?;
+                        let mut value = invoice_json(&parked, &account);
+                        if let Some(fields) = value.as_object_mut() {
+                            fields.insert(
+                                "feePull".to_string(),
+                                json!({ "recorded": false, "error": reason }),
+                            );
+                        }
+                        return Err((StatusCode::SERVICE_UNAVAILABLE, Json(value)));
+                    }
+                }
+            }
+            // Unknown in this scope, or already in a terminal
+            // state: no pull is attempted for it and the
+            // confirmation below answers exactly as before.
+            _ => None,
+        }
+    };
     let invoice = state
         .db
         .confirm_fiat_invoice(
@@ -431,17 +442,7 @@ async fn confirm_invoice_in_scope(
                 "invoice not found or already in a terminal state".to_string(),
             )
         })?;
-    let account = state
-        .db
-        .get_fiat_rail_account(claims.tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, claims.tenant_id, &invoice).await?;
     let mut value = invoice_json(&invoice, &account);
     {
         // Unified checkout: confirming this fiat invoice closes the
@@ -462,14 +463,9 @@ async fn confirm_invoice_in_scope(
         }
     }
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
-    {
-        // The invoice has confirmed: record the fee pull against the
-        // operator's main wallet allowance; the outcome travels in the response.
-        let pull = super::super::wallet_registry::record_fee_pull_on_confirm(
-            state,
-            &claims.email,
-            &invoice,
-        );
+    if let Some(pull) = fee_pull {
+        // The pull the fee gate recorded before confirming;
+        // its outcome travels in the response, as before.
         if let Some(fields) = value.as_object_mut() {
             fields.insert("feePull".to_string(), pull);
         }
@@ -504,17 +500,7 @@ async fn cancel_invoice_in_scope(
                 "invoice not found or already in a terminal state".to_string(),
             )
         })?;
-    let account = state
-        .db
-        .get_fiat_rail_account(claims.tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, claims.tenant_id, &invoice).await?;
     Ok(Json(invoice_json(&invoice, &account)))
 }
 
@@ -529,17 +515,7 @@ async fn load_invoice_for_tenant(
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
-    let account = state
-        .db
-        .get_fiat_rail_account(tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, tenant_id, &invoice).await?;
     Ok((invoice, account))
 }
 
@@ -553,17 +529,7 @@ async fn load_public_invoice(
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
-    let account = state
-        .db
-        .get_fiat_rail_account(invoice.tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, invoice.tenant_id, &invoice).await?;
     Ok((invoice, account))
 }
 
@@ -680,22 +646,9 @@ pub(super) async fn list_merchant_invoices(
         .list_fiat_invoices_scoped(claims.tenant_id, Some(project_id), 100)
         .await
         .map_err(db_err)?;
-    let mut list = Vec::with_capacity(invoices.len());
-    for invoice in &invoices {
-        let account = state
-            .db
-            .get_fiat_rail_account(claims.tenant_id, invoice.rail_account_id)
-            .await
-            .map_err(db_err)?
-            .ok_or_else(|| {
-                err(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "invoice rail account missing".to_string(),
-                )
-            })?;
-        list.push(invoice_json(invoice, &account));
-    }
-    Ok(Json(json!({ "invoices": list })))
+    Ok(Json(
+        invoices_json(&state, claims.tenant_id, &invoices).await?,
+    ))
 }
 
 pub(super) async fn get_merchant_invoice(
@@ -711,17 +664,7 @@ pub(super) async fn get_merchant_invoice(
         .await
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
-    let account = state
-        .db
-        .get_fiat_rail_account(claims.tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, claims.tenant_id, &invoice).await?;
     Ok(Json(invoice_json(&invoice, &account)))
 }
 
@@ -784,16 +727,6 @@ pub(super) async fn submit_utr(
                 "invoice is not awaiting a payment report".to_string(),
             )
         })?;
-    let account = state
-        .db
-        .get_fiat_rail_account(invoice.tenant_id, invoice.rail_account_id)
-        .await
-        .map_err(db_err)?
-        .ok_or_else(|| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "invoice rail account missing".to_string(),
-            )
-        })?;
+    let account = invoice_account(state, invoice.tenant_id, &invoice).await?;
     Ok(Json(json!({ "invoice": invoice_json(&invoice, &account) })))
 }

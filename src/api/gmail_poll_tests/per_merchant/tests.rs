@@ -70,10 +70,16 @@ async fn merchant_a_alert_with_reference_colliding_with_merchant_b_invoice_never
     let eml = eml_with_ref("COLLIDE12345678", "1,000.00", true);
     let fx = rebuild_with_messages(fx, &[("mA1", &eml)], 9002).await;
     let connection_a = seed_connection(&fx, false, Some(project_a)).await;
-    let (summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection_a)
-            .await
-            .expect("merchant A poll succeeds");
+    let (summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection_a,
+        &allow_fee,
+    )
+    .await
+    .expect("merchant A poll succeeds");
     assert_eq!(summary.verified, 1);
     assert!(
         confirmed.is_empty(),
@@ -113,6 +119,7 @@ async fn merchant_a_alert_with_reference_colliding_with_merchant_b_invoice_never
         &fx.app,
         &fx.client,
         &connection_operator,
+        &allow_fee,
     )
     .await
     .expect("operator poll succeeds");
@@ -159,17 +166,29 @@ async fn same_message_id_in_two_mailboxes_records_one_alert_per_connection() {
     // The default fixture's mailbox holds m1 (verified) and
     // m2 (forged). Both connections poll the same stubbed
     // Google, so both mailboxes "contain" the same ids.
-    let (operator_summary, _) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &operator)
-            .await
-            .expect("operator poll succeeds");
+    let (operator_summary, _) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &operator,
+        &allow_fee,
+    )
+    .await
+    .expect("operator poll succeeds");
     assert_eq!(operator_summary.verified, 1);
     assert_eq!(operator_summary.rejected, 1);
 
-    let (merchant_summary, _) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &merchant)
-            .await
-            .expect("merchant poll succeeds");
+    let (merchant_summary, _) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &merchant,
+        &allow_fee,
+    )
+    .await
+    .expect("merchant poll succeeds");
     assert_eq!(
         merchant_summary.verified, 1,
         "the merchant mailbox's own copy of m1 is judged, not suppressed"

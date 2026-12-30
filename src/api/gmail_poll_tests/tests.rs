@@ -44,6 +44,16 @@ const FORGED_EML: &str = "Authentication-Results: mx.google.com; \
     Content-Type: text/plain; charset=utf-8\r\n\r\n\
     You received INR 9,999.00 from ATTACKER. UTR: FAKE123456789012\r\n";
 
+/// The fee-gate stub for poll cycles that must confirm
+/// freely: production wiring injects the shared registry
+/// gate, but these tests exercise the poller itself. The
+/// gate's own behaviour on this path is proven by
+/// `c45_gmail_alert_parks_fee_owed_then_confirms_when_gate_opens`,
+/// which injects a failing gate through the same parameter.
+fn allow_fee(_invoice: &crate::db::FiatInvoiceRecord) -> Result<(), String> {
+    Ok(())
+}
+
 fn raw_body(eml: &str) -> serde_json::Value {
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(eml.as_bytes());
     serde_json::json!({ "raw": encoded })
@@ -282,10 +292,16 @@ async fn poll_records_verified_and_rejected_and_never_twice() {
     let fx = fixture(9001).await;
     let connection = seed_connection(&fx, false, None).await;
 
-    let (summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-            .await
-            .expect("poll succeeds");
+    let (summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("poll succeeds");
     assert_eq!(summary.verified, 1);
     assert_eq!(summary.rejected, 1);
     assert_eq!(summary.already_recorded, 0);
@@ -330,13 +346,20 @@ async fn poll_records_verified_and_rejected_and_never_twice() {
     // no-op, and replaying the ORIGINAL connection snapshot
     // (stale watermark) still records nothing twice: the
     // message-id unique constraint absorbs the replay.
-    let (again, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after)
+    let (again, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after, &allow_fee)
         .await
         .expect("second poll succeeds");
     assert_eq!(again, crate::fiat_gmail::poller::PollSummary::default());
-    let (replay, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-        .await
-        .expect("replay poll succeeds");
+    let (replay, _) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("replay poll succeeds");
     assert_eq!(replay.already_recorded, 2);
     let alerts = fx
         .db
@@ -407,10 +430,16 @@ async fn poll_matches_alert_to_invoice_and_confirms_with_bank_alert_evidence() {
     let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
     let connection = seed_connection(&fx, false, None).await;
 
-    let (summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-            .await
-            .expect("poll succeeds");
+    let (summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("poll succeeds");
     assert_eq!(summary.verified, 1);
     assert_eq!(confirmed.len(), 1);
     assert_eq!(confirmed[0].id, invoice.id);
@@ -449,10 +478,16 @@ async fn poll_sends_partial_evidence_to_review_and_confirms_nothing() {
     .await;
     let connection = seed_connection(&fx, false, None).await;
 
-    let (summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-            .await
-            .expect("poll succeeds");
+    let (summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("poll succeeds");
     assert_eq!(summary.verified, 2);
     assert!(confirmed.is_empty(), "partial evidence confirms nothing");
 
@@ -485,10 +520,16 @@ async fn replay_after_match_does_not_confirm_a_second_invoice() {
     let eml = eml_with_ref(&first.txn_ref, "1,000.00", true);
     let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
     let connection = seed_connection(&fx, false, None).await;
-    let (_summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-            .await
-            .expect("first poll succeeds");
+    let (_summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("first poll succeeds");
     assert_eq!(confirmed.len(), 1);
 
     // A second invoice for the same amount appears later.
@@ -502,9 +543,10 @@ async fn replay_after_match_does_not_confirm_a_second_invoice() {
         .await
         .expect("read connection")
         .expect("connection row");
-    let (_summary, confirmed) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after)
-        .await
-        .expect("replay poll succeeds");
+    let (_summary, confirmed) =
+        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &after, &allow_fee)
+            .await
+            .expect("replay poll succeeds");
     assert!(confirmed.is_empty(), "a replayed alert confirms nothing");
     let open = fx
         .db
@@ -560,7 +602,15 @@ async fn disconnect_stops_polling_and_matching() {
         let reference = crate::secrets::SecretRef::parse(stored).expect("stored ref parses");
         fx.secrets.delete(&reference).expect("delete token value");
     }
-    let result = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection).await;
+    let result = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await;
     assert!(result.is_err(), "a disconnected connection cannot poll");
     let open = fx
         .db
@@ -600,10 +650,16 @@ async fn merchant_scope_alert_matches_merchant_invoice() {
     let fx = rebuild_with_messages(fx, &[("m1", &eml)], 9002).await;
     let connection = seed_connection(&fx, false, Some(project.id)).await;
 
-    let (_summary, confirmed) =
-        poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-            .await
-            .expect("merchant poll succeeds");
+    let (_summary, confirmed) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("merchant poll succeeds");
     assert_eq!(confirmed.len(), 1);
     assert_eq!(confirmed[0].id, invoice.id);
     assert_eq!(confirmed[0].project_id, Some(project.id));
@@ -630,9 +686,16 @@ async fn poll_with_expired_token_refreshes_and_rotates() {
         .clone()
         .expect("seeded access ref");
 
-    let (summary, _) = poll_connection(&fx.db, &fx.secrets, &fx.app, &fx.client, &connection)
-        .await
-        .expect("poll with refresh succeeds");
+    let (summary, _) = poll_connection(
+        &fx.db,
+        &fx.secrets,
+        &fx.app,
+        &fx.client,
+        &connection,
+        &allow_fee,
+    )
+    .await
+    .expect("poll with refresh succeeds");
     assert_eq!(summary.verified, 1);
 
     let after = fx
@@ -653,3 +716,6 @@ async fn poll_with_expired_token_refreshes_and_rotates() {
     );
     fx.cleanup();
 }
+
+#[path = "fee_gate/tests.rs"]
+mod fee_gate_tests;
