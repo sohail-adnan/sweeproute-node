@@ -421,9 +421,11 @@ impl NodeDb {
     }
 
     /// Record one judged message. The Gmail message id is
-    /// unique: a replayed or re-polled message inserts
-    /// nothing and returns `None`, which is the poller's
-    /// idempotency anchor.
+    /// unique per connection (migration 0029): a replayed or
+    /// re-polled message in the same mailbox inserts nothing
+    /// and returns `None`, which is the poller's idempotency
+    /// anchor, while the same message id in another mailbox
+    /// is that mailbox's own alert and records normally.
     #[allow(clippy::too_many_arguments)]
     pub async fn record_gmail_alert(
         &self,
@@ -449,7 +451,7 @@ impl NodeDb {
                  amount_minor, currency, payer_name, payment_ref, outcome,
                  received_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-             ON CONFLICT (gmail_message_id) DO NOTHING
+             ON CONFLICT (connection_id, gmail_message_id) DO NOTHING
              RETURNING {ALERT_COLUMNS}"
         ))
         .bind(Uuid::new_v4())

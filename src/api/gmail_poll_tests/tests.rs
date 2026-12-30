@@ -618,6 +618,9 @@ async fn merchant_scope_alert_matches_merchant_invoice() {
     fx.cleanup();
 }
 
+#[path = "per_merchant/tests.rs"]
+mod per_merchant_tests;
+
 #[tokio::test]
 async fn poll_with_expired_token_refreshes_and_rotates() {
     let fx = fixture(9001).await;

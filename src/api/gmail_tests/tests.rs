@@ -16,6 +16,7 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
 use reqwest::StatusCode;
 use secrecy::{ExposeSecret, SecretString};
 use uuid::Uuid;
@@ -609,6 +610,158 @@ async fn gmail_allowlist_update_validates_and_canonicalises() {
         .await
         .expect("outsider allowlist");
     assert_eq!(outsider_update.status(), StatusCode::FORBIDDEN);
+    fx.cleanup();
+}
+
+/// FAULT ISOLATION (clause C41.E4): one full poll-all cycle
+/// services every connected connection independently. The
+/// merchant connection seeded here is broken (expired access
+/// token, refresh reference dangling in the secret provider)
+/// and is the OLDER connection, so the cycle reaches it
+/// first; its failure is recorded on its own row (status
+/// `broken`, error set) and the operator's healthy
+/// connection is still polled to completion afterwards.
+#[tokio::test]
+async fn poll_all_continues_after_one_connection_breaks() {
+    let fx = fixture("https://www.googleapis.com/auth/gmail.readonly").await;
+
+    // The stubbed Google also serves the healthy mailbox:
+    // one verified HDFC alert.
+    let eml = "Authentication-Results: mx.google.com; \
+        spf=pass smtp.mailfrom=hdfcbank.com; dkim=pass header.d=hdfcbank.com\r\n\
+        From: HDFC Bank <alerts@hdfcbank.com>\r\n\
+        Subject: Payment received\r\n\
+        Content-Type: text/plain; charset=utf-8\r\n\r\n\
+        You received INR 1,000.00 from TEST PAYER. UTR: HDFC123456789012\r\n";
+    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(eml.as_bytes());
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "messages": [{ "id": "m1" }],
+            "resultSizeEstimate": 1,
+        })))
+        .mount(&fx._google)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/m1"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "raw": encoded })),
+        )
+        .mount(&fx._google)
+        .await;
+
+    // The broken merchant connection, seeded first and
+    // backdated so the poll cycle reaches it before the
+    // healthy one.
+    let broken = fx
+        .db
+        .upsert_gmail_connection(
+            fx.tenant_id,
+            Some(fx.project_id),
+            "broken-merchant@gmail.com",
+            "secret://file/gmail-broken-access-token",
+            "broken-access-fingerprint",
+            Some((
+                "secret://file/gmail-broken-refresh-token",
+                "broken-refresh-fingerprint",
+            )),
+            Some(-10),
+        )
+        .await
+        .expect("seed broken connection");
+    sqlx::query(
+        "UPDATE fiat_mail_connections SET created_at = now() - interval '1 hour' WHERE id = $1",
+    )
+    .bind(broken.id)
+    .execute(fx.db.test_pool())
+    .await
+    .expect("backdate broken connection");
+
+    // The healthy operator connection: real token values in
+    // the secret provider, references on the row, allowlist
+    // configured.
+    let (access_ref, access_fp) = fx
+        .state
+        .secrets
+        .put(
+            "gmail-healthy-access-token",
+            &SecretString::from("access-token-1".to_string()),
+        )
+        .expect("store healthy access token");
+    let (refresh_ref, refresh_fp) = fx
+        .state
+        .secrets
+        .put(
+            "gmail-healthy-refresh-token",
+            &SecretString::from("refresh-token-1".to_string()),
+        )
+        .expect("store healthy refresh token");
+    let healthy = fx
+        .db
+        .upsert_gmail_connection(
+            fx.tenant_id,
+            None,
+            "bank-alerts@gmail.com",
+            access_ref.as_str(),
+            &access_fp,
+            Some((refresh_ref.as_str(), &refresh_fp)),
+            Some(3600),
+        )
+        .await
+        .expect("seed healthy connection");
+    fx.db
+        .update_gmail_allowlist(
+            fx.tenant_id,
+            None,
+            &serde_json::json!([
+                { "sender": "alerts@hdfcbank.com", "dkimDomain": "hdfcbank.com" }
+            ]),
+        )
+        .await
+        .expect("set healthy allowlist")
+        .expect("healthy connection updated");
+
+    let app = fx.state.gmail.clone().expect("gmail app configured");
+    let source = crate::fiat_gmail::client::GmailClient::new(app.api_base()).expect("gmail client");
+    crate::fiat_gmail::poller::poll_all(&fx.state, &source).await;
+
+    // The failure is visible on the broken connection's own
+    // row, and only there.
+    let broken_after = fx
+        .db
+        .get_gmail_connection(fx.tenant_id, Some(fx.project_id))
+        .await
+        .expect("read broken connection")
+        .expect("broken row");
+    assert_eq!(broken_after.status, "broken");
+    assert!(
+        broken_after
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("refresh")),
+        "the failure reason is recorded: {:?}",
+        broken_after.last_error
+    );
+
+    // The healthy connection was polled to completion after
+    // the failure: watermark advanced, alert recorded, no
+    // error.
+    let healthy_after = fx
+        .db
+        .get_gmail_connection(fx.tenant_id, None)
+        .await
+        .expect("read healthy connection")
+        .expect("healthy row");
+    assert_eq!(healthy_after.status, "connected");
+    assert_eq!(healthy_after.history_id.as_deref(), Some("4242"));
+    assert!(healthy_after.last_error.is_none());
+    let alerts = fx
+        .db
+        .list_gmail_alerts(healthy.id, 10)
+        .await
+        .expect("healthy alerts");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].verdict, "verified");
     fx.cleanup();
 }
 
