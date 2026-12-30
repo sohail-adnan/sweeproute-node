@@ -372,6 +372,9 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // Europe pack handlers (feature `fiat`): no direct effects;
     // the builders are pure and time-free.
     "src/api/fiat/europe_rails.rs",
+    // SPEI handlers (feature `fiat`): no direct effects; the
+    // instruction builder is pure.
+    "src/api/fiat/spei_rails.rs",
     // Gmail bank-alert channel (feature `fiat-gmail`).
     "src/db/gmail.rs",
     "src/api/fiat/gmail_rails.rs",
@@ -442,6 +445,8 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // Europe pack handlers touch no effect directly; the
         // empty list is the declaration, and the gate enforces it.
         ("src/api/fiat/europe_rails.rs", &[]),
+        // SPEI handlers touch no effect directly either.
+        ("src/api/fiat/spei_rails.rs", &[]),
         ("src/exchange_conversion.rs", &[Network]),
         ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its

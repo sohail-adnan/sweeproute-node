@@ -97,6 +97,8 @@ mod shopify;
 mod signed_config;
 #[cfg(feature = "smart-bridge")]
 mod smart_bridge;
+#[cfg(feature = "fiat")]
+mod spei_rail;
 mod ssrf;
 #[cfg(feature = "sweeper")]
 mod sweeper;
