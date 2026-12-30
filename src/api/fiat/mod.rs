@@ -43,6 +43,7 @@ mod egypt_rails;
 mod europe_rails;
 #[cfg(feature = "fiat-gmail")]
 mod gmail_rails;
+mod gulf_rails;
 mod khqr_rails;
 mod rails;
 mod spei_rails;
@@ -139,6 +140,7 @@ pub(super) fn mount_fiat_routes(
     let router = europe_rails::mount_europe_routes(router);
     let router = spei_rails::mount_spei_routes(router);
     let router = egypt_rails::mount_egypt_routes(router);
+    let router = gulf_rails::mount_gulf_routes(router);
     #[cfg(feature = "fiat-gmail")]
     let router = gmail_rails::mount_gmail_routes(router);
     router
