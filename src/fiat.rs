@@ -32,6 +32,7 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::collections::HashMap;
 
+pub mod khqr;
 pub mod upi;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -195,6 +196,8 @@ pub struct FiatRouteState {
     sepa_accounts: Vec<crate::sepa_rail::OperatorBankAccount>,
     emvco_registrations: Vec<crate::emvco_rails::EmvcoRegistration>,
     emvco_payments: HashMap<String, EmvcoPaymentRecord>,
+    khqr_registrations: Vec<crate::khqr_rail::KhqrRegistration>,
+    khqr_payments: HashMap<String, khqr::KhqrPaymentRecord>,
     rail_invoice_accounts: HashMap<String, RailInvoiceAccount>,
     fx_store: crate::fx_quotes::FxStore,
 }
@@ -210,6 +213,8 @@ impl FiatRouteState {
             sepa_accounts: Vec::new(),
             emvco_registrations: Vec::new(),
             emvco_payments: HashMap::new(),
+            khqr_registrations: Vec::new(),
+            khqr_payments: HashMap::new(),
             rail_invoice_accounts: HashMap::new(),
             fx_store: crate::fx_quotes::FxStore::new(),
         }

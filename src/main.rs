@@ -57,6 +57,8 @@ mod health;
 mod integrity;
 #[cfg(feature = "jobs")]
 mod jobs;
+#[cfg(feature = "fiat")]
+mod khqr_rail;
 #[cfg(feature = "log-rotation")]
 mod log_rotation;
 #[cfg(feature = "mcp")]

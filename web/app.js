@@ -1452,12 +1452,207 @@ async function pageMerchantView(main) {
   ]));
 }
 
+/* ---------- Fiat rails ---------- */
+const RAIL_TITLES = {
+  promptpay: "PromptPay (Thailand)", vietqr: "VietQR (Vietnam)",
+  paynow: "PayNow / SGQR (Singapore)", duitnow: "DuitNow QR (Malaysia)",
+  qrph: "QR Ph (Philippines)", qris: "QRIS (Indonesia)", khqr: "KHQR (Cambodia)",
+};
+function railQrResult(box, r) {
+  clear(box);
+  const img = el("img", { class: "qr", alt: "Payment QR code" });
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.qrSvg || "");
+  box.appendChild(img);
+  box.appendChild(el("div", { class: "code wrap", text: r.payload || "" }));
+  box.appendChild(el("p", { class: "muted small", text: r.feeReality || "" }));
+  const side = [statusBadge(r.state || "awaiting")];
+  if (r.expiresAtMs) side.push(el("span", { class: "muted small", text: "This code expires at " + new Date(r.expiresAtMs).toLocaleString() + ". A new code is needed after that." }));
+  box.appendChild(el("div", { class: "btn-row" }, side));
+}
+function railClaimConfirm(kind, invoiceInput, refInput, box) {
+  const show = (r) => {
+    clear(box);
+    box.appendChild(el("div", { class: "btn-row" }, [
+      statusBadge(r.state),
+      el("span", { class: "muted small", text: r.confirmationSource || "" }),
+    ]));
+  };
+  const claimBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Record payer claim",
+    onclick: async () => {
+      clear(box);
+      try {
+        show(await post("/api/fiat/" + kind + "/payments/" + encodeURIComponent(invoiceInput.value.trim()) + "/claim", { payerReference: refInput.value.trim() }));
+      } catch (e) { box.appendChild(errorNote(e)); }
+    } });
+  const confirmBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Confirm from my bank app",
+    onclick: async () => {
+      clear(box);
+      try {
+        show(await post("/api/fiat/" + kind + "/payments/" + encodeURIComponent(invoiceInput.value.trim()) + "/confirm", {}));
+      } catch (e) { box.appendChild(errorNote(e)); }
+    } });
+  return el("div", { class: "btn-row" }, [claimBtn, confirmBtn]);
+}
+async function pageFiatRails(main) {
+  let emvcoInfo, khqrInfo;
+  try {
+    emvcoInfo = await api("/api/fiat/emvco/info");
+    khqrInfo = await api("/api/fiat/khqr/info");
+  } catch (e) { main.appendChild(errorNote(e)); return; }
+  const feeRows = (emvcoInfo.rails || []).map((r) => ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null));
+  (khqrInfo.rails || []).forEach((r) => feeRows.push(ledgerRow(RAIL_TITLES[r.rail] || r.rail, r.feeReality, null)));
+  main.appendChild(panel("Rails and their real fees",
+    "Every rail here pays your own bank account directly. The fee words are each rail's own, exactly as researched; a rail is only called free when the scheme itself charges nothing. The SweepRoute platform fee (USD 1 plus 1%) is separate and is settled in stablecoin. Nothing on these rails confirms by itself: a payer reference is a claim, and only you confirm, from your own bank app or statement.",
+    [el("div", { class: "ledger" }, feeRows)]));
+  main.appendChild(el("p", { class: "muted small", text: "UPI and SEPA accounts are managed through their own API endpoints today. This page manages the six EMVCo rails and KHQR." }));
+
+  /* KHQR: register, build, claim, confirm. */
+  const kMsg = el("div", { role: "status" });
+  const kAccount = textInput("accountId", { placeholder: "name@bankcode, for example shop@devb", required: "required" });
+  const kKind = el("select", { name: "kind" }, [
+    el("option", { value: "individual", text: "Individual or solo merchant (tag 29)" }),
+    el("option", { value: "corporate", text: "Corporate merchant (tag 30)" }),
+  ]);
+  const kMerchantId = textInput("merchantId", { placeholder: "Merchant ID from the acquiring bank (corporate only)" });
+  const kBank = textInput("acquiringBank", { placeholder: "Acquiring bank name (optional)" });
+  const kCurrency = el("select", { name: "currency" }, [
+    el("option", { value: "KHR", text: "Cambodian riel (KHR)" }),
+    el("option", { value: "USD", text: "US dollar (USD)" }),
+  ]);
+  const kForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Bakong account ID", kAccount), field("Account kind", kKind),
+      field("Merchant ID", kMerchantId), field("Acquiring bank", kBank),
+      field("Currency", kCurrency),
+    ]),
+    el("p", { class: "muted small", text: "The Bakong account ID is issued by a Bakong member bank; this node records the one you already hold and cannot issue one. A new registration starts unverified." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register KHQR account" }),
+    kMsg,
+  ]);
+  kForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(kMsg);
+    try {
+      const r = await post("/api/fiat/khqr/accounts", {
+        accountId: kAccount.value.trim(), kind: kKind.value,
+        merchantId: kMerchantId.value.trim() || null,
+        acquiringBank: kBank.value.trim() || null, currency: kCurrency.value,
+      });
+      kMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered " + r.accountId + " (" + r.kind + ", " + r.currency + ")." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { kMsg.appendChild(errorNote(e)); }
+  });
+  const kInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const kName = textInput("merchantName", { placeholder: "Name the payer sees, up to 25 characters", required: "required" });
+  const kCity = textInput("merchantCity", { placeholder: "City, up to 15 characters", required: "required" });
+  const kAmount = textInput("amountMinor", { placeholder: "Whole riels (KHR) or cents (USD); empty = static code" });
+  const kQrBox = el("div", {});
+  const kBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Invoice reference", kInvoice), field("Merchant name", kName),
+      field("Merchant city", kCity), field("Amount (smallest unit)", kAmount),
+    ]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build KHQR code" }),
+    kQrBox,
+  ]);
+  kBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(kQrBox);
+    const body = { invoiceId: kInvoice.value.trim(), merchantName: kName.value.trim(), merchantCity: kCity.value.trim() };
+    const raw = kAmount.value.trim();
+    if (raw) {
+      if (!/^\d+$/.test(raw)) { kQrBox.appendChild(el("p", { class: "err", text: "Amount must be a whole number in the smallest unit." })); return; }
+      body.amountMinor = Number(raw);
+    }
+    try { railQrResult(kQrBox, await post("/api/fiat/khqr/qr", body)); }
+    catch (e) { kQrBox.appendChild(errorNote(e)); }
+  });
+  const kClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const kClaimRef = textInput("payerReference", { placeholder: "Reference the payer gives you" });
+  const kClaimBox = el("div", {});
+  main.appendChild(panel("KHQR (Cambodia)", khqrInfo.rails && khqrInfo.rails[0] ? khqrInfo.rails[0].feeReality : "", [
+    kForm,
+    el("h3", { text: "Build a code" }),
+    kBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", kClaimInvoice), field("Payer reference", kClaimRef)]),
+    railClaimConfirm("khqr", kClaimInvoice, kClaimRef, kClaimBox),
+    kClaimBox,
+  ]));
+
+  /* EMVCo rails: register, build, claim, confirm. */
+  const eMsg = el("div", { role: "status" });
+  const eRail = el("select", { name: "rail" },
+    (emvcoInfo.rails || []).map((r) => el("option", { value: r.rail, text: RAIL_TITLES[r.rail] || r.rail })));
+  const eAccount = textInput("accountId", { placeholder: "Proxy, UEN or acquirer merchant ID", required: "required" });
+  const eForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [field("Rail", eRail), field("Account or merchant ID", eAccount)]),
+    el("p", { class: "muted small", text: "For DuitNow QR, QR Ph and QRIS this records a merchant ID your acquirer already issued; this node cannot issue one, and the acquirer's fee applies whatever code is built." }),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Register rail account" }),
+    eMsg,
+  ]);
+  eForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(eMsg);
+    try {
+      const r = await post("/api/fiat/emvco/accounts", { rail: eRail.value, accountId: eAccount.value.trim() });
+      eMsg.appendChild(el("div", { class: "btn-row" }, [
+        el("span", { text: "Registered " + r.accountId + " on " + (RAIL_TITLES[r.rail] || r.rail) + "." }),
+        statusBadge(r.verification),
+      ]));
+    } catch (e) { eMsg.appendChild(errorNote(e)); }
+  });
+  const eInvoice = textInput("invoiceId", { placeholder: "Invoice reference, for example inv-1001", required: "required" });
+  const eName = textInput("merchantName", { placeholder: "Name the payer sees, up to 25 characters", required: "required" });
+  const eCity = textInput("merchantCity", { placeholder: "City, up to 15 characters", required: "required" });
+  const eAmount = textInput("amountMinor", { placeholder: "Smallest unit; empty = static code" });
+  const eBin = textInput("bankBin", { placeholder: "VietQR only: 6-digit bank BIN" });
+  const eQrBox = el("div", {});
+  const eBuildForm = el("form", {}, [
+    el("div", { class: "form-grid" }, [
+      field("Invoice reference", eInvoice), field("Merchant name", eName),
+      field("Merchant city", eCity), field("Amount (smallest unit)", eAmount),
+      field("Bank BIN", eBin),
+    ]),
+    el("button", { class: "btn btn-primary", type: "submit", text: "Build rail code" }),
+    eQrBox,
+  ]);
+  eBuildForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    clear(eQrBox);
+    const body = { rail: eRail.value, invoiceId: eInvoice.value.trim(), merchantName: eName.value.trim(), merchantCity: eCity.value.trim() };
+    const raw = eAmount.value.trim();
+    if (raw) {
+      if (!/^\d+$/.test(raw)) { eQrBox.appendChild(el("p", { class: "err", text: "Amount must be a whole number in the smallest unit." })); return; }
+      body.amountMinor = Number(raw);
+    }
+    if (eBin.value.trim()) body.bankBin = eBin.value.trim();
+    try { railQrResult(eQrBox, await post("/api/fiat/emvco/qr", body)); }
+    catch (e) { eQrBox.appendChild(errorNote(e)); }
+  });
+  const eClaimInvoice = textInput("claimInvoice", { placeholder: "Invoice reference" });
+  const eClaimRef = textInput("payerReference", { placeholder: "Reference the payer gives you" });
+  const eClaimBox = el("div", {});
+  main.appendChild(panel("EMVCo rails", "PromptPay, VietQR, PayNow, DuitNow QR, QR Ph and QRIS share one payload builder and one confirmation model.", [
+    eForm,
+    el("h3", { text: "Build a code" }),
+    eBuildForm,
+    el("h3", { text: "Claims and confirmation" }),
+    el("div", { class: "form-grid" }, [field("Invoice reference", eClaimInvoice), field("Payer reference", eClaimRef)]),
+    railClaimConfirm("emvco", eClaimInvoice, eClaimRef, eClaimBox),
+    eClaimBox,
+  ]));
+}
+
 /* ---------- Menu and routing ---------- */
 const NAV = [
   ["Overview", [["overview", "Overview"], ["health", "Health"], ["alerts", "Alerts"], ["backup", "Backup"], ["cloud", "Cloud link"]]],
   ["Merchants", [["merchants", "All merchants"], ["add-merchant", "Add merchant"], ["merchant-view", "Merchant view (planned)"]]],
   ["Projects", [["projects", "All projects"], ["create-project", "Create project"], ["sweep-settings", "Sweep settings"]]],
   ["Money", [["invoices", "Invoices"], ["create-invoice", "Create invoice"], ["transactions", "Transactions"], ["sweeps", "Sweeps"], ["escrow", "Escrow"], ["watcher", "Watcher"], ["wallet-balance", "Wallet balance"], ["conversions", "Conversions"]]],
+  ["Fiat rails", [["fiat-rails", "Fiat rails"]]],
   ["Connect", [["api-keys", "API keys"], ["webhooks", "Webhooks"], ["deliveries", "Deliveries"]]],
   ["Admin", [["users", "Users"], ["security", "Security"], ["settings", "Settings"]]],
 ];
@@ -1480,6 +1675,7 @@ const PAGES = {
   "escrow": ["Escrow", "Blocked payouts stay claimable by the old wallet.", pageEscrow],
   "watcher": ["Watcher", "Payments seen and confirmed on each network.", pageWatcher],
   "wallet-balance": ["Wallet balance", "Your contract wallet balances and one-click conversion to your bank.", pageWalletBalance],
+  "fiat-rails": ["Fiat rails", "Bank rails that pay your own bank account directly.", pageFiatRails],
   "conversions": ["Conversions", "One-click conversions to your bank account, stage by stage.", pageConversions],
   "api-keys": ["API keys", "Shown once, stored as a fingerprint only.", pageApiKeys],
   "webhooks": ["Webhooks", "Paid messages to the merchant system.", pageWebhooks],
