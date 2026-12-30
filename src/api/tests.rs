@@ -21,7 +21,7 @@ mod gmail_poll_tests;
 #[path = "gmail_tests/tests.rs"]
 mod gmail_tests;
 #[cfg(feature = "fiat")]
-#[path = "fiat_tests/khqr_tests.rs"]
+#[path = "fiat_tests/khqr/tests.rs"]
 mod khqr_api_tests;
 #[cfg(feature = "onramp-embed")]
 #[path = "onramp_embed_tests/tests.rs"]

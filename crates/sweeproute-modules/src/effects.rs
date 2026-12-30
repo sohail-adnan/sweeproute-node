@@ -367,6 +367,8 @@ pub const CORE_ADAPTERS: &[&str] = &[
     // Native fiat rails (feature `fiat`): shared database layer.
     "src/db/fiat.rs",
     "src/api/fiat/upi_rails.rs",
+    // KHQR rail (feature `fiat`): clock for tag 99 timestamps.
+    "src/api/fiat/khqr_rails.rs",
     // Gmail bank-alert channel (feature `fiat-gmail`).
     "src/db/gmail.rs",
     "src/api/fiat/gmail_rails.rs",
@@ -430,6 +432,10 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ("src/fx_quotes.rs", &[Network, Clock]),
         // The FX fetch handler builds its own short-lived HTTP client.
         ("src/api/fiat/rails.rs", &[Network]),
+        // KHQR handlers: clock only, for the tag 99 creation
+        // and expiry timestamps on dynamic codes; the boundary
+        // module itself owns no clock.
+        ("src/api/fiat/khqr_rails.rs", &[Clock]),
         ("src/exchange_conversion.rs", &[Network]),
         ("src/exchange_conversion/wire.rs", &[Network]),
         // Central configuration: the one place the node reads its
