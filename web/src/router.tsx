@@ -10,6 +10,7 @@ import { ApiKeysPage } from './pages/api-keys-page';
 import { BackupPage } from './pages/backup-page';
 import { CataloguePage } from './pages/catalogue-page';
 import { CloudPage } from './pages/cloud-page';
+import { ConversionsPage } from './pages/conversions-page';
 import { CreateInvoicePage } from './pages/create-invoice-page';
 import { DeliveriesPage } from './pages/deliveries-page';
 import { EscrowPage } from './pages/escrow-page';
@@ -28,14 +29,16 @@ import { SweepSettingsPage } from './pages/sweep-settings-page';
 import { SweepsPage } from './pages/sweeps-page';
 import { TransactionsPage } from './pages/transactions-page';
 import { UsersPage } from './pages/users-page';
+import { WalletBalancePage } from './pages/wallet-balance-page';
 import { WatcherPage } from './pages/watcher-page';
 import { WebhooksPage } from './pages/webhooks-page';
 
 // Pages ported by packets F2 (Money core), F3 (Merchants and
-// Projects) and F4 (Overview remainders, Connect and Admin) render
-// real content; the rest keep the honest placeholder until their
-// packet lands. Merchant view is not in this map: it stays the
-// planned placeholder, gated on the tenant-isolation proof
+// Projects), F4 (Overview remainders, Connect and Admin) and F5
+// (off-ramp: Wallet balance and Conversions) render real content;
+// the rest keep the honest placeholder until their packet lands.
+// Merchant view is not in this map: it stays the planned
+// placeholder, gated on the tenant-isolation proof
 // (MIGRATION section 3.7).
 const PORTED_PAGES: Record<string, ReactNode> = {
   invoices: <InvoicesPage />,
@@ -44,6 +47,8 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   sweeps: <SweepsPage />,
   escrow: <EscrowPage />,
   watcher: <WatcherPage />,
+  'wallet-balance': <WalletBalancePage />,
+  conversions: <ConversionsPage />,
   merchants: <MerchantsPage />,
   'add-merchant': <MerchantFormPage pageId="add-merchant" />,
   'create-project': <MerchantFormPage pageId="create-project" />,
