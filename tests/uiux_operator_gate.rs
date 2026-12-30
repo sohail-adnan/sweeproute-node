@@ -58,7 +58,8 @@ fn uiux_design_tokens_and_shell() {
     // gate asserts the skill values live in that one source.
     let tokens = read("web/src/theme/tokens.json").to_uppercase();
     for token in [
-        "#EEF2F0", "#14201D", "#0E7C6B", "#C4622D", "#B8860B", "#D5DEDA", // light: paper, ink, rail teal, copper, gold, line
+        "#EEF2F0", "#14201D", "#0E7C6B", "#C4622D", "#B8860B",
+        "#D5DEDA", // light: paper, ink, rail teal, copper, gold, line
         "#101816", "#182420", "#EDF3F0", "#2FBFA5", "#E08A52", "#D9A441", "#2A3A34", // dark
     ] {
         assert!(
