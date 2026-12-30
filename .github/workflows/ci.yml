@@ -172,8 +172,12 @@ jobs:
           fi
           echo "OK: no Valkey/Redis crate, process, config or health field"
 
-      - name: ci_escrow_claim_probe
-        run: node scripts/escrow_claim_probe.mjs
+      # ci_escrow_claim_probe is retired by the F0 frontend scaffold:
+      # it probes web/escrow.js, which the framework migration deletes.
+      # Migration packet F2 ports the escrow claim logic as a typed
+      # module (reviewed line-by-line against the original) and
+      # restores this step pointed at the ported module. The probe
+      # script stays in scripts/ for that packet. See PR 327.
 
       - name: ci_rust_quality_gate
         run: |
@@ -877,7 +881,7 @@ jobs:
         run: npm run build
       - name: Visual proof (4 cells x Overview + catalogue)
         run: |
-          cd web && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+          (cd web && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium)
           node qa/frontend-proof.mjs
       - name: Upload proof screenshots
         if: always()

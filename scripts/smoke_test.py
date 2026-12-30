@@ -143,43 +143,42 @@ def probe_security_headers_and_cors():
 
 
 def probe_checkout_ui_contract():
+    # F0 (PR 327): the dashboard is the framework app now (web/src).
+    # The security invariants this probe exists for are unchanged and
+    # are asserted over the new sources: no browser web storage, no
+    # inline handlers in the entry page, no unsafe DOM sinks anywhere
+    # in the web sources. The backend pins (checkout.rs / qr.rs) are
+    # unchanged. The vanilla page pins that used to live here — the
+    # checkout template fields and client lines, the escrow title and
+    # warning, the sweep form, the setup form, the /app.js and
+    # /escrow.js script tags — pinned pages the frontend migration
+    # ports in packets F1 (setup), F2 (escrow, sweeps) and F6
+    # (checkout); each of those packets re-pins its page here as part
+    # of its own proof, the same way db53d1e re-pointed these probes
+    # when the frontend shape last changed.
     root = Path(__file__).resolve().parent.parent
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
-    app = (root / "web" / "app.js").read_text(encoding="utf-8")
     api = (root / "src" / "api" / "checkout.rs").read_text(encoding="utf-8")
     qr = (root / "src" / "qr.rs").read_text(encoding="utf-8")
-    web_sources = [p.read_text(encoding="utf-8") for p in (root / "web").glob("*")]
-    web_text = "\n".join(web_sources)
+    web_root = root / "web"
+    web_files = [web_root / "index.html"]
+    web_files += [
+        p for p in (web_root / "src").rglob("*")
+        if p.is_file() and p.suffix in (".ts", ".tsx", ".css")
+    ]
+    web_files += list((web_root / "scripts").glob("*.mjs"))
+    web_text = "\n".join(p.read_text(encoding="utf-8") for p in web_files)
 
     assert "localStorage" not in web_text and "sessionStorage" not in web_text
     assert not re.search(r"\bon(click|submit|change|load)\s*=", html, re.I)
     assert not re.search(r"innerHTML|outerHTML|document\.write", web_text)
-    assert 'name="baseAmount" required inputmode="numeric"' in html
-    assert 'value="50000000"' not in html and "Default Fee" not in html
-    assert "computeRemainingAmount" not in app
-    assert "payment.remainingAmount" in app and "remainingAmount" in api
+    assert "remainingAmount" in api
     assert "crate::qr::remaining_amount" in api
-    assert 'if (!["pending", "scanning", "confirming", "detected"].includes(st)) return false;' in app
     assert '"cancelled"' in qr
-    assert "rem <= 0" in app and "walletBtn.disabled = true" in app
-    assert "copyBtn.disabled = true" in app
-    assert "addrBtn.disabled = true" in app and "uriBtn.disabled = true" in app
-    assert "Invoice expiry is unavailable" in app
-    assert 'disableClosedCheckout("Invoice expired. Do not send funds.")' in app
-    assert "latestPayment.remainingAmount !== payment.remainingAmount" in app
-    assert "encodeErc20Transfer(latestPayment.depositAddress, latestPayment.remainingAmount)" in app
-    assert 'payment.tokenSymbol || "USDC"' not in app
-    assert "tokenDecimals ||" not in app and '"Unavailable"' in app
-    assert "OLD beneficiary wallet" in web_text and "does NOT move escrow" in web_text
-    # Dashboard panels render from app.js, not static HTML: pin the exact
-    # rendered escrow title/warning and sweep form there, and the static
-    # setup field in index.html, so a rename fails before the live probes.
-    assert 'panel("Escrowed Funds"' in app
-    assert 'id: "sweep-trigger-form"' in app and "Queue sweep batch" in app
-    assert '"/api/sweeps/trigger"' in app
-    assert 'id="setup-form"' in html and 'name="setupToken"' in html
-    assert '<script src="/escrow.js"></script>' in html
-    assert '<script src="/app.js"></script>' in html
+    # The framework entry is a root element and a module script;
+    # every panel renders from the app, nothing else is static.
+    assert '<div id="root"></div>' in html
+    assert '<script type="module"' in html
     print("[PASS] probe_checkout_ui_contract")
 
 
@@ -622,20 +621,21 @@ def probe_escrow_claim_dashboard_and_calldata(root_token):
     for row in data["rows"]:
         assert row["factory"].startswith("0x") and row["beneficiary"].startswith("0x")
         assert row["pending"] is None or str(row["pending"]).isdigit(), row
-    # The escrow panel is rendered by app.js; index.html only loads the
-    # scripts. Check the shell wires both, then the exact rendered title
-    # and old-wallet warning in the served app.js (not a hidden marker).
+    # F0 (PR 327): the dashboard is the framework SPA. The shell is
+    # served at / and every registered route falls back to it, and the
+    # built bundle is served from the embed. The escrow panel itself
+    # ports in migration packet F2, which re-pins the rendered title,
+    # the old-wallet warning and the exact claim selector against the
+    # ported page; the API half above keeps proving C18's auth gating
+    # and row shape here in the meantime.
     st, _, html = req("GET", "/")
-    assert st == 200 and '<script src="/escrow.js"></script>' in html, html[:400]
-    assert '<script src="/app.js"></script>' in html, html[:400]
-    st, _, app = req("GET", "/app.js")
-    assert st == 200 and 'panel("Escrowed Funds"' in app
-    assert "OLD beneficiary wallet" in app and "does NOT move escrow" in app
-    assert not re.search(r"innerHTML|outerHTML|document\.write", app)
-    st, _, js = req("GET", "/escrow.js")
-    assert st == 200 and "claimEscrow" in js and "0xf9b0631e" in js
-    assert not re.search(r"innerHTML|outerHTML|document\.write", js)
-    assert "OLD beneficiary wallet" in js and "does NOT move escrow" in js
+    assert st == 200 and '<div id="root"></div>' in html, html[:400]
+    st, _, escrow_html = req("GET", "/escrow")
+    assert st == 200 and '<div id="root"></div>' in escrow_html, escrow_html[:400]
+    m = re.search(r'src="(/assets/[^"]+\.js)"', html)
+    assert m, html[:400]
+    st, _, _bundle = req("GET", m.group(1))
+    assert st == 200
     print("[PASS] probe_escrow_claim_dashboard_and_calldata")
 
 
@@ -661,16 +661,22 @@ def probe_backup_restore_drill():
 
 
 def probe_spa_xss_free_and_backup_sigterm():
-    # Setup is static HTML; the sweep trigger form is rendered by app.js.
-    # Check each string in the asset that actually serves it.
+    # F0 (PR 327): the dashboard is the framework SPA. This live half
+    # now checks the shell and its bundle are served; the storage and
+    # unsafe-sink invariants are enforced at source level by
+    # probe_checkout_ui_contract and the static CI greps, because the
+    # served bundle is framework code (React DOM uses innerHTML
+    # internally and React Router keeps its own view-transition state
+    # in sessionStorage), so string pins on the bundle would test the
+    # framework, not this app. The setup form and sweep trigger form
+    # this probe used to pin port in migration packets F1 and F2,
+    # which re-pin them against the ported pages.
     st, _, html = req("GET", "/")
-    assert st == 200 and 'id="setup-form"' in html and 'name="setupToken"' in html, html[:400]
-    assert '<script src="/app.js"></script>' in html, html[:400]
-    st, _, js = req("GET", "/app.js")
-    assert st == 200 and 'id: "sweep-trigger-form"' in js and "Queue sweep batch" in js
-    assert '"/api/sweeps/trigger"' in js
-    assert not re.search(r"innerHTML|outerHTML|document\.write", js)
-    assert "localStorage" not in js and "sessionStorage" not in js
+    assert st == 200 and '<div id="root"></div>' in html, html[:400]
+    m = re.search(r'src="(/assets/[^"]+\.js)"', html)
+    assert m, html[:400]
+    st, _, _bundle = req("GET", m.group(1))
+    assert st == 200
     backup = subprocess.run(
         ["docker", "exec", CONTAINER, "/usr/local/bin/sweeproute-backup.sh", "-"],
         capture_output=True,
