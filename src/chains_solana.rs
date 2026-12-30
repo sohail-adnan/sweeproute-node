@@ -518,8 +518,8 @@ mod tests {
     /// and its contents are never printed. The flow is the
     /// module's own sweep path against the public devnet
     /// endpoint: read the balance, sweep through the caller-owned
-    /// signer, then poll until the cluster reports confirmations
-    /// for the sweep signature.
+    /// signer, then poll signature status until the sweep reaches
+    /// finalized commitment.
     ///
     /// Amount rule: an explicit amount variable wins; otherwise
     /// the proof sweeps 500,000,000 lamports when the balance is
@@ -563,19 +563,57 @@ mod tests {
         let signature = client.sweep_sol(&destination, &payer, amount).unwrap();
         println!("sweep signature: {signature}");
 
-        // Devnet slots are fast; poll for up to about five
-        // minutes for the cluster to report the sweep.
-        let mut reported = None;
-        for _ in 0..60 {
-            let statuses = client.signature_confirmations(&[&signature]).unwrap();
-            if let Some(Some(count)) = statuses.into_iter().next() {
-                reported = Some(count);
+        let parsed_signature = Signature::from_str(&signature).expect("sweep signature must parse");
+
+        // Poll for finalized commitment (not `confirmations`, which
+        // Solana RPC clears to `None` once a transaction is rooted)
+        // with exponential backoff (2s -> 30s cap) for up to 15 minutes.
+        let poll_window = std::time::Duration::from_secs(900);
+        let max_backoff = std::time::Duration::from_secs(30);
+        let mut backoff = std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + poll_window;
+        let mut last_rpc_error: Option<String> = None;
+        let mut finalized = false;
+
+        loop {
+            match client
+                .client
+                .get_signature_status_with_commitment_and_history(
+                    &parsed_signature,
+                    CommitmentConfig::finalized(),
+                    true,
+                ) {
+                Ok(Some(Ok(()))) => {
+                    finalized = true;
+                    break;
+                }
+                Ok(Some(Err(err))) => {
+                    panic!("sweep finalized with transaction error: {err:?}");
+                }
+                Ok(None) => {
+                    last_rpc_error = None;
+                }
+                Err(err) => {
+                    last_rpc_error = Some(err.to_string());
+                }
+            }
+
+            let now = std::time::Instant::now();
+            if now >= deadline {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_secs(5));
+            let sleep_for = backoff.min(deadline - now);
+            std::thread::sleep(sleep_for);
+            backoff = (backoff * 2).min(max_backoff);
         }
-        let count = reported.expect("sweep must be reported by the cluster");
-        println!("sweep reported with {count} confirmation(s)");
+
+        assert!(
+            finalized,
+            "sweep must reach finalized commitment within {}s (last rpc error: {:?})",
+            poll_window.as_secs(),
+            last_rpc_error
+        );
+        println!("sweep finalized on cluster: {signature}");
     }
 
     #[test]

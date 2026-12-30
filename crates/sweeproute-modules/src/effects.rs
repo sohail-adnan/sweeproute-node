@@ -559,12 +559,12 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // run in CI): the chains-bitcoin driver reads its
         // descriptors from the shell environment and polls on
         // the tokio clock; the chains-solana driver reads its
-        // signer file path from the shell environment. The
-        // production code in both files touches no effect
-        // directly; the declarations cover the test code, which
-        // the gate scans with the file.
+        // signer file path from the shell environment and polls
+        // on the clock. The production code in both files
+        // touches no effect directly; the declarations cover
+        // the test code, which the gate scans with the file.
         ("src/chains_bitcoin.rs", &[Env, Clock]),
-        ("src/chains_solana.rs", &[Env]),
+        ("src/chains_solana.rs", &[Env, Clock]),
         ("src/db/gmail.rs", &[Db]),
         // Gmail handlers: DB only; Google calls stay in the adapters.
         ("src/api/fiat/gmail_rails.rs", &[Db]),
