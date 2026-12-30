@@ -129,10 +129,86 @@ fn uiux_every_built_route_is_wired() {
     // registry itself. As packets F1-F5 port the pages, each adds its
     // API routes back to this test against web/src/lib/api/hooks.ts;
     // F5 restores the full route list.
+    //
+    // U0 form (story U0, PR 352): the gate follows the architecture.
+    // U0 replaced the direct ALL_PAGES wiring with the one editions
+    // registry (web/src/editions/): router.tsx consumes the selected
+    // `edition` and builds its route table only from that edition's
+    // active routes, the node edition's registry is itself derived
+    // from ALL_PAGES in config/nav.ts, and planned entries live in
+    // the registry as status 'planned' — never routed. The
+    // assertions below pin those exact code lines (imports, filters
+    // and the createBrowserRouter call), so the gate keeps its
+    // original strength: one registry, every active entry routed,
+    // no planned entry routed.
     let router = read("web/src/router.tsx");
     assert!(
-        router.contains("ALL_PAGES"),
-        "router must be built from the navigation registry"
+        router.contains("import { edition, type RouteEntry } from './editions';"),
+        "router must be built from the editions registry"
+    );
+    assert!(
+        router.contains(
+            "const shellRoutes = edition.routes.filter((r) => r.layout === 'shell' && r.status === 'active');"
+        ),
+        "router must build its shell routes from the active routes of the one editions registry"
+    );
+    assert!(
+        router.contains(
+            ".filter((r) => r.layout === 'standalone' && r.status === 'active' && STANDALONE_PAGES[r.id])"
+        ),
+        "router must build its standalone routes from the active routes of the one editions registry"
+    );
+    assert!(
+        router.contains("createBrowserRouter([shellRoute, ...standaloneRoutes])"),
+        "router must be created from the edition-derived shell and standalone routes"
+    );
+    // The one registry the router consumes: editions/index.ts
+    // selects exactly one edition config, by build configuration.
+    let editions_index = read("web/src/editions/index.ts");
+    assert!(
+        editions_index.contains("export const edition: EditionConfig ="),
+        "editions registry must export the one selected edition"
+    );
+    assert!(
+        editions_index
+            .contains("import.meta.env.VITE_EDITION === 'cloud' ? cloudEdition : nodeEdition"),
+        "editions registry must select the cloud or node edition by build configuration"
+    );
+    // The node edition's registry is derived from the one navigation
+    // registry — the transitive successor of the old direct
+    // ALL_PAGES assertion: no node route exists outside nav.ts.
+    let node_edition = read("web/src/editions/node.ts");
+    assert!(
+        node_edition.contains(
+            "import { ALL_PAGES, BOTTOM_NAV_IDS, NAV_GROUPS, pageById } from '../config/nav';"
+        ),
+        "node edition registry must be derived from the navigation registry"
+    );
+    assert!(
+        node_edition.contains("const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({"),
+        "node edition shell routes must be mapped from ALL_PAGES"
+    );
+    assert!(
+        node_edition.contains("routes: [...shellRoutes, catalogueRoute, ...standaloneRoutes],"),
+        "node edition must register exactly its derived shell, catalogue and standalone routes"
+    );
+    // The registry's planned-entry mechanism: a planned route is a
+    // first-class registry state, and — per the active-only filters
+    // asserted above — it is never routed.
+    let edition_types = read("web/src/editions/types.ts");
+    assert!(
+        edition_types.contains("export type RouteStatus = 'active' | 'planned';"),
+        "editions registry must carry planned as a route status"
+    );
+    let cloud_edition = read("web/src/editions/cloud.ts");
+    assert!(
+        cloud_edition
+            .contains("entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1')"),
+        "unbuilt cloud screens must be registered as planned in the editions registry"
+    );
+    assert!(
+        cloud_edition.contains("'planned', 'U1', 'standalone')"),
+        "unbuilt cloud account screens must be registered as planned in the editions registry"
     );
     let nav = read("web/src/config/nav.ts");
     assert!(
