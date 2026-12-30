@@ -34,6 +34,9 @@ mod gulf_api_tests;
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/khqr/tests.rs"]
 mod khqr_api_tests;
+#[cfg(feature = "mcp")]
+#[path = "mcp_isolation_tests/tests.rs"]
+mod mcp_isolation_tests;
 #[cfg(feature = "onramp-embed")]
 #[path = "onramp_embed_tests/tests.rs"]
 mod onramp_embed_tests;
