@@ -65,6 +65,43 @@ pub struct WhopLedgerRecord {
     pub created_at: OffsetDateTime,
 }
 
+/// One recorded Whop payout receipt (migration 0030,
+/// CONTRACTS C44): a watcher-observed inbound USDC transfer
+/// to the provisioned wallet of a project with a Whop
+/// connection. Informational money truth only — a receipt
+/// confirms no invoice, closes no checkout and is never
+/// reconciled against individual invoices.
+#[derive(Debug, Clone)]
+pub struct WhopPayoutReceiptRecord {
+    pub id: Uuid,
+    pub connection_id: Uuid,
+    pub project_id: Uuid,
+    pub tenant_id: Uuid,
+    pub tx_hash: String,
+    pub log_index: i32,
+    pub amount_minor: i64,
+    pub asset: String,
+    pub network: String,
+    pub from_address: String,
+    pub to_address: String,
+    pub created_at: OffsetDateTime,
+}
+
+/// The fields of one payout receipt insert, grouped like
+/// [`WhopLedgerInsert`]. The amount is the on-chain amount
+/// exactly as observed, never adjusted to any invoice or
+/// balance figure.
+pub struct WhopPayoutReceiptInsert {
+    pub connection_id: Uuid,
+    pub project_id: Uuid,
+    pub tenant_id: Uuid,
+    pub tx_hash: String,
+    pub log_index: i32,
+    pub amount_minor: i64,
+    pub from_address: String,
+    pub to_address: String,
+}
+
 /// The fields of one ledger insert, grouped so call sites stay
 /// readable (a refund and a dispute carry different subsets).
 pub struct WhopLedgerInsert {
@@ -92,6 +129,9 @@ const SESSION_COLUMNS: &str = "id, tenant_id, project_id, connection_id, \
 const LEDGER_COLUMNS: &str = "id, tenant_id, project_id, session_id, kind, \
     provider_object_id, amount_minor, currency, dispute_status, origin, \
     idempotency_key, detail, created_at";
+
+const RECEIPT_COLUMNS: &str = "id, connection_id, project_id, tenant_id, tx_hash, \
+    log_index, amount_minor, asset, network, from_address, to_address, created_at";
 
 fn connection_record(row: &sqlx::postgres::PgRow) -> WhopConnectionRecord {
     WhopConnectionRecord {
@@ -142,6 +182,23 @@ fn ledger_record(row: &sqlx::postgres::PgRow) -> WhopLedgerRecord {
         origin: row.get("origin"),
         idempotency_key: row.get("idempotency_key"),
         detail: row.get("detail"),
+        created_at: row.get("created_at"),
+    }
+}
+
+fn receipt_record(row: &sqlx::postgres::PgRow) -> WhopPayoutReceiptRecord {
+    WhopPayoutReceiptRecord {
+        id: row.get("id"),
+        connection_id: row.get("connection_id"),
+        project_id: row.get("project_id"),
+        tenant_id: row.get("tenant_id"),
+        tx_hash: row.get("tx_hash"),
+        log_index: row.get("log_index"),
+        amount_minor: row.get("amount_minor"),
+        asset: row.get("asset"),
+        network: row.get("network"),
+        from_address: row.get("from_address"),
+        to_address: row.get("to_address"),
         created_at: row.get("created_at"),
     }
 }
@@ -523,6 +580,85 @@ impl NodeDb {
         Ok(rows.iter().map(ledger_record).collect())
     }
 
+    /// Every project that holds a Whop connection, any
+    /// status. The watcher's watched-address set reads this
+    /// so a payout target stays watched (and its receipts
+    /// keep recording) after a disconnect — money truth
+    /// keeps flowing to the wallet either way (C44).
+    pub async fn list_whop_connection_project_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
+        let rows = sqlx::query("SELECT project_id FROM whop_connections")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(|row| row.get("project_id")).collect())
+    }
+
+    /// Record one payout receipt. Insert-or-ignore on the
+    /// (tx_hash, log_index) unique pair: a watcher rescan
+    /// re-reporting the same transfer inserts nothing, and
+    /// `false` tells the caller the receipt already existed.
+    /// Recording observes only — it touches no session, no
+    /// invoice and no checkout.
+    pub async fn insert_payout_receipt(
+        &self,
+        insert: &WhopPayoutReceiptInsert,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query(
+            "INSERT INTO whop_payout_receipts
+                (id, connection_id, project_id, tenant_id, tx_hash, log_index,
+                 amount_minor, from_address, to_address)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (tx_hash, log_index) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(insert.connection_id)
+        .bind(insert.project_id)
+        .bind(insert.tenant_id)
+        .bind(&insert.tx_hash)
+        .bind(insert.log_index)
+        .bind(insert.amount_minor)
+        .bind(&insert.from_address)
+        .bind(&insert.to_address)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Remove one payout receipt whose transfer a reorg
+    /// unwound (the watcher reports it `removed`). A receipt
+    /// records what is on-chain now; a transfer that is no
+    /// longer on-chain leaves no receipt behind.
+    pub async fn delete_payout_receipt(
+        &self,
+        tx_hash: &str,
+        log_index: i32,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM whop_payout_receipts WHERE tx_hash = $1 AND log_index = $2")
+            .bind(tx_hash)
+            .bind(log_index)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// One connection's payout receipts, newest first — the
+    /// merchant's Whop page list and the operator's read-only
+    /// per-connection read.
+    pub async fn list_payout_receipts(
+        &self,
+        connection_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<WhopPayoutReceiptRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {RECEIPT_COLUMNS} FROM whop_payout_receipts
+             WHERE connection_id = $1 ORDER BY created_at DESC LIMIT $2"
+        ))
+        .bind(connection_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(receipt_record).collect())
+    }
+
     /// Cumulative refunded minor units recorded for a session
     /// (ledger rows carrying an amount; provider rows carry
     /// Whop's reported per-refund amount, merchant rows the
@@ -573,6 +709,26 @@ pub fn session_json(record: &WhopSessionRecord) -> serde_json::Value {
         "currency": record.currency,
         "purchaseUrl": record.purchase_url,
         "status": record.status,
+        "createdAt": record.created_at.to_string(),
+    })
+}
+
+/// The JSON view of one payout receipt for API responses.
+/// `amountMinor` is the amount that arrived on-chain, in
+/// USDC minor units, exactly as observed — never an invoice
+/// or balance figure.
+pub fn payout_receipt_json(record: &WhopPayoutReceiptRecord) -> serde_json::Value {
+    json!({
+        "id": record.id,
+        "connectionId": record.connection_id,
+        "projectId": record.project_id,
+        "txHash": record.tx_hash,
+        "logIndex": record.log_index,
+        "amountMinor": record.amount_minor,
+        "asset": record.asset,
+        "network": record.network,
+        "fromAddress": record.from_address,
+        "toAddress": record.to_address,
         "createdAt": record.created_at.to_string(),
     })
 }
