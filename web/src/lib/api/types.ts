@@ -89,11 +89,17 @@ export interface SweepSettingsResponse {
 export interface HealthResponse {
   status?: string;
   postgres?: boolean;
+  custody?: string;
+  /** Chain ids with a factory configured; present on the detailed
+   * (signed-in) health body only. */
+  chains?: number[];
 }
 
 export interface CloudStatusResponse {
   healthy?: boolean;
   mode?: string;
+  activeEndpoint?: string | null;
+  endpoints?: string[];
 }
 
 // Auth shapes (packet F1): the boot probe and the standalone Setup /
@@ -234,4 +240,126 @@ export interface SaveSweepSettingsRequest {
 
 export interface SaveSweepSettingsResponse {
   setting: SweepSetting;
+}
+
+// Overview remainders, Connect and Admin shapes (packet F4): alerts,
+// backup status, the platform-collector audit and veto, the API-key
+// rotation answer, the webhook save, webhook deliveries, the user
+// list and invite, and the account security calls (change password,
+// two-factor setup / verify / disable). Field names are the API's own
+// camelCase serializations (Alert / BackupStatus / WebhookDeliveryRecord
+// / UserSummary in the node's records, the handlers' json! shapes).
+export interface AlertRow {
+  kind: string;
+  severity: string;
+  message: string;
+}
+
+export interface AlertsResponse {
+  alerts: AlertRow[];
+}
+
+export interface BackupStatusResponse {
+  directory: string;
+  newestFile?: string | null;
+  newestAgeSecs: number | null;
+  maxAgeSecs?: number;
+  fresh: boolean;
+  verified: boolean;
+  detail: string;
+}
+
+/** One announced platform-collector change. The audit log is
+ * append-only JSON lines; the entry shape is the cloud's, so the
+ * page reads the event name defensively and shows the raw record. */
+export type CollectorAuditEntry = Record<string, unknown>;
+
+export interface CollectorAuditResponse {
+  entries: CollectorAuditEntry[];
+}
+
+export interface VetoCollectorRequest {
+  chainId: number;
+  epoch: number;
+}
+
+export interface VetoCollectorResponse {
+  vetoed: boolean;
+  chainId: number;
+  epoch: number;
+}
+
+export interface RotateApiKeyResponse {
+  apiKey: string;
+  message: string;
+}
+
+export interface UpdateWebhookRequest {
+  webhookUrl: string | null;
+  rotateSecret: boolean;
+}
+
+export interface UpdateWebhookResponse {
+  project: Project;
+  webhookSecret?: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  projectId: string;
+  eventType: string;
+  attempts: number;
+  status: string;
+  lastHttpStatus?: number | null;
+  lastError?: string | null;
+}
+
+export interface DeliveriesResponse {
+  deliveries: WebhookDelivery[];
+}
+
+export interface UserSummary {
+  id?: string;
+  email: string;
+  role: string;
+  totpEnabled: boolean;
+}
+
+export interface UsersResponse {
+  users: UserSummary[];
+}
+
+export interface InviteUserRequest {
+  email: string;
+  password: string;
+  role: string;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+export interface TotpSetupRequest {
+  password: string;
+  currentCode?: string;
+}
+
+export interface TotpSetupResponse {
+  base32Secret: string;
+  otpauthUri?: string;
+  pending?: boolean;
+}
+
+export interface TotpVerifyRequest {
+  code: string;
+}
+
+export interface TotpDisableRequest {
+  password: string;
+  code: string;
 }

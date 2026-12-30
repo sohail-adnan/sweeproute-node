@@ -26,7 +26,14 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Overview',
     pages: [
       page('overview', '/', 'Overview', 'Overview', 'Merchants, projects, invoices, sweeps and commission. This node does not hold customer money.'),
-      page('health', '/health', 'Health', 'Health', 'Is this node well?'),
+      // Packet F4 records one path change: the Health page cannot
+      // live at /health — that path is the node's public health API
+      // route, registered ahead of the SPA fallback, so a browser
+      // navigation there answers JSON and the page would never
+      // render. The page keeps its id, label, title and subtitle;
+      // only its URL moves to a path the fallback can serve. The
+      // page's data read stays GET /health, unchanged.
+      page('health', '/node-health', 'Health', 'Health', 'Is this node well?'),
       page('alerts', '/alerts', 'Alerts', 'Alerts', 'Problems that need you.'),
       page('backup', '/backup', 'Backup', 'Backup', 'Can this node be restored?'),
       page('cloud', '/cloud', 'Cloud link', 'Cloud link', 'Operator control only. No money, no merchant data.'),

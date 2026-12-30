@@ -5,9 +5,15 @@ import { CheckoutPage } from './layouts/checkout-page';
 import { DashboardShell } from './layouts/dashboard-shell';
 import { ALL_PAGES } from './config/nav';
 import { text } from './config/text';
+import { AlertsPage } from './pages/alerts-page';
+import { ApiKeysPage } from './pages/api-keys-page';
+import { BackupPage } from './pages/backup-page';
 import { CataloguePage } from './pages/catalogue-page';
+import { CloudPage } from './pages/cloud-page';
 import { CreateInvoicePage } from './pages/create-invoice-page';
+import { DeliveriesPage } from './pages/deliveries-page';
 import { EscrowPage } from './pages/escrow-page';
+import { HealthPage } from './pages/health-page';
 import { InvoicesPage } from './pages/invoices-page';
 import { LoginPage } from './pages/login-page';
 import { MerchantFormPage } from './pages/merchant-form-page';
@@ -15,17 +21,22 @@ import { MerchantsPage } from './pages/merchants-page';
 import { OverviewPage } from './pages/overview-page';
 import { PlaceholderPage } from './pages/placeholder-page';
 import { ProjectsPage } from './pages/projects-page';
+import { SecurityPage } from './pages/security-page';
+import { SettingsPage } from './pages/settings-page';
 import { SetupPage } from './pages/setup-page';
 import { SweepSettingsPage } from './pages/sweep-settings-page';
 import { SweepsPage } from './pages/sweeps-page';
 import { TransactionsPage } from './pages/transactions-page';
+import { UsersPage } from './pages/users-page';
 import { WatcherPage } from './pages/watcher-page';
+import { WebhooksPage } from './pages/webhooks-page';
 
-// Pages ported by packets F2 (Money core) and F3 (Merchants and
-// Projects) render real content; the rest keep the honest
-// placeholder until their packet lands. Merchant view is not in
-// this map: it stays the planned placeholder, gated on the
-// tenant-isolation proof (MIGRATION section 3.7).
+// Pages ported by packets F2 (Money core), F3 (Merchants and
+// Projects) and F4 (Overview remainders, Connect and Admin) render
+// real content; the rest keep the honest placeholder until their
+// packet lands. Merchant view is not in this map: it stays the
+// planned placeholder, gated on the tenant-isolation proof
+// (MIGRATION section 3.7).
 const PORTED_PAGES: Record<string, ReactNode> = {
   invoices: <InvoicesPage />,
   'create-invoice': <CreateInvoicePage />,
@@ -38,6 +49,16 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   'create-project': <MerchantFormPage pageId="create-project" />,
   projects: <ProjectsPage />,
   'sweep-settings': <SweepSettingsPage />,
+  health: <HealthPage />,
+  alerts: <AlertsPage />,
+  backup: <BackupPage />,
+  cloud: <CloudPage />,
+  'api-keys': <ApiKeysPage />,
+  webhooks: <WebhooksPage />,
+  deliveries: <DeliveriesPage />,
+  users: <UsersPage />,
+  security: <SecurityPage />,
+  settings: <SettingsPage />,
 };
 
 // The route table is built from the one navigation registry
