@@ -334,6 +334,7 @@ pub const CORE_ADAPTERS: &[&str] = &[
     "src/config.rs",
     "src/api.rs",
     "src/api/account.rs",
+    "src/api/account/totp.rs",
     "src/api/health_routes.rs",
     "src/api/session.rs",
     "src/api/rbac_tests/tests.rs",
@@ -457,6 +458,9 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
     use Effect::{Chain, Clock, Db, Env, Fs, Network, Process, Webhook};
     &[
         ("src/api/account.rs", &[Clock]),
+        // The TOTP handlers split out of account.rs (U1 fix round);
+        // their expiry check reads the clock directly, declared here.
+        ("src/api/account/totp.rs", &[Clock]),
         ("src/api/checkout.rs", &[Clock]),
         ("src/api/dashboard.rs", &[Network, Chain]),
         // Merchant handlers touch no effect directly; the empty
