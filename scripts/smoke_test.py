@@ -152,7 +152,7 @@ def probe_checkout_ui_contract():
     # checkout template fields and client lines, the escrow title and
     # warning, the sweep form, the setup form, the /app.js and
     # /escrow.js script tags — pinned pages the frontend migration
-    # ports in packets F1 (setup), F2 (escrow, sweeps) and F6
+    # ports in packets F1 (setup and login), F2 (escrow, sweeps) and F6
     # (checkout); each of those packets re-pins its page here as part
     # of its own proof, the same way db53d1e re-pointed these probes
     # when the frontend shape last changed.
@@ -175,6 +175,14 @@ def probe_checkout_ui_contract():
     assert "remainingAmount" in api
     assert "crate::qr::remaining_amount" in api
     assert '"cancelled"' in qr
+    # F1 re-pins the standalone auth pages here, as the note above
+    # promised: the setup and login forms are framework pages now,
+    # wired to the same auth routes with the retired wording.
+    assert "/api/auth/setup" in web_text
+    assert "/api/auth/login" in web_text
+    assert "Setup token from the server" in web_text
+    assert "Sign in securely" in web_text
+    assert "There is no email reset yet" in web_text
     # The framework entry is a root element and a module script;
     # every panel renders from the app, nothing else is static.
     assert '<div id="root"></div>' in html

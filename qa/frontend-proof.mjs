@@ -2,7 +2,12 @@
 // (web/dist) with the node's SPA-fallback behaviour plus fixture answers
 // for the API routes the Overview page reads, then runs the 4-cell
 // Playwright proof (desktop + mobile x light + dark) over the Overview
-// page and the component catalogue. Exits non-zero on any page error.
+// page, the component catalogue and the standalone Login and Setup
+// pages (packet F1). The Login and Setup cells carry per-page route
+// fixtures for the boot probe, and their desktop-light cells also run
+// the real form flows: a refused sign-in shows the plain-English line,
+// a good sign-in and a completed setup land on the Overview page.
+// Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
 //   node qa/frontend-proof.mjs
@@ -62,6 +67,15 @@ const FIXTURES = {
   },
   '/api/projects/p1/sweep-settings': { settings: [{ id: 's1' }] },
   '/api/cloud/status': { healthy: true },
+  // The boot probe for the signed-in cells: a live session, so the
+  // shell renders. The Login and Setup pages override this per page
+  // (see their `routes` below) with signed-out shapes.
+  '/api/auth/setup-status': {
+    initialized: true,
+    requiresSetupToken: false,
+    user: { id: 'u1', email: 'operator@sweeproute.test', role: 'operator_admin', totpEnabled: false },
+    canRefresh: false,
+  },
 };
 
 const server = createServer(async (req, res) => {
@@ -97,9 +111,83 @@ const CELLS = [
   { name: 'mobile-light', viewport: { width: 390, height: 844 }, theme: 'light' },
   { name: 'mobile-dark', viewport: { width: 390, height: 844 }, theme: 'dark' },
 ];
+const PROOF_USER = { id: 'u1', email: 'operator@sweeproute.test', role: 'operator_admin', totpEnabled: false };
+
+function fulfillJson(route, status, body) {
+  return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
 const PAGES = [
   { name: 'overview', path: '/', waitFor: 'Get set up' },
   { name: 'catalogue', path: '/catalogue', waitFor: 'Component catalogue' },
+  {
+    // Login (F1): signed-out boot probe, initialized node. The flow
+    // proves the retired behaviour end to end: a 401 answers with the
+    // one plain-English line; a good sign-in lands on Overview.
+    name: 'login',
+    path: '/login',
+    waitFor: 'Sign in securely',
+    routes: async (page, state) => {
+      await page.route('**/api/auth/setup-status', (route) =>
+        fulfillJson(route, 200, {
+          initialized: true,
+          requiresSetupToken: false,
+          user: state.authed ? PROOF_USER : null,
+          canRefresh: false,
+        }),
+      );
+      await page.route('**/api/auth/login', (route) => {
+        const body = route.request().postDataJSON() ?? {};
+        if (body.password === 'wrong-password') {
+          return fulfillJson(route, 401, { error: 'invalid credentials' });
+        }
+        state.authed = true;
+        return fulfillJson(route, 200, { user: PROOF_USER });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Email').fill('operator@sweeproute.test');
+      await page.getByLabel('Password').fill('wrong-password');
+      await page.getByRole('button', { name: 'Sign in securely' }).click();
+      await page.waitForSelector('text=Email, password or two-factor code is wrong. Check them and try again.', {
+        timeout: 15000,
+      });
+      await page.getByLabel('Password').fill('a-long-password');
+      await page.getByRole('button', { name: 'Sign in securely' }).click();
+      await page.waitForSelector('text=Get set up', { timeout: 15000 });
+    },
+  },
+  {
+    // Setup (F1): signed-out boot probe, fresh node. The flow fills
+    // the first-run form and a completed setup lands on Overview.
+    name: 'setup',
+    path: '/setup',
+    waitFor: 'Create account',
+    routes: async (page, state) => {
+      await page.route('**/api/auth/setup-status', (route) =>
+        fulfillJson(route, 200, {
+          initialized: state.authed,
+          requiresSetupToken: true,
+          user: state.authed ? PROOF_USER : null,
+          canRefresh: false,
+        }),
+      );
+      await page.route('**/api/auth/setup', (route) => {
+        state.authed = true;
+        return fulfillJson(route, 201, {
+          tenant: { name: 'Acme Payments', mode: 'hybrid', operatorCollector: '' },
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Setup token from the server').fill('proof-token');
+      await page.getByLabel('Business name').fill('Acme Payments');
+      await page.getByLabel('Email').fill('operator@sweeproute.test');
+      await page.getByLabel('Password, at least 12 characters').fill('a-long-password');
+      await page.getByRole('button', { name: 'Create account' }).click();
+      await page.waitForSelector('text=Get set up', { timeout: 15000 });
+    },
+  },
 ];
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });
@@ -113,6 +201,13 @@ for (const pageDef of PAGES) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (err) => errors.push(String(err)));
+    // Per-page route fixtures (the standalone auth pages) install
+    // before navigation; `state` carries the signed-in flip the form
+    // flows perform.
+    const state = { authed: false };
+    if (pageDef.routes) {
+      await pageDef.routes(page, state);
+    }
     await page.goto(base + pageDef.path, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
     // No element may overflow the viewport horizontally (the standing
@@ -144,6 +239,16 @@ for (const pageDef of PAGES) {
       const focusOk = focus.focused && focus.style !== 'none' && focus.width !== '0px';
       console.log(pageDef.name, '| keyboard focus visible:', focusOk, JSON.stringify(focus));
       if (!focusOk) failures += 1;
+      // The form flow (standalone auth pages) runs in this cell: it
+      // must land where the retired shell landed, with no page errors.
+      if (pageDef.flow) {
+        await pageDef.flow(page);
+        const flowErrors = errors.length;
+        const flowFile = pageDef.name + '-after-flow-' + cell.name + '.png';
+        await page.screenshot({ path: join(OUT, flowFile), fullPage: true });
+        console.log(flowFile, '| flow completed | page errors:', flowErrors);
+        if (flowErrors > 0) failures += 1;
+      }
     }
     await context.close();
   }
@@ -176,4 +281,8 @@ if (failures > 0) {
   console.error('frontend-proof: ' + failures + ' failing cell(s)');
   process.exit(1);
 }
-console.log('frontend-proof: 8 cells, zero page errors, no horizontal overflow, focus visible, reduced motion honoured');
+console.log(
+  'frontend-proof: ' +
+    PAGES.length * CELLS.length +
+    ' cells, zero page errors, no horizontal overflow, focus visible, reduced motion honoured',
+);

@@ -144,13 +144,19 @@ fn uiux_every_built_route_is_wired() {
         "merchant view must state the isolation gap, never fake it"
     );
     // The routes the scaffold itself wires: the shell's data hooks and
-    // its log out call.
+    // its log out call. Packet F1 adds the standalone auth family's
+    // routes back here: the boot probe, first-run setup, sign in and
+    // the one refresh exchange, all wired in web/src/lib/api/hooks.ts.
     let all = web();
     for route in [
         "/api/overview",
         "/health",
         "/api/cloud/status",
         "/api/auth/logout",
+        "/api/auth/setup-status",
+        "/api/auth/setup",
+        "/api/auth/login",
+        "/api/auth/refresh",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }
@@ -201,12 +207,20 @@ fn uiux_no_web_storage() {
     }
     // The theme cookie mechanics live in the shell's theme hook and
     // the pre-paint script in main.tsx. The vanilla boot-sequence
-    // needles (setup-status first paint, enterDashboard, refresh on
-    // load) port with the setup and login pages in packet F1, which
-    // re-pins them here against the ported boot code.
+    // needles ported with the setup and login pages in packet F1 and
+    // are pinned here against the ported boot code: the boot gate
+    // (web/src/components/shell/require-session.tsx) reads the
+    // setup-status probe on first paint, follows its canRefresh flag
+    // into the one refresh exchange, and the routes themselves are
+    // pinned in uiux_every_built_route_is_wired above.
     for needle in ["sr-theme=", "document.cookie", "prefers-color-scheme: dark"] {
         assert!(all.contains(needle), "theme wiring missing {needle}");
     }
+    assert!(
+        all.contains("canRefresh"),
+        "boot gate must follow the setup-status canRefresh flag"
+    );
+    read("web/src/components/shell/require-session.tsx");
     let account = read("src/api/account.rs");
     assert!(
         account.contains("\"canRefresh\": can_refresh"),

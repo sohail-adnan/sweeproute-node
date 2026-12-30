@@ -7,8 +7,10 @@
 // page-port packet.
 
 export interface UserInfo {
+  id?: string;
   email: string;
   role?: string;
+  totpEnabled?: boolean;
 }
 
 export interface TenantInfo {
@@ -69,4 +71,38 @@ export interface HealthResponse {
 export interface CloudStatusResponse {
   healthy?: boolean;
   mode?: string;
+}
+
+// Auth shapes (packet F1): the boot probe and the standalone Setup /
+// Login forms. setup-status derives the user from the session cookie
+// server-side; the browser stores no signed-in flag (the retired
+// shell's boot contract, kept verbatim).
+export interface SetupStatusResponse {
+  initialized: boolean;
+  requiresSetupToken: boolean;
+  user: UserInfo | null;
+  canRefresh: boolean;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+  totpCode?: string;
+}
+
+export interface LoginResponse {
+  user: UserInfo;
+}
+
+export interface SetupRequest {
+  setupToken: string;
+  tenantName: string;
+  mode: string;
+  operatorCollector?: string;
+  email: string;
+  password: string;
+}
+
+export interface SetupResponse {
+  tenant: TenantInfo;
 }
