@@ -1,7 +1,5 @@
-//! Native UPI rail HTTP handlers (feature `fiat`): rail
-//! accounts, fiat invoices and the public checkout, in the
-//! operator scope and in each merchant's project scope.
-//! The design rules live in the parent module's documentation.
+//! Native UPI rail HTTP handlers (feature `fiat`): rail accounts, fiat
+//! invoices and the public checkout, in both scopes (see parent docs).
 
 use std::sync::Arc;
 
@@ -17,7 +15,7 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, gate_project};
+use super::{gate, gate_project, region_gate};
 use crate::auth::SessionClaims;
 use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
 use crate::fiat::upi;
@@ -296,6 +294,7 @@ async fn create_invoice_in_scope(
     project_scope: Option<Uuid>,
     body: &CreateInvoiceBody,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    region_gate(state, sweeproute_core::signedconfig::RailRegion::Upi)?; // C42, both handlers
     let external_ref = body.external_ref.trim();
     if external_ref.is_empty() || external_ref.len() > 100 {
         return Err(err(

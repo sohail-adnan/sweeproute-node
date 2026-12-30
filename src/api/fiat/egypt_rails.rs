@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, route_state};
+use super::{gate, region_gate, route_state};
 use crate::egypt_rail::{
     EgyptAddress, EgyptRegistration, EGYPT_FEE_REALITY, EGYPT_IPA_NOTE, EGYPT_LIMIT_NOTE,
 };
@@ -193,6 +193,7 @@ async fn egypt_instruction(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Egypt)?;
     let mut guard = route_state(&state)?;
     let registration = guard
         .egypt_registration()
@@ -304,6 +305,7 @@ async fn merchant_egypt_instruction(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Egypt)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
     let registration =

@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, route_state};
+use super::{gate, region_gate, route_state};
 use crate::gulf_rail::{GulfAddress, GulfRail, GulfRegistration};
 use crate::rbac::Action;
 use crate::sepa_rail::RailAccountScope;
@@ -292,6 +292,7 @@ async fn gulf_instruction(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Gulf)?;
     let rail = parse_rail(&body.rail)?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -435,6 +436,7 @@ async fn merchant_gulf_instruction(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Gulf)?;
     let merchant_id = claims.tenant_id.to_string();
     let rail = parse_rail(&body.rail)?;
     let mut guard = route_state(&state)?;

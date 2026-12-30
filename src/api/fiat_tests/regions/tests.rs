@@ -1,0 +1,498 @@
+//! C42 per-region fiat rail switch handler tests (feature
+//! `fiat`): with the signed-config gate disabled, the local
+//! fallback (the fixture gate's override, standing in for the
+//! `FIAT_REGION_*` central-config keys) refuses NEW
+//! instruction creation with 403 naming the region, while
+//! registration stays open and instructions already created
+//! keep claiming, confirming and statement-matching — money
+//! already moving always completes.
+
+use reqwest::StatusCode;
+use sweeproute_core::signedconfig::RailRegion;
+
+use super::fiat_tests::{client, fixture, merchant_fixture};
+
+async fn register_upi_operator(fx: &super::fiat_tests::Fixture) -> String {
+    let http = client();
+    let created = http
+        .post(format!("{}/api/fiat/rail-accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "rail": "upi",
+            "vpa": "pilot@okhdfcbank",
+            "payeeName": "Pilot Shop",
+        }))
+        .send()
+        .await
+        .expect("create rail account");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let account: serde_json::Value = created.json().await.expect("account json");
+    let account_id = account["id"].as_str().expect("account id").to_string();
+    let attested = http
+        .post(format!(
+            "{}/api/fiat/rail-accounts/{account_id}/attest",
+            fx.base
+        ))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("attest");
+    assert_eq!(attested.status(), StatusCode::OK);
+    account_id
+}
+
+async fn create_upi_invoice(
+    fx: &super::fiat_tests::Fixture,
+    account_id: &str,
+    external_ref: &str,
+) -> reqwest::Response {
+    client()
+        .post(format!("{}/api/fiat/invoices", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "railAccountId": account_id,
+            "externalRef": external_ref,
+            "amountFiatMinor": 10050,
+            "amountUsdMicros": 120000,
+        }))
+        .send()
+        .await
+        .expect("create invoice")
+}
+
+#[tokio::test]
+async fn region_switch_refuses_upi_creation_when_local_off() {
+    let fx = fixture("root").await;
+    fx.region_gate
+        .set_local_fallback(RailRegion::Upi, Some(false));
+    // Registration is not creation: it stays open while off.
+    let account_id = register_upi_operator(&fx).await;
+    let refused = create_upi_invoice(&fx, &account_id, "order-off").await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await.expect("refusal json");
+    let error = refused["error"].as_str().expect("error text");
+    assert!(error.contains("upi"), "refusal names the region: {error}");
+    assert!(
+        error.contains("switched off"),
+        "refusal says switched off: {error}"
+    );
+    // With the local key absent again, creation succeeds as
+    // it did before the switch existed.
+    fx.region_gate.set_local_fallback(RailRegion::Upi, None);
+    let created = create_upi_invoice(&fx, &account_id, "order-on").await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_refuses_merchant_upi_creation_when_local_off() {
+    let fx = merchant_fixture().await;
+    let http = client();
+    let project_path = format!("{}/api/projects/{}/fiat", fx.base, fx.project_a);
+    let created = http
+        .post(format!("{project_path}/rail-accounts"))
+        .bearer_auth(&fx.merchant_token)
+        .json(&serde_json::json!({
+            "rail": "upi",
+            "vpa": "merchant-a@okaxis",
+            "payeeName": "Merchant A Store",
+        }))
+        .send()
+        .await
+        .expect("merchant create rail account");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let account: serde_json::Value = created.json().await.expect("account json");
+    let account_id = account["id"].as_str().expect("account id").to_string();
+    let attested = http
+        .post(format!("{project_path}/rail-accounts/{account_id}/attest"))
+        .bearer_auth(&fx.merchant_token)
+        .send()
+        .await
+        .expect("merchant attest");
+    assert_eq!(attested.status(), StatusCode::OK);
+
+    fx.region_gate
+        .set_local_fallback(RailRegion::Upi, Some(false));
+    let refused = http
+        .post(format!("{project_path}/invoices"))
+        .bearer_auth(&fx.merchant_token)
+        .json(&serde_json::json!({
+            "railAccountId": account_id,
+            "externalRef": "m-order-off",
+            "amountFiatMinor": 25000,
+            "amountUsdMicros": 300000,
+        }))
+        .send()
+        .await
+        .expect("merchant invoice while off");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await.expect("refusal json");
+    assert!(
+        refused["error"]
+            .as_str()
+            .expect("error text")
+            .contains("upi"),
+        "refusal names the region: {refused}"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_refuses_spei_creation_when_local_off() {
+    let fx = fixture("root").await;
+    let http = client();
+    let created = http
+        .post(format!("{}/api/fiat/spei/accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "clabe": "002010077777777771",
+            "beneficiaryName": "Tienda SA",
+        }))
+        .send()
+        .await
+        .expect("create registration");
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    fx.region_gate
+        .set_local_fallback(RailRegion::Spei, Some(false));
+    let refused = http
+        .post(format!("{}/api/fiat/spei/instructions", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "invoiceId": "inv-mx-off",
+            "amountText": "1250.50",
+        }))
+        .send()
+        .await
+        .expect("instruction while off");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await.expect("refusal json");
+    assert!(
+        refused["error"]
+            .as_str()
+            .expect("error text")
+            .contains("spei"),
+        "refusal names the region: {refused}"
+    );
+
+    fx.region_gate.set_local_fallback(RailRegion::Spei, None);
+    let created = http
+        .post(format!("{}/api/fiat/spei/instructions", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "invoiceId": "inv-mx-on",
+            "amountText": "1250.50",
+        }))
+        .send()
+        .await
+        .expect("instruction while on");
+    assert_eq!(created.status(), StatusCode::OK);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_refuses_gulf_creation_when_local_off() {
+    let fx = fixture("root").await;
+    let http = client();
+    let created = http
+        .post(format!("{}/api/fiat/gulf/accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "rail": "aani",
+            "addressForm": "tag",
+            "addressValue": "shop.tag.001",
+            "beneficiaryName": "Shop Dubai",
+        }))
+        .send()
+        .await
+        .expect("create registration");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let terms = http
+        .post(format!("{}/api/fiat/gulf/accounts/bank-terms", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "rail": "aani" }))
+        .send()
+        .await
+        .expect("record bank terms");
+    assert_eq!(terms.status(), StatusCode::OK);
+
+    fx.region_gate
+        .set_local_fallback(RailRegion::Gulf, Some(false));
+    let refused = http
+        .post(format!("{}/api/fiat/gulf/instructions", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "rail": "aani",
+            "invoiceId": "inv-g-off",
+            "amountText": "120.00",
+        }))
+        .send()
+        .await
+        .expect("instruction while off");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await.expect("refusal json");
+    assert!(
+        refused["error"]
+            .as_str()
+            .expect("error text")
+            .contains("gulf"),
+        "refusal names the region: {refused}"
+    );
+
+    fx.region_gate.set_local_fallback(RailRegion::Gulf, None);
+    let created = http
+        .post(format!("{}/api/fiat/gulf/instructions", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "rail": "aani",
+            "invoiceId": "inv-g-on",
+            "amountText": "120.00",
+        }))
+        .send()
+        .await
+        .expect("instruction while on");
+    assert_eq!(created.status(), StatusCode::OK);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_refuses_emvco_creation_per_scheme_when_local_off() {
+    let fx = fixture("root").await;
+    let http = client();
+    for (rail, account_id) in [("promptpay", "0066812345678"), ("vietqr", "1234567890")] {
+        let created = http
+            .post(format!("{}/api/fiat/emvco/accounts", fx.base))
+            .bearer_auth(&fx.token)
+            .json(&serde_json::json!({ "rail": rail, "accountId": account_id }))
+            .send()
+            .await
+            .expect("register emvco account");
+        assert_eq!(created.status(), StatusCode::CREATED, "rail {rail}");
+    }
+    let qr_body = |rail: &str, invoice: &str| {
+        serde_json::json!({
+            "rail": rail,
+            "invoiceId": invoice,
+            "merchantName": "SweepRoute Op",
+            "merchantCity": "Bangkok",
+            "amountMinor": 10000,
+            "bankBin": "970436",
+        })
+    };
+
+    // Only PromptPay is switched off: its creation is refused
+    // naming the promptpay region, while VietQR — a different
+    // region on the same EMVCo surface — still creates.
+    fx.region_gate
+        .set_local_fallback(RailRegion::PromptPay, Some(false));
+    let refused = http
+        .post(format!("{}/api/fiat/emvco/qr", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&qr_body("promptpay", "INVPPOFF"))
+        .send()
+        .await
+        .expect("promptpay qr while off");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = refused.json().await.expect("refusal json");
+    assert!(
+        refused["error"]
+            .as_str()
+            .expect("error text")
+            .contains("promptpay"),
+        "refusal names the region: {refused}"
+    );
+    let created = http
+        .post(format!("{}/api/fiat/emvco/qr", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&qr_body("vietqr", "INVVQON"))
+        .send()
+        .await
+        .expect("vietqr qr while promptpay off");
+    assert_eq!(created.status(), StatusCode::OK);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_in_flight_upi_completes_after_switch_off() {
+    let fx = fixture("root").await;
+    let http = client();
+    let account_id = register_upi_operator(&fx).await;
+    let created = create_upi_invoice(&fx, &account_id, "order-flight").await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let invoice: serde_json::Value = created.json().await.expect("invoice json");
+    let invoice_id = invoice["id"].as_str().expect("invoice id").to_string();
+
+    // Flip the region off mid-flight: the payer's claim and
+    // the operator's confirmation still complete, and only
+    // new creation is refused.
+    fx.region_gate
+        .set_local_fallback(RailRegion::Upi, Some(false));
+    let reported = http
+        .post(format!("{}/api/fiat/checkout/{invoice_id}/utr", fx.base))
+        .json(&serde_json::json!({ "utr": "123456789012" }))
+        .send()
+        .await
+        .expect("report utr while off");
+    assert_eq!(reported.status(), StatusCode::OK);
+    let confirmed = http
+        .post(format!(
+            "{}/api/fiat/invoices/{invoice_id}/confirm",
+            fx.base
+        ))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("confirm while off");
+    assert_eq!(confirmed.status(), StatusCode::OK);
+    let confirmed: serde_json::Value = confirmed.json().await.expect("confirmed json");
+    assert_eq!(confirmed["status"], "operator_confirmed");
+    let refused = create_upi_invoice(&fx, &account_id, "order-after-off").await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn region_switch_in_flight_sepa_statement_match_completes_after_switch_off() {
+    let fx = fixture("root").await;
+    let http = client();
+    let created = http
+        .post(format!("{}/api/fiat/sepa/accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "iban": "DE89370400440532013000",
+            "holderName": "SweepRoute Operator",
+            "bic": "COBADEHDXXX",
+        }))
+        .send()
+        .await
+        .expect("register sepa account");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let qr = http
+        .post(format!("{}/api/fiat/sepa/qr", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "iban": "DE89370400440532013000",
+            "amountMinor": 15542,
+            "invoiceId": "INVSEPAFLIGHT",
+        }))
+        .send()
+        .await
+        .expect("sepa qr while on");
+    assert_eq!(qr.status(), StatusCode::OK);
+    let qr: serde_json::Value = qr.json().await.expect("qr json");
+    let reference = qr["structuredReference"]
+        .as_str()
+        .expect("structured reference")
+        .to_string();
+
+    fx.region_gate
+        .set_local_fallback(RailRegion::Sepa, Some(false));
+    let refused = http
+        .post(format!("{}/api/fiat/sepa/qr", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "iban": "DE89370400440532013000",
+            "amountMinor": 100,
+            "invoiceId": "INVSEPAAfter",
+        }))
+        .send()
+        .await
+        .expect("sepa qr while off");
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+    // The statement match for the in-flight invoice still
+    // confirms: matching is never gated.
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>STMT-1</MsgId><CreDtTm>2026-07-14T23:59:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>S1</Id>
+      <Acct><Id><IBAN>DE89370400440532013000</IBAN></Id></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">155.42</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-07-14</Dt></Dt></Bal>
+      <Ntry>
+        <Amt Ccy="EUR">155.42</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-07-14</Dt></BookgDt>
+        <NtryDtls><TxDtls>
+          <Amt Ccy="EUR">155.42</Amt><CdtDbtInd>CRDT</CdtDbtInd>
+          <RmtInf><Strd><CdtrRefInf><Ref>{reference}</Ref><Tp><CdOrPrtry><Cd>SCOR</Cd></CdOrPrtry><Issr>ISO</Issr></Tp></CdtrRefInf></Strd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>"#
+    );
+    let matched = http
+        .post(format!("{}/api/fiat/sepa/statements/match", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "xml": xml,
+            "kind": "camt053",
+            "expectations": [{ "invoiceId": "INVSEPAFLIGHT", "amountMinor": 15542 }],
+        }))
+        .send()
+        .await
+        .expect("statement match while off");
+    assert_eq!(matched.status(), StatusCode::OK);
+    let matched: serde_json::Value = matched.json().await.expect("match json");
+    assert_eq!(
+        matched["confirmed"].as_array().map(Vec::len),
+        Some(1),
+        "in-flight match must confirm while off: {matched}"
+    );
+    assert_eq!(
+        matched["confirmed"][0]["confirmationSource"],
+        "bank statement match"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn regions_endpoint_reports_local_and_default_sources() {
+    let fx = fixture("root").await;
+    let http = client();
+    let read = http
+        .get(format!("{}/api/fiat/regions", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("regions read");
+    assert_eq!(read.status(), StatusCode::OK);
+    let read: serde_json::Value = read.json().await.expect("regions json");
+    let regions = read["regions"].as_array().expect("regions array");
+    assert_eq!(regions.len(), 13);
+    for entry in regions {
+        assert_eq!(entry["enabled"], true, "default on: {entry}");
+        assert_eq!(entry["source"], "default", "default source: {entry}");
+    }
+
+    fx.region_gate
+        .set_local_fallback(RailRegion::Upi, Some(false));
+    fx.region_gate
+        .set_local_fallback(RailRegion::Spei, Some(true));
+    let read = http
+        .get(format!("{}/api/fiat/regions", fx.base))
+        .bearer_auth(&fx.token)
+        .send()
+        .await
+        .expect("regions read with locals");
+    assert_eq!(read.status(), StatusCode::OK);
+    let read: serde_json::Value = read.json().await.expect("regions json");
+    let find = |name: &str| {
+        read["regions"]
+            .as_array()
+            .expect("regions array")
+            .iter()
+            .find(|entry| entry["region"] == name)
+            .expect("region entry")
+            .clone()
+    };
+    assert_eq!(find("upi")["enabled"], false);
+    assert_eq!(find("upi")["source"], "local");
+    assert_eq!(find("spei")["enabled"], true);
+    assert_eq!(find("spei")["source"], "local");
+    assert_eq!(find("gulf")["enabled"], true);
+    assert_eq!(find("gulf")["source"], "default");
+    fx.cleanup();
+}

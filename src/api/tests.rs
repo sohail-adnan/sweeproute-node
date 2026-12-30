@@ -39,6 +39,9 @@ mod onramp_embed_tests;
 mod owasp_tests;
 #[path = "rbac_tests/tests.rs"]
 mod rbac_tests;
+#[cfg(feature = "fiat")]
+#[path = "fiat_tests/regions/tests.rs"]
+mod region_switch_tests;
 #[cfg(feature = "shopify")]
 #[path = "shopify_tests/tests.rs"]
 mod shopify_tests;

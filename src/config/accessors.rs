@@ -71,6 +71,39 @@ impl Config {
         env_bool_true_value(self.blacklist_auto_pause.clone())
     }
 
+    /// Per-region fiat rail switches (C42): the local fallback
+    /// for one region's cloud-controlled switch, consulted only
+    /// before the first signed config arrives. Exact `true` is
+    /// on, exact `false` is off; anything else or absent is
+    /// undecided (`None`) and core's resolution default applies.
+    #[cfg_attr(not(feature = "fiat"), allow(dead_code))]
+    pub fn fiat_region_local(
+        &self,
+        region: sweeproute_core::signedconfig::RailRegion,
+    ) -> Option<bool> {
+        use sweeproute_core::signedconfig::RailRegion;
+        let raw = match region {
+            RailRegion::Upi => &self.fiat_region_upi,
+            RailRegion::Sepa => &self.fiat_region_sepa,
+            RailRegion::Khqr => &self.fiat_region_khqr,
+            RailRegion::Europe => &self.fiat_region_europe,
+            RailRegion::Spei => &self.fiat_region_spei,
+            RailRegion::Egypt => &self.fiat_region_egypt,
+            RailRegion::Gulf => &self.fiat_region_gulf,
+            RailRegion::PromptPay => &self.fiat_region_promptpay,
+            RailRegion::VietQr => &self.fiat_region_vietqr,
+            RailRegion::PayNow => &self.fiat_region_paynow,
+            RailRegion::DuitNow => &self.fiat_region_duitnow,
+            RailRegion::QrPh => &self.fiat_region_qrph,
+            RailRegion::Qris => &self.fiat_region_qris,
+        };
+        match raw.as_deref() {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        }
+    }
+
     /// `WATCHER_POLL_SECS`: default 10, clamped to 3..=300.
     pub fn watcher_poll_secs(&self) -> u64 {
         env_number_or_value(self.watcher_poll_secs.clone(), 10).clamp(3, 300)
@@ -92,5 +125,57 @@ impl Config {
             _ => return None,
         };
         raw.as_ref().and_then(|v| v.parse().ok())
+    }
+    /// `COOKIE_SECURE`: exact `true` only, untrimmed.
+    pub fn cookie_secure(&self) -> bool {
+        env_bool_true_value(self.cookie_secure.clone())
+    }
+
+    /// `ALLOW_INSECURE_HTTP_WEBHOOKS`: exact `true` only, untrimmed.
+    pub fn allow_insecure_http_webhooks(&self) -> bool {
+        env_bool_true_value(self.allow_insecure_http_webhooks.clone())
+    }
+
+    /// `TELEMETRY_ENABLED`: exact `true` only, untrimmed.
+    #[cfg_attr(not(feature = "observability"), allow(dead_code))]
+    pub fn telemetry_enabled(&self) -> bool {
+        env_bool_true_value(self.telemetry_enabled.clone())
+    }
+
+    /// OpenBao address: `OPENBAO_ADDR`, else `BAO_ADDR`, else
+    /// `VAULT_ADDR` — the legacy fallback chain, in order. A
+    /// present-but-empty value stops the chain, as before.
+    #[cfg_attr(not(feature = "secret-openbao"), allow(dead_code))]
+    pub fn openbao_address(&self) -> Option<String> {
+        self.openbao_addr
+            .clone()
+            .or_else(|| self.bao_addr.clone())
+            .or_else(|| self.vault_addr.clone())
+    }
+
+    /// `PLATFORM_COLLECTOR_<chainId>` for the four chains a
+    /// factory can be configured for.
+    pub fn platform_collector(&self, chain_id: u64) -> Option<String> {
+        match chain_id {
+            8453 => self.platform_collector_8453.clone(),
+            84532 => self.platform_collector_84532.clone(),
+            56 => self.platform_collector_56.clone(),
+            97 => self.platform_collector_97.clone(),
+            _ => None,
+        }
+    }
+    /// `RELAYER_MIN_GAS_WEI`: the legacy reader trimmed, then
+    /// parsed-or-defaulted to 0.001 ETH in wei.
+    pub fn relayer_min_gas_wei(&self) -> u128 {
+        self.relayer_min_gas_wei
+            .as_deref()
+            .map(str::trim)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1_000_000_000_000_000)
+    }
+
+    /// `WEBHOOK_POLL_SECS`: default 5, clamped to 2..=120.
+    pub fn webhook_poll_secs(&self) -> u64 {
+        env_number_or_value(self.webhook_poll_secs.clone(), 5).clamp(2, 120)
     }
 }

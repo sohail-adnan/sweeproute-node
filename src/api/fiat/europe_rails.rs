@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, route_state};
+use super::{gate, region_gate, route_state};
 use crate::europe_rails::{
     fee_reality, EuropeRailKind, EuropeRegistration, PayBySquareRegistration, SpaydRegistration,
     UpnRegistration, ZbpRegistration,
@@ -259,6 +259,7 @@ async fn europe_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Europe)?;
     let kind = parse_rail(&rail)?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -387,6 +388,7 @@ async fn merchant_europe_qr(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
+    region_gate(&state, sweeproute_core::signedconfig::RailRegion::Europe)?;
     let kind = parse_rail(&rail)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
