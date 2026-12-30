@@ -208,6 +208,26 @@ def probe_checkout_ui_contract():
     assert "/sweep-settings" in web_text
     assert "/disable" in web_text
     assert "/enable" in web_text
+    # F4 re-pins the Overview remainders, Connect and Admin pages
+    # here: health in plain words, the backup freshness line, the
+    # collector veto action, the shown-once rotation and webhook
+    # secrets, the delivery retry, the invite and two-factor
+    # actions, all wired to the same backend routes.
+    assert "No customer money or private keys are held on this node" in web_text
+    assert "No alerts. Everything looks calm." in web_text
+    assert "Newest backup is {hours} hour(s) old." in web_text
+    assert "Veto this change" in web_text
+    assert "Save this new key now. It is shown once only." in web_text
+    assert "Save this webhook secret now. It is shown once only." in web_text
+    assert "Retry delivery" in web_text
+    assert "Invite user" in web_text
+    assert "Verify and turn on two-factor" in web_text
+    assert "/api/alerts" in web_text
+    assert "/api/backup/status" in web_text
+    assert "/api/platform-collector/veto" in web_text
+    assert "/api/webhooks/deliveries" in web_text
+    assert "/api/users" in web_text
+    assert "/api/auth/totp/setup" in web_text
     # The framework entry is a root element and a module script;
     # every panel renders from the app, nothing else is static.
     assert '<div id="root"></div>' in html

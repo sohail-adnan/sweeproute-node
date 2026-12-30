@@ -155,6 +155,12 @@ fn uiux_every_built_route_is_wired() {
     // the sweep-settings read and save, all in the same hooks
     // module. The merchant view stays unbuilt and planned (above):
     // F3 ports the operator-side pages only.
+    // Packet F4 adds the Overview remainders, Connect and Admin
+    // routes: alerts, backup status, the platform-collector audit
+    // and veto, the API-key rotation, the webhook save, the webhook
+    // deliveries and their retry, the user list and invite, and the
+    // account security family (change password, two-factor setup,
+    // verify and disable), all in the same hooks module.
     let all = web();
     for route in [
         "/api/overview",
@@ -174,6 +180,19 @@ fn uiux_every_built_route_is_wired() {
         "/sweep-settings",
         "/disable",
         "/enable",
+        "/api/alerts",
+        "/api/backup/status",
+        "/api/platform-collector/audit",
+        "/api/platform-collector/veto",
+        "/api-key/rotate",
+        "/webhook",
+        "/api/webhooks/deliveries",
+        "/retry",
+        "/api/users",
+        "/api/auth/change-password",
+        "/api/auth/totp/setup",
+        "/api/auth/totp/verify",
+        "/api/auth/totp/disable",
     ] {
         assert!(all.contains(route), "scaffold does not wire {route}");
     }
@@ -182,17 +201,35 @@ fn uiux_every_built_route_is_wired() {
 #[test]
 fn uiux_backend_routes_exist() {
     // Routes live in the split route modules, not only src/api.rs.
+    // Packet F4 extends the read set with the health-routes and
+    // webhook modules and pins the backend half of its pages:
+    // alerts, backup status, the collector audit and veto, the
+    // webhook save and deliveries, the users list and the
+    // two-factor family.
     let api = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         read("src/api.rs"),
         read("src/api/account.rs"),
-        read("src/api/merchant.rs")
+        read("src/api/merchant.rs"),
+        read("src/api/health_routes.rs"),
+        read("src/api/webhook_config.rs")
     );
     for route in [
         "/api/auth/change-password",
         "/api/projects/{id}/disable",
         "/api/projects/{id}/enable",
         "/api/projects/{id}/api-key/rotate",
+        "/api/alerts",
+        "/api/backup/status",
+        "/api/platform-collector/audit",
+        "/api/platform-collector/veto",
+        "/api/projects/{id}/webhook",
+        "/api/webhooks/deliveries",
+        "/api/webhooks/deliveries/{id}/retry",
+        "/api/users",
+        "/api/auth/totp/setup",
+        "/api/auth/totp/verify",
+        "/api/auth/totp/disable",
     ] {
         assert!(
             api.contains(route),

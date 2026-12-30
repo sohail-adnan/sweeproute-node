@@ -4,9 +4,12 @@
 // Playwright proof (desktop + mobile x light + dark) over the Overview
 // page, the component catalogue and the standalone Login and Setup
 // pages (packet F1), the Money Core pages (packet F2): Invoices,
-// Create invoice, Transactions, Sweeps, Watcher and Escrow, and the
+// Create invoice, Transactions, Sweeps, Watcher and Escrow, the
 // Merchants and Projects pages (packet F3): Merchants, Add merchant,
-// Create project, Projects and Sweep settings. The Login
+// Create project, Projects and Sweep settings, and the Overview
+// remainders, Connect and Admin pages (packet F4): Health, Alerts,
+// Backup, Cloud link, API keys, Webhooks, Deliveries, Users, Security
+// and Settings. The Login
 // and Setup cells carry per-page route fixtures for the boot probe,
 // and their desktop-light cells also run the real form flows: a
 // refused sign-in shows the plain-English line, a good sign-in and a
@@ -14,7 +17,11 @@
 // Sweeps desktop-light cells run their submit flows against an
 // intercepted create/trigger answer, and the F3 desktop-light cells
 // run the merchant remove/enable actions, the merchant create form
-// and the sweep-settings save against intercepted answers. Exits
+// and the sweep-settings save against intercepted answers. The F4
+// desktop-light cells run the collector veto, the API-key rotation,
+// the webhook save, the delivery retry, the user invite, the
+// two-factor setup and verify, and the settings theme flip and
+// shortcut navigation against intercepted answers. Exits
 // non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
@@ -50,7 +57,7 @@ const MIME = {
 // Fixture shapes are the real API shapes; the payment is the known
 // 10.00 USDC split (8.70 / 0.20 / 1.10).
 const FIXTURES = {
-  '/health': { status: 'ok', postgres: true },
+  '/health': { status: 'ok', postgres: true, chains: [84532, 97] },
   '/api/overview': {
     user: { email: 'operator@sweeproute.test', role: 'operator_admin' },
     tenant: { name: 'Acme Payments', mode: 'hybrid', operatorCollector: '0x1111111111111111111111111111111111111111' },
@@ -178,6 +185,52 @@ const FIXTURES = {
   },
   '/api/projects/p2/sweep-settings': { settings: [] },
   '/api/cloud/status': { healthy: true },
+  // Overview remainders, Connect and Admin fixtures (packet F4):
+  // the real API shapes for the alerts, backup, collector audit,
+  // deliveries and users routes.
+  '/api/alerts': {
+    alerts: [{ kind: 'backup_stale', severity: 'high', message: 'The newest backup is too old.' }],
+  },
+  '/api/backup/status': {
+    directory: '/var/backups/sweeproute',
+    newestFile: 'node-2026-12-30.sql.gz',
+    newestAgeSecs: 7200,
+    maxAgeSecs: 86400,
+    fresh: true,
+    verified: true,
+    detail: 'Backup verified against its checksum.',
+  },
+  '/api/platform-collector/audit': {
+    entries: [{ event: 'collector_change_announced', chainId: 84532, epoch: 3 }],
+  },
+  '/api/webhooks/deliveries': {
+    deliveries: [
+      {
+        id: 'd1',
+        projectId: 'p1',
+        eventType: 'payment_complete',
+        attempts: 3,
+        status: 'failed',
+        lastHttpStatus: 500,
+        lastError: 'connection refused',
+      },
+      {
+        id: 'd2',
+        projectId: 'p1',
+        eventType: 'payment_complete',
+        attempts: 1,
+        status: 'delivered',
+        lastHttpStatus: 200,
+        lastError: null,
+      },
+    ],
+  },
+  '/api/users': {
+    users: [
+      { id: 'u1', email: 'root@sweeproute.test', role: 'root', totpEnabled: true },
+      { id: 'u2', email: 'viewer@sweeproute.test', role: 'viewer', totpEnabled: false },
+    ],
+  },
   // The boot probe for the signed-in cells: a live session, so the
   // shell renders. The Login and Setup pages override this per page
   // (see their `routes` below) with signed-out shapes.
@@ -461,6 +514,214 @@ const PAGES = [
       await page.getByLabel('Smallest sweep amount in US dollars').fill('5.50');
       await page.getByRole('button', { name: 'Save sweep settings' }).click();
       await page.waitForSelector('text=Sweep settings saved.', { timeout: 15000 });
+    },
+  },
+  // Overview remainders, Connect and Admin pages (packet F4): the
+  // signed-in boot fixture applies; the cloud, api-keys, webhooks,
+  // deliveries, users, security and settings desktop-light cells
+  // run their action flows against intercepted answers. Synthetic
+  // one-time secrets in the flow answers are assembled from
+  // fragments so no full key-shaped literal sits in this file (the
+  // repository secret scan flags those even when fake).
+  { name: 'health', path: '/node-health', waitFor: 'Base Sepolia testnet, BNB Smart Chain testnet' },
+  { name: 'alerts', path: '/alerts', waitFor: 'The newest backup is too old.' },
+  { name: 'backup', path: '/backup', waitFor: 'Newest backup is 2 hour(s) old.' },
+  {
+    // Cloud link (F4): the flow vetoes the announced change; the
+    // veto POST is intercepted and the retired answer must appear.
+    name: 'cloud',
+    path: '/cloud',
+    waitFor: 'collector change announced',
+    routes: async (page) => {
+      await page.route('**/api/platform-collector/veto', (route) =>
+        fulfillJson(route, 200, { vetoed: true, chainId: 84532, epoch: 3 }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByLabel('Network number').fill('84532');
+      await page.getByLabel('Change number (epoch)').fill('3');
+      await page.getByRole('button', { name: 'Veto this change' }).click();
+      await page.waitForSelector('text=Change vetoed. The old fee wallet stays in place.', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    // API keys (F4): the flow confirms the rotation in the dialog;
+    // the rotate POST is intercepted with the one-time key, and the
+    // shown-once block must appear in the row.
+    name: 'api-keys',
+    path: '/api-keys',
+    waitFor: 'Key is active. The key itself is never shown again',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1/api-key/rotate', (route) =>
+        fulfillJson(route, 200, {
+          apiKey: 'sr_live_' + 'proofkey',
+          message: 'New API key created. Save it now; it is shown once. The old key no longer works.',
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Rotate API key' }).first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Rotate API key' }).click();
+      await page.waitForSelector('text=Save this new key now. It is shown once only.', {
+        timeout: 15000,
+      });
+      await page.waitForSelector('text=' + 'sr_live_' + 'proofkey', { timeout: 15000 });
+    },
+  },
+  {
+    // Webhooks (F4): the flow saves a typed address; the PUT is
+    // intercepted and the saved line must name the project.
+    name: 'webhooks',
+    path: '/webhooks',
+    waitFor: 'Sending to https://merchant.example/webhook',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1/webhook', (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        return fulfillJson(route, 200, {
+          project: {
+            id: 'p1',
+            name: 'Acme Store',
+            recipientAddress: '0x4444444444444444444444444444444444444444',
+            feePayerMode: 'merchant_absorbs',
+            webhookUrl: 'https://example.com/webhooks/sweeproute',
+            operatorFeeBps: 200,
+            disabledAt: null,
+          },
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Webhook address').fill('https://example.com/webhooks/sweeproute');
+      await page.getByRole('button', { name: 'Save webhook address' }).click();
+      await page.waitForSelector('text=Webhook saved for Acme Store.', { timeout: 15000 });
+    },
+  },
+  {
+    // Deliveries (F4): the flow retries the failed delivery; the
+    // retry POST flips the intercepted list answer to delivered,
+    // and the re-read row must show the new tries line.
+    name: 'deliveries',
+    path: '/deliveries',
+    waitFor: 'Tries: 3. Last reply code 500. Last problem: connection refused',
+    routes: async (page, state) => {
+      await page.route('**/api/webhooks/deliveries/d1/retry', (route) => {
+        state.retried = true;
+        return fulfillJson(route, 200, {});
+      });
+      await page.route('**/api/webhooks/deliveries', (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const first = state.retried
+          ? {
+              id: 'd1',
+              projectId: 'p1',
+              eventType: 'payment_complete',
+              attempts: 4,
+              status: 'delivered',
+              lastHttpStatus: 200,
+              lastError: null,
+            }
+          : {
+              id: 'd1',
+              projectId: 'p1',
+              eventType: 'payment_complete',
+              attempts: 3,
+              status: 'failed',
+              lastHttpStatus: 500,
+              lastError: 'connection refused',
+            };
+        return fulfillJson(route, 200, {
+          deliveries: [
+            first,
+            {
+              id: 'd2',
+              projectId: 'p1',
+              eventType: 'payment_complete',
+              attempts: 1,
+              status: 'delivered',
+              lastHttpStatus: 200,
+              lastError: null,
+            },
+          ],
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Retry delivery' }).click();
+      await page.waitForSelector('text=Tries: 4. Last reply code 200.', { timeout: 15000 });
+    },
+  },
+  {
+    // Users (F4): the flow invites a user; the POST is intercepted
+    // (reads continue to the fixture) and the invited line appears.
+    name: 'users',
+    path: '/users',
+    waitFor: 'Root owner. Two-factor is on.',
+    routes: async (page) => {
+      await page.route('**/api/users', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {});
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Email').fill('new@sweeproute.test');
+      await page.getByLabel('First password, at least 12 characters').fill('a-long-password');
+      await page.getByRole('button', { name: 'Invite user' }).click();
+      await page.waitForSelector(
+        'text=User invited. They can sign in now with the first password.',
+        { timeout: 15000 },
+      );
+    },
+  },
+  {
+    // Security (F4): the flow runs the two-factor setup; the setup
+    // POST is intercepted with the one-time secret, the verify POST
+    // answers empty, and the turned-on line must appear.
+    name: 'security',
+    path: '/security',
+    waitFor: 'Two-factor is off. Turn it on below.',
+    routes: async (page) => {
+      await page.route('**/api/auth/totp/setup', (route) =>
+        fulfillJson(route, 200, {
+          base32Secret: 'JBSWY3DP' + 'EHPK3PXP',
+          otpauthUri: 'otpauth://totp/proof',
+          pending: true,
+        }),
+      );
+      await page.route('**/api/auth/totp/verify', (route) => fulfillJson(route, 200, {}));
+    },
+    flow: async (page) => {
+      const setupForm = page.locator('form', { has: page.locator('input[name="currentCode"]') });
+      await setupForm.locator('input[name="password"]').fill('a-long-password');
+      await setupForm.getByRole('button', { name: 'Set up two-factor' }).click();
+      await page.waitForSelector('text=Save this secret in your authenticator app now.', {
+        timeout: 15000,
+      });
+      await page.getByLabel('Six-digit code from your authenticator app').fill('123456');
+      await page.getByRole('button', { name: 'Verify and turn on two-factor' }).click();
+      await page.waitForSelector(
+        'text=Two-factor is on. A fresh six-digit code is needed at every sign in.',
+        { timeout: 15000 },
+      );
+    },
+  },
+  {
+    // Settings (F4): the flow flips the theme through the shared
+    // switch (the document theme must follow), then follows the
+    // Cloud link shortcut to the cloud page.
+    name: 'settings',
+    path: '/settings',
+    waitFor: 'Testnet. No real money moves on this dashboard.',
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Switch light or dark theme' }).click();
+      await page.waitForFunction(
+        () => document.documentElement.dataset.theme === 'dark',
+        { timeout: 15000 },
+      );
+      await page.getByRole('button', { name: 'Cloud link' }).click();
+      await page.waitForSelector('text=Cloud connected.', { timeout: 15000 });
     },
   },
 ];

@@ -1,19 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import type {
+  AlertsResponse,
+  BackupStatusResponse,
+  ChangePasswordRequest,
   CloudStatusResponse,
+  CollectorAuditResponse,
   CreatePaymentRequest,
   CreatePaymentResponse,
   CreateProjectRequest,
   CreateProjectResponse,
+  DeliveriesResponse,
   EscrowResponse,
   HealthResponse,
+  InviteUserRequest,
   LoginRequest,
   LoginResponse,
+  MessageResponse,
   OverviewResponse,
   PaymentsResponse,
   ProjectActionResponse,
   ProjectsResponse,
+  RotateApiKeyResponse,
   SaveSweepSettingsRequest,
   SaveSweepSettingsResponse,
   SetupRequest,
@@ -22,6 +30,15 @@ import type {
   SweepSettingsResponse,
   SweepsResponse,
   SweepTriggerResponse,
+  TotpDisableRequest,
+  TotpSetupRequest,
+  TotpSetupResponse,
+  TotpVerifyRequest,
+  UpdateWebhookRequest,
+  UpdateWebhookResponse,
+  UsersResponse,
+  VetoCollectorRequest,
+  VetoCollectorResponse,
   WatcherStatusResponse,
 } from './types';
 
@@ -39,6 +56,11 @@ export const queryKeys = {
   sweeps: ['sweeps'] as const,
   watcherStatus: ['watcher-status'] as const,
   escrow: ['escrow'] as const,
+  alerts: ['alerts'] as const,
+  backupStatus: ['backup-status'] as const,
+  collectorAudit: ['collector-audit'] as const,
+  deliveries: ['deliveries'] as const,
+  users: ['users'] as const,
 };
 
 export function useOverview() {
@@ -263,5 +285,132 @@ export function useSaveSweepSettings() {
     onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.sweepSettings(vars.projectId) });
     },
+  });
+}
+
+// Overview remainders, Connect and Admin hooks (packet F4): alerts,
+// backup status, the cloud link's collector audit and veto, API-key
+// rotation, the webhook save, webhook deliveries and their retry,
+// the user list and invite, and the account security calls. The
+// retired pages re-read their lists after every action (the
+// deliveries retry re-rendered the page, the invite re-opened the
+// users page, the webhook save re-ran reloadCore); the mutations
+// here invalidate the same keys, so the visible result is the same
+// fresh data.
+export function useAlerts() {
+  return useQuery({
+    queryKey: queryKeys.alerts,
+    queryFn: () => api.get<AlertsResponse>('/api/alerts'),
+  });
+}
+
+export function useBackupStatus() {
+  return useQuery({
+    queryKey: queryKeys.backupStatus,
+    queryFn: () => api.get<BackupStatusResponse>('/api/backup/status'),
+  });
+}
+
+export function useCollectorAudit() {
+  return useQuery({
+    queryKey: queryKeys.collectorAudit,
+    queryFn: () => api.get<CollectorAuditResponse>('/api/platform-collector/audit'),
+    retry: false,
+  });
+}
+
+export function useVetoCollector() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: VetoCollectorRequest) =>
+      api.post<VetoCollectorResponse>('/api/platform-collector/veto', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.collectorAudit });
+    },
+  });
+}
+
+export function useRotateApiKey() {
+  return useMutation({
+    mutationFn: (projectId: string) =>
+      api.post<RotateApiKeyResponse>(
+        '/api/projects/' + encodeURIComponent(projectId) + '/api-key/rotate',
+      ),
+  });
+}
+
+export function useUpdateWebhook() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { projectId: string; body: UpdateWebhookRequest }) =>
+      api.put<UpdateWebhookResponse>(
+        '/api/projects/' + encodeURIComponent(vars.projectId) + '/webhook',
+        vars.body,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
+    },
+  });
+}
+
+export function useDeliveries() {
+  return useQuery({
+    queryKey: queryKeys.deliveries,
+    queryFn: () => api.get<DeliveriesResponse>('/api/webhooks/deliveries'),
+  });
+}
+
+export function useRetryDelivery() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (deliveryId: string) =>
+      api.post('/api/webhooks/deliveries/' + encodeURIComponent(deliveryId) + '/retry'),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.deliveries });
+    },
+  });
+}
+
+export function useUsers() {
+  return useQuery({
+    queryKey: queryKeys.users,
+    queryFn: () => api.get<UsersResponse>('/api/users'),
+    retry: false,
+  });
+}
+
+export function useInviteUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: InviteUserRequest) => api.post('/api/users', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    },
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: ChangePasswordRequest) =>
+      api.post<MessageResponse>('/api/auth/change-password', body),
+  });
+}
+
+export function useTotpSetup() {
+  return useMutation({
+    mutationFn: (body: TotpSetupRequest) => api.post<TotpSetupResponse>('/api/auth/totp/setup', body),
+  });
+}
+
+export function useTotpVerify() {
+  return useMutation({
+    mutationFn: (body: TotpVerifyRequest) => api.post('/api/auth/totp/verify', body),
+  });
+}
+
+export function useTotpDisable() {
+  return useMutation({
+    mutationFn: (body: TotpDisableRequest) => api.post('/api/auth/totp/disable', body),
   });
 }
