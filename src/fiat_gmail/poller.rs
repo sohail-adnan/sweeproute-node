@@ -16,8 +16,10 @@
 //! 4. Fetch each message raw, judge it with the trust gate,
 //!    extract the match fields of a verified alert, and
 //!    record the judgement. The Gmail message id is unique
-//!    in the alerts table, so a re-polled message records
-//!    nothing twice.
+//!    per connection in the alerts table (a message id is
+//!    only unique inside its own mailbox), so a re-polled
+//!    message records nothing twice and one mailbox's ids
+//!    never suppress another mailbox's alerts.
 //! 5. Advance the watermark.
 //!
 //! A dead grant (refresh refused, or the API answers 401
