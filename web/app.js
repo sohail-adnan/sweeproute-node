@@ -159,9 +159,12 @@ function statusBadge(status) {
     cancelled: "Cancelled", delivered: "Delivered", live: "Live",
     planned: "Planned", submission_unknown: "Check needed",
   }[s] || (s ? s.replace(/_/g, " ") : "Unknown");
+  /* Standard status pills: success / pending / failed / neutral. */
   const cls = ["complete", "confirmed", "swept", "delivered", "live"].includes(s)
     ? "badge badge-ok"
-    : ["failed", "expired", "cancelled"].includes(s) ? "badge badge-err" : "badge badge-pending";
+    : ["failed", "expired", "cancelled"].includes(s) ? "badge badge-err"
+    : ["pending", "scanning", "confirming", "queued", "submitted"].includes(s) ? "badge badge-pending"
+    : "badge badge-neutral";
   return el("span", { class: cls, text: label });
 }
 
@@ -255,8 +258,50 @@ async function reloadCore() {
 }
 
 /* ---------- Overview, health, alerts, backup, cloud ---------- */
+/* Setup checklist: worked out only from records this page already
+   loads (overview, projects, payments) plus the existing per-project
+   sweep-settings read. A step is marked done only when those records
+   prove it; anything else stays "To do", never guessed done. */
+async function setupChecklist() {
+  const projects = state.projects;
+  const activeProjects = projects.filter((p) => !p.disabledAt);
+  const hasProject = projects.length > 0;
+  const webhookSet = activeProjects.some(
+    (p) => typeof p.webhookUrl === "string" && p.webhookUrl.trim() !== "");
+  let sweepSet = false;
+  for (const p of activeProjects) {
+    try {
+      const { settings } = await api("/api/projects/" + encodeURIComponent(p.id) + "/sweep-settings");
+      if (settings && settings.length) { sweepSet = true; break; }
+    } catch (e) { /* this read cannot prove it; the step stays not done */ }
+  }
+  const items = [
+    ["Create a merchant project", "A project is one merchant store, with its own wallet.", hasProject, "projects", "Projects"],
+    ["Set a webhook on a project", "Paid messages go to the merchant system at this address.", webhookSet, "webhooks", "Webhooks"],
+    ["Create an API key", "A key is issued when a project is created. Rotate it from the API keys page.", hasProject, "api-keys", "API keys"],
+    ["Save sweep settings", "Say when paid deposits are sent on, and the smallest amount that moves.", sweepSet, "sweep-settings", "Sweep settings"],
+    ["Create your first invoice", "Each invoice gets its own deposit address and checkout page.", state.payments.length > 0, "create-invoice", "Create invoice"],
+    ["Receive your first payment", "A payment counts here only when it is fully paid.", state.payments.some((p) => p.status === "complete"), "transactions", "Transactions"],
+  ];
+  const doneCount = items.filter((i) => i[2]).length;
+  const rows = items.map(([label, hint, done, page, pageLabel]) => el("div", { class: "check-row" }, [
+    el("div", { class: "check-main" }, [
+      el("div", { class: "ledger-title", text: label }),
+      el("div", { class: "ledger-sub", text: hint }),
+    ]),
+    el("div", { class: "check-side" }, [
+      el("span", { class: "badge " + (done ? "badge-ok" : "badge-neutral"), text: done ? "Done" : "To do" }),
+      done ? null : el("button", { class: "btn btn-ghost btn-sm", type: "button", text: pageLabel, onclick: () => go(page) }),
+    ]),
+  ]));
+  return panel("Get set up", doneCount === items.length
+    ? "Every step is done. This list is worked out from this node's own records."
+    : doneCount + " of " + items.length + " steps done. This list is worked out from this node's own records; a step is marked done only when the records prove it.", rows);
+}
+
 async function pageOverview(main) {
   await reloadCore();
+  main.appendChild(await setupChecklist());
   const ov = state.overview || {};
   const active = state.projects.filter((p) => !p.disabledAt).length;
   const paid = state.payments.filter((p) => p.status === "complete");
@@ -1491,6 +1536,7 @@ function showOnly(id) {
     $(v).classList.toggle("hidden", v !== id);
   });
   const signedIn = id === "view-dashboard";
+  document.body.classList.toggle("in-app", signedIn);
   $("logout-btn").classList.toggle("hidden", !signedIn);
   $("bottom-nav").classList.toggle("hidden", !signedIn);
   if (!signedIn) $("menu-sheet").classList.add("hidden");
