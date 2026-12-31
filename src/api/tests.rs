@@ -11,6 +11,8 @@ use sweeproute_core::constants::{MAX_PLATFORM_FEE_BPS, MAX_PLATFORM_FLAT_USD_MIC
 
 #[path = "account_tests/tests.rs"]
 mod account_tests;
+#[path = "amount_tests/tests.rs"]
+mod amount_tests;
 #[path = "creation_queue_tests/tests.rs"]
 mod creation_queue_tests;
 #[cfg(feature = "fiat")]
@@ -21,6 +23,9 @@ mod egypt_api_tests;
 mod europe_api_tests;
 #[path = "feature_off_tests/tests.rs"]
 mod feature_off_tests;
+#[cfg(feature = "fiat")]
+#[path = "fiat_tests/amounts/tests.rs"]
+mod fiat_amount_tests;
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/tests.rs"]
 mod fiat_tests;

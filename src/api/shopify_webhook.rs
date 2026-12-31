@@ -207,7 +207,16 @@ pub(super) async fn receive_webhook(
         .await;
     }
     let scale = 10u128.pow(u32::from(token_decimals - 2));
-    let base_amount = (draft.amount_minor as u128) * scale;
+    let amount_minor = match u128::try_from(draft.amount_minor) {
+        Ok(value) => value,
+        Err(_) => {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "negative Shopify order amount cannot be invoiced",
+            );
+        }
+    };
+    let base_amount = amount_minor * scale;
     let order_ref = format!("shopify:{}", draft.external_order_id);
     match super::merchant::create_payment_inner(
         &state,

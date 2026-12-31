@@ -283,3 +283,95 @@ async fn shopify_webhook_with_factory_creates_and_dedupes() {
     assert_eq!(value["recorded"], "unsupported_currency");
     fx.cleanup();
 }
+
+#[tokio::test]
+async fn shopify_webhook_negative_total_price_creates_no_invoice() {
+    let mock = MockServer::start().await;
+    let fx = fixture_with_factory("root", &mock.uri()).await;
+    let project_id = fx
+        .db
+        .create_project(
+            fx.tenant_id,
+            "Bridge Project",
+            "0x1000000000000000000000000000000000000003",
+            "merchant_absorbs",
+            None,
+            "secret://file/test-webhook-ref",
+            "test-webhook-fingerprint",
+            &crate::auth::sha256_hex(&format!("bridge-key-{}", fx.tenant_id)),
+            0,
+        )
+        .await
+        .expect("create bridge project")
+        .id;
+    seed_registered_shop(&fx, None).await;
+    let link = client()
+        .post(format!("{}/api/shopify/link", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "shop": SHOP, "projectId": project_id, "chainId": 84532 }))
+        .send()
+        .await
+        .expect("link response");
+    assert_eq!(link.status(), StatusCode::OK);
+
+    let body = order_body(777_101, "-1.00", "USD", "paid");
+    let (status, value) = send_webhook(&fx, "orders/paid", &body, &webhook_signature(&body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["recorded"], "invalid_payload");
+    let payments = fx
+        .db
+        .list_payments(fx.tenant_id, 10)
+        .await
+        .expect("list payments");
+    assert!(
+        payments.is_empty(),
+        "negative Shopify total_price must create no invoice"
+    );
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn shopify_webhook_zero_total_price_creates_no_invoice() {
+    let mock = MockServer::start().await;
+    let fx = fixture_with_factory("root", &mock.uri()).await;
+    let project_id = fx
+        .db
+        .create_project(
+            fx.tenant_id,
+            "Bridge Project",
+            "0x1000000000000000000000000000000000000003",
+            "merchant_absorbs",
+            None,
+            "secret://file/test-webhook-ref",
+            "test-webhook-fingerprint",
+            &crate::auth::sha256_hex(&format!("bridge-key-{}", fx.tenant_id)),
+            0,
+        )
+        .await
+        .expect("create bridge project")
+        .id;
+    seed_registered_shop(&fx, None).await;
+    let link = client()
+        .post(format!("{}/api/shopify/link", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({ "shop": SHOP, "projectId": project_id, "chainId": 84532 }))
+        .send()
+        .await
+        .expect("link response");
+    assert_eq!(link.status(), StatusCode::OK);
+
+    let body = order_body(777_102, "0.00", "USD", "paid");
+    let (status, value) = send_webhook(&fx, "orders/paid", &body, &webhook_signature(&body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["recorded"], "rejected");
+    let payments = fx
+        .db
+        .list_payments(fx.tenant_id, 10)
+        .await
+        .expect("list payments");
+    assert!(
+        payments.is_empty(),
+        "zero Shopify total_price must create no invoice"
+    );
+    fx.cleanup();
+}

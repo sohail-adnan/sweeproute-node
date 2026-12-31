@@ -160,3 +160,44 @@ async fn khqr_full_flow_with_honest_confirmation_states() {
 
     fx.cleanup();
 }
+
+#[tokio::test]
+async fn khqr_qr_nonpositive_amount_rejected() {
+    let fx = fixture("root").await;
+    let http = client();
+    let created = http
+        .post(format!("{}/api/fiat/khqr/accounts", fx.base))
+        .bearer_auth(&fx.token)
+        .json(&serde_json::json!({
+            "accountId": "shop-neg@devb",
+            "kind": "corporate",
+            "merchantId": "123456",
+            "acquiringBank": "Dev Bank",
+            "currency": "KHR",
+        }))
+        .send()
+        .await
+        .expect("create khqr account");
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    for bad in [0_i64, -5_i64] {
+        let resp = http
+            .post(format!("{}/api/fiat/khqr/qr", fx.base))
+            .bearer_auth(&fx.token)
+            .json(&serde_json::json!({
+                "invoiceId": format!("inv-kh-bad-{bad}"),
+                "merchantName": "Shop",
+                "merchantCity": "Phnom Penh",
+                "amountMinor": bad,
+            }))
+            .send()
+            .await
+            .expect("khqr bad qr");
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for khqr amountMinor={bad}"
+        );
+    }
+    fx.cleanup();
+}
