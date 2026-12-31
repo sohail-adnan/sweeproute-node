@@ -1028,6 +1028,31 @@ export const text = {
     revoked: 'Licence revoked for operator {operatorId}. It takes effect at {effectiveAt} (epoch {epoch}).',
     revokeFailed: 'The cloud refused the revocation: {message}',
   },
+  // Story C6 — secret status. Names and health state only: the
+  // platform secret store is write-only, and this wording says so
+  // plainly instead of implying a value could be shown.
+  cloudSecrets: {
+    title: 'Secret status',
+    sub: 'The secrets each operator node reports to the cloud, by name and health state only.',
+    writeOnly:
+      'Secret values are never shown here. The platform secret store is write-only: a value can be set, but no screen, route or person can read it back. This screen shows names and health state only — never a value, never a masked value.',
+    loading: 'Loading the secret status…',
+    loadFailed: 'Could not load the secret status: {message}',
+    empty: 'No operator node has reported a secret health state yet. When a node reports, its secret names and states appear here.',
+    operatorLine: 'Operator {operatorName}',
+    state: {
+      ok: 'Healthy',
+      expiring: 'Expiring soon',
+      expired: 'Expired',
+      missing: 'Missing',
+      unknown: 'Unknown state',
+    },
+    expiresLine: 'Expires at {at}',
+    noExpiry: 'No expiry reported',
+    reportedLine: 'Last reported at {at}',
+    rotationPlanned:
+      'The cloud records no rotation time for these secrets: it serves the health state, the expiry and the last report time above, and nothing more. A secret is rotated on the operator node or in the platform store, never from this screen.',
+  },
   placeholder: {
     badge: 'Planned',
     note: 'This page is part of the framework migration. It is being ported from the current dashboard without behaviour change, in the order set by the migration plan.',

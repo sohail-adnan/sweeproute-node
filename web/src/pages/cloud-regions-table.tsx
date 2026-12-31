@@ -2,7 +2,8 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
 import { LedgerRow } from '../components/ui/ledger-row';
-import { fill, text } from '../config/text';
+import { ReadState } from '../components/ui/read-state';
+import { text } from '../config/text';
 import { REGION_SWITCH_REGIONS } from '../lib/api/types';
 
 type CloudRegionsText = typeof text.cloudRegions;
@@ -28,15 +29,8 @@ export function CloudRegionsTable({ t, status, errorMessage, decided, busy, onSe
   if (status === 'prompt') {
     return <EmptyState message={t.prompt} />;
   }
-  if (status === 'loading') {
-    return <p className="text-muted">{t.loading}</p>;
-  }
-  if (status === 'error') {
-    return (
-      <p role="alert" className="font-bold text-danger">
-        {fill(t.loadFailed, { message: errorMessage ?? '' })}
-      </p>
-    );
+  if (status === 'loading' || status === 'error') {
+    return <ReadState status={status} loadingText={t.loading} loadFailedText={t.loadFailed} errorMessage={errorMessage} />;
   }
   return (
     <div>

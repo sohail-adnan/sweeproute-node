@@ -38,6 +38,11 @@
 // a hard refresh (which ends the in-memory cloud session by
 // design); the desktop-light cloud cells run the set/clear,
 // publish-refused-then-accepted and revoke flows.
+// Story C6 adds the Secret status screen to the cloud cells: four
+// cells against the credential-health fixture in the shadow
+// control plane's real shape (rows carry a fingerprint, which the
+// screen must never render); the desktop-light flow proves the
+// fingerprint string appears nowhere in the page text.
 // Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build` and
@@ -477,7 +482,32 @@ const base = 'http://localhost:' + server.address().port;
 // undecided, which the screen must show as its own state.
 const CLOUD_DIST = join(root, 'web', 'dist-cloud');
 const CLOUD_FIXTURES = {
-  '/admin/credential-health': { status: 'ok' },
+  // The shadow control plane's list_secret_health shape (story C6):
+  // the latest report per operator and secret name, fingerprints
+  // and metadata only. The fingerprint below is a fixture string;
+  // the Secret status screen must never render it.
+  '/admin/credential-health': {
+    credentialHealth: [
+      {
+        operatorId: 'op-proof',
+        operatorName: 'Proof Operator',
+        name: 'API_AUTH_TOKEN',
+        fingerprint: 'a94a8fe5ccb19ba61c4c0873d391e987982fbbd3d8e2f1c4e5a6b7c8d9e0f1a2',
+        status: 'ok',
+        expiresAt: null,
+        reportedAt: 1767000000,
+      },
+      {
+        operatorId: 'op-proof',
+        operatorName: 'Proof Operator',
+        name: 'RELAYER_AUTH_TOKEN',
+        fingerprint: 'b94a8fe5ccb19ba61c4c0873d391e987982fbbd3d8e2f1c4e5a6b7c8d9e0f1a2',
+        status: 'expiring',
+        expiresAt: 1769600000,
+        reportedAt: 1767000000,
+      },
+    ],
+  },
   '/admin/region-switches': {
     operatorId: 'op-proof',
     switches: [
@@ -1560,7 +1590,8 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
-// Cloud edition cells (story C3): the three C3 screens in the
+// Cloud edition cells (story C3, extended by C6): the three C3
+// screens and the C6 secret status screen in the
 // cloud edition's own build, four cells each. A cell signs in
 // through the real cloud login form from the deep link, proves the
 // hard-refresh behaviour (the in-memory session ends; the login
@@ -1685,6 +1716,26 @@ const CLOUD_PAGES = [
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Revoke licence' }).click();
       await page.waitForSelector('text=Licence revoked for operator op-proof.', { timeout: 15000 });
+    },
+  },
+  {
+    // Secret status (C6): names and health states only. The flow
+    // proves the write-only statement is on the screen and that the
+    // fixture rows' fingerprint strings appear nowhere in the page
+    // text — the screen drops value-shaped fields by construction.
+    name: 'cloud-secrets',
+    path: '/secrets',
+    waitFor: 'API_AUTH_TOKEN',
+    flow: async (page) => {
+      await page.waitForSelector('text=write-only', { timeout: 15000 });
+      await page.waitForSelector('text=Expiring soon', { timeout: 15000 });
+      const bodyText = await page.evaluate(() => document.body.innerText);
+      if (bodyText.includes('a94a8fe5ccb19ba61c4c0873d391e987982fbbd3')) {
+        throw new Error('cloud-secrets: a secret fingerprint was rendered on the page');
+      }
+      if (bodyText.includes('b94a8fe5ccb19ba61c4c0873d391e987982fbbd3')) {
+        throw new Error('cloud-secrets: a secret fingerprint was rendered on the page');
+      }
     },
   },
 ];

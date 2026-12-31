@@ -4,12 +4,14 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { useGetQuery } from './get-query';
 import { usePostMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   ClearRegionSwitchRequest,
   ClearRegionSwitchResponse,
   CloudStatusResponse,
+  CredentialHealthResponse,
   RegionSwitchesResponse,
   SetRegionSwitchRequest,
   SetRegionSwitchResponse,
@@ -80,4 +82,13 @@ export function usePublishSignedConfig() {
 
 export function useRevokeLicence() {
   return usePostMutation<RevokeLicenceRequest, RevokeLicenceResponse>('/admin/licence/revoke');
+}
+
+// Story C6 — secret status. One read of the cloud's credential
+// health route (the route the cloud login already proves the admin
+// token against): names and health state per operator, nothing
+// else. There is no write on this screen; the platform secret
+// store is write-only and rotation happens outside it.
+export function useCredentialHealth() {
+  return useGetQuery<CredentialHealthResponse>(queryKeys.credentialHealth, '/admin/credential-health');
 }

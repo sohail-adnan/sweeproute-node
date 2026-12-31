@@ -13,6 +13,7 @@ export * from './hooks/card-onramp';
 export * from './hooks/checkout';
 export * from './hooks/cloud';
 export * from './hooks/collector';
+export * from './hooks/get-query';
 export * from './hooks/health';
 export * from './hooks/offramp';
 export * from './hooks/overview';
