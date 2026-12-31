@@ -1508,6 +1508,83 @@ reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; 
 
 [[route]]
 method = "GET"
+path = "/api/rbac/assignments"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/rbac/audit"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/rbac/me"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/rbac/policies"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/rbac/roles"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/rbac/roles/{role}"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "DELETE"
+path = "/api/rbac/roles/{role}/permissions"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/rbac/roles/{role}/permissions"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "PUT"
+path = "/api/rbac/users/{id}/memberships"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "DELETE"
+path = "/api/rbac/users/{id}/memberships/{project_id}"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "PUT"
+path = "/api/rbac/users/{id}/role"
+source = "src/api/rbac_admin.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
 path = "/api/remote-patches"
 source = "src/api/remote_patch.rs"
 status = "gap"

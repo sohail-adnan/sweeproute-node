@@ -38,6 +38,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   webhooks: 'F4',
   deliveries: 'F4',
   users: 'F4',
+  permissions: 'U4',
   security: 'F4',
   'secret-manager': 'U2',
   settings: 'F4',

@@ -7,7 +7,10 @@
 
 use std::str::FromStr;
 
-use casbin::{CoreApi, DefaultModel, Enforcer, StringAdapter};
+#[cfg(test)]
+use casbin::StringAdapter;
+use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::auth::SessionClaims;
@@ -34,7 +37,6 @@ pub enum Role {
 }
 
 impl Role {
-    #[cfg(test)]
     pub const ALL: [Role; 5] = [
         Role::Root,
         Role::OperatorAdmin,
@@ -53,12 +55,44 @@ impl Role {
         }
     }
 
+    pub const fn label(self) -> &'static str {
+        match self {
+            Role::Root => "Root",
+            Role::OperatorAdmin => "Operator admin",
+            Role::MerchantAdmin => "Merchant admin",
+            Role::ProjectLead => "Project lead",
+            Role::Viewer => "Viewer",
+        }
+    }
+
+    pub const fn description(self) -> &'static str {
+        match self {
+            Role::Root => "Full tenant control including operator setup and RBAC policy.",
+            Role::OperatorAdmin => "Day-to-day node operations across the tenant.",
+            Role::MerchantAdmin => "Manages assigned merchant projects, wallets, and payouts.",
+            Role::ProjectLead => "Creates and reads invoices and reads assigned project state.",
+            Role::Viewer => "Read-only access to assigned project business records.",
+        }
+    }
+
+    pub(crate) const fn scope(self) -> Scope {
+        if self.is_tenant_scoped() {
+            Scope::Tenant
+        } else {
+            Scope::Project
+        }
+    }
+
     pub const fn is_tenant_scoped(self) -> bool {
         matches!(self, Role::Root | Role::OperatorAdmin)
     }
 
     pub const fn is_project_scoped(self) -> bool {
         matches!(self, Role::MerchantAdmin | Role::ProjectLead | Role::Viewer)
+    }
+
+    pub const fn is_root(self) -> bool {
+        matches!(self, Role::Root)
     }
 }
 
@@ -251,6 +285,32 @@ pub(crate) enum Scope {
     Project,
 }
 
+impl Scope {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Scope::Tenant => "tenant",
+            Scope::Project => "project",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyTuple {
+    pub scope: String,
+    pub role: String,
+    pub domain: String,
+    pub resource: String,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionPair {
+    pub resource: String,
+    pub action: String,
+}
+
 const MODEL: &str = r"
 [request_definition]
 r = sub, dom, obj, act
@@ -296,26 +356,14 @@ pub fn domain_for_project(claims: &SessionClaims, project_id: Uuid) -> Option<St
     }
 }
 
-fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String {
-    use std::fmt::Write;
-
-    let mut text = String::new();
-    let mut push_policy = |policy_role: Role, resource: Resource, action: Action| {
-        let _ = writeln!(
-            text,
-            "p, {}, {}, {}, {}",
-            policy_role.as_str(),
-            domain,
-            resource.as_str(),
-            action.as_str()
-        );
-    };
+fn default_rules_for_scope(scope: Scope) -> Vec<(Role, Resource, Action)> {
+    let mut rules = Vec::new();
     match scope {
         Scope::Tenant => {
             for policy_role in [Role::Root, Role::OperatorAdmin] {
                 for resource in Resource::ALL {
                     for action in Action::ALL {
-                        push_policy(policy_role, resource, action);
+                        rules.push((policy_role, resource, action));
                     }
                 }
             }
@@ -327,16 +375,7 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 Resource::Invoice,
                 Resource::ApiKey,
                 Resource::Payout,
-                // Native fiat rails are merchant-level too: a
-                // merchant admin manages his own rail accounts
-                // and fiat invoices inside his own project
-                // (membership-checked in `authorize`), never
-                // the operator's tenant-scope fiat surface.
                 Resource::Fiat,
-                // Item K: the wallet registry and rail
-                // identities are merchant-level resources too —
-                // a merchant admin manages his own inside his
-                // own project, never another merchant's.
                 Resource::Wallet,
                 Resource::RailIdentity,
                 Resource::Whop,
@@ -349,25 +388,15 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                     Action::Enable,
                     Action::Rotate,
                 ] {
-                    push_policy(Role::MerchantAdmin, resource, action);
+                    rules.push((Role::MerchantAdmin, resource, action));
                 }
             }
-            // Maker-checker: a merchant admin may approve a
-            // payout (never their own; the book enforces that),
-            // but Approve is not granted for any other resource.
-            push_policy(Role::MerchantAdmin, Resource::Payout, Action::Approve);
-            // Files (own-project exports) are created and read
-            // by the merchant admin; policies are read-only for
-            // every project-scoped role — policy writes are an
-            // operator / signed-config channel concern only.
+            rules.push((Role::MerchantAdmin, Resource::Payout, Action::Approve));
             for action in [Action::Read, Action::Create] {
-                push_policy(Role::MerchantAdmin, Resource::File, action);
+                rules.push((Role::MerchantAdmin, Resource::File, action));
             }
-            push_policy(Role::MerchantAdmin, Resource::Policy, Action::Read);
-            // Fee records are written by the system (fee pulls
-            // and fiat confirmations), never by a merchant: the
-            // merchant admin reads his own records only.
-            push_policy(Role::MerchantAdmin, Resource::FeeRecord, Action::Read);
+            rules.push((Role::MerchantAdmin, Resource::Policy, Action::Read));
+            rules.push((Role::MerchantAdmin, Resource::FeeRecord, Action::Read));
             for (resource, action) in [
                 (Resource::Invoice, Action::Create),
                 (Resource::Invoice, Action::Read),
@@ -379,16 +408,8 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 (Resource::FeeRecord, Action::Read),
                 (Resource::Policy, Action::Read),
             ] {
-                push_policy(Role::ProjectLead, resource, action);
+                rules.push((Role::ProjectLead, resource, action));
             }
-            // Item K fix: a viewer reads the project's business
-            // data only. The previous policy granted Read on
-            // EVERY resource in the project domain — including
-            // user administration, remote patch, secret rotation,
-            // collector, card onramp, smart bridge and shopify —
-            // which are operator/platform surfaces, not merchant
-            // business data. Unknown or unlisted resources fail
-            // closed, as before.
             for resource in [
                 Resource::Merchant,
                 Resource::Project,
@@ -405,14 +426,97 @@ fn policy_lines(role: Role, subject: &str, domain: &str, scope: Scope) -> String
                 Resource::File,
                 Resource::Policy,
             ] {
-                push_policy(Role::Viewer, resource, Action::Read);
+                rules.push((Role::Viewer, resource, Action::Read));
             }
         }
     }
-    let _ = writeln!(text, "g, {subject}, {}, {domain}", role.as_str());
+    rules
+}
+
+#[cfg(test)]
+fn format_policy_text(
+    rules: &[(String, String, String)],
+    domain: &str,
+    grouping: Option<(&str, Role)>,
+) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for (role, resource, action) in rules {
+        let _ = writeln!(text, "p, {role}, {domain}, {resource}, {action}");
+    }
+    if let Some((subject, role)) = grouping {
+        let _ = writeln!(text, "g, {subject}, {}, {domain}", role.as_str());
+    }
     text
 }
 
+#[cfg(test)]
+async fn build_enforcer(policy: String) -> Option<Enforcer> {
+    let model = DefaultModel::from_str(MODEL).await.ok()?;
+    let adapter = StringAdapter::new(policy);
+    Enforcer::new(model, adapter).await.ok()
+}
+
+async fn load_scope_enforcer(
+    db: &NodeDb,
+    tenant_id: Uuid,
+    domain: &str,
+    scope: Scope,
+    grouping: Option<(&str, Role)>,
+) -> Option<Enforcer> {
+    let rules: Vec<(String, String, String)> =
+        match db.load_rbac_rules(tenant_id, scope.as_str()).await {
+            Ok(Some(rows)) => rows
+                .into_iter()
+                .map(|r| (r.role, r.resource, r.action))
+                .collect(),
+            Ok(None) => default_rules_for_scope(scope)
+                .into_iter()
+                .map(|(r, res, act)| {
+                    (
+                        r.as_str().to_string(),
+                        res.as_str().to_string(),
+                        act.as_str().to_string(),
+                    )
+                })
+                .collect(),
+            #[cfg(test)]
+            Err(_) => default_rules_for_scope(scope)
+                .into_iter()
+                .map(|(r, res, act)| {
+                    (
+                        r.as_str().to_string(),
+                        res.as_str().to_string(),
+                        act.as_str().to_string(),
+                    )
+                })
+                .collect(),
+            #[cfg(not(test))]
+            Err(_) => return None,
+        };
+    let model = DefaultModel::from_str(MODEL).await.ok()?;
+    let mut enforcer = Enforcer::new(model, MemoryAdapter::default()).await.ok()?;
+    let casbin_rules: Vec<Vec<String>> = rules
+        .into_iter()
+        .map(|(role, resource, action)| vec![role, domain.to_string(), resource, action])
+        .collect();
+    if !casbin_rules.is_empty() {
+        enforcer.add_policies(casbin_rules).await.ok()?;
+    }
+    if let Some((subject, role)) = grouping {
+        enforcer
+            .add_grouping_policy(vec![
+                subject.to_string(),
+                role.as_str().to_string(),
+                domain.to_string(),
+            ])
+            .await
+            .ok()?;
+    }
+    Some(enforcer)
+}
+
+#[cfg(test)]
 async fn enforce_role(
     role: Role,
     subject: &str,
@@ -421,12 +525,44 @@ async fn enforce_role(
     resource: Resource,
     action: Action,
 ) -> bool {
-    let policy = policy_lines(role, subject, domain, scope);
-    let Ok(model) = DefaultModel::from_str(MODEL).await else {
+    let rules: Vec<(String, String, String)> = default_rules_for_scope(scope)
+        .into_iter()
+        .map(|(r, res, act)| {
+            (
+                r.as_str().to_string(),
+                res.as_str().to_string(),
+                act.as_str().to_string(),
+            )
+        })
+        .collect();
+    let Some(enforcer) =
+        build_enforcer(format_policy_text(&rules, domain, Some((subject, role)))).await
+    else {
         return false;
     };
-    let adapter = StringAdapter::new(policy);
-    let Ok(enforcer) = Enforcer::new(model, adapter).await else {
+    enforcer
+        .enforce((
+            subject.to_string(),
+            domain.to_string(),
+            resource.as_str().to_string(),
+            action.as_str().to_string(),
+        ))
+        .unwrap_or(false)
+}
+
+async fn enforce_role_with_db(
+    db: &NodeDb,
+    tenant_id: Uuid,
+    role: Role,
+    subject: &str,
+    domain: &str,
+    scope: Scope,
+    resource: Resource,
+    action: Action,
+) -> bool {
+    let Some(enforcer) =
+        load_scope_enforcer(db, tenant_id, domain, scope, Some((subject, role))).await
+    else {
         return false;
     };
     enforcer
@@ -478,7 +614,17 @@ pub async fn authorize(
         if domain != tenant_domain(claims.tenant_id) {
             return false;
         }
-        return enforce_role(role, &subject, domain, Scope::Tenant, resource, action).await;
+        return enforce_role_with_db(
+            db,
+            claims.tenant_id,
+            role,
+            &subject,
+            domain,
+            Scope::Tenant,
+            resource,
+            action,
+        )
+        .await;
     }
     if !role.is_project_scoped() {
         return false;
@@ -499,7 +645,9 @@ pub async fn authorize(
     if !membership_role.is_project_scoped() {
         return false;
     }
-    enforce_role(
+    enforce_role_with_db(
+        db,
+        claims.tenant_id,
         membership_role,
         &subject,
         domain,
@@ -576,6 +724,11 @@ pub async fn authorize_project_merchant_only(
     let domain = project_domain(claims.tenant_id, project_id);
     authorize(db, claims, resource, action, &domain).await
 }
+
+mod mgmt;
+pub use mgmt::{
+    caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions,
+};
 
 #[cfg(test)]
 mod tests;

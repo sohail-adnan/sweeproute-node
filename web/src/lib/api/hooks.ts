@@ -33,6 +33,12 @@ import type {
   ProjectsResponse,
   PublicCheckoutResponse,
   PublicUnifiedCheckoutResponse,
+  RbacAssignmentsResponse,
+  RbacAuditResponse,
+  RbacMeResponse,
+  RbacPoliciesResponse,
+  RbacRoleDetailResponse,
+  RbacRolesResponse,
   RecordOfframpTransferResponse,
   RevealSecretRequest,
   RevealSecretResponse,
@@ -82,6 +88,12 @@ export const queryKeys = {
   collectorAudit: ['collector-audit'] as const,
   deliveries: ['deliveries'] as const,
   users: ['users'] as const,
+  rbacMe: ['rbac', 'me'] as const,
+  rbacRoles: ['rbac', 'roles'] as const,
+  rbacRoleDetail: (role: string) => ['rbac', 'roles', role] as const,
+  rbacPolicies: ['rbac', 'policies'] as const,
+  rbacAssignments: ['rbac', 'assignments'] as const,
+  rbacAudit: ['rbac', 'audit'] as const,
   offrampConnection: (projectId: string) => ['projects', projectId, 'offramp-connection'] as const,
   offrampBalances: (projectId: string) => ['projects', projectId, 'offramp-balances'] as const,
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
@@ -678,6 +690,142 @@ export function useUpdateSecret() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['secrets'] });
+    },
+  });
+}
+
+export function useRbacMe() {
+  return useQuery({
+    queryKey: queryKeys.rbacMe,
+    queryFn: () => api.get<RbacMeResponse>('/api/rbac/me'),
+  });
+}
+
+export function useRbacRoles(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.rbacRoles,
+    queryFn: () => api.get<RbacRolesResponse>('/api/rbac/roles'),
+    enabled,
+  });
+}
+
+export function useRbacRoleDetail(role: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.rbacRoleDetail(role ?? ''),
+    queryFn: () =>
+      api.get<RbacRoleDetailResponse>('/api/rbac/roles/' + encodeURIComponent(role ?? '')),
+    enabled: Boolean(role) && enabled,
+  });
+}
+
+export function useRbacPolicies(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.rbacPolicies,
+    queryFn: () => api.get<RbacPoliciesResponse>('/api/rbac/policies'),
+    enabled,
+  });
+}
+
+export function useRbacAssignments(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.rbacAssignments,
+    queryFn: () => api.get<RbacAssignmentsResponse>('/api/rbac/assignments'),
+    enabled,
+  });
+}
+
+export function useRbacAudit(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.rbacAudit,
+    queryFn: () => api.get<RbacAuditResponse>('/api/rbac/audit'),
+    enabled,
+  });
+}
+
+export function useGrantRbacPermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { role: string; resource: string; action: string }) =>
+      api.post<{ granted: boolean; changed: boolean }>(
+        '/api/rbac/roles/' + encodeURIComponent(vars.role) + '/permissions',
+        { resource: vars.resource, action: vars.action },
+      ),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacMe });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacRoles });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacRoleDetail(vars.role) });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacPolicies });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAudit });
+    },
+  });
+}
+
+export function useRevokeRbacPermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { role: string; resource: string; action: string }) =>
+      api.delete<{ revoked: boolean; changed: boolean }>(
+        '/api/rbac/roles/' +
+          encodeURIComponent(vars.role) +
+          '/permissions?resource=' +
+          encodeURIComponent(vars.resource) +
+          '&action=' +
+          encodeURIComponent(vars.action),
+      ),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacMe });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacRoles });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacRoleDetail(vars.role) });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacPolicies });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAudit });
+    },
+  });
+}
+
+export function useAssignUserRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { userId: string; role: string }) =>
+      api.put<{ updated: boolean }>(
+        '/api/rbac/users/' + encodeURIComponent(vars.userId) + '/role',
+        { role: vars.role },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAssignments });
+      void qc.invalidateQueries({ queryKey: queryKeys.users });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAudit });
+    },
+  });
+}
+
+export function useUpsertProjectMembership() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { userId: string; projectId: string; role: string }) =>
+      api.put<{ saved: boolean }>(
+        '/api/rbac/users/' + encodeURIComponent(vars.userId) + '/memberships',
+        { projectId: vars.projectId, role: vars.role },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAssignments });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAudit });
+    },
+  });
+}
+
+export function useRemoveProjectMembership() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { userId: string; projectId: string }) =>
+      api.delete<{ removed: boolean }>(
+        '/api/rbac/users/' +
+          encodeURIComponent(vars.userId) +
+          '/memberships/' +
+          encodeURIComponent(vars.projectId),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAssignments });
+      void qc.invalidateQueries({ queryKey: queryKeys.rbacAudit });
     },
   });
 }

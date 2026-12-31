@@ -22,6 +22,8 @@ use super::shopify;
 pub(super) mod blacklist;
 #[path = "creation_queue.rs"]
 pub mod creation_queue;
+#[path = "rbac_admin.rs"]
+mod rbac_admin;
 #[path = "secrets.rs"]
 pub(super) mod secrets;
 
@@ -39,6 +41,7 @@ pub(super) fn mount_state_feature_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
     let router = secrets::mount_secret_routes(router);
+    let router = rbac_admin::mount_rbac_routes(router);
     #[cfg(feature = "blacklist-monitor")]
     let router = blacklist::mount_blacklist_routes(router);
     #[cfg(feature = "fiat-whop")]

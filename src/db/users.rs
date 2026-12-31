@@ -135,6 +135,30 @@ impl NodeDb {
             .collect())
     }
 
+    pub async fn count_root_users(&self, tenant_id: Uuid) -> Result<i64, sqlx::Error> {
+        let row =
+            sqlx::query("SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = $1 AND role = 'root'")
+                .bind(tenant_id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(row.get("cnt"))
+    }
+
+    pub async fn update_user_role(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query("UPDATE users SET role = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(role)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     pub async fn update_user_password(
         &self,
         user_id: Uuid,
