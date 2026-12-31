@@ -188,9 +188,15 @@ fn uiux_every_built_route_is_wired() {
         node_edition.contains("const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({"),
         "node edition shell routes must be mapped from ALL_PAGES"
     );
+    // Navigation-closing form (packet NAV-CLOSE, PR 368): catalogue
+    // joined ALL_PAGES in the Library group, so it now derives
+    // through shellRoutes like every other shell page and the
+    // hand-written catalogueRoute is gone; the pin follows the new
+    // construction at the same strength — exactly the edition's
+    // derived shell routes plus its standalone routes, nothing else.
     assert!(
-        node_edition.contains("routes: [...shellRoutes, catalogueRoute, ...standaloneRoutes],"),
-        "node edition must register exactly its derived shell, catalogue and standalone routes"
+        node_edition.contains("routes: [...shellRoutes, ...standaloneRoutes],"),
+        "node edition must register exactly its derived shell and standalone routes"
     );
     // The registry's planned-entry mechanism: a planned route is a
     // first-class registry state, and — per the active-only filters
