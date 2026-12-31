@@ -1,0 +1,1847 @@
+# Route Coverage Map (sweeproute-node, GATE-4-NODE)
+#
+# "Every route has a screen" — checked-in route-to-surface map generated from
+# the axum router definitions in `src/` and verified in CI by
+# `scripts/route_coverage.py` (CI step `ci_route_coverage`).
+#
+# Status values:
+# - "covered":  has a UI surface in `web/src` (`surfaces = [...]` lists the
+#               calling file(s), verified by path-shape search).
+# - "excluded": intentional non-UI route (M2M API, metrics, MCP mount, inbound
+#               webhooks, OAuth callbacks, public pay-page API routes) with a
+#               non-empty `reason`.
+# - "gap":      named, dated debt (2026-12-30) for routes whose Programme E UI
+#               pages are still being built. A gap entry is NOT a silent pass:
+#               every gap names its `closing_packet` (e.g. "E2", "E3", ...) and
+#               `dated = "2026-12-30"`, and the CI check reports the gap count on
+#               every run.
+#
+# Enforcement (`scripts/route_coverage.py --check`):
+#   (a) fails if any route exists in `src/` with no entry in this map;
+#   (b) fails if any `covered` entry names a surface file that does not exist;
+#   (c) fails if any `covered` entry claims a surface file that never calls
+#       the route (verified by path-shape search);
+#   (d) fails if the map's route list differs from the code-generated route
+#       list in either direction (missing or stale/extra routes).
+
+[[route]]
+method = "*"
+path = "/*spa"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/main.tsx", "web/src/router.tsx"]
+
+[[route]]
+method = "GET"
+path = "/api/alerts"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/analytics/funnel"
+source = "src/api/health_routes.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "POST"
+path = "/api/auth/change-password"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/login"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/logout"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/layouts/dashboard-shell.tsx"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/password-reset/complete"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/password-reset/request"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/refresh"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/client.ts", "web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/setup"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/auth/setup-status"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/totp/disable"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/totp/setup"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/auth/totp/verify"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/backup/status"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/blacklist/pause"
+source = "src/api/blacklist.rs"
+status = "gap"
+closing_packet = "E5"
+dated = "2026-12-30"
+reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+
+[[route]]
+method = "POST"
+path = "/api/blacklist/resume"
+source = "src/api/blacklist.rs"
+status = "gap"
+closing_packet = "E5"
+dated = "2026-12-30"
+reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+
+[[route]]
+method = "GET"
+path = "/api/blacklist/status"
+source = "src/api/blacklist.rs"
+status = "gap"
+closing_packet = "E5"
+dated = "2026-12-30"
+reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+
+[[route]]
+method = "POST"
+path = "/api/card-onramp/config"
+source = "src/api/card_onramp.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/card-onramp/sessions"
+source = "src/api/card_onramp.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/card-onramp/sessions/{id}"
+source = "src/api/card_onramp.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/card-onramp/webhook"
+source = "src/api/card_onramp.rs"
+status = "excluded"
+reason = "Inbound card on-ramp provider webhook callback (x-onramp-signature); machine-to-machine."
+
+[[route]]
+method = "GET"
+path = "/api/checkout/unified/{id}"
+source = "src/api/unified_checkout.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/checkout/unified/{id}/card-session"
+source = "src/api/onramp_embed.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/checkout/unified/{id}/choose"
+source = "src/api/unified_checkout.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/checkout/unified/{id}/qr.svg"
+source = "src/api/unified_checkout.rs"
+status = "covered"
+surfaces = ["web/src/pages/checkout-page.tsx"]
+
+[[route]]
+method = "POST"
+path = "/api/checkout/unified/{id}/whop-session"
+source = "src/api/whop_gateway.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/checkout/{id}"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts", "web/src/lib/checkout.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/checkout/{id}/qr.svg"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/pages/checkout-page.tsx"]
+
+[[route]]
+method = "GET"
+path = "/api/cloud/status"
+source = "src/api/health_routes.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/escrow"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/events/ws"
+source = "src/api/websocket.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/checkout/{id}"
+source = "src/api/fiat/upi_rails.rs"
+status = "excluded"
+reason = "Public payer UPI pay-page API route (no operator sign-in)."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/checkout/{id}/qr.svg"
+source = "src/api/fiat/upi_rails.rs"
+status = "excluded"
+reason = "Public payer UPI pay-page QR SVG API route (no operator sign-in)."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/checkout/{id}/utr"
+source = "src/api/fiat/upi_rails.rs"
+status = "excluded"
+reason = "Public payer UPI UTR submission API route (no operator sign-in)."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/egypt/accounts"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/egypt/info"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/egypt/instructions"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/egypt/payments/{invoice_id}/claim"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/egypt/payments/{invoice_id}/confirm"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/emvco/accounts"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/emvco/info"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/emvco/payments/{invoice_id}/claim"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/emvco/payments/{invoice_id}/confirm"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/emvco/qr"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/europe/info"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/europe/{rail}/accounts"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/europe/{rail}/payments/{invoice_id}/claim"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/europe/{rail}/payments/{invoice_id}/confirm"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/europe/{rail}/qr"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/exchange/convert"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/exchange/info"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/fx/fetch"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/fx/info"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "PUT"
+path = "/api/fiat/gmail/allowlist"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/gmail/callback"
+source = "src/api/fiat/gmail_rails.rs"
+status = "excluded"
+reason = "Google OAuth redirect callback for Gmail bank-alert connection."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gmail/connect"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/gmail/connection"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/gmail/connections"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gmail/disconnect"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gulf/accounts"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gulf/accounts/bank-terms"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/gulf/info"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gulf/instructions"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gulf/payments/{invoice_id}/claim"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/gulf/payments/{invoice_id}/confirm"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/invoices"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/invoices"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/invoices/{id}"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/invoices/{id}/cancel"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/invoices/{id}/confirm"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/khqr/accounts"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/khqr/info"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/khqr/payments/{invoice_id}/claim"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/khqr/payments/{invoice_id}/confirm"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/khqr/qr"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/egypt/accounts"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/egypt/instructions"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/egypt/payments/{invoice_id}/confirm"
+source = "src/api/fiat/egypt_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/emvco/accounts"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/emvco/payments/{invoice_id}/confirm"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/emvco/qr"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/europe/{rail}/accounts"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/europe/{rail}/payments/{invoice_id}/confirm"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/europe/{rail}/qr"
+source = "src/api/fiat/europe_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/gulf/accounts"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/gulf/accounts/bank-terms"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/gulf/instructions"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/gulf/payments/{invoice_id}/confirm"
+source = "src/api/fiat/gulf_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/khqr/accounts"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/khqr/payments/{invoice_id}/confirm"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/khqr/qr"
+source = "src/api/fiat/khqr_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/sepa/accounts"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/sepa/qr"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/sepa/statements/match"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/spei/accounts"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/spei/instructions"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/merchant/spei/payments/{invoice_id}/confirm"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/rail-accounts"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/rail-accounts"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/rail-accounts/{id}/attest"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/regions"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sandbox/collections"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/sandbox/collections/{id}"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sandbox/collections/{id}/simulate-failure"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sandbox/quote"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sepa/accounts"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sepa/accounts/{iban}/verify"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/sepa/info"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sepa/qr"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/sepa/statements/match"
+source = "src/api/fiat/mod.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/spei/accounts"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/fiat/spei/info"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/spei/instructions"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/spei/payments/{invoice_id}/claim"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/spei/payments/{invoice_id}/confirm"
+source = "src/api/fiat/spei_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/fiat/webhook"
+source = "src/api/fiat/mod.rs"
+status = "excluded"
+reason = "Inbound fiat provider webhook callback (x-fiat-signature); machine-to-machine."
+
+[[route]]
+method = "POST"
+path = "/api/offramp/connections/{connectionId}/approve-change"
+source = "src/api/offramp.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "GET"
+path = "/api/offramp/jobs"
+source = "src/api/offramp.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "GET"
+path = "/api/onramp/sessions/{sessionId}"
+source = "src/api/onramp_embed.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/onramp/webhook/{provider}"
+source = "src/api/onramp_embed.rs"
+status = "excluded"
+reason = "Inbound embedded on-ramp provider webhook callback; machine-to-machine."
+
+[[route]]
+method = "GET"
+path = "/api/overview"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/payments"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/payments"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/payouts"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "POST"
+path = "/api/payouts"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "GET"
+path = "/api/payouts/{id}"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "POST"
+path = "/api/payouts/{id}/approve"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "POST"
+path = "/api/payouts/{id}/otp"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "POST"
+path = "/api/payouts/{id}/submit"
+source = "src/api/foundation_payouts.rs"
+status = "gap"
+closing_packet = "E8"
+dated = "2026-12-30"
+reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+
+[[route]]
+method = "GET"
+path = "/api/platform-collector/audit"
+source = "src/api/health_routes.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/platform-collector/safe-proposal"
+source = "src/api/health_routes.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "POST"
+path = "/api/platform-collector/veto"
+source = "src/api/health_routes.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects"
+source = "src/api/merchant.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects"
+source = "src/api/merchant.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{id}"
+source = "src/api/merchant.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{id}/api-key/rotate"
+source = "src/api/merchant.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{id}/disable"
+source = "src/api/merchant.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{id}/enable"
+source = "src/api/merchant.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{id}/sweep-settings"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts", "web/src/pages/overview-page.tsx"]
+
+[[route]]
+method = "PUT"
+path = "/api/projects/{id}/sweep-settings"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts", "web/src/pages/overview-page.tsx"]
+
+[[route]]
+method = "PUT"
+path = "/api/projects/{id}/webhook"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/checkout/unified"
+source = "src/api/unified_checkout.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "PUT"
+path = "/api/projects/{projectId}/fiat/gmail/allowlist"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/gmail/connect"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/fiat/gmail/connection"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/gmail/disconnect"
+source = "src/api/fiat/gmail_rails.rs"
+status = "gap"
+closing_packet = "E3"
+dated = "2026-12-30"
+reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/fiat/invoices"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/invoices"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/fiat/invoices/{id}"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/invoices/{id}/cancel"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/invoices/{id}/confirm"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/fiat/rail-accounts"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/rail-accounts"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/fiat/rail-accounts/{id}/attest"
+source = "src/api/fiat/upi_rails.rs"
+status = "gap"
+closing_packet = "E2"
+dated = "2026-12-30"
+reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/offramp/balances"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/offramp/connection"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "PUT"
+path = "/api/projects/{projectId}/offramp/connection"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/offramp/connection/approve-change"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/offramp/connection/cancel-change"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/offramp/jobs"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/offramp/jobs"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/offramp/jobs/{jobId}"
+source = "src/api/offramp.rs"
+status = "gap"
+closing_packet = "E11"
+dated = "2026-12-30"
+reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/offramp/jobs/{jobId}/transfer"
+source = "src/api/offramp.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/onramp/sessions/{sessionId}"
+source = "src/api/onramp_embed.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/wallet-registry/wallets"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/wallet-registry/wallets"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/wallet-registry/wallets/{id}"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/wallet-registry/wallets/{id}/status"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/whop/connect"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/whop/connection"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/whop/disconnect"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/whop/ledger"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/whop/payout-receipts"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/projects/{projectId}/whop/sessions"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/projects/{projectId}/whop/sessions/{sessionId}/refund"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/remote-patches"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches/kill-switch"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches/{id}/apply"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches/{id}/approve"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches/{id}/reject"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "POST"
+path = "/api/remote-patches/{id}/rollback"
+source = "src/api/remote_patch.rs"
+status = "gap"
+closing_packet = "E9"
+dated = "2026-12-30"
+reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+
+[[route]]
+method = "GET"
+path = "/api/shopify/install"
+source = "src/api/shopify.rs"
+status = "gap"
+closing_packet = "E6"
+dated = "2026-12-30"
+reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+
+[[route]]
+method = "POST"
+path = "/api/shopify/link"
+source = "src/api/shopify.rs"
+status = "gap"
+closing_packet = "E6"
+dated = "2026-12-30"
+reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+
+[[route]]
+method = "GET"
+path = "/api/shopify/oauth/callback"
+source = "src/api/shopify.rs"
+status = "excluded"
+reason = "Shopify OAuth redirect callback (HMAC verified); browser redirect endpoint."
+
+[[route]]
+method = "GET"
+path = "/api/shopify/status"
+source = "src/api/shopify.rs"
+status = "gap"
+closing_packet = "E6"
+dated = "2026-12-30"
+reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+
+[[route]]
+method = "POST"
+path = "/api/shopify/token-exchange"
+source = "src/api/shopify.rs"
+status = "excluded"
+reason = "Shopify embedded app ID-token exchange; Shopify App Bridge M2M endpoint."
+
+[[route]]
+method = "POST"
+path = "/api/shopify/token-refresh"
+source = "src/api/shopify.rs"
+status = "gap"
+closing_packet = "E6"
+dated = "2026-12-30"
+reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+
+[[route]]
+method = "POST"
+path = "/api/shopify/webhook"
+source = "src/api/shopify.rs"
+status = "excluded"
+reason = "Inbound Shopify webhook callback (x-shopify-hmac-sha256); machine-to-machine."
+
+[[route]]
+method = "GET"
+path = "/api/smart-bridge/policy"
+source = "src/api/smart_bridge.rs"
+status = "gap"
+closing_packet = "E10"
+dated = "2026-12-30"
+reason = "Programme E smart-bridge UI not yet built in web/src; tracked for packet E10."
+
+[[route]]
+method = "POST"
+path = "/api/smart-bridge/quotes/validate"
+source = "src/api/smart_bridge.rs"
+status = "gap"
+closing_packet = "E10"
+dated = "2026-12-30"
+reason = "Programme E smart-bridge UI not yet built in web/src; tracked for packet E10."
+
+[[route]]
+method = "GET"
+path = "/api/sweeps"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/sweeps/trigger"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/sweeps/{id}/confirmed"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/sweeps/{id}/requeue"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/sweeps/{id}/submitted"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/users"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/users"
+source = "src/api/account.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/v1/invoices"
+source = "src/api.rs"
+status = "excluded"
+reason = "Machine-to-machine merchant API-key invoice creation (x-api-key auth); no dashboard UI."
+
+[[route]]
+method = "GET"
+path = "/api/wallet-registry/audit"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "GET"
+path = "/api/wallet-registry/fee-pulls"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "GET"
+path = "/api/wallet-registry/wallets"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/wallet-registry/wallets"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "GET"
+path = "/api/wallet-registry/wallets/{id}"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/wallet-registry/wallets/{id}/allowance"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/wallet-registry/wallets/{id}/status"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "POST"
+path = "/api/wallet-registry/wallets/{id}/verify"
+source = "src/api/wallet_registry.rs"
+status = "gap"
+closing_packet = "E4"
+dated = "2026-12-30"
+reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+
+[[route]]
+method = "GET"
+path = "/api/watcher/status"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/webhooks/deliveries"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/webhooks/deliveries/{id}/retry"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/whop/connections"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "GET"
+path = "/api/whop/connections/{connectionId}/payout-receipts"
+source = "src/api/whop_gateway.rs"
+status = "gap"
+closing_packet = "E7"
+dated = "2026-12-30"
+reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+
+[[route]]
+method = "POST"
+path = "/api/whop/webhook/{connectionId}"
+source = "src/api/whop_gateway.rs"
+status = "excluded"
+reason = "Inbound Whop gateway webhook callback (webhook-signature); machine-to-machine."
+
+[[route]]
+method = "GET"
+path = "/health"
+source = "src/api.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "*"
+path = "/mcp"
+source = "src/api/mcp_route.rs"
+status = "excluded"
+reason = "Model Context Protocol (MCP) agent server mount; agent-to-node surface only."
+
+[[route]]
+method = "GET"
+path = "/metrics"
+source = "src/api/metrics_routes.rs"
+status = "excluded"
+reason = "Prometheus/OpenMetrics telemetry scrape endpoint; ops/monitoring surface only."
+
+[[route]]
+method = "GET"
+path = "/shopify/status"
+source = "src/api/shopify.rs"
+status = "excluded"
+reason = "Server-rendered static HTML Shopify status page (non-SPA)."

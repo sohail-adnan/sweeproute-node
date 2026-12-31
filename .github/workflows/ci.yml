@@ -227,6 +227,11 @@ jobs:
           python3 scripts/check_hand_rolled_registry.py --self-test
           python3 scripts/check_hand_rolled_registry.py
 
+      - name: ci_route_coverage
+        run: |
+          python3 scripts/route_coverage.py --self-test
+          python3 scripts/route_coverage.py
+
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
