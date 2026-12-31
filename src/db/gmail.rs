@@ -202,6 +202,22 @@ impl NodeDb {
         Ok(row.map(|r| connection_record(&r)))
     }
 
+    /// Every connection in node scope (operator tenant + all merchant tenants).
+    pub async fn list_gmail_connections_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+    ) -> Result<Vec<GmailConnectionRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+             WHERE tenant_id IN (SELECT id FROM tenants WHERE id = $1 OR mode = 'merchant')
+             ORDER BY created_at ASC"
+        ))
+        .bind(operator_tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(connection_record).collect())
+    }
+
     /// Every connection in one tenant (the operator's own and
     /// his merchants'), for the operator's read-only oversight.
     pub async fn list_gmail_connections(

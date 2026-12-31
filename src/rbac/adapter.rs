@@ -11,12 +11,13 @@ use casbin::{Adapter, Filter, Model, Result as CasbinResult};
 use uuid::Uuid;
 
 use crate::db::rbac::CasbinRuleRow;
-use crate::db::NodeDb;
+use crate::db::{DbTx, NodeDb};
 
 /// Casbin policy adapter backed by PostgreSQL `casbin_rule` via `NodeDb`.
 #[derive(Clone)]
 pub(crate) struct SqlxCasbinAdapter {
     db: NodeDb,
+    tx: Option<DbTx>,
     is_filtered: bool,
 }
 
@@ -27,6 +28,16 @@ impl SqlxCasbinAdapter {
     pub(crate) fn new(db: NodeDb) -> Self {
         Self {
             db,
+            tx: None,
+            is_filtered: true,
+        }
+    }
+
+    /// Creates a filtered adapter bound to an active provisioning transaction.
+    pub(crate) fn new_tx(db: NodeDb, tx: DbTx) -> Self {
+        Self {
+            db,
+            tx: Some(tx),
             is_filtered: true,
         }
     }
@@ -42,10 +53,17 @@ impl SqlxCasbinAdapter {
 
     /// Marks `tenant_id` as initialized in `rbac_policy_state`.
     pub(crate) async fn mark_tenant_initialized(&self, tenant_id: Uuid) -> Result<(), String> {
-        self.db
-            .casbin_mark_tenant_initialized(tenant_id)
-            .await
-            .map_err(|e| e.to_string())
+        if let Some(tx) = &self.tx {
+            let mut guard = tx.lock().await;
+            NodeDb::casbin_mark_tenant_initialized_tx(&mut guard, tenant_id)
+                .await
+                .map_err(|e| e.to_string())
+        } else {
+            self.db
+                .casbin_mark_tenant_initialized(tenant_id)
+                .await
+                .map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -151,10 +169,17 @@ impl Adapter for SqlxCasbinAdapter {
         rules: Vec<Vec<String>>,
     ) -> CasbinResult<bool> {
         let rows: Vec<CasbinRuleRow> = rules.iter().map(|r| to_row(ptype, r)).collect();
-        self.db
-            .casbin_add_policies(&rows)
-            .await
-            .map_err(adapter_err)
+        if let Some(tx) = &self.tx {
+            let mut guard = tx.lock().await;
+            NodeDb::casbin_add_policies_tx(&mut guard, &rows)
+                .await
+                .map_err(adapter_err)
+        } else {
+            self.db
+                .casbin_add_policies(&rows)
+                .await
+                .map_err(adapter_err)
+        }
     }
 
     async fn remove_policy(

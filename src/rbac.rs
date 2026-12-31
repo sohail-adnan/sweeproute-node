@@ -223,6 +223,21 @@ impl FromStr for Resource {
     }
 }
 
+pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 5] = [
+    Resource::SecretRotation,
+    Resource::Collector,
+    Resource::RemotePatch,
+    Resource::Sweep,
+    Resource::Merchant,
+];
+
+/// Returns `true` for resources that act on the node itself rather than on
+/// tenant data (DESIGN §2 D5). Tenant-domain authorization for these resources
+/// additionally requires an `operator` or `hybrid` tenant.
+pub(crate) fn is_node_scope_resource(resource: Resource) -> bool {
+    NODE_SCOPE_RESOURCES.contains(&resource)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Read,
@@ -516,6 +531,47 @@ pub(crate) async fn seed_tenant_defaults_if_uninitialized(
     Ok(())
 }
 
+/// Seeds a newly provisioned merchant tenant's default Casbin policies inside
+/// the provisioning transaction through the MT-1 adapter: tenant-scope defaults
+/// minus the D5 node-scope resource set, plus project-scope defaults as-is.
+pub(crate) async fn seed_merchant_tenant_defaults_tx(
+    db: &NodeDb,
+    tx: crate::db::DbTx,
+    tenant_id: Uuid,
+) -> Result<(), String> {
+    let adapter = adapter::SqlxCasbinAdapter::new_tx(db.clone(), tx);
+    let model = DefaultModel::from_str(MODEL)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut enforcer = Enforcer::new(model, adapter.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut rules = Vec::new();
+    for scope in [Scope::Tenant, Scope::Project] {
+        let dom = scope_domain(tenant_id, scope);
+        for (role, resource, action) in default_rules_for_scope(scope) {
+            if scope == Scope::Tenant && is_node_scope_resource(resource) {
+                continue;
+            }
+            rules.push(vec![
+                role.as_str().to_string(),
+                dom.clone(),
+                resource.as_str().to_string(),
+                action.as_str().to_string(),
+            ]);
+        }
+    }
+    if !rules.is_empty() {
+        enforcer
+            .add_policies(rules)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    adapter.mark_tenant_initialized(tenant_id).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 async fn enforce_role(
     role: Role,
@@ -613,6 +669,14 @@ pub async fn authorize(
     if role.is_tenant_scoped() {
         if domain != tenant_domain(claims.tenant_id) {
             return false;
+        }
+        if is_node_scope_resource(resource) {
+            let Ok(Some(tenant)) = db.get_tenant(claims.tenant_id).await else {
+                return false;
+            };
+            if !matches!(tenant.mode.as_str(), "operator" | "hybrid") {
+                return false;
+            }
         }
         return enforce_role_with_db(
             db,

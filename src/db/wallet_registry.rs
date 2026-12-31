@@ -41,13 +41,13 @@ use crate::wallet_registry::{
     WalletScope, WalletStatus,
 };
 
-const ENTRY_COLUMNS: &str = "wallet_id, scope, merchant_id, kind, rail, chain, \
+const ENTRY_COLUMNS: &str = "wallet_id, scope, tenant_id, merchant_id, kind, rail, chain, \
     identifier, currency, status, verification, verification_by, verification_ref, \
     verification_at, limit_minor, allowance_cap_minor, allowance_remaining_minor, \
     allowance_reporting_enabled, fee_sweep_threshold_minor, fee_sweep_hard_cap_minor, \
     policy_epoch";
 
-const PULL_COLUMNS: &str = "seq, wallet_id, payer_party, merchant_id, invoice_id, \
+const PULL_COLUMNS: &str = "seq, tenant_id, wallet_id, payer_party, merchant_id, invoice_id, \
     amount_minor, fx_provider, fx_rate_date, fx_fetched_at, fx_rate, source, \
     settlement_tx_ref, settlement_at, at";
 
@@ -106,10 +106,12 @@ fn status_of(name: &str) -> Result<WalletStatus, sqlx::Error> {
 }
 
 fn entry_from_row(row: &sqlx::postgres::PgRow) -> Result<WalletEntry, sqlx::Error> {
+    let tenant_id: Option<uuid::Uuid> = row.get("tenant_id");
     let scope = match row.get::<String, _>("scope").as_str() {
-        "operator" => WalletScope::Operator,
+        "operator" => WalletScope::Operator { tenant_id },
         "merchant" => WalletScope::Merchant {
             merchant_id: present("merchant_id", row.get::<Option<String>, _>("merchant_id"))?,
+            tenant_id,
         },
         other => return Err(bad_row("scope", other.to_string())),
     };
@@ -201,6 +203,7 @@ fn pull_from_row(row: &sqlx::postgres::PgRow) -> Result<FeePullRecord, sqlx::Err
     };
     Ok(FeePullRecord {
         seq: as_u64("seq", row.get::<i64, _>("seq"))?,
+        tenant_id: row.get("tenant_id"),
         wallet_id: row.get("wallet_id"),
         payer_party: row.get("payer_party"),
         merchant_id: row.get("merchant_id"),
@@ -214,6 +217,125 @@ fn pull_from_row(row: &sqlx::postgres::PgRow) -> Result<FeePullRecord, sqlx::Err
 }
 
 impl NodeDb {
+    pub(crate) async fn upsert_wallet_registry_entry_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        entry: &WalletEntry,
+    ) -> Result<(), sqlx::Error> {
+        let (scope, tenant_id, merchant_id) = match &entry.scope {
+            WalletScope::Operator { tenant_id } => ("operator", *tenant_id, None),
+            WalletScope::Merchant {
+                merchant_id,
+                tenant_id,
+            } => ("merchant", *tenant_id, Some(merchant_id.as_str())),
+        };
+        let (kind, rail, chain) = match &entry.kind {
+            WalletKind::Fiat { rail } => ("fiat", Some(rail.as_str()), None),
+            WalletKind::Stablecoin { chain } => ("stablecoin", None, Some(chain.as_str())),
+        };
+        let (verification, v_by, v_ref, v_at) = match &entry.verification {
+            Verification::None => ("none", None, None, None),
+            Verification::Attestation { by, at } => (
+                "attestation",
+                Some(by.as_str()),
+                None,
+                Some(as_i64("verification_at", *at)?),
+            ),
+            Verification::BankEvidence { evidence_ref, at } => (
+                "bank_evidence",
+                None,
+                Some(evidence_ref.as_str()),
+                Some(as_i64("verification_at", *at)?),
+            ),
+        };
+        let opt = |column: &str, value: Option<u64>| -> Result<Option<i64>, sqlx::Error> {
+            value.map(|v| as_i64(column, v)).transpose()
+        };
+        sqlx::query(&format!(
+            "INSERT INTO wallet_registry_entries ({ENTRY_COLUMNS}) VALUES \
+             ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, \
+              $16, $17, $18, $19, $20, $21) \
+             ON CONFLICT (wallet_id) DO UPDATE SET \
+               scope = EXCLUDED.scope, tenant_id = EXCLUDED.tenant_id, \
+               merchant_id = EXCLUDED.merchant_id, \
+               kind = EXCLUDED.kind, rail = EXCLUDED.rail, chain = EXCLUDED.chain, \
+               identifier = EXCLUDED.identifier, currency = EXCLUDED.currency, \
+               status = EXCLUDED.status, verification = EXCLUDED.verification, \
+               verification_by = EXCLUDED.verification_by, \
+               verification_ref = EXCLUDED.verification_ref, \
+               verification_at = EXCLUDED.verification_at, \
+               limit_minor = EXCLUDED.limit_minor, \
+               allowance_cap_minor = EXCLUDED.allowance_cap_minor, \
+               allowance_remaining_minor = EXCLUDED.allowance_remaining_minor, \
+               allowance_reporting_enabled = EXCLUDED.allowance_reporting_enabled, \
+               fee_sweep_threshold_minor = EXCLUDED.fee_sweep_threshold_minor, \
+               fee_sweep_hard_cap_minor = EXCLUDED.fee_sweep_hard_cap_minor, \
+               policy_epoch = EXCLUDED.policy_epoch"
+        ))
+        .bind(&entry.id)
+        .bind(scope)
+        .bind(tenant_id)
+        .bind(merchant_id)
+        .bind(kind)
+        .bind(rail)
+        .bind(chain)
+        .bind(&entry.identifier)
+        .bind(&entry.currency)
+        .bind(entry.status.as_str())
+        .bind(verification)
+        .bind(v_by)
+        .bind(v_ref)
+        .bind(v_at)
+        .bind(opt("limit_minor", entry.limit_minor)?)
+        .bind(opt("allowance_cap_minor", entry.allowance_cap_minor)?)
+        .bind(opt(
+            "allowance_remaining_minor",
+            entry.allowance_remaining_minor,
+        )?)
+        .bind(entry.allowance_reporting_enabled)
+        .bind(opt(
+            "fee_sweep_threshold_minor",
+            entry.fee_sweep_threshold_minor,
+        )?)
+        .bind(opt(
+            "fee_sweep_hard_cap_minor",
+            entry.fee_sweep_hard_cap_minor,
+        )?)
+        .bind(as_i64("policy_epoch", entry.policy_epoch)?)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn insert_wallet_registry_audit_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        entry: &RegistryAuditEntry,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO wallet_registry_audit (seq, tenant_id, actor, action, wallet_id, at, detail) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (seq) DO NOTHING",
+        )
+        .bind(as_i64("seq", entry.seq)?)
+        .bind(entry.tenant_id)
+        .bind(&entry.actor)
+        .bind(&entry.action)
+        .bind(&entry.wallet_id)
+        .bind(as_i64("at", entry.at)?)
+        .bind(&entry.detail)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn next_wallet_registry_audit_seq_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<u64, sqlx::Error> {
+        let next_seq: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(seq), 0) + 1 FROM wallet_registry_audit")
+                .fetch_one(&mut **tx)
+                .await?;
+        as_u64("seq", next_seq)
+    }
+
     /// Rebuild the wallet registry from its four tables
     /// (migration 0032). Empty tables rebuild an empty
     /// registry, so a fresh install boots exactly as it did
@@ -229,7 +351,7 @@ impl NodeDb {
             entries.push(entry_from_row(row)?);
         }
         let audit_rows = sqlx::query(
-            "SELECT seq, actor, action, wallet_id, at, detail \
+            "SELECT seq, tenant_id, actor, action, wallet_id, at, detail \
              FROM wallet_registry_audit ORDER BY seq",
         )
         .fetch_all(&self.pool)
@@ -238,6 +360,7 @@ impl NodeDb {
         for row in &audit_rows {
             audit.push(RegistryAuditEntry {
                 seq: as_u64("seq", row.get::<i64, _>("seq"))?,
+                tenant_id: row.get("tenant_id"),
                 actor: row.get("actor"),
                 action: row.get("action"),
                 wallet_id: row.get("wallet_id"),
@@ -255,7 +378,7 @@ impl NodeDb {
             fee_pulls.push(pull_from_row(row)?);
         }
         let attempt_rows = sqlx::query(
-            "SELECT seq, wallet_id, collector, amount_minor, outcome, outcome_detail, at \
+            "SELECT seq, tenant_id, wallet_id, collector, amount_minor, outcome, outcome_detail, at \
              FROM wallet_registry_fee_sweep_attempts ORDER BY seq",
         )
         .fetch_all(&self.pool)
@@ -272,6 +395,7 @@ impl NodeDb {
             };
             attempts.push(FeeSweepAttempt {
                 seq: as_u64("seq", row.get::<i64, _>("seq"))?,
+                tenant_id: row.get("tenant_id"),
                 wallet_id: row.get("wallet_id"),
                 collector: row.get("collector"),
                 amount_minor: as_u64("amount_minor", row.get::<i64, _>("amount_minor"))?,
@@ -290,97 +414,10 @@ impl NodeDb {
     pub async fn sync_wallet_registry(&self, registry: &WalletRegistry) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         for entry in registry.entries() {
-            let (scope, merchant_id) = match &entry.scope {
-                WalletScope::Operator => ("operator", None),
-                WalletScope::Merchant { merchant_id } => ("merchant", Some(merchant_id.as_str())),
-            };
-            let (kind, rail, chain) = match &entry.kind {
-                WalletKind::Fiat { rail } => ("fiat", Some(rail.as_str()), None),
-                WalletKind::Stablecoin { chain } => ("stablecoin", None, Some(chain.as_str())),
-            };
-            let (verification, v_by, v_ref, v_at) = match &entry.verification {
-                Verification::None => ("none", None, None, None),
-                Verification::Attestation { by, at } => (
-                    "attestation",
-                    Some(by.as_str()),
-                    None,
-                    Some(as_i64("verification_at", *at)?),
-                ),
-                Verification::BankEvidence { evidence_ref, at } => (
-                    "bank_evidence",
-                    None,
-                    Some(evidence_ref.as_str()),
-                    Some(as_i64("verification_at", *at)?),
-                ),
-            };
-            let opt = |column: &str, value: Option<u64>| -> Result<Option<i64>, sqlx::Error> {
-                value.map(|v| as_i64(column, v)).transpose()
-            };
-            sqlx::query(&format!(
-                "INSERT INTO wallet_registry_entries ({ENTRY_COLUMNS}) VALUES \
-                 ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, \
-                  $16, $17, $18, $19, $20) \
-                 ON CONFLICT (wallet_id) DO UPDATE SET \
-                   scope = EXCLUDED.scope, merchant_id = EXCLUDED.merchant_id, \
-                   kind = EXCLUDED.kind, rail = EXCLUDED.rail, chain = EXCLUDED.chain, \
-                   identifier = EXCLUDED.identifier, currency = EXCLUDED.currency, \
-                   status = EXCLUDED.status, verification = EXCLUDED.verification, \
-                   verification_by = EXCLUDED.verification_by, \
-                   verification_ref = EXCLUDED.verification_ref, \
-                   verification_at = EXCLUDED.verification_at, \
-                   limit_minor = EXCLUDED.limit_minor, \
-                   allowance_cap_minor = EXCLUDED.allowance_cap_minor, \
-                   allowance_remaining_minor = EXCLUDED.allowance_remaining_minor, \
-                   allowance_reporting_enabled = EXCLUDED.allowance_reporting_enabled, \
-                   fee_sweep_threshold_minor = EXCLUDED.fee_sweep_threshold_minor, \
-                   fee_sweep_hard_cap_minor = EXCLUDED.fee_sweep_hard_cap_minor, \
-                   policy_epoch = EXCLUDED.policy_epoch"
-            ))
-            .bind(&entry.id)
-            .bind(scope)
-            .bind(merchant_id)
-            .bind(kind)
-            .bind(rail)
-            .bind(chain)
-            .bind(&entry.identifier)
-            .bind(&entry.currency)
-            .bind(entry.status.as_str())
-            .bind(verification)
-            .bind(v_by)
-            .bind(v_ref)
-            .bind(v_at)
-            .bind(opt("limit_minor", entry.limit_minor)?)
-            .bind(opt("allowance_cap_minor", entry.allowance_cap_minor)?)
-            .bind(opt(
-                "allowance_remaining_minor",
-                entry.allowance_remaining_minor,
-            )?)
-            .bind(entry.allowance_reporting_enabled)
-            .bind(opt(
-                "fee_sweep_threshold_minor",
-                entry.fee_sweep_threshold_minor,
-            )?)
-            .bind(opt(
-                "fee_sweep_hard_cap_minor",
-                entry.fee_sweep_hard_cap_minor,
-            )?)
-            .bind(as_i64("policy_epoch", entry.policy_epoch)?)
-            .execute(&mut *tx)
-            .await?;
+            Self::upsert_wallet_registry_entry_tx(&mut tx, entry).await?;
         }
         for entry in registry.audit() {
-            sqlx::query(
-                "INSERT INTO wallet_registry_audit (seq, actor, action, wallet_id, at, detail) \
-                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (seq) DO NOTHING",
-            )
-            .bind(as_i64("seq", entry.seq)?)
-            .bind(&entry.actor)
-            .bind(&entry.action)
-            .bind(&entry.wallet_id)
-            .bind(as_i64("at", entry.at)?)
-            .bind(&entry.detail)
-            .execute(&mut *tx)
-            .await?;
+            Self::insert_wallet_registry_audit_tx(&mut tx, entry).await?;
         }
         for pull in registry.fee_pulls() {
             let (fx_provider, fx_rate_date, fx_fetched_at, fx_rate_text) = match &pull.fx {
@@ -401,12 +438,13 @@ impl NodeDb {
             };
             sqlx::query(&format!(
                 "INSERT INTO wallet_registry_fee_pulls ({PULL_COLUMNS}) VALUES \
-                 ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+                 ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
                  ON CONFLICT (seq) DO UPDATE SET \
                    settlement_tx_ref = EXCLUDED.settlement_tx_ref, \
                    settlement_at = EXCLUDED.settlement_at"
             ))
             .bind(as_i64("seq", pull.seq)?)
+            .bind(pull.tenant_id)
             .bind(&pull.wallet_id)
             .bind(&pull.payer_party)
             .bind(&pull.merchant_id)
@@ -433,10 +471,11 @@ impl NodeDb {
             };
             sqlx::query(
                 "INSERT INTO wallet_registry_fee_sweep_attempts \
-                 (seq, wallet_id, collector, amount_minor, outcome, outcome_detail, at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (seq) DO NOTHING",
+                 (seq, tenant_id, wallet_id, collector, amount_minor, outcome, outcome_detail, at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (seq) DO NOTHING",
             )
             .bind(as_i64("seq", attempt.seq)?)
+            .bind(attempt.tenant_id)
             .bind(&attempt.wallet_id)
             .bind(&attempt.collector)
             .bind(as_i64("amount_minor", attempt.amount_minor)?)

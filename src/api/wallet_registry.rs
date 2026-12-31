@@ -240,6 +240,23 @@ async fn register_in_scope(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
+async fn resolve_tenant_wallet_scope(
+    state: &NodeState,
+    claims: &SessionClaims,
+) -> Result<WalletScope, (StatusCode, Json<Value>)> {
+    let tenant = state
+        .db
+        .get_tenant(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "tenant not found"))?;
+    if matches!(tenant.mode.as_str(), "operator" | "hybrid") {
+        Ok(WalletScope::node_operator())
+    } else {
+        Ok(WalletScope::operator(claims.tenant_id))
+    }
+}
+
 pub(super) async fn register_operator_wallet(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
@@ -247,7 +264,13 @@ pub(super) async fn register_operator_wallet(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
-    register_in_scope(&state, &claims, WalletScope::Operator, &body).await
+    register_in_scope(
+        &state,
+        &claims,
+        WalletScope::operator(claims.tenant_id),
+        &body,
+    )
+    .await
 }
 
 pub(super) async fn register_merchant_wallet(
@@ -258,9 +281,7 @@ pub(super) async fn register_merchant_wallet(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate_project(&state, &claims, Action::Create, project_id).await?;
-    let scope = WalletScope::Merchant {
-        merchant_id: project_id.to_string(),
-    };
+    let scope = WalletScope::merchant(claims.tenant_id, project_id.to_string());
     register_in_scope(&state, &claims, scope, &body).await
 }
 
@@ -279,7 +300,8 @@ pub(super) async fn list_operator_wallets(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
-    list_in_scope(&state, &WalletScope::Operator)
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
+    list_in_scope(&state, &scope)
 }
 
 pub(super) async fn list_merchant_wallets(
@@ -289,9 +311,7 @@ pub(super) async fn list_merchant_wallets(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate_project(&state, &claims, Action::Read, project_id).await?;
-    let scope = WalletScope::Merchant {
-        merchant_id: project_id.to_string(),
-    };
+    let scope = WalletScope::merchant(claims.tenant_id, project_id.to_string());
     list_in_scope(&state, &scope)
 }
 
@@ -314,7 +334,8 @@ pub(super) async fn get_operator_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
-    get_in_scope(&state, &WalletScope::Operator, &id)
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
+    get_in_scope(&state, &scope, &id)
 }
 
 pub(super) async fn get_merchant_wallet(
@@ -324,9 +345,7 @@ pub(super) async fn get_merchant_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate_project(&state, &claims, Action::Read, project_id).await?;
-    let scope = WalletScope::Merchant {
-        merchant_id: project_id.to_string(),
-    };
+    let scope = WalletScope::merchant(claims.tenant_id, project_id.to_string());
     get_in_scope(&state, &scope, &id)
 }
 
@@ -344,14 +363,18 @@ pub(super) async fn verify_operator_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
     {
         let mut guard = registry(&state)?;
+        if guard.wallet_scoped(&scope, &id).is_none() {
+            return Err(err(StatusCode::NOT_FOUND, "wallet not found"));
+        }
         guard
             .set_verification(&claims.email, &id, body.verification, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
     persist_or_500(&state)?;
-    get_in_scope(&state, &WalletScope::Operator, &id)
+    get_in_scope(&state, &scope, &id)
 }
 
 #[derive(Debug, Deserialize)]
@@ -368,14 +391,18 @@ pub(super) async fn status_operator_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
     {
         let mut guard = registry(&state)?;
+        if guard.wallet_scoped(&scope, &id).is_none() {
+            return Err(err(StatusCode::NOT_FOUND, "wallet not found"));
+        }
         guard
             .set_status(&claims.email, &id, body.status, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
     persist_or_500(&state)?;
-    get_in_scope(&state, &WalletScope::Operator, &id)
+    get_in_scope(&state, &scope, &id)
 }
 
 pub(super) async fn status_merchant_wallet(
@@ -386,9 +413,7 @@ pub(super) async fn status_merchant_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate_project(&state, &claims, Action::Update, project_id).await?;
-    let scope = WalletScope::Merchant {
-        merchant_id: project_id.to_string(),
-    };
+    let scope = WalletScope::merchant(claims.tenant_id, project_id.to_string());
     {
         let mut guard = registry(&state)?;
         guard
@@ -413,14 +438,18 @@ pub(super) async fn allowance_operator_wallet(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
     {
         let mut guard = registry(&state)?;
+        if guard.wallet_scoped(&scope, &id).is_none() {
+            return Err(err(StatusCode::NOT_FOUND, "wallet not found"));
+        }
         guard
             .approve_allowance(&claims.email, &id, body.cap_minor, now_unix())
             .map_err(|e| registry_error(&e))?;
     }
     persist_or_500(&state)?;
-    get_in_scope(&state, &WalletScope::Operator, &id)
+    get_in_scope(&state, &scope, &id)
 }
 
 pub(super) async fn list_fee_pulls(
@@ -429,8 +458,9 @@ pub(super) async fn list_fee_pulls(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
     let guard = registry(&state)?;
-    let pulls = serde_json::to_value(guard.fee_pulls()).unwrap_or_else(|_| json!([]));
+    let pulls = serde_json::to_value(guard.fee_pulls_scoped(&scope)).unwrap_or_else(|_| json!([]));
     Ok(Json(json!({ "feePulls": pulls })))
 }
 
@@ -440,8 +470,9 @@ pub(super) async fn list_registry_audit(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
+    let scope = resolve_tenant_wallet_scope(&state, &claims).await?;
     let guard = registry(&state)?;
-    let audit = serde_json::to_value(guard.audit()).unwrap_or_else(|_| json!([]));
+    let audit = serde_json::to_value(guard.audit_scoped(&scope)).unwrap_or_else(|_| json!([]));
     Ok(Json(json!({ "audit": audit })))
 }
 
@@ -452,7 +483,7 @@ fn operator_main_wallets(guard: &WalletRegistry) -> Vec<&WalletEntry> {
     guard
         .entries()
         .filter(|entry| {
-            entry.scope == WalletScope::Operator
+            matches!(entry.scope, WalletScope::Operator { .. })
                 && matches!(entry.kind, WalletKind::Stablecoin { .. })
         })
         .collect()
@@ -570,7 +601,8 @@ pub(crate) fn record_fee_pull_on_confirm(
         let mut last_error = String::new();
         let mut recorded = None;
         for wallet_id in &candidates {
-            match guard.pull_fee(
+            match guard.pull_fee_in_tenant(
+                Some(invoice.tenant_id),
                 actor,
                 wallet_id,
                 fee_minor,

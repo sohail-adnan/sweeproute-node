@@ -219,6 +219,25 @@ impl NodeDb {
         Ok(())
     }
 
+    pub(crate) async fn write_audit_with_user_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        user_id: Option<Uuid>,
+        action: &str,
+        details: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(action)
+        .bind(details)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn expire_stale_payments(&self) -> Result<u64, sqlx::Error> {
         let mut tx = self.pool.begin().await?;

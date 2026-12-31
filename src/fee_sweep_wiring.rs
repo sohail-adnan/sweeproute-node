@@ -311,7 +311,7 @@ pub fn tick_fee_sweep(
         let wallets: Vec<WalletEntry> = guard
             .entries()
             .filter(|entry| {
-                matches!(entry.scope, WalletScope::Operator)
+                matches!(entry.scope, WalletScope::Operator { .. })
                     && matches!(entry.kind, WalletKind::Stablecoin { .. })
             })
             .cloned()

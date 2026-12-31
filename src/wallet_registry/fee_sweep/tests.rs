@@ -11,7 +11,7 @@ const COLLECTOR: &str = "0x1111111111111111111111111111111111111111";
 fn main_wallet() -> WalletEntry {
     WalletEntry {
         id: "main-base".into(),
-        scope: WalletScope::Operator,
+        scope: WalletScope::node_operator(),
         kind: WalletKind::Stablecoin {
             chain: ChainKind::Base,
         },

@@ -3,7 +3,7 @@ use super::*;
 fn upi_entry() -> WalletEntry {
     WalletEntry {
         id: "upi-main".into(),
-        scope: WalletScope::Operator,
+        scope: WalletScope::node_operator(),
         kind: WalletKind::Fiat { rail: Rail::Upi },
         identifier: "operator@okbank".into(),
         currency: "INR".into(),
@@ -22,7 +22,7 @@ fn upi_entry() -> WalletEntry {
 fn main_wallet_entry() -> WalletEntry {
     WalletEntry {
         id: "main-base".into(),
-        scope: WalletScope::Operator,
+        scope: WalletScope::node_operator(),
         kind: WalletKind::Stablecoin {
             chain: ChainKind::Base,
         },
@@ -305,6 +305,7 @@ fn one_main_wallet_per_party_per_chain() {
     merchant_main.id = "m-a-main".into();
     merchant_main.scope = WalletScope::Merchant {
         merchant_id: "merchant-a".into(),
+        tenant_id: None,
     };
     reg.register("merchant-a", merchant_main, 3)
         .expect("merchant main wallet");
@@ -467,6 +468,7 @@ fn merchant_upi(id: &str, merchant: &str) -> WalletEntry {
     entry.id = id.into();
     entry.scope = WalletScope::Merchant {
         merchant_id: merchant.into(),
+        tenant_id: None,
     };
     entry
 }
@@ -480,15 +482,17 @@ fn merchant_scope_entries_are_isolated_per_merchant() {
         .expect("register b");
     let scope_a = WalletScope::Merchant {
         merchant_id: "merchant-a".into(),
+        tenant_id: None,
     };
     let scope_b = WalletScope::Merchant {
         merchant_id: "merchant-b".into(),
+        tenant_id: None,
     };
     // Each merchant sees only its own entries.
     assert!(reg.wallet_scoped(&scope_a, "m-a-upi").is_some());
     assert!(reg.wallet_scoped(&scope_a, "m-b-upi").is_none());
     assert_eq!(reg.entries_scoped(&scope_a).count(), 1);
-    assert_eq!(reg.entries_scoped(&WalletScope::Operator).count(), 2);
+    assert_eq!(reg.entries_scoped(&WalletScope::node_operator()).count(), 2);
     // A merchant cannot change another merchant's wallet.
     assert_eq!(
         reg.set_status_scoped("merchant-b", &scope_b, "m-a-upi", WalletStatus::Verified, 2),
@@ -522,6 +526,7 @@ fn merchant_main_wallet_and_operator_main_wallet_coexist() {
     merchant_main.id = "m-a-main".into();
     merchant_main.scope = WalletScope::Merchant {
         merchant_id: "merchant-a".into(),
+        tenant_id: None,
     };
     reg.register("merchant-a", merchant_main, 1)
         .expect("merchant main wallet");
@@ -628,7 +633,7 @@ fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
     assert_eq!(
         reg.set_status_scoped(
             "operator-1",
-            &WalletScope::Operator,
+            &WalletScope::node_operator(),
             "m-a-upi",
             WalletStatus::Verified,
             2,
@@ -649,7 +654,7 @@ fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
     .expect("attest own");
     reg.set_status_scoped(
         "operator-1",
-        &WalletScope::Operator,
+        &WalletScope::node_operator(),
         "upi-main",
         WalletStatus::Verified,
         3,
@@ -658,7 +663,7 @@ fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
     // Read-only oversight is unchanged: the operator scope
     // still sees the merchant entry.
     assert!(reg
-        .wallet_scoped(&WalletScope::Operator, "m-a-upi")
+        .wallet_scoped(&WalletScope::node_operator(), "m-a-upi")
         .is_some());
     // And the signed-policy channel still pauses the merchant
     // wallet — that is the operator/platform path that remains.
@@ -677,7 +682,7 @@ fn operator_cannot_directly_mutate_a_merchant_wallet_status() {
     )
     .expect("signed policy pauses merchant wallet");
     assert_eq!(
-        reg.wallet_scoped(&WalletScope::Operator, "m-a-upi")
+        reg.wallet_scoped(&WalletScope::node_operator(), "m-a-upi")
             .expect("entry")
             .status,
         WalletStatus::Paused

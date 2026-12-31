@@ -47,6 +47,18 @@ impl NodeDb {
         recipient: &str,
         params: serde_json::Value,
     ) -> Result<Uuid, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let id = Self::enqueue_email_tx(&mut tx, template, recipient, params).await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    pub(crate) async fn enqueue_email_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        template: &str,
+        recipient: &str,
+        params: serde_json::Value,
+    ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO email_outbox (id, template, recipient, params) VALUES ($1, $2, $3, $4)",
@@ -55,7 +67,7 @@ impl NodeDb {
         .bind(template)
         .bind(recipient)
         .bind(params)
-        .execute(&self.pool)
+        .execute(&mut **tx)
         .await?;
         Ok(id)
     }

@@ -127,12 +127,12 @@ async fn invoice_account(
 /// (operator and merchant) answer with.
 async fn invoices_json(
     state: &NodeState,
-    tenant_id: Uuid,
+    _tenant_id: Uuid,
     invoices: &[FiatInvoiceRecord],
 ) -> Result<Value, (StatusCode, Json<Value>)> {
     let mut list = Vec::with_capacity(invoices.len());
     for invoice in invoices {
-        let account = invoice_account(state, tenant_id, invoice).await?;
+        let account = invoice_account(state, invoice.tenant_id, invoice).await?;
         list.push(invoice_json(invoice, &account));
     }
     Ok(json!({ "invoices": list }))
@@ -310,11 +310,20 @@ pub(super) async fn list_invoices(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
-    let invoices = state
+    let node_scope = state
         .db
-        .list_fiat_invoices(claims.tenant_id, 100)
+        .is_node_scope_tenant(claims.tenant_id)
         .await
         .map_err(db_err)?;
+    let invoices = if node_scope {
+        state
+            .db
+            .list_fiat_invoices_in_node(claims.tenant_id, 100)
+            .await
+    } else {
+        state.db.list_fiat_invoices(claims.tenant_id, 100).await
+    }
+    .map_err(db_err)?;
     Ok(Json(
         invoices_json(&state, claims.tenant_id, &invoices).await?,
     ))
@@ -509,13 +518,19 @@ async fn load_invoice_for_tenant(
     tenant_id: Uuid,
     id: Uuid,
 ) -> Result<(FiatInvoiceRecord, FiatRailAccountRecord), (StatusCode, Json<Value>)> {
-    let invoice = state
+    let node_scope = state
         .db
-        .get_fiat_invoice_for_tenant(tenant_id, id)
+        .is_node_scope_tenant(tenant_id)
         .await
-        .map_err(db_err)?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
-    let account = invoice_account(state, tenant_id, &invoice).await?;
+        .map_err(db_err)?;
+    let invoice = if node_scope {
+        state.db.get_fiat_invoice_in_node(tenant_id, id).await
+    } else {
+        state.db.get_fiat_invoice_for_tenant(tenant_id, id).await
+    }
+    .map_err(db_err)?
+    .ok_or_else(|| err(StatusCode::NOT_FOUND, "invoice not found".to_string()))?;
+    let account = invoice_account(state, invoice.tenant_id, &invoice).await?;
     Ok((invoice, account))
 }
 

@@ -89,6 +89,9 @@ const PROMOTE_TOTP_PENDING_SQL: &str = "UPDATE users SET totp_secret_ref = totp_
                AND totp_pending_expires_at > now()
                AND last_totp_step < $3";
 
+pub(crate) type DbTx =
+    std::sync::Arc<tokio::sync::Mutex<sqlx::Transaction<'static, sqlx::Postgres>>>;
+
 #[derive(Clone)]
 pub struct NodeDb {
     pool: PgPool,
@@ -99,6 +102,13 @@ impl NodeDb {
     pub(crate) fn connect_lazy(database_url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new().connect_lazy(database_url)?;
         Ok(Self { pool })
+    }
+
+    /// Begin a database transaction.
+    pub(crate) async fn begin(
+        &self,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+        self.pool.begin().await
     }
 
     /// Pool clone for the apalis Postgres storage (jobs feature only).

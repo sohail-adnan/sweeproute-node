@@ -253,3 +253,83 @@ fn domains_are_scoped_to_tenant_and_project() {
     merchant_claims.role = "unknown".to_string();
     assert_eq!(domain_for_project(&merchant_claims, project), None);
 }
+
+#[tokio::test]
+async fn d5_node_scope_resources_deny_merchant_tenant_and_allow_operator_tenant() {
+    let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL")
+        .expect("SWEEPROUTE_TEST_DATABASE_URL must be set for RBAC D5 DB test");
+    let suffix = format!("rbac_d5_{}", Uuid::new_v4().simple());
+    let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
+    db.migrate().await.expect("migrate isolated test db");
+
+    let (op_tenant, op_root) = db
+        .create_initial_setup(
+            "op-tenant",
+            "operator",
+            "0x0000000000000000000000000000000000000001",
+            "op-root@test.local",
+            "hash",
+        )
+        .await
+        .expect("op setup");
+    let (merch_tenant, merch_root) = db
+        .create_initial_setup(
+            "merch-tenant",
+            "merchant",
+            "0x0000000000000000000000000000000000000001",
+            "merch-root@test.local",
+            "hash",
+        )
+        .await
+        .expect("merch setup");
+
+    let op_claims = SessionClaims {
+        user_id: op_root.id,
+        tenant_id: op_tenant.id,
+        email: op_root.email,
+        role: "root".to_string(),
+        exp: 0,
+        family_id: None,
+    };
+    let merch_claims = SessionClaims {
+        user_id: merch_root.id,
+        tenant_id: merch_tenant.id,
+        email: merch_root.email,
+        role: "root".to_string(),
+        exp: 0,
+        family_id: None,
+    };
+
+    for resource in [
+        Resource::SecretRotation,
+        Resource::Collector,
+        Resource::RemotePatch,
+        Resource::Sweep,
+        Resource::Merchant,
+    ] {
+        assert!(
+            authorize_tenant(&db, &op_claims, resource, Action::Read).await,
+            "operator tenant must allow {resource:?}:read",
+        );
+        assert!(
+            !authorize_tenant(&db, &merch_claims, resource, Action::Read).await,
+            "D5: merchant tenant must deny {resource:?}:read",
+        );
+    }
+    assert!(
+        !authorize_tenant(&db, &merch_claims, Resource::Merchant, Action::Create).await,
+        "D5: merchant tenant must deny merchant:create"
+    );
+    // Tenant-data resources remain allowed for merchant root in its own tenant.
+    for resource in [
+        Resource::Project,
+        Resource::Invoice,
+        Resource::User,
+        Resource::Policy,
+    ] {
+        assert!(
+            authorize_tenant(&db, &merch_claims, resource, Action::Read).await,
+            "merchant tenant root must still read {resource:?}",
+        );
+    }
+}

@@ -162,6 +162,7 @@ pub(super) fn offramp_error(error: OfframpError) -> ApiError {
 pub(super) fn merchant_scope(project_id: Uuid) -> WalletScope {
     WalletScope::Merchant {
         merchant_id: project_id.to_string(),
+        tenant_id: None,
     }
 }
 

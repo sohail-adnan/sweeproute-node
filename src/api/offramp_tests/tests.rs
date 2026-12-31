@@ -165,6 +165,7 @@ async fn fixture() -> Fixture {
                 id: "bank-a".to_string(),
                 scope: WalletScope::Merchant {
                     merchant_id: project_a.to_string(),
+                    tenant_id: None,
                 },
                 kind: WalletKind::Fiat { rail: Rail::Iban },
                 identifier: "AE000000000000000000001".to_string(),

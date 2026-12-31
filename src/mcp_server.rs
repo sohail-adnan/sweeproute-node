@@ -282,12 +282,18 @@ impl NodeMcpServer {
         Extension(parts): Extension<axum::http::request::Parts>,
     ) -> Result<CallToolResult, McpError> {
         let claims = self.guard(&parts, "list_projects", None).await?;
-        let projects = self
+        let node_scope = self
             .shared
             .db
-            .list_projects(claims.tenant_id)
+            .is_node_scope_tenant(claims.tenant_id)
             .await
             .map_err(|_| db_error())?;
+        let projects = if node_scope {
+            self.shared.db.list_projects_in_node(claims.tenant_id).await
+        } else {
+            self.shared.db.list_projects(claims.tenant_id).await
+        }
+        .map_err(|_| db_error())?;
         let rows: Vec<Value> = projects
             .iter()
             .map(|project| {
@@ -315,12 +321,31 @@ impl NodeMcpServer {
         let claims = self
             .guard(&parts, "get_project", Some(args.project_id))
             .await?;
-        let project = self
-            .shared
-            .db
-            .get_project(claims.tenant_id, args.project_id)
-            .await
-            .map_err(|_| db_error())?;
+        let is_tenant_role = claims
+            .role
+            .parse::<rbac::Role>()
+            .is_ok_and(|r| r.is_tenant_scoped());
+        let node_scope = if is_tenant_role {
+            self.shared
+                .db
+                .is_node_scope_tenant(claims.tenant_id)
+                .await
+                .map_err(|_| db_error())?
+        } else {
+            false
+        };
+        let project = if node_scope {
+            self.shared
+                .db
+                .get_project_in_node(claims.tenant_id, args.project_id)
+                .await
+        } else {
+            self.shared
+                .db
+                .get_project(claims.tenant_id, args.project_id)
+                .await
+        }
+        .map_err(|_| db_error())?;
         match project {
             Some(project) => Ok(json_result(&json!({
                 "id": project.id,
@@ -348,12 +373,28 @@ impl NodeMcpServer {
             .guard(&parts, "list_project_payments", Some(args.project_id))
             .await?;
         let limit = args.limit.unwrap_or(25).clamp(1, 100);
-        let payments = self
-            .shared
-            .db
-            .list_payments(claims.tenant_id, limit)
-            .await
-            .map_err(|_| db_error())?;
+        let is_tenant_role = claims
+            .role
+            .parse::<rbac::Role>()
+            .is_ok_and(|r| r.is_tenant_scoped());
+        let node_scope = if is_tenant_role {
+            self.shared
+                .db
+                .is_node_scope_tenant(claims.tenant_id)
+                .await
+                .map_err(|_| db_error())?
+        } else {
+            false
+        };
+        let payments = if node_scope {
+            self.shared
+                .db
+                .list_payments_in_node(claims.tenant_id, limit)
+                .await
+        } else {
+            self.shared.db.list_payments(claims.tenant_id, limit).await
+        }
+        .map_err(|_| db_error())?;
         let rows: Vec<Value> = payments
             .iter()
             .filter(|payment| payment.project_id == args.project_id)
