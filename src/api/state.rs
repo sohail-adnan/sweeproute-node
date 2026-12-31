@@ -22,10 +22,10 @@ use super::shopify;
 pub(super) mod blacklist;
 #[path = "creation_queue.rs"]
 pub mod creation_queue;
-#[path = "secrets.rs"]
-pub(super) mod secrets;
 #[path = "rbac_admin.rs"]
 mod rbac_admin;
+#[path = "secrets.rs"]
+pub(super) mod secrets;
 
 /// Whop fiat-gateway routes (feature `fiat-whop`, C39).
 /// Declared here for the same reason as the blacklist
