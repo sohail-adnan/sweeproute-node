@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Suspense, lazy, type ReactNode } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { CloudRequireSession } from './components/shell/cloud-require-session';
 import { RequireSession } from './components/shell/require-session';
@@ -36,6 +36,11 @@ import { UsersPage } from './pages/users-page';
 import { WalletBalancePage } from './pages/wallet-balance-page';
 import { WatcherPage } from './pages/watcher-page';
 import { WebhooksPage } from './pages/webhooks-page';
+import { text } from './config/text';
+
+const SecretsPage = lazy(() =>
+  import('./pages/secrets-page').then((m) => ({ default: m.SecretsPage })),
+);
 
 // Pages ported by packets F2 (Money core), F3 (Merchants and
 // Projects), F4 (Overview remainders, Connect and Admin) and F5
@@ -67,6 +72,11 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   deliveries: <DeliveriesPage />,
   users: <UsersPage />,
   security: <SecurityPage />,
+  'secret-manager': (
+    <Suspense fallback={<p className="text-muted">{text.common.loading}</p>}>
+      <SecretsPage />
+    </Suspense>
+  ),
   settings: <SettingsPage />,
 };
 
