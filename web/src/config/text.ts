@@ -423,7 +423,6 @@ export const text = {
   // fee_owed state, visible and audited, and nothing confirms until
   // the pull succeeds; money that came through an invoice is never
   // charged twice. The screen shows fee amounts exactly as the node
-  // serves them; it never works a fee out itself.
   walletRegistry: {
     feeRule:
       'The platform fee is USD 1.00 plus 1% of the payment, locked when the invoice is created. A conversion of money that never came through an invoice carries the same fee, pulled before the conversion runs. When a fee pull fails, the payment is held in the fee_owed state — visible and audited — and it does not confirm until the pull succeeds. Money that came through an invoice is never charged twice.',
@@ -1221,6 +1220,8 @@ export const text = {
       buttons: 'Buttons',
       badges: 'Status badges',
       statCard: 'Stat card',
+    },
+    moreSections: {
       dataTable: 'Data table',
       formFields: 'Form fields',
       emptyState: 'Empty state',
@@ -1234,6 +1235,8 @@ export const text = {
       primary: 'Primary action',
       ghost: 'Ghost action',
       danger: 'Danger action',
+    },
+    moreButtonLabels: {
       small: 'Small action',
     },
     tableColumns: { name: 'Name', state: 'State', amount: 'Amount' },
@@ -1264,6 +1267,8 @@ export const text = {
       title: 'Remove this merchant?',
       body: 'The merchant keeps their wallet and their money. This only removes them from this node.',
       confirmLabel: 'Remove merchant',
+    },
+    moreConfirm: {
       cancelLabel: 'Keep merchant',
       confirmed: 'The dialog was confirmed.',
     },
@@ -1322,4 +1327,210 @@ export const text = {
       groupFiatRegions: 'Fiat regions (local fallback)',
     },
     },
+  // serves them; it never works a fee out itself.
+  // The Fiat rails console (story N5): one rails section for the
+  // rail routes of src/api/fiat/ — UPI, SEPA, KHQR, the Europe
+  // pack, SPEI, Egypt, Gulf and the six EMVCo schemes — with the
+  // region switch states read from the node's cloud-signed config
+  // surface. Every amount and state on the screen is rendered
+  // exactly as the node serves it; no screen works out a fee.
+  fiatRails: {
+    scope: {
+      label: 'Scope',
+      operator: 'Operator',
+      merchant: 'Merchant',
+      note: 'Operator scope works on the operator’s own rail accounts. Merchant scope works on the signed-in merchant’s own rail accounts; the node refuses merchant-scope actions for anyone else.',
+    },
+    feeRule:
+      'The platform fee is USD 1.00 plus 1% of the payment. On the UPI rail, no invoice confirms unless that fee pull has been recorded: when the pull cannot be recorded, the invoice is held in the fee_owed state — the payment has arrived, but the invoice is not confirmed and not settled — and it confirms only once the pull succeeds.',
+    familyB:
+      'The other rails (KHQR, the Europe pack, SPEI, Egypt, the Gulf rails, the EMVCo schemes and the SEPA statement match) carry no stored USD value today, so no fee pull is taken on them yet and their confirm actions are not fee-gated. That is the state the node serves today; whether the fee rule extends to them is a decision that is still open, and this screen changes none of it.',
+    loadFailed: 'This could not be loaded. The node said: {message}',
+    actionFailed: 'The node refused that action: {message}',
+    saved: 'Done. The node answered with the state shown below.',
+    regions: {
+      panelTitle: 'Region switches',
+      panelSub:
+        'The thirteen rail regions and the state this node reads from its cloud-signed config. This console only shows the states: the switches are changed in the cloud edition, and a region that is switched off refuses new instructions while payments already created still complete.',
+      empty: 'The node served no region states.',
+      line: '{region}',
+      on: 'On',
+      off: 'Off',
+      source: 'Decided by: {source}',
+    },
+    rail: {
+      info: {
+        feeReality: 'Fee reality: {feeReality}',
+        confirmation: 'Confirmation: {source}',
+        claimSource: 'A payer reference is recorded as: {source}',
+        automatic: 'Automatic confirmation: {state}',
+        yes: 'yes',
+        no: 'no',
+        parked: 'Parked: {rail} ({country}) — {reason}',
+      },
+      actions: {
+        register: { title: 'Register an account', submit: 'Register account' },
+        build: { title: 'Build an instruction', submit: 'Build instruction' },
+        claim: { title: 'Record a payer claim', submit: 'Record claim' },
+        confirm: { title: 'Confirm a payment', submit: 'Confirm payment' },
+      },
+      claimNote:
+        'A payer reference is a claim only. It never confirms a payment; only the account owner confirms, from his own bank account.',
+      instruction: {
+        payload: 'Payload: {payload}',
+        reference: 'Structured reference: {reference}',
+        servedField: '{field}: {value}',
+      },
+      payment: {
+        line: 'Invoice {invoiceId} · rail {rail} · scope {scope}',
+        amount: '{amount} {currency} (minor units)',
+        state: 'State: {state}',
+        feeOwed: 'Held in fee_owed: the payment arrived, but the platform fee could not be collected yet, so this payment is not confirmed and not settled.',
+        confirmed: 'Confirmed as served. Confirmation source: {source}',
+      },
+    },
+    europe: {
+      railLabel: 'Europe scheme',
+      rails: { spayd: 'SPAYD (Czechia)', paybysquare: 'Pay by Square (Slovakia)', upn: 'UPN (Slovenia)', zbp: 'ZBP (Poland)' },
+    },
+    // The rail form field labels, keyed by field name, in four
+    // records the rail forms merge into the one label map they
+    // read, so every field's label lives exactly once, here.
+    accountFieldLabels: {
+      accountId: 'Account identifier',
+      kind: 'Account kind',
+      merchantId: 'Merchant identifier (optional)',
+      acquiringBank: 'Acquiring bank (optional)',
+      currency: 'Currency',
+      iban: 'IBAN',
+      holderName: 'Account holder name',
+      bic: 'BIC (optional)',
+      beneficiaryName: 'Beneficiary name',
+      clabe: 'CLABE',
+      addressForm: 'Address form',
+    },
+    instructionFieldLabels: {
+      addressValue: 'Address value',
+      rail: 'Rail',
+      invoiceId: 'Invoice identifier',
+      amountMinor: 'Amount (minor units)',
+    },
+    merchantFieldLabels: {
+      amountText: 'Amount (for example 12.34)',
+      merchantName: 'Merchant name',
+      merchantCity: 'Merchant city',
+      reference: 'Payment reference',
+      payerReference: 'Payer reference',
+      fxRateRef: 'Stored rate reference (optional)',
+    },
+    recipientFieldLabels: {
+      bankBin: 'Bank BIN (optional)',
+      purpose: 'Purpose (optional)',
+      purposeCode: 'Purpose code (optional)',
+      recipientCity: 'Recipient city (optional)',
+      recipientStreet: 'Recipient street (optional)',
+    },
+    extraFieldLabels: {
+      recipientName: 'Recipient name (optional)',
+    },
+    lastFieldLabels: {
+      recipientId: 'Recipient identifier (optional)',
+      accountNrb: 'Account NRB (optional)',
+    },
+    emvco: {
+      railLabel: 'EMVCo scheme',
+      rails: { promptpay: 'PromptPay (Thailand)', vietqr: 'VietQR (Vietnam)', paynow: 'PayNow (Singapore)', duitnow: 'DuitNow (Malaysia)', qrph: 'QR Ph (Philippines)', qris: 'QRIS (Indonesia)' },
+    },
+
+    gulf: {
+      railLabel: 'Gulf rail',
+      bankTerms: {
+        title: 'Bank merchant terms',
+        note: 'A Gulf rail only serves instructions for an account whose bank merchant terms are on file. Recording the terms here tells the node they are on file for the picked rail.',
+        submit: 'Record bank terms on file',
+      },
+      rails: { aani: 'Aani (UAE)', fawran: 'Fawran (Qatar)', wamd: 'WAMD (Kuwait)', sarie: "Sarie' (Saudi Arabia)" },
+    },
+    sepa: {
+      verify: {
+        title: 'Verify an account',
+        note: 'Verification records your own attestation that the holder name matches the bank record. The node does not verify the account itself.',
+        submit: 'Record attestation',
+        ibanLabel: 'IBAN to verify',
+      },
+      match: {
+        results: {
+          confirmedLine: 'Confirmed invoice {invoiceId} · {amount} {currency} (minor units) · source {source}',
+          reviewLine: 'Needs review: {reason}',
+          noneConfirmed: 'No entry in this statement confirmed an invoice.',
+          noneReview: 'Nothing landed in the review queue.',
+        },
+        title: 'Statement matching',
+        sub: 'Paste a camt.053 or camt.052 bank statement. Only an entry whose structured reference and amount both match an expected invoice confirms it, with the bank statement match as its confirmation source; every other entry lands in the review queue and confirms nothing.',
+        submit: 'Match statement',
+        xmlLabel: 'Statement XML',
+        kindLabel: 'Statement kind',
+        expectationLabel: 'Expected invoice',
+        expectationAmountLabel: 'Expected amount (minor units)',
+        addExpectation: 'Add another expected invoice',
+      },
+    },
+    khqrKinds: { individual: 'individual', corporate: 'corporate' },
+    khqrCurrencies: { KHR: 'KHR', USD: 'USD' },
+    upi: {
+      panelTitle: 'UPI invoices',
+      panelSub:
+        'The DB-backed UPI rail: rail accounts, their attestation, and the invoices raised on them, in operator scope or in one merchant project’s scope. An invoice in the fee_owed state is held — its payment arrived but its platform fee pull failed — and it is never shown as confirmed.',
+      vpa: { label: 'Virtual payment address', placeholder: 'e.g. operator@okhdfcbank' },
+      payeeName: { label: 'Payee name', placeholder: 'The name the bank account carries' },
+      projectLabel: 'Merchant project',
+      noProjectOption: 'Operator scope (no project picked)',
+      accounts: {
+        title: 'Rail accounts',
+        empty: 'No UPI rail accounts are registered in this scope yet.',
+        line: '{vpa} · {payeeName}',
+        state: 'Verification: {status}',
+      },
+      attest: 'Attest this account',
+      registerTitle: 'Register a UPI rail account',
+      registerSubmit: 'Register account',
+      invoices: {
+        title: 'Invoices',
+        empty: 'No UPI invoices exist in this scope yet.',
+        line: '{externalRef} · {amount} {currency} (minor units)',
+        state: 'Status: {status}',
+      },
+      invoiceState: {
+        confirmationState: '{state}',
+        feeOwed: 'Held in fee_owed: the payment arrived, but the platform fee pull could not be collected yet, so this invoice is not confirmed and not settled. It confirms once the pull succeeds.',
+        confirmed: 'Confirmed as served.',
+      },
+      detail: {
+        view: 'View invoice',
+        title: 'Invoice detail',
+      },
+      confirm: 'Confirm this invoice',
+      cancel: 'Cancel this invoice',
+      create: {
+        title: 'Create an invoice',
+        accountPick: 'Rail account',
+        accountPickEmpty: 'Pick a verified rail account',
+        externalRef: { label: 'Your reference for this invoice', placeholder: 'e.g. order-1042' },
+        amountFiat: { label: 'Amount in rupees (minor units)', placeholder: 'e.g. 50000' },
+        amountUsd: { label: 'Amount in USD (micro units)', placeholder: 'e.g. 6000000' },
+        submit: 'Create invoice',
+        needAccount: 'Register and attest a rail account first; the node only raises invoices on a verified account.',
+        badAmount: 'Enter both amounts as whole numbers.',
+      },
+    },
+    families: {
+      sepa: 'SEPA (euro area)',
+      emvco: 'EMVCo schemes',
+      khqr: 'KHQR (Cambodia)',
+      europe: 'Europe pack',
+      spei: 'SPEI (Mexico)',
+      egypt: 'Egypt (InstaPay)',
+      gulf: 'Gulf rails',
+    },
+  },
 } as const;

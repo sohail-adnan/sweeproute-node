@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { cloudEdition, nodeEdition, type EditionConfig } from '../editions';
 import { registrations } from './index';
 
-const PLACEHOLDER_IDS = new Set(['merchant-view', 'fiat-rails']);
+const PLACEHOLDER_IDS = new Set(['merchant-view']);
 
 function editionsCarrying(id: string): EditionConfig[] {
   return [nodeEdition, cloudEdition].filter((e) => e.routes.some((r) => r.id === id));

@@ -4,7 +4,7 @@ import { Button } from '../components/ui/button';
 import { DataTable, type DataColumn } from '../components/ui/data-table';
 import { EmptyState } from '../components/ui/empty-state';
 import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Select } from '../components/ui/form-field';
+import { Select, SelectField } from '../components/ui/form-field';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
@@ -90,6 +90,16 @@ export function PermissionsPage() {
     if (policyRoleFilter === 'all') return all;
     return all.filter((p) => p.role === policyRoleFilter);
   }, [policiesQ.data, policyRoleFilter]);
+
+  // The option lists of the page's SelectFields, mapped once here
+  // in the shape the shared component takes.
+  const memberUserOptions = users.map((u) => ({ value: u.id ?? '', label: u.email, key: u.id ?? u.email }));
+  const memberProjectOptions = projects.map((p) => ({ value: p.id, label: p.name }));
+  const memberRoleOptions = PROJECT_ROLES.map((r) => ({ value: r, label: roleLabels[r] || r }));
+  const policyRoleOptions = [
+    { value: 'all', label: t.allRoles },
+    ...TENANT_AND_PROJECT_ROLES.map((r) => ({ value: r, label: roleLabels[r] || r })),
+  ];
 
   const policyColumns: Array<DataColumn<RbacPolicyTuple>> = [
     { key: 'scope', header: t.colScope, render: (row) => <Badge tone="neutral">{row.scope}</Badge> },
@@ -381,33 +391,24 @@ export function PermissionsPage() {
 
             {canUpdateUsers && users.length > 0 && projects.length > 0 ? (
               <form onSubmit={onAssignMembership} className="grid gap-3 md:grid-cols-4 md:items-end">
-                <FormField label={t.userLabel}>
-                  <Select value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)}>
-                    {users.map((u) => (
-                      <option key={u.id ?? u.email} value={u.id ?? ''}>
-                        {u.email}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-                <FormField label={t.projectLabel}>
-                  <Select value={memberProjectId} onChange={(e) => setMemberProjectId(e.target.value)}>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-                <FormField label={t.projectRoleLabel}>
-                  <Select value={memberRole} onChange={(e) => setMemberRole(e.target.value)}>
-                    {PROJECT_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {roleLabels[r] || r}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                <SelectField
+                  label={t.userLabel}
+                  value={memberUserId}
+                  onChange={(e) => setMemberUserId(e.target.value)}
+                  options={memberUserOptions}
+                />
+                <SelectField
+                  label={t.projectLabel}
+                  value={memberProjectId}
+                  onChange={(e) => setMemberProjectId(e.target.value)}
+                  options={memberProjectOptions}
+                />
+                <SelectField
+                  label={t.projectRoleLabel}
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value)}
+                  options={memberRoleOptions}
+                />
                 <Button type="submit" disabled={upsertMembershipMut.isPending}>
                   {t.assignMembership}
                 </Button>
@@ -419,16 +420,12 @@ export function PermissionsPage() {
 
       <Panel title={t.policiesTitle} sub={t.policiesSub}>
         <div className="mb-3 max-w-xs">
-          <FormField label={t.filterRoleLabel}>
-            <Select value={policyRoleFilter} onChange={(e) => setPolicyRoleFilter(e.target.value)}>
-              <option value="all">{t.allRoles}</option>
-              {TENANT_AND_PROJECT_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {roleLabels[r] || r}
-                </option>
-              ))}
-            </Select>
-          </FormField>
+          <SelectField
+            label={t.filterRoleLabel}
+            value={policyRoleFilter}
+            onChange={(e) => setPolicyRoleFilter(e.target.value)}
+            options={policyRoleOptions}
+          />
         </div>
         {policiesQ.isLoading ? (
           <p className="text-muted">{t.loading}</p>

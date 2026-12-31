@@ -79,7 +79,7 @@ export function CataloguePage() {
           <Button variant="outline">{c.buttonLabels.ghost}</Button>
           <Button variant="danger">{c.buttonLabels.danger}</Button>
           <Button size="sm" variant="ghost">
-            {c.buttonLabels.small}
+            {c.moreButtonLabels.small}
           </Button>
         </div>
       </Panel>
@@ -99,11 +99,11 @@ export function CataloguePage() {
         </div>
       </Panel>
 
-      <Panel title={c.sections.dataTable}>
+      <Panel title={c.moreSections.dataTable}>
         <DataTable columns={columns} rows={SAMPLE_ROWS} rowKey={(r) => r.id} />
       </Panel>
 
-      <Panel title={c.sections.formFields}>
+      <Panel title={c.moreSections.formFields}>
         <FieldSet legend={c.form.legend}>
           <FormField label={c.form.nameLabel} help={c.form.nameHelp}>
             <Input name="catalogue-name" autoComplete="off" />
@@ -121,32 +121,32 @@ export function CataloguePage() {
         </FieldSet>
       </Panel>
 
-      <Panel title={c.sections.emptyState}>
+      <Panel title={c.moreSections.emptyState}>
         <EmptyState message={c.empty.message} action={<Button variant="primary">{c.empty.action}</Button>} />
       </Panel>
 
-      <Panel title={c.sections.confirmDialog}>
+      <Panel title={c.moreSections.confirmDialog}>
         <Button variant="outline" onClick={() => setDialogOpen(true)}>
           {c.confirm.open}
         </Button>
-        {confirmed ? <p className="mt-3 text-muted">{c.confirm.confirmed}</p> : null}
+        {confirmed ? <p className="mt-3 text-muted">{c.moreConfirm.confirmed}</p> : null}
         <ConfirmDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           title={c.confirm.title}
           body={c.confirm.body}
           confirmLabel={c.confirm.confirmLabel}
-          cancelLabel={c.confirm.cancelLabel}
+          cancelLabel={c.moreConfirm.cancelLabel}
           danger
           onConfirm={() => setConfirmed(true)}
         />
       </Panel>
 
-      <Panel title={c.sections.amounts}>
+      <Panel title={c.moreSections.amounts}>
         <SplitRail payment={SAMPLE_PAYMENT} />
       </Panel>
 
-      <Panel title={c.sections.paymentRow}>
+      <Panel title={c.moreSections.paymentRow}>
         <PaymentRow payment={SAMPLE_PAYMENT} projectName={c.sampleRows.first} withSplit />
         <div className="mt-3 flex flex-wrap gap-2">
           <StatusBadge status="confirming" />
@@ -156,7 +156,7 @@ export function CataloguePage() {
         </div>
       </Panel>
 
-      <Panel title={c.sections.checklist}>
+      <Panel title={c.moreSections.checklist}>
         <Checklist
           doneLabel={text.common.done}
           toDoLabel={text.common.toDo}
@@ -174,7 +174,7 @@ export function CataloguePage() {
         />
       </Panel>
 
-      <Panel title={c.sections.panels} sub={text.overview.thisNode.moneySafetyValue}>
+      <Panel title={c.moreSections.panels} sub={text.overview.thisNode.moneySafetyValue}>
         <LedgerRow label={c.ledger.rowLabel} sub={c.ledger.rowSub}>
           {c.ledger.rowValue}
         </LedgerRow>

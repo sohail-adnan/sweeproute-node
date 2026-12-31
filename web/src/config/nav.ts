@@ -120,11 +120,10 @@ export const NAV_GROUPS: NavGroup[] = [
       page('wallet-balance', '/wallet-balance', 'Wallet balance', 'Wallet balance', 'Your contract wallet balances and one-click conversion to your bank.', perm('wallet', 'read')),
       page('conversions', '/conversions', 'Conversions', 'Conversions', 'One-click conversions to your bank account, stage by stage.', perm('payout', 'read')),
       page('wallet-registry', '/wallet-registry', 'Wallet registry', 'Wallet registry', 'Every registered wallet, its fee-pull allowance, the fee pulls and the registry audit.', perm('fiat', 'read')),
-      // Added by PR 318 (Fiat rails). No fiat-rails screen is
-      // built yet — there is no page file and no PORTED_PAGES
-      // entry, so the route only ever rendered the placeholder.
-      // Marked planned (NAV-CLOSE packet) until the rails screens
-      // owed by story N5 land: a labelled entry, never a link.
+      // Added by PR 318 (Fiat rails) as a planned entry; story N5
+      // builds the screen (the rails console: region switches,
+      // UPI accounts and invoices, and one panel per rail family),
+      // so the entry is a normal active page from this story on.
       page(
         'fiat-rails',
         '/fiat-rails',
@@ -132,11 +131,6 @@ export const NAV_GROUPS: NavGroup[] = [
         'Fiat rails',
         'Bank QR rails: register, build, claim, confirm.',
         perm('fiat', 'read'),
-        {
-          status: 'planned',
-          plannedReason:
-            'No fiat-rails screen is built yet: the bank-rail screens are owed by story N5, and until they land this entry is a labelled plan, never a link to the placeholder page.',
-        },
       ),
     ],
   },

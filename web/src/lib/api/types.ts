@@ -17,6 +17,7 @@ export * from './types/card-onramp';
 export * from './types/checkout';
 export * from './types/cloud';
 export * from './types/collector';
+export * from './types/fiat-rails';
 export * from './types/health';
 export * from './types/offramp';
 export * from './types/overview';

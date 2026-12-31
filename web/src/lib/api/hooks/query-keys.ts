@@ -35,6 +35,11 @@ export const queryKeys = {
     ['projects', projectId, 'wallet-registry-wallets'] as const,
   walletRegistryMerchantWallet: (projectId: string, walletId: string) =>
     ['projects', projectId, 'wallet-registry-wallets', walletId] as const,
+  fiatRegions: ['fiat-rails', 'regions'] as const,
+  fiatRailInfo: (rail: string) => ['fiat-rails', 'info', rail] as const,
+  fiatRailAccounts: (projectId: string) => ['fiat-rails', 'rail-accounts', projectId] as const,
+  fiatInvoices: (projectId: string) => ['fiat-rails', 'invoices', projectId] as const,
+  fiatInvoice: (projectId: string, invoiceId: string) => ['fiat-rails', 'invoices', projectId, invoiceId] as const,
   walletRegistryFeePulls: ['wallet-registry', 'fee-pulls'] as const,
   walletRegistryAudit: ['wallet-registry', 'audit'] as const,
   offrampConnection: (projectId: string) => ['projects', projectId, 'offramp-connection'] as const,

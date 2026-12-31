@@ -123,17 +123,35 @@ describe('node edition', () => {
     expect(checkout?.story).toBe('N2');
   });
 
-  it('marks exactly the two screenless pages planned, with no duplicate routes', () => {
+  it('registers the Fiat rails page under story N5', () => {
+    // Story N5: the fiat-rails screen is built (the rails console
+    // binding the rail routes of src/api/fiat/), so the page is an
+    // active shell route at /fiat-rails carrying the fiat read
+    // permission its backend routes gate on, registered under
+    // this story. Before N5 it was planned under F9; the pin
+    // follows the subject at the same strength, exactly as the
+    // NAV-CLOSE packet's pin did when the page became planned.
+    const rails = nodeEdition.routes.find((r) => r.id === 'fiat-rails');
+    expect(rails?.status).toBe('active');
+    expect(rails?.layout).toBe('shell');
+    expect(rails?.story).toBe('N5');
+    expect(rails?.path).toBe('/fiat-rails');
+    expect(rails?.permission).toEqual({ resource: 'fiat', action: 'read' });
+    expect(nodeEdition.pageById('fiat-rails').path).toBe('/fiat-rails');
+  });
+
+  it('marks exactly the one screenless page planned, with no duplicate routes', () => {
     // NAV-CLOSE: merchant-view (DESIGN §2 D6, no page by design)
-    // and fiat-rails (no page file; screens owed by story N5) are
-    // planned — labelled in the nav, never routed — and keep their
-    // story ids. Every other route is active. This test previously
-    // pinned the dishonest all-active registry and was updated by
-    // the same packet.
+    // is planned — labelled in the nav, never routed — and keeps
+    // its story id. Fiat-rails was the second planned page until
+    // story N5 built its screen (see the N5 test above). Every
+    // other route is active. This test previously pinned both
+    // planned pages and was updated by the same packet that built
+    // the fiat-rails screen.
     const planned = Object.fromEntries(
       nodeEdition.routes.filter((r) => r.status === 'planned').map((r) => [r.id, r.story]),
     );
-    expect(planned).toEqual({ 'merchant-view': 'F3', 'fiat-rails': 'F9' });
+    expect(planned).toEqual({ 'merchant-view': 'F3' });
     const ids = nodeEdition.routes.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
