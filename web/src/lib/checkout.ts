@@ -28,10 +28,6 @@ export function isPaymentPayable(payment: Payment | null | undefined, nowMs = Da
   return !Number.isNaN(expMs) && expMs > nowMs;
 }
 
-export function isPaymentPolling(status: string | undefined): boolean {
-  return PAYABLE_STATUSES.has(String(status || '').toLowerCase());
-}
-
 export function isPaymentPaid(status: string | undefined): boolean {
   const st = String(status || '').toLowerCase();
   return st === 'complete' || st === 'confirmed' || st === 'swept';

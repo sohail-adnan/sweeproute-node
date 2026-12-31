@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Same-file helper exports:
+  // - src/lib/api/types.ts exports domain interfaces (TenantInfo, PaymentSplit,
+  //   SweepSetting, AlertRow, UserSummary, OfframpPendingChange, OfframpConnection)
+  //   referenced by exported API request/response types in the same file.
+  // - src/components/ui/button.tsx follows the shadcn/ui convention of exporting
+  //   ButtonProps and buttonVariants alongside Button.
+  // - src/lib/escrow.ts exports isAddress and sameAddress for internal gate checks.
+  "ignoreExportsUsedInFile": true,
+  // CI step ci_escrow_claim_probe compiles web/src/lib/escrow.ts and imports
+  // CLAIM_SELECTOR, PENDING_SELECTOR, WARNING, encodeClaimEscrow,
+  // encodePendingEscrow, and decodeUint256 from ../scripts/escrow_claim_probe.mjs
+  // (outside web/), which knip does not scan.
+  "ignoreIssues": {
+    "src/lib/escrow.ts": ["exports"],
+    // src/editions/index.ts is the editions module's one public
+    // barrel: the shell and router consume its `edition` export, and
+    // the named editions and the types are re-exported there on
+    // purpose for the edition tests and the coming stories, so the
+    // re-exports are the designed surface, not dead code.
+    "src/editions/index.ts": ["exports", "types"]
+  }
+}
