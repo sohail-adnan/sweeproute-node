@@ -13,7 +13,9 @@ import { useProjects } from '../lib/api/hooks';
 // All projects (packet F3): the retired pageProjects() — one ledger
 // row per project with its wallet and webhook, the status badge, and
 // the Create project and Sweep settings buttons under the list.
-// Same read as the retired reloadCore(): /api/projects.
+// Same read as the retired reloadCore(): /api/projects. Story N3
+// adds the per-row View project button: it opens the project detail
+// screen, which reads the one project through GET /api/projects/{id}.
 export function ProjectsPage() {
   const page = pageById('projects');
   const navigate = useNavigate();
@@ -62,6 +64,15 @@ export function ProjectsPage() {
                 })}
               >
                 <StatusBadge status={project.disabledAt ? 'cancelled' : 'live'} />
+                <div className="mt-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate('/projects/' + encodeURIComponent(project.id))}
+                  >
+                    {t.view}
+                  </Button>
+                </div>
               </LedgerRow>
             ))}
           </div>

@@ -67,6 +67,29 @@ describe('node edition', () => {
     }
   });
 
+  it('registers the Merchants and Projects pages under story N3', () => {
+    // Story N3: merchants, add merchant, projects and create
+    // project were built as F3, and API keys, webhooks and
+    // deliveries as F4; N3 re-homes all seven on the shared shell
+    // and registry and re-proves them, so the registry carries the
+    // re-homing story, as U1/U4/N1/N2 do for their screens.
+    for (const id of ['merchants', 'add-merchant', 'projects', 'create-project', 'api-keys', 'webhooks', 'deliveries']) {
+      const entry = nodeEdition.routes.find((r) => r.id === id);
+      expect(entry?.status).toBe('active');
+      expect(entry?.layout).toBe('shell');
+      expect(entry?.story).toBe('N3');
+    }
+    // Story N3 also completes the project detail screen: an active
+    // shell route at /projects/:id, reached from a Projects row
+    // rather than the rail, carrying the project read permission.
+    const detail = nodeEdition.routes.find((r) => r.id === 'project-detail');
+    expect(detail?.status).toBe('active');
+    expect(detail?.layout).toBe('shell');
+    expect(detail?.path).toBe('/projects/:id');
+    expect(detail?.story).toBe('N3');
+    expect(detail?.permission).toEqual({ resource: 'project', action: 'read' });
+  });
+
   it('registers the PR 350 checkout page as an active payer surface', () => {
     const checkout = nodeEdition.routes.find((r) => r.id === 'checkout');
     expect(checkout).toBeDefined();

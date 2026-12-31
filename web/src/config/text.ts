@@ -461,6 +461,30 @@ export const text = {
       webhookNotSet: 'not set',
       create: 'Create project',
       sweepSettings: 'Sweep settings',
+      view: 'View project',
+    },
+    // Project detail (story N3): the single-project read the
+    // Projects list opens. The backend route existed since F3
+    // (GET /api/projects/{id}, tenant-scoped, project read) but no
+    // screen bound it; N3 completes the surface.
+    detail: {
+      panelSub: 'The wallet, webhook, fee and status this project was created with.',
+      title: 'Project detail',
+      feePayerLabel: 'Who pays the fee',
+      feePayer: {
+        merchantAbsorbs: 'Merchant absorbs the fee',
+        customerPays: 'Customer pays the fee on top',
+      },
+      loadFailed: 'This project could not be loaded. The node said: {message}',
+      sub: 'One merchant store, exactly as this node holds it.',
+      wallet: 'Wallet',
+      webhook: 'Webhook',
+      panelTitle: 'Project',
+      webhookNotSet: 'not set',
+      markup: 'Your markup',
+      markupLine: '{markup}%',
+      back: 'Back to projects',
+      created: 'Created',
     },
     sweep: {
       panelTitle: 'Sweep settings',

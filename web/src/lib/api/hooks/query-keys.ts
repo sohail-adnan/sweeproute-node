@@ -7,6 +7,7 @@
 export const queryKeys = {
   overview: ['overview'] as const,
   projects: ['projects'] as const,
+  project: (projectId: string) => ['projects', projectId, 'detail'] as const,
   payments: ['payments'] as const,
   sweepSettings: (projectId: string) => ['projects', projectId, 'sweep-settings'] as const,
   cloudStatus: ['cloud-status'] as const,

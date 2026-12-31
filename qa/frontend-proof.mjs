@@ -50,6 +50,16 @@
 // desktop-light cell gains the action flow E1 did not drive — the
 // QR mode toggle landing on the address-only warning (the unified
 // checkout already had its choose-step flow).
+// Story N3 re-proves the Merchants and Projects surfaces on the
+// unified standard: the seven re-homed pages keep their four cells
+// and their F3/F4 flows, the Create project and Projects
+// desktop-light cells gain the two flows F3 did not drive — the
+// shared form's create submit landing on the shown-once secrets
+// block, and the Projects row's View project button landing on the
+// Project detail screen — and the Project detail screen the story
+// completes (the single-project read, GET /api/projects/{id},
+// unbound since F3) is proven in four cells against an intercepted
+// detail answer in the record's real shape.
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -867,14 +877,88 @@ const PAGES = [
     },
   },
   {
+    // Create project (F3 form, story N3 flow): the flow fills the
+    // shared form under its Create project wording; the create POST
+    // is intercepted with the one-time secrets, and the shown-once
+    // block must appear, exactly as the Add merchant flow proves
+    // the same form under its own wording.
     name: 'create-project',
     path: '/create-project',
     waitFor: 'Fee status is shown on the merchant list before you rely on it.',
+    routes: async (page) => {
+      await page.route('**/api/projects', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {
+          project: { id: 'p9', name: 'New Store' },
+          apiKey: 'sr_live_proofkey',
+          webhookSecret: 'whsec_proofsecret',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Merchant or project name').fill('New Store');
+      await page.getByLabel('Merchant wallet address').fill('0x6666666666666666666666666666666666666666');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      await page.waitForSelector('text=API key: sr_live_proofkey', { timeout: 15000 });
+      await page.waitForSelector('text=Webhook secret: whsec_proofsecret', { timeout: 15000 });
+    },
   },
   {
+    // Projects (F3, story N3 flow): the flow opens the first row's
+    // detail through the page's own View project button; the
+    // single-project read is intercepted in the record's real
+    // shape, and the detail screen must land.
     name: 'projects',
     path: '/projects',
     waitFor: 'Wallet 0x4444444444444444444444444444444444444444. Webhook: https://merchant.example/webhook.',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1', (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        return fulfillJson(route, 200, {
+          project: {
+            id: 'p1',
+            name: 'Acme Store',
+            recipientAddress: '0x4444444444444444444444444444444444444444',
+            feePayerMode: 'merchant_absorbs',
+            webhookUrl: 'https://merchant.example/webhook',
+            operatorFeeBps: 200,
+            disabledAt: null,
+            createdAt: '2026-12-01T10:30:00Z',
+          },
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'View project' }).first().click();
+      await page.waitForSelector('text=The wallet, webhook, fee and status this project was created with.', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    // Project detail (story N3): the single-project read the F3
+    // packets left unbound, proven in four cells against the
+    // intercepted detail answer above in the record's real shape.
+    name: 'project-detail',
+    path: '/projects/p1',
+    waitFor: 'The wallet, webhook, fee and status this project was created with.',
+    routes: async (page) => {
+      await page.route('**/api/projects/p1', (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        return fulfillJson(route, 200, {
+          project: {
+            id: 'p1',
+            name: 'Acme Store',
+            recipientAddress: '0x4444444444444444444444444444444444444444',
+            feePayerMode: 'merchant_absorbs',
+            webhookUrl: 'https://merchant.example/webhook',
+            operatorFeeBps: 200,
+            disabledAt: null,
+            createdAt: '2026-12-01T10:30:00Z',
+          },
+        });
+      });
+    },
   },
   {
     // Sweep settings (F3): the flow saves the form; the PUT is

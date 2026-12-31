@@ -1178,10 +1178,8 @@ surfaces = ["web/src/lib/api/hooks/projects.ts"]
 method = "GET"
 path = "/api/projects/{id}"
 source = "src/api/merchant.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "POST"

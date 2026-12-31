@@ -32,6 +32,16 @@ export interface CreateProjectResponse {
   apiKey: string;
   webhookSecret: string;
 }
+// Project detail (story N3): the single-project read behind
+// GET /api/projects/{id} — the same ProjectRecord the list serves,
+// plus the creation time the detail screen shows. The handler
+// answers { project } in the record's camelCase serialization.
+export interface ProjectDetail extends Project {
+  createdAt: string;
+}
+export interface ProjectDetailResponse {
+  project: ProjectDetail;
+}
 export interface ProjectActionResponse {
   project: Project;
   openDeposits: number;

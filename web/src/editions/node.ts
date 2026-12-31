@@ -8,7 +8,12 @@
 // (router.tsx records them), with the public checkout registered
 // under story N2 (PR 350) and the six Money Core pages re-homed
 // under story N1, which re-proved them on the shared shell and
-// registry without changing their screens. A page the navigation registry marks
+// registry without changing their screens. Story N3 re-homes the
+// Merchants and Projects surfaces the same way (merchants, add
+// merchant, projects, create project, API keys, webhooks and
+// deliveries, built as F3/F4) and completes the project detail
+// screen below, which binds the single-project read those packets
+// left unbound. A page the navigation registry marks
 // planned (merchant-view by DESIGN §2 D6, fiat-rails until story
 // N5 lands its screens) is registered here as planned too — the
 // NAV-CLOSE packet closed the earlier derivation that forced every
@@ -25,11 +30,11 @@ const STORY_BY_PAGE: Record<string, string> = {
   alerts: 'F4',
   backup: 'F4',
   cloud: 'F4',
-  merchants: 'F3',
-  'add-merchant': 'F3',
+  merchants: 'N3',
+  'add-merchant': 'N3',
   'merchant-view': 'F3',
-  projects: 'F3',
-  'create-project': 'F3',
+  projects: 'N3',
+  'create-project': 'N3',
   'sweep-settings': 'F3',
   invoices: 'N1',
   'create-invoice': 'N1',
@@ -40,9 +45,9 @@ const STORY_BY_PAGE: Record<string, string> = {
   'wallet-balance': 'F5',
   conversions: 'F5',
   'fiat-rails': 'F9',
-  'api-keys': 'F4',
-  webhooks: 'F4',
-  deliveries: 'F4',
+  'api-keys': 'N3',
+  webhooks: 'N3',
+  deliveries: 'N3',
   users: 'F4',
   permissions: 'U4',
   security: 'F4',
@@ -71,6 +76,23 @@ const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   layout: 'shell',
   ...(p.permission ? { permission: p.permission } : {}),
 }));
+
+// Project detail (story N3): a shell route the navigation registry
+// does not carry — it is reached from a Projects row, not from the
+// rail — so its entry is written here by hand, in the registry's
+// own shape, carrying the same project read permission the
+// Projects page itself requires in the navigation registry.
+const projectDetailRoute: RouteEntry = {
+  id: 'project-detail',
+  path: '/projects/:id',
+  label: text.merchants.detail.title,
+  title: text.merchants.detail.title,
+  group: 'Projects',
+  status: 'active',
+  story: 'N3',
+  layout: 'shell',
+  permission: { resource: 'project', action: 'read' },
+};
 
 const standaloneRoutes: RouteEntry[] = [
   {
@@ -129,7 +151,7 @@ export const nodeEdition: EditionConfig = {
   title: 'SweepRoute operator node',
   environmentLabel: text.brand.sub,
   apiBasePath: '/api',
-  routes: [...shellRoutes, ...standaloneRoutes],
+  routes: [...shellRoutes, projectDetailRoute, ...standaloneRoutes],
   navGroups: NAV_GROUPS,
   bottomNavIds: BOTTOM_NAV_IDS,
   pageById,
