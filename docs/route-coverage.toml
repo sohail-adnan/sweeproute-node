@@ -1571,6 +1571,34 @@ reason = "Programme E remote-patch UI not yet built in web/src; tracked for pack
 
 [[route]]
 method = "GET"
+path = "/api/secrets"
+source = "src/api/secrets.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "PUT"
+path = "/api/secrets/{name}"
+source = "src/api/secrets.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
+path = "/api/secrets/{name}/metadata"
+source = "src/api/secrets.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "POST"
+path = "/api/secrets/{name}/reveal"
+source = "src/api/secrets.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks.ts"]
+
+[[route]]
+method = "GET"
 path = "/api/shopify/install"
 source = "src/api/shopify.rs"
 status = "gap"

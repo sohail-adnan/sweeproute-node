@@ -207,6 +207,16 @@ pub trait SecretProvider: Send + Sync {
     fn exists(&self, reference: &SecretRef) -> bool {
         self.get(reference).is_ok()
     }
+
+    /// Lists valid secret names and any bad/unreadable entry names (never values).
+    fn list_entries(&self) -> Result<(Vec<String>, Vec<String>), String> {
+        Err("secret listing is not supported by this provider".to_string())
+    }
+
+    /// Reads authenticated metadata (created/expires timestamps) for one secret, never its value.
+    fn metadata(&self, _reference: &SecretRef) -> Result<SecretMetadata, String> {
+        Ok(SecretMetadata::default())
+    }
 }
 
 /// Encrypted file provider: one owner-only ciphertext file per secret.
@@ -714,6 +724,12 @@ impl SecretProvider for EncryptedFileSecretProvider {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err(format!("cannot delete secret {}", reference.as_str())),
         }
+    }
+    fn list_entries(&self) -> Result<(Vec<String>, Vec<String>), String> {
+        EncryptedFileSecretProvider::list_entries(self)
+    }
+    fn metadata(&self, reference: &SecretRef) -> Result<SecretMetadata, String> {
+        EncryptedFileSecretProvider::metadata(self, reference)
     }
 }
 

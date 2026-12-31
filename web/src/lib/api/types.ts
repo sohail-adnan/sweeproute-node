@@ -614,3 +614,40 @@ export interface WhopSessionResponse {
   };
   feeNote?: string;
 }
+
+export interface SecretEntrySummary {
+  name: string;
+  path: string;
+  createdUnix?: number | null;
+  expiresUnix?: number | null;
+}
+
+export interface SecretsListResponse {
+  secrets: SecretEntrySummary[];
+  total: number;
+  limit: number;
+  offset: number;
+  badEntries: string[];
+}
+
+export interface RevealSecretRequest {
+  name: string;
+  totpCode: string;
+}
+
+export interface RevealSecretResponse {
+  name: string;
+  path: string;
+  value: string;
+}
+
+export interface UpdateSecretRequest {
+  name: string;
+  value: string;
+}
+
+export interface UpdateSecretResponse {
+  name: string;
+  path: string;
+  updated: boolean;
+}

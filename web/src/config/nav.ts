@@ -89,6 +89,7 @@ export const NAV_GROUPS: NavGroup[] = [
     pages: [
       page('users', '/users', 'Users', 'Users', 'Who can sign in, and with what role.'),
       page('security', '/security', 'Security', 'Security', 'Password and two-factor sign in.'),
+      page('secret-manager', '/secret-manager', 'Secrets', 'Secrets', 'Encrypted secret entries. Masked by default; reveal requires admin permission and a one-time code.'),
       page('settings', '/settings', 'Settings', 'Settings', 'This node, its fee and its theme.'),
     ],
   },

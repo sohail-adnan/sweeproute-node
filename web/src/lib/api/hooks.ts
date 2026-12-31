@@ -34,10 +34,14 @@ import type {
   PublicCheckoutResponse,
   PublicUnifiedCheckoutResponse,
   RecordOfframpTransferResponse,
+  RevealSecretRequest,
+  RevealSecretResponse,
   RotateApiKeyResponse,
   SaveOfframpConnectionRequest,
   SaveSweepSettingsRequest,
   SaveSweepSettingsResponse,
+  SecretEntrySummary,
+  SecretsListResponse,
   SetupRequest,
   SetupResponse,
   SetupStatusResponse,
@@ -48,6 +52,8 @@ import type {
   TotpSetupRequest,
   TotpSetupResponse,
   TotpVerifyRequest,
+  UpdateSecretRequest,
+  UpdateSecretResponse,
   UpdateWebhookRequest,
   UpdateWebhookResponse,
   UsersResponse,
@@ -81,6 +87,8 @@ export const queryKeys = {
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
   publicCheckout: (id: string) => ['public-checkout', id] as const,
   unifiedCheckout: (id: string) => ['unified-checkout', id] as const,
+  secrets: (limit: number, offset: number, q: string) => ['secrets', limit, offset, q] as const,
+  secretMetadata: (name: string) => ['secrets', name, 'metadata'] as const,
 };
 
 export function useOverview() {
@@ -626,5 +634,50 @@ export function useCreateWhopSession() {
         '/api/checkout/unified/' + encodeURIComponent(id) + '/whop-session',
         {},
       ),
+  });
+}
+
+export function useSecrets(limit = 25, offset = 0, q = '') {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (q.trim()) params.set('q', q.trim());
+  return useQuery({
+    queryKey: queryKeys.secrets(limit, offset, q),
+    queryFn: () => api.get<SecretsListResponse>(`/api/secrets?${params.toString()}`),
+  });
+}
+
+export function useSecretMetadata(name: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.secretMetadata(name ?? ''),
+    queryFn: () =>
+      api.get<SecretEntrySummary>(`/api/secrets/${encodeURIComponent(name ?? '')}/metadata`),
+    enabled: Boolean(name),
+  });
+}
+
+export function useRevealSecret() {
+  return useMutation({
+    mutationFn: ({ name, totpCode }: RevealSecretRequest) =>
+      api.post<RevealSecretResponse>(
+        `/api/secrets/${encodeURIComponent(name)}/reveal`,
+        { totpCode },
+      ),
+  });
+}
+
+export function useUpdateSecret() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, value }: UpdateSecretRequest) =>
+      api.put<UpdateSecretResponse>(
+        `/api/secrets/${encodeURIComponent(name)}`,
+        { value },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['secrets'] });
+    },
   });
 }

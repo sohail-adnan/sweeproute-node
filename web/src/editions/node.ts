@@ -39,6 +39,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   deliveries: 'F4',
   users: 'F4',
   security: 'F4',
+  'secret-manager': 'U2',
   settings: 'F4',
 };
 
