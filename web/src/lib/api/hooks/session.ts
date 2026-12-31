@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { usePostMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type { ChangePasswordRequest, LoginRequest, LoginResponse, MessageResponse, PasswordResetCompleteRequest, PasswordResetRequest, SetupRequest, SetupResponse, SetupStatusResponse, TotpDisableRequest, TotpSetupRequest, TotpSetupResponse, TotpVerifyRequest } from '../types';
 
@@ -40,16 +41,10 @@ export function useLogin() {
   });
 }
 export function usePasswordResetRequest() {
-  return useMutation({
-    mutationFn: (body: PasswordResetRequest) =>
-      api.post<MessageResponse>('/api/auth/password-reset/request', body),
-  });
+  return usePostMutation<PasswordResetRequest, MessageResponse>('/api/auth/password-reset/request');
 }
 export function usePasswordResetComplete() {
-  return useMutation({
-    mutationFn: (body: PasswordResetCompleteRequest) =>
-      api.post<MessageResponse>('/api/auth/password-reset/complete', body),
-  });
+  return usePostMutation<PasswordResetCompleteRequest, MessageResponse>('/api/auth/password-reset/complete');
 }
 export function useSetup() {
   const queryClient = useQueryClient();
@@ -62,15 +57,10 @@ export function useSetup() {
   });
 }
 export function useChangePassword() {
-  return useMutation({
-    mutationFn: (body: ChangePasswordRequest) =>
-      api.post<MessageResponse>('/api/auth/change-password', body),
-  });
+  return usePostMutation<ChangePasswordRequest, MessageResponse>('/api/auth/change-password');
 }
 export function useTotpSetup() {
-  return useMutation({
-    mutationFn: (body: TotpSetupRequest) => api.post<TotpSetupResponse>('/api/auth/totp/setup', body),
-  });
+  return usePostMutation<TotpSetupRequest, TotpSetupResponse>('/api/auth/totp/setup');
 }
 export function useTotpVerify() {
   return useMutation({

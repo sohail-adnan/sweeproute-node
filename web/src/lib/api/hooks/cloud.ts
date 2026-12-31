@@ -4,16 +4,19 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { usePostMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   ClearRegionSwitchRequest,
   ClearRegionSwitchResponse,
   CloudStatusResponse,
   RegionSwitchesResponse,
-  RevokeLicenceRequest,
-  RevokeLicenceResponse,
   SetRegionSwitchRequest,
   SetRegionSwitchResponse,
+} from '../types';
+import type {
+  RevokeLicenceRequest,
+  RevokeLicenceResponse,
   SignedConfigPublishRequest,
   SignedConfigPublishResponse,
 } from '../types';
@@ -46,38 +49,35 @@ export function useRegionSwitches(operatorId: string) {
   });
 }
 
-export function useSetRegionSwitch() {
+/** One region-switch write (Gate 6 fix round for story C3): the set
+ *  and the clear differ only in the write itself; both re-read the
+ *  operator's switches once the cloud answers. */
+function useRegionSwitchWrite<Req extends { operatorId: string }, Res>(write: (body: Req) => Promise<Res>) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: SetRegionSwitchRequest) =>
-      api.put<SetRegionSwitchResponse>('/admin/region-switches', body),
+    mutationFn: write,
     onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.regionSwitches(vars.operatorId) });
     },
   });
+}
+
+export function useSetRegionSwitch() {
+  return useRegionSwitchWrite((body: SetRegionSwitchRequest) =>
+    api.put<SetRegionSwitchResponse>('/admin/region-switches', body),
+  );
 }
 
 export function useClearRegionSwitch() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ClearRegionSwitchRequest) =>
-      api.delete<ClearRegionSwitchResponse>('/admin/region-switches', body),
-    onSuccess: (_res, vars) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.regionSwitches(vars.operatorId) });
-    },
-  });
+  return useRegionSwitchWrite((body: ClearRegionSwitchRequest) =>
+    api.delete<ClearRegionSwitchResponse>('/admin/region-switches', body),
+  );
 }
 
 export function usePublishSignedConfig() {
-  return useMutation({
-    mutationFn: (body: SignedConfigPublishRequest) =>
-      api.post<SignedConfigPublishResponse>('/admin/signed-config', body),
-  });
+  return usePostMutation<SignedConfigPublishRequest, SignedConfigPublishResponse>('/admin/signed-config');
 }
 
 export function useRevokeLicence() {
-  return useMutation({
-    mutationFn: (body: RevokeLicenceRequest) =>
-      api.post<RevokeLicenceResponse>('/admin/licence/revoke', body),
-  });
+  return usePostMutation<RevokeLicenceRequest, RevokeLicenceResponse>('/admin/licence/revoke');
 }

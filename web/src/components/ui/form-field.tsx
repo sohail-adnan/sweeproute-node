@@ -45,6 +45,22 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 );
 Textarea.displayName = 'Textarea';
 
+export interface TextInputFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  label: string;
+}
+
+/** One labelled text input (Gate 6 fix round for story C3): the
+ *  FormField + Input pairing the form screens repeat most, composed
+ *  once here. Every control prop (name, required, placeholder,
+ *  value, onChange, min, max, type…) passes through to the Input. */
+export function TextInputField({ label, ...props }: TextInputFieldProps) {
+  return (
+    <FormField label={label}>
+      <Input {...props} />
+    </FormField>
+  );
+}
+
 export interface FieldSetProps {
   legend: string;
   children: ReactNode;

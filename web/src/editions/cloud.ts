@@ -32,13 +32,19 @@ function entry(
   return { id, path, label, title, group, status, story, layout };
 }
 
+// Story C3's screens, landed together (Gate 6 fix round: named
+// here and placed into the route list in this order, below).
+const regionsRoute = entry('regions', '/regions', 'Region switches', 'Region switches', 'Platform', 'active', 'C3');
+const signedConfigRoute = entry('signed-config', '/signed-config', 'Signed config', 'Signed config', 'Platform', 'active', 'C3');
+const licenceRoute = entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'active', 'C3');
+
 const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
   entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1'),
   entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'planned', 'C2'),
-  entry('regions', '/regions', 'Region switches', 'Region switches', 'Platform', 'active', 'C3'),
-  entry('signed-config', '/signed-config', 'Signed config', 'Signed config', 'Platform', 'active', 'C3'),
-  entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'active', 'C3'),
+  regionsRoute,
+  signedConfigRoute,
+  licenceRoute,
   entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4'),
   entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
   entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'planned', 'C5'),

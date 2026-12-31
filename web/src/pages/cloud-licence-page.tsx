@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { PageHead } from '../components/ui/page-head';
-import { Panel } from '../components/ui/panel';
+import { FormField, Select, TextInputField } from '../components/ui/form-field';
+import { FormMessage, useFormMessage } from '../components/ui/form-message';
+import { OperatorIdField } from '../components/ui/operator-id-field';
+import { PlannedFormScreen } from '../components/ui/planned-form-screen';
 import { fill, text } from '../config/text';
 import { useRevokeLicence } from '../lib/api/hooks';
 
@@ -22,13 +23,11 @@ export function CloudLicencePage() {
   const [mode, setMode] = useState<'immediate' | 'grace'>('immediate');
   const [graceDays, setGraceDays] = useState('7');
   const [confirming, setConfirming] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [failed, setFailed] = useState(false);
+  const { msg, failed, reset, succeed, fail } = useFormMessage();
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    setMsg('');
-    setFailed(false);
+    reset();
     setConfirming(true);
   };
 
@@ -43,81 +42,72 @@ export function CloudLicencePage() {
       },
       {
         onSuccess: (res) =>
-          setMsg(
+          succeed(
             fill(t.revoked, {
               operatorId: res.operatorId,
               effectiveAt: new Date(res.revocationEffectiveAt * 1000).toISOString(),
               epoch: res.epoch,
             }),
           ),
-        onError: (err) => {
-          setFailed(true);
-          setMsg(fill(t.revokeFailed, { message: err.message }));
-        },
+        onError: (err) => fail(fill(t.revokeFailed, { message: err.message })),
       },
     );
   };
 
   return (
     <>
-      <PageHead title={t.title} sub={t.sub} />
-      <Panel title={t.viewTitle}>
-        <p className="text-muted">{t.viewPlanned}</p>
-      </Panel>
-      <Panel title={t.revokeTitle} sub={t.revokeSub}>
-        <form onSubmit={onSubmit}>
-          <FormField label={t.operatorLabel}>
-            <Input
-              name="operatorId"
-              required
-              placeholder={t.operatorPlaceholder}
-              value={operatorId}
-              onChange={(e) => setOperatorId(e.target.value)}
-            />
-          </FormField>
-          <FormField label={t.modeLabel}>
-            <Select
-              name="revocationMode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'immediate' | 'grace')}
-            >
-              <option value="immediate">{t.modeImmediate}</option>
-              <option value="grace">{t.modeGrace}</option>
-            </Select>
-          </FormField>
-          {mode === 'grace' ? (
-            <FormField label={t.graceLabel}>
-              <Input
-                name="revocationGraceDays"
-                inputMode="numeric"
-                required
-                min={1}
-                max={90}
-                type="number"
-                value={graceDays}
-                onChange={(e) => setGraceDays(e.target.value)}
-              />
-            </FormField>
-          ) : null}
-          <Button type="submit" variant="danger" disabled={revoke.isPending}>
-            {t.revoke}
-          </Button>
-          {msg ? (
-            <p role={failed ? 'alert' : 'status'} className={failed ? 'mt-3 font-bold text-danger' : 'mt-3'}>
-              {msg}
-            </p>
-          ) : null}
-        </form>
-      </Panel>
+      <PlannedFormScreen
+        title={t.title}
+        sub={t.sub}
+        viewTitle={t.view.title}
+        viewLine={t.view.planned}
+        panelTitle={t.revokeTitle}
+        panelSub={t.revokeSub}
+        onSubmit={onSubmit}
+      >
+        <OperatorIdField
+          label={t.operatorLabel}
+          placeholder={t.operatorPlaceholder}
+          value={operatorId}
+          onChange={setOperatorId}
+        />
+        <FormField label={t.mode.label}>
+          <Select
+            name="revocationMode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as 'immediate' | 'grace')}
+          >
+            <option value="immediate">{t.mode.immediate}</option>
+            <option value="grace">{t.mode.grace}</option>
+          </Select>
+        </FormField>
+        {mode === 'grace' ? (
+          <TextInputField
+            label={t.graceLabel}
+            name="revocationGraceDays"
+            inputMode="numeric"
+            required
+            min={1}
+            max={90}
+            type="number"
+            value={graceDays}
+            onChange={(e) => setGraceDays(e.target.value)}
+          />
+        ) : null}
+        <Button type="submit" variant="danger" disabled={revoke.isPending}>
+          {t.revoke}
+        </Button>
+        <FormMessage msg={msg} failed={failed} />
+      </PlannedFormScreen>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={t.confirmTitle}
-        body={t.confirmBody}
-        confirmLabel={t.confirmLabel}
-        cancelLabel={t.cancelLabel}
-        danger
         onConfirm={runRevoke}
+        title={t.confirm.title}
+        body={t.confirm.body}
+        confirmLabel={t.confirm.confirmLabel}
+        cancelLabel={t.confirm.cancelLabel}
+        danger
       />
     </>
   );

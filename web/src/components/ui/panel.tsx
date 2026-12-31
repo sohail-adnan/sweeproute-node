@@ -20,3 +20,20 @@ export function Panel({ title, sub, children, className }: PanelProps) {
     </section>
   );
 }
+
+export interface PlannedPanelProps {
+  title: string;
+  line: string;
+}
+
+/** A panel whose whole content is one plain line (Gate 6 fix round
+ *  for story C3): the honest state of a surface that has no read
+ *  route yet — the screen says so instead of showing a state it
+ *  cannot read. The screens that repeated this shape share it here. */
+export function PlannedPanel({ title, line }: PlannedPanelProps) {
+  return (
+    <Panel title={title}>
+      <p className="text-muted">{line}</p>
+    </Panel>
+  );
+}
