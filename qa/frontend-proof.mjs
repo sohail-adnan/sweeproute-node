@@ -60,6 +60,16 @@
 // completes (the single-project read, GET /api/projects/{id},
 // unbound since F3) is proven in four cells against an intercepted
 // detail answer in the record's real shape.
+// Story N4 re-proves the Wallet balance and Conversions surfaces
+// on the unified standard (their four cells and the convert/sign
+// flow stand) and adds the Wallet registry screen: four cells
+// against the registry fixtures in the records' real shapes, and
+// a desktop-light flow that opens one wallet's detail through the
+// single-wallet read and registers a new operator wallet against
+// an intercepted create answer. The fee_owed list and the
+// fee-sweep attempts view stay planned on that screen — no route
+// serves them yet (attempts: foundation defect G-6) — and the
+// proof asserts nothing about rows that do not exist.
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -453,6 +463,90 @@ const FIXTURES = {
         finalFiatMinor: 3625,
         createdAt: 1766900000,
         updatedAt: 1766950000,
+      },
+    ],
+  },
+  // Wallet-registry fixtures (story N4): the real API shapes for
+  // the operator wallets, one merchant's wallets, the fee pulls
+  // (one settled by a fee sweep, one still accrued and owed) and
+  // the registry audit.
+  '/api/wallet-registry/wallets': {
+    wallets: [
+      {
+        id: 'op-main-base',
+        scope: { scope: 'operator' },
+        kind: { kind: 'stablecoin', chain: 'base' },
+        identifier: '0x1111111111111111111111111111111111111111',
+        currency: 'USDC',
+        status: 'active',
+        verification: { evidence: 'attestation', by: 'operator', at: 1767000000 },
+        limitMinor: null,
+        allowanceCapMinor: 10000000,
+        allowanceRemainingMinor: 8988000,
+        allowanceReportingEnabled: false,
+        policyEpoch: 0,
+        verificationLabel: 'attested',
+        statusName: 'active',
+      },
+    ],
+  },
+  '/api/projects/p1/wallet-registry/wallets': {
+    wallets: [
+      {
+        id: 'merchant-a-upi',
+        scope: { scope: 'merchant', merchantId: 'p1' },
+        kind: { kind: 'fiat', rail: 'upi' },
+        identifier: 'merchant@okhdfcbank',
+        currency: 'INR',
+        status: 'verified',
+        verification: { evidence: 'none' },
+        limitMinor: 500000,
+        allowanceCapMinor: null,
+        allowanceRemainingMinor: null,
+        allowanceReportingEnabled: false,
+        policyEpoch: 2,
+        verificationLabel: 'unverified',
+        statusName: 'verified',
+      },
+    ],
+  },
+  '/api/wallet-registry/fee-pulls': {
+    feePulls: [
+      {
+        seq: 1,
+        walletId: 'op-main-base',
+        payerParty: 'operator-1',
+        merchantId: 'p1',
+        invoiceId: 'inv-1',
+        amountMinor: 1012000,
+        fx: { provider: 'proof-fx', rateDate: '2026-12-30', fetchedAt: 1767000000, rate: '83.250000' },
+        source: 'fiatAllowancePull',
+        settlement: { sweepTxRef: 'sweep-tx-1', settledAt: 1767100000 },
+        at: 1767000100,
+      },
+      {
+        seq: 2,
+        walletId: 'op-main-base',
+        payerParty: 'operator-1',
+        merchantId: null,
+        invoiceId: null,
+        amountMinor: 250000,
+        fx: null,
+        source: 'cryptoSweepAccrual',
+        settlement: null,
+        at: 1767000200,
+      },
+    ],
+  },
+  '/api/wallet-registry/audit': {
+    audit: [
+      {
+        seq: 1,
+        actor: 'operator@sweeproute.test',
+        action: 'wallet.register',
+        walletId: 'op-main-base',
+        at: 1767000000,
+        detail: 'registered stablecoin wallet on base',
       },
     ],
   },
@@ -1299,6 +1393,64 @@ const PAGES = [
     name: 'conversions',
     path: '/conversions',
     waitFor: '25.50 USDC → AED · Credited at your exchange',
+  },
+  {
+    // Wallet registry (story N4): the registry's twelve routes as
+    // one screen. The flow opens the operator wallet's detail
+    // through its View wallet button (the single-wallet read is
+    // intercepted in the record's real shape) and then registers a
+    // new operator wallet against an intercepted create answer.
+    name: 'wallet-registry',
+    path: '/wallet-registry',
+    waitFor: 'Fee-pull allowance: 8988000 remaining of 10000000 approved (minor units)',
+    routes: async (page) => {
+      await page.route('**/api/wallet-registry/wallets/op-main-base', (route) =>
+        fulfillJson(route, 200, {
+          id: 'op-main-base',
+          scope: { scope: 'operator' },
+          kind: { kind: 'stablecoin', chain: 'base' },
+          identifier: '0x1111111111111111111111111111111111111111',
+          currency: 'USDC',
+          status: 'active',
+          verification: { evidence: 'attestation', by: 'operator', at: 1767000000 },
+          limitMinor: null,
+          allowanceCapMinor: 10000000,
+          allowanceRemainingMinor: 8988000,
+          allowanceReportingEnabled: false,
+          policyEpoch: 0,
+          verificationLabel: 'attested',
+          statusName: 'active',
+        }),
+      );
+      await page.route('**/api/wallet-registry/wallets', (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        return fulfillJson(route, 201, {
+          id: 'op-rail-upi',
+          scope: { scope: 'operator' },
+          kind: { kind: 'stablecoin', chain: 'base' },
+          identifier: 'operator@okhdfcbank',
+          currency: 'INR',
+          status: 'unverified',
+          verification: { evidence: 'none' },
+          limitMinor: null,
+          allowanceCapMinor: null,
+          allowanceRemainingMinor: null,
+          allowanceReportingEnabled: false,
+          policyEpoch: 0,
+          verificationLabel: 'unverified',
+          statusName: 'unverified',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'View wallet' }).first().click();
+      await page.waitForSelector('text=Scope: operator', { timeout: 15000 });
+      await page.getByPlaceholder('e.g. op-main-base').first().fill('op-rail-upi');
+      await page.getByPlaceholder('Public address or rail identifier').first().fill('operator@okhdfcbank');
+      await page.getByPlaceholder('e.g. USDC or INR').first().fill('INR');
+      await page.getByRole('button', { name: 'Register for this operator' }).click();
+      await page.waitForSelector('text=Wallet registered.', { timeout: 15000 });
+    },
   },
   {
     // Public checkout (E1, re-proved by story N2): standalone payer

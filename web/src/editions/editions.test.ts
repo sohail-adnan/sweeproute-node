@@ -96,6 +96,24 @@ describe('node edition', () => {
     expect(NAV_GROUPS.flatMap((g) => g.pages).some((p) => p.id === 'project-detail')).toBe(false);
   });
 
+  it('registers the Wallet and conversions pages under story N4', () => {
+    // Story N4: wallet balance and conversions were built as F5
+    // and are re-homed on the shared shell and registry under this
+    // story, which re-proves them; the wallet registry screen is
+    // new in this story — an active shell route at /wallet-registry
+    // carrying the fiat read permission its backend routes gate on.
+    for (const id of ['wallet-balance', 'conversions', 'wallet-registry']) {
+      const entry = nodeEdition.routes.find((r) => r.id === id);
+      expect(entry?.status).toBe('active');
+      expect(entry?.layout).toBe('shell');
+      expect(entry?.story).toBe('N4');
+    }
+    const registry = nodeEdition.routes.find((r) => r.id === 'wallet-registry');
+    expect(registry?.path).toBe('/wallet-registry');
+    expect(registry?.permission).toEqual({ resource: 'fiat', action: 'read' });
+    expect(nodeEdition.pageById('wallet-registry').path).toBe('/wallet-registry');
+  });
+
   it('registers the PR 350 checkout page as an active payer surface', () => {
     const checkout = nodeEdition.routes.find((r) => r.id === 'checkout');
     expect(checkout).toBeDefined();

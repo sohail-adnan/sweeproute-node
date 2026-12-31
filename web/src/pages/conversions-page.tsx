@@ -1,16 +1,11 @@
-import { useState } from 'react';
 import { StatusBadge } from '../components/ui/badge';
 import { EmptyState } from '../components/ui/empty-state';
+import { ProjectPicker, useProjectSelection } from '../components/ui/project-picker';
+import { fill, text } from '../config/text';
 import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Select } from '../components/ui/form-field';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
-import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
-import { useOfframpJobs, useProjects } from '../lib/api/hooks';
-import type { OfframpJob } from '../lib/api/types';
 import {
   OFFRAMP_STAGE_KEYS,
   fiatMinor,
@@ -19,6 +14,10 @@ import {
   offrampMoneyLocation,
   offrampStageLabel,
 } from '../lib/offramp';
+import { ListPage } from '../layouts/list-page';
+import { ApiError } from '../lib/api/client';
+import { useOfframpJobs } from '../lib/api/hooks';
+import type { OfframpJob } from '../lib/api/types';
 import { formatTokenUnits } from '../lib/utils';
 
 // Conversions (packet F5): the retired pageConversions() — the
@@ -29,14 +28,16 @@ import { formatTokenUnits } from '../lib/utils';
 // refreshes itself while a conversion is running; the jobs hook
 // carries that rule (15 seconds, and a job waiting for its signed
 // transfer does not count as running), as the retired page did
-// with its own timer.
+// with its own timer. Story N4 re-homes this page (registry story
+// tag) and moves its merchant pick into the shared ProjectPicker
+// component, which the Wallet registry screen also uses.
 export function ConversionsPage() {
   const page = pageById('conversions');
   const t = text.offramp.conversions;
-  const projectsQ = useProjects();
-  const [projectId, setProjectId] = useState('');
-  const projects = (projectsQ.data?.projects ?? []).filter((p) => !p.disabledAt);
-  const selectedProject = projectId || projects[0]?.id || '';
+  // The merchant pick is the shared picker (Gate 6 extraction for
+  // story N4): the same active-only selection the Wallet registry
+  // screen makes, from the one component.
+  const { projectsQ, projects, selectedProject, setProjectId } = useProjectSelection();
   const jobsQ = useOfframpJobs(selectedProject || undefined);
 
   return (
@@ -55,24 +56,13 @@ export function ConversionsPage() {
           />
         ) : (
           <>
-            <FormField label={t.projectLabel}>
-              <Select
-                name="projectId"
-                required
-                value={selectedProject}
-                onChange={(e) => setProjectId(e.target.value)}
-              >
-                {projects.length === 0 ? (
-                  <option value="">{t.noProjectOption}</option>
-                ) : (
-                  projects.map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))
-                )}
-              </Select>
-            </FormField>
+            <ProjectPicker
+              label={t.projectLabel}
+              noProjectOption={t.noProjectOption}
+              projects={projects}
+              value={selectedProject}
+              onChange={setProjectId}
+            />
             {!selectedProject ? (
               <EmptyState message={t.noProject} />
             ) : jobsQ.isLoading ? (

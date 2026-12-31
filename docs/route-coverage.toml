@@ -1418,37 +1418,29 @@ reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; 
 method = "GET"
 path = "/api/projects/{projectId}/wallet-registry/wallets"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/wallet-registry/wallets"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/wallet-registry/wallets/{id}"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/wallet-registry/wallets/{id}/status"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
@@ -1830,73 +1822,57 @@ reason = "Machine-to-machine merchant API-key invoice creation (x-api-key auth);
 method = "GET"
 path = "/api/wallet-registry/audit"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/wallet-registry/fee-pulls"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/wallet-registry/wallets"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/wallet-registry/wallets"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/wallet-registry/wallets/{id}"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/wallet-registry/wallets/{id}/allowance"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/wallet-registry/wallets/{id}/status"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/wallet-registry/wallets/{id}/verify"
 source = "src/api/wallet_registry.rs"
-status = "gap"
-closing_packet = "E4"
-dated = "2026-12-30"
-reason = "Programme E wallet registry UI not yet built in web/src; tracked for packet E4."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 
 [[route]]
 method = "GET"

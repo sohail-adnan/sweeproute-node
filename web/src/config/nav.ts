@@ -119,6 +119,7 @@ export const NAV_GROUPS: NavGroup[] = [
       page('watcher', '/watcher', 'Watcher', 'Watcher', 'Payments seen and confirmed on each network.', perm('dashboard', 'read')),
       page('wallet-balance', '/wallet-balance', 'Wallet balance', 'Wallet balance', 'Your contract wallet balances and one-click conversion to your bank.', perm('wallet', 'read')),
       page('conversions', '/conversions', 'Conversions', 'Conversions', 'One-click conversions to your bank account, stage by stage.', perm('payout', 'read')),
+      page('wallet-registry', '/wallet-registry', 'Wallet registry', 'Wallet registry', 'Every registered wallet, its fee-pull allowance, the fee pulls and the registry audit.', perm('fiat', 'read')),
       // Added by PR 318 (Fiat rails). No fiat-rails screen is
       // built yet — there is no page file and no PORTED_PAGES
       // entry, so the route only ever rendered the placeholder.

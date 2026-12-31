@@ -29,6 +29,14 @@ export const queryKeys = {
   rbacPolicies: ['rbac', 'policies'] as const,
   rbacAssignments: ['rbac', 'assignments'] as const,
   rbacAudit: ['rbac', 'audit'] as const,
+  walletRegistryWallets: ['wallet-registry', 'wallets'] as const,
+  walletRegistryWallet: (walletId: string) => ['wallet-registry', 'wallets', walletId] as const,
+  walletRegistryMerchantWallets: (projectId: string) =>
+    ['projects', projectId, 'wallet-registry-wallets'] as const,
+  walletRegistryMerchantWallet: (projectId: string, walletId: string) =>
+    ['projects', projectId, 'wallet-registry-wallets', walletId] as const,
+  walletRegistryFeePulls: ['wallet-registry', 'fee-pulls'] as const,
+  walletRegistryAudit: ['wallet-registry', 'audit'] as const,
   offrampConnection: (projectId: string) => ['projects', projectId, 'offramp-connection'] as const,
   offrampBalances: (projectId: string) => ['projects', projectId, 'offramp-balances'] as const,
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
