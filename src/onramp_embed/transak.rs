@@ -41,7 +41,6 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
@@ -274,16 +273,19 @@ fn order_from_json(value: &Value) -> Result<ProviderOrder, OnrampError> {
     })
 }
 
-/// Decode one base64url JWT segment to JSON.
-fn decode_jwt_segment(segment: &str) -> Result<Value, OnrampError> {
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(segment.trim_end_matches('='))
-        .map_err(|_| OnrampError::BadPayload("webhook JWT segment is not base64url".into()))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| OnrampError::BadPayload("webhook JWT segment is not JSON".into()))
-}
-
 impl TransakClient {
+    fn decode_webhook_jwt(&self, jwt: &str) -> Result<Value, OnrampError> {
+        let secret = self.webhook_secret()?;
+        let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+        validation.required_spec_claims.clear();
+        validation.validate_exp = false;
+        validation.validate_nbf = false;
+        let key = jsonwebtoken::DecodingKey::from_secret(secret.as_bytes())
+            .map_err(|err| OnrampError::BadPayload(format!("webhook key invalid: {err}")))?;
+        let token_data = jsonwebtoken::decode::<Value>(jwt, &key, &validation)
+            .map_err(|err| OnrampError::BadPayload(format!("webhook JWT invalid: {err}")))?;
+        Ok(token_data.claims)
+    }
     async fn create_session_inner(
         &self,
         request: &CreateSessionRequest,
@@ -420,20 +422,7 @@ impl TransakClient {
         let Some(jwt) = body.get("data").and_then(Value::as_str) else {
             return false;
         };
-        let parts: Vec<&str> = jwt.split('.').collect();
-        if parts.len() != 3 {
-            return false;
-        }
-        let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
-            return false;
-        };
-        mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());
-        let Ok(provided) =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(parts[2].trim_end_matches('='))
-        else {
-            return false;
-        };
-        mac.verify_slice(&provided).is_ok()
+        self.decode_webhook_jwt(jwt).is_ok()
     }
 
     fn parse_webhook(&self, raw_body: &[u8]) -> Result<ProviderOrder, OnrampError> {
@@ -441,12 +430,9 @@ impl TransakClient {
             .map_err(|err| OnrampError::BadPayload(format!("webhook body: {err}")))?;
         // JWT-signed deliveries carry the event inside the token.
         if let Some(jwt) = body.get("data").and_then(Value::as_str) {
-            let parts: Vec<&str> = jwt.split('.').collect();
-            if parts.len() == 3 {
-                let payload = decode_jwt_segment(parts[1])?;
-                let data = payload.get("webhookData").cloned().unwrap_or(payload);
-                return order_from_json(&data);
-            }
+            let payload = self.decode_webhook_jwt(jwt)?;
+            let data = payload.get("webhookData").cloned().unwrap_or(payload);
+            return order_from_json(&data);
         }
         let data = body
             .get("webhookData")

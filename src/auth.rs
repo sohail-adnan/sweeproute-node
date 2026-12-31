@@ -69,13 +69,14 @@ pub fn sign_hmac_sha256_hex(secret: &[u8], payload: &[u8]) -> String {
 }
 
 pub fn issue_session_token(secret: &[u8], claims: &SessionClaims) -> Result<String, String> {
-    let json = serde_json::to_vec(claims).map_err(|e| e.to_string())?;
-    let payload_b64 = URL_SAFE_NO_PAD.encode(json);
-    let sig_hex = sign_hmac_sha256_hex(secret, payload_b64.as_bytes());
-    Ok(format!("{payload_b64}.{sig_hex}"))
+    let header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+    let key = jsonwebtoken::EncodingKey::from_secret(secret).map_err(|e| e.to_string())?;
+    jsonwebtoken::encode(&header, claims, &key).map_err(|e| e.to_string())
 }
 
-pub fn verify_session_token(secret: &[u8], token: &str) -> Option<SessionClaims> {
+/// Migration bridge for legacy 2-segment `<base64url>.<hmac_hex>` session tokens
+/// minted before `issue_session_token` moved to standard 3-segment HS256 JWTs.
+fn verify_legacy_session_token(secret: &[u8], token: &str) -> Option<SessionClaims> {
     let (payload_b64, sig_hex) = token.split_once('.')?;
     let expected = sign_hmac_sha256_hex(secret, payload_b64.as_bytes());
     if !bool::from(expected.as_bytes().ct_eq(sig_hex.as_bytes())) {
@@ -88,6 +89,20 @@ pub fn verify_session_token(secret: &[u8], token: &str) -> Option<SessionClaims>
         return None;
     }
     Some(claims)
+}
+
+pub fn verify_session_token(secret: &[u8], token: &str) -> Option<SessionClaims> {
+    if token.matches('.').count() == 2 {
+        let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+        validation.leeway = 0;
+        validation.validate_exp = true;
+        validation.set_required_spec_claims(&["exp"]);
+        let key = jsonwebtoken::DecodingKey::from_secret(secret).ok()?;
+        return jsonwebtoken::decode::<SessionClaims>(token, &key, &validation)
+            .ok()
+            .map(|data| data.claims);
+    }
+    verify_legacy_session_token(secret, token)
 }
 
 /// Builds a standard 6-digit, 30s-step, SHA-1 RFC 6238 `TOTP` instance via `totp-rs`.
@@ -184,6 +199,72 @@ mod tests {
         assert!(
             parsed.family_id.is_none(),
             "legacy token must carry no family"
+        );
+    }
+
+    #[test]
+    fn session_token_golden_vector_and_jwt_hardening() {
+        let secret = b"test-session-secret-0123456789ab";
+        let claims = SessionClaims {
+            user_id: Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888),
+            tenant_id: Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000),
+            email: "golden@example.com".to_string(),
+            role: "merchant".to_string(),
+            exp: 4_102_444_800, // 2100-01-01T00:00:00Z
+            family_id: Some(Uuid::from_u128(0xaaaa_bbbb_cccc_dddd_eeee_ffff_1111_2222)),
+        };
+        // Golden vector produced by the pre-jsonwebtoken 2-segment format:
+        // <base64url(claims_json)>.<hmac_sha256_hex>
+        let golden_payload_b64 = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+        let golden_legacy = format!(
+            "{golden_payload_b64}.{}",
+            sign_hmac_sha256_hex(secret, golden_payload_b64.as_bytes())
+        );
+        // The new verifier must continue to accept the legacy golden vector.
+        let verified_legacy =
+            verify_session_token(secret, &golden_legacy).expect("golden legacy vector accepted");
+        assert_eq!(verified_legacy.user_id, claims.user_id);
+        assert_eq!(verified_legacy.tenant_id, claims.tenant_id);
+        assert_eq!(verified_legacy.email, claims.email);
+        assert_eq!(verified_legacy.role, claims.role);
+        assert_eq!(verified_legacy.exp, claims.exp);
+        assert_eq!(verified_legacy.family_id, claims.family_id);
+
+        // New tokens must be standard 3-segment HS256 JWTs.
+        let issued = issue_session_token(secret, &claims).unwrap();
+        assert_eq!(
+            issued.split('.').count(),
+            3,
+            "issued session token must be a 3-segment JWT"
+        );
+        let verified_new = verify_session_token(secret, &issued).expect("new JWT verifies");
+        assert_eq!(verified_new.user_id, claims.user_id);
+        assert_eq!(verified_new.family_id, claims.family_id);
+
+        // Expired token must be refused.
+        let expired_claims = SessionClaims {
+            exp: 1_000_000_000,
+            ..claims.clone()
+        };
+        let expired_jwt = issue_session_token(secret, &expired_claims).unwrap();
+        assert!(verify_session_token(secret, &expired_jwt).is_none());
+
+        // Algorithm confusion (alg=none, alg=RS256) must be refused.
+        let none_hdr = URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
+        assert!(
+            verify_session_token(secret, &format!("{none_hdr}.{golden_payload_b64}.")).is_none()
+        );
+        let rs_hdr = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","typ":"JWT"}"#);
+        let rs_sig = URL_SAFE_NO_PAD.encode(
+            hex::decode(sign_hmac_sha256_hex(
+                secret,
+                format!("{rs_hdr}.{golden_payload_b64}").as_bytes(),
+            ))
+            .unwrap(),
+        );
+        assert!(
+            verify_session_token(secret, &format!("{rs_hdr}.{golden_payload_b64}.{rs_sig}"))
+                .is_none()
         );
     }
 
