@@ -226,7 +226,7 @@ async fn mt2_item6_provisioning_completeness() {
     let d5_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM casbin_rule
          WHERE ptype = 'p' AND v1 = $1
-           AND v2 IN ('secret_rotation', 'collector', 'remote_patch', 'sweep', 'merchant')",
+           AND v2 IN ('secret_rotation', 'collector', 'remote_patch', 'sweep')",
     )
     .bind(&tenant_dom)
     .fetch_one(fx.db.test_pool())
@@ -496,4 +496,162 @@ async fn table_counts(db: &NodeDb) -> Vec<i64> {
         out.push(row.get("c"));
     }
     out
+}
+
+#[tokio::test]
+async fn mt2_regression_merchant_root_can_disable_and_enable_own_project() {
+    let fx = setup_operator_fixture().await;
+    let http = client();
+
+    let (status, body) = provision_merchant(
+        &http,
+        &fx.base,
+        &fx.op_token,
+        "Merchant Toggle",
+        "toggle-owner@test.local",
+        "Toggle Store",
+        "0x3000000000000000000000000000000000000003",
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "provision: {body}");
+
+    let tenant_id: Uuid = body["tenant"]["id"].as_str().unwrap().parse().unwrap();
+    let owner_id: Uuid = body["owner"]["id"].as_str().unwrap().parse().unwrap();
+    let project_id = body["project"]["id"].as_str().unwrap();
+    let merch_token = fx
+        .token_for(tenant_id, owner_id, "toggle-owner@test.local", "root")
+        .await;
+
+    let disable_resp = http
+        .post(format!("{}/api/projects/{project_id}/disable", fx.base))
+        .bearer_auth(&merch_token)
+        .send()
+        .await
+        .expect("disable own project");
+    assert_eq!(
+        disable_resp.status(),
+        StatusCode::OK,
+        "merchant root must be able to disable own project"
+    );
+
+    let enable_resp = http
+        .post(format!("{}/api/projects/{project_id}/enable", fx.base))
+        .bearer_auth(&merch_token)
+        .send()
+        .await
+        .expect("enable own project");
+    assert_eq!(
+        enable_resp.status(),
+        StatusCode::OK,
+        "merchant root must be able to re-enable own project"
+    );
+
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn mt2_regression_merchant_root_cannot_provision_while_operator_can() {
+    let fx = setup_operator_fixture().await;
+    let http = client();
+
+    let (status, body) = provision_merchant(
+        &http,
+        &fx.base,
+        &fx.op_token,
+        "Merchant Caller",
+        "caller-owner@test.local",
+        "Caller Store",
+        "0x3000000000000000000000000000000000000003",
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "operator provision: {body}");
+
+    let tenant_id: Uuid = body["tenant"]["id"].as_str().unwrap().parse().unwrap();
+    let owner_id: Uuid = body["owner"]["id"].as_str().unwrap().parse().unwrap();
+    let merch_token = fx
+        .token_for(tenant_id, owner_id, "caller-owner@test.local", "root")
+        .await;
+
+    let (rogue_status, rogue_body) = provision_merchant(
+        &http,
+        &fx.base,
+        &merch_token,
+        "Rogue Merchant",
+        "rogue-owner@test.local",
+        "Rogue Store",
+        "0x4000000000000000000000000000000000000004",
+    )
+    .await;
+    assert_eq!(
+        rogue_status,
+        StatusCode::FORBIDDEN,
+        "merchant root must be forbidden from provisioning: {rogue_body}"
+    );
+
+    fx.cleanup();
+}
+
+#[tokio::test]
+async fn mt2_regression_bsc_provisioned_wallet_uses_usdt() {
+    let url = test_db_url();
+    let suffix = format!("mt2_bsc_{}", Uuid::new_v4().simple());
+    let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
+    db.migrate().await.expect("migrate isolated test db");
+
+    let (op_tenant, op_root) = db
+        .create_initial_setup(
+            "Operator BSC",
+            "operator",
+            "0x2000000000000000000000000000000000000002",
+            "op-bsc@test.local",
+            "test-password-hash",
+        )
+        .await
+        .expect("create operator setup");
+
+    let signing_bytes: Vec<u8> = std::iter::repeat_n(11_u8, 32).collect();
+    let (mut state, secrets_dir) = test_state(
+        RateLimiter::new(1000, 60),
+        RateLimiter::new(SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS),
+        signing_bytes.clone(),
+    );
+    {
+        let state_mut = Arc::get_mut(&mut state).expect("unique test state");
+        state_mut.db = db.clone();
+        state_mut.factories.insert(
+            97,
+            sweeproute_core::evm::parse_address("0x1000000000000000000000000000000000000001")
+                .expect("factory"),
+        );
+    }
+    let (base, server) = start_test_server(Arc::clone(&state)).await;
+    let fx = Mt2Fixture {
+        base,
+        server,
+        secrets_dir,
+        db,
+        op_tenant_id: op_tenant.id,
+        op_token: String::new(),
+        signing_bytes,
+    };
+    let op_token = fx
+        .token_for(op_tenant.id, op_root.id, &op_root.email, "root")
+        .await;
+
+    let http = client();
+    let (status, body) = provision_merchant(
+        &http,
+        &fx.base,
+        &op_token,
+        "Merchant BSC",
+        "bsc-owner@test.local",
+        "BSC Store",
+        "0x3000000000000000000000000000000000000003",
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "bsc provision: {body}");
+    assert_eq!(body["walletEntry"]["kind"]["chain"], "bsc");
+    assert_eq!(body["walletEntry"]["currency"], "USDT");
+
+    fx.cleanup();
 }

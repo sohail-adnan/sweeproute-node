@@ -305,7 +305,6 @@ async fn d5_node_scope_resources_deny_merchant_tenant_and_allow_operator_tenant(
         Resource::Collector,
         Resource::RemotePatch,
         Resource::Sweep,
-        Resource::Merchant,
     ] {
         assert!(
             authorize_tenant(&db, &op_claims, resource, Action::Read).await,
@@ -317,9 +316,19 @@ async fn d5_node_scope_resources_deny_merchant_tenant_and_allow_operator_tenant(
         );
     }
     assert!(
-        !authorize_tenant(&db, &merch_claims, Resource::Merchant, Action::Create).await,
-        "D5: merchant tenant must deny merchant:create"
+        authorize_provisioning(&db, &op_claims).await,
+        "operator tenant root must be allowed to provision",
     );
+    assert!(
+        !authorize_provisioning(&db, &merch_claims).await,
+        "merchant tenant root must be denied provisioning",
+    );
+    for action in [Action::Disable, Action::Enable] {
+        assert!(
+            authorize_tenant(&db, &merch_claims, Resource::Merchant, action).await,
+            "merchant tenant root must be allowed merchant:{action:?} on own tenant",
+        );
+    }
     // Tenant-data resources remain allowed for merchant root in its own tenant.
     for resource in [
         Resource::Project,

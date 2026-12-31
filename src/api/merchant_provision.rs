@@ -64,14 +64,7 @@ pub(super) async fn provision_merchant(
     Json(body): Json<ProvisionMerchantReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Merchant,
-        crate::rbac::Action::Create,
-    )
-    .await
-    {
+    if !crate::rbac::authorize_provisioning(&state.db, &claims).await {
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     }
 
@@ -383,6 +376,10 @@ async fn provision_in_tx(
     #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
     let (wallet_entry, wallet_skipped_reason) = {
         if let Some(chain) = resolve_evm_chain(state) {
+            let currency = match chain {
+                crate::wallet_registry::ChainKind::Bsc => "USDT",
+                _ => "USDC",
+            };
             let entry = crate::wallet_registry::WalletEntry {
                 id: format!("m-{}-{}", project.id.simple(), chain.as_str()),
                 scope: crate::wallet_registry::WalletScope::merchant(
@@ -391,7 +388,7 @@ async fn provision_in_tx(
                 ),
                 kind: crate::wallet_registry::WalletKind::Stablecoin { chain },
                 identifier: recipient.to_string(),
-                currency: "USDC".to_string(),
+                currency: currency.to_string(),
                 status: crate::wallet_registry::WalletStatus::Unverified,
                 verification: crate::wallet_registry::Verification::None,
                 limit_minor: None,

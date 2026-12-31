@@ -223,12 +223,11 @@ impl FromStr for Resource {
     }
 }
 
-pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 5] = [
+pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 4] = [
     Resource::SecretRotation,
     Resource::Collector,
     Resource::RemotePatch,
     Resource::Sweep,
-    Resource::Merchant,
 ];
 
 /// Returns `true` for resources that act on the node itself rather than on
@@ -731,6 +730,20 @@ pub async fn authorize_tenant(
 ) -> bool {
     let domain = tenant_domain(claims.tenant_id);
     authorize(db, claims, resource, action, &domain).await
+}
+
+/// Authorizes merchant provisioning (`POST /api/merchants`): tenant-domain
+/// `(Merchant, Create)` must be granted AND the caller's tenant mode must be
+/// `operator` or `hybrid`. Kept in `rbac` so handlers never inspect tenant
+/// modes or role strings directly.
+pub async fn authorize_provisioning(db: &NodeDb, claims: &SessionClaims) -> bool {
+    let Ok(Some(tenant)) = db.get_tenant(claims.tenant_id).await else {
+        return false;
+    };
+    if !matches!(tenant.mode.as_str(), "operator" | "hybrid") {
+        return false;
+    }
+    authorize_tenant(db, claims, Resource::Merchant, Action::Create).await
 }
 
 /// Authorizes a dashboard read. Dashboard handlers only ever read
