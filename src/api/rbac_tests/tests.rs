@@ -662,3 +662,6 @@ async fn webhook_retry_merchant_admin_without_membership_is_denied() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     fx.cleanup();
 }
+
+#[path = "mt1/tests.rs"]
+mod mt1_tests;

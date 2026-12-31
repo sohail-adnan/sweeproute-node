@@ -34,7 +34,7 @@
 
 | Library | Exact version | Feature flag | Capabilities used (proven call sites) | Glue file lines (incl. tests) | Hand-rolled deleted | Utilization % |
 |---|---|---|---|---:|---|---|
-| casbin | `=3.0.0`, `default-features = false`, `runtime-tokio` | none — always compiled (gap: no `rbac` flag yet) | `DefaultModel::from_str` model text with tenant/project domains, `StringAdapter` policy lines, role grouping lines (`g, subject, role, domain`), `Enforcer::new`, `enforce((subject, domain, resource, action))` in `src/rbac.rs`; cross-tenant and cross-project denial tested there | `src/rbac.rs` 605 | UNKNOWN | UNKNOWN |
+| casbin | `=3.0.0`, `default-features = false`, `runtime-tokio` | none — always compiled (gap: no `rbac` flag yet) | `DefaultModel::from_str` model text with tenant/project domains, `SqlxCasbinAdapter` (`casbin::Adapter` trait over `NodeDb`'s `casbin_rule` table with `load_filtered_policy` and `MgmtApi` auto-save; `casbin-sqlx-adapter` 1.9.0 rejected for `casbin ^2.1.0`/`sqlx ^0.9` pin conflict), role grouping lines (`g, subject, role, domain`), `Enforcer::new`, `enforce((subject, domain, resource, action))` in `src/rbac.rs`; cross-tenant and cross-project denial tested there | `src/rbac.rs` + `src/rbac/adapter.rs` + `src/rbac/mgmt.rs` | `load_rbac_rules` / `save_rbac_rules` / `seed_rbac_rules_if_uninitialized` + 0034 tables | UNKNOWN |
 | chacha20poly1305 | `0.10` (lock `0.10.1`), optional | `encrypted-file-secrets`, on by default; CI proves it leaves the `--no-default-features` tree | `XChaCha20Poly1305`, `Key::from_slice`, `XNonce` AEAD seal/open of the encrypted secret file in `src/secrets.rs` and the passphrase backup archive in `src/secrets/backup.rs` | `src/secrets.rs` 752 (shared with rows below) | UNKNOWN | UNKNOWN |
 | argon2 | `0.5` (lock `0.5.3`) | none — always compiled | `Argon2::default` password hashing/verification in `src/auth.rs`; `Argon2::new(Algorithm::Argon2id, Version::V0x13, Params)` backup-archive KDF in `src/secrets/backup.rs` | shared, see above | UNKNOWN | UNKNOWN |
 | secrecy | `0.10` (lock `0.10.3`) | none — always compiled | `SecretString` / `ExposeSecret` for secret values across `src/secrets.rs`, `src/auth.rs`, API and signed-config code | shared, see above | UNKNOWN | UNKNOWN |
@@ -88,8 +88,9 @@
 - casbin, argon2, secrecy, zeroize, subtle, and sha2 have no feature flag, so
   no feature-off proof exists for them yet.
 - casbin builds a fresh enforcer per authorization (documented in
-  `src/rbac.rs`); a shared enforcer and a persistent policy adapter are unused
-  applicable capabilities, with no dated plan yet.
+  `src/rbac.rs` so grouping policies never cache across users); policy
+  persistence now uses Casbin's `Adapter` trait (`SqlxCasbinAdapter` over
+  `casbin_rule` with `load_filtered_policy` and `MgmtApi` auto-save).
 - moka async cache and weighted capacity are unused; plan or waiver: UNKNOWN.
 - age passphrase recipients are unused; plan or waiver: UNKNOWN.
 - tini version is unpinned in the image; pinning or recording the shipped

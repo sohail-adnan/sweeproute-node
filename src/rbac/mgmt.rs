@@ -7,16 +7,9 @@ use crate::auth::SessionClaims;
 use crate::db::NodeDb;
 
 use super::{
-    default_rules_for_scope, load_scope_enforcer, tenant_domain, Action, PermissionPair,
-    PolicyTuple, Resource, Role, Scope,
+    load_scope_enforcer, scope_domain, seed_tenant_defaults_if_uninitialized, Action,
+    PermissionPair, PolicyTuple, Resource, Role, Scope,
 };
-
-fn scope_domain(tenant_id: Uuid, scope: Scope) -> String {
-    match scope {
-        Scope::Tenant => tenant_domain(tenant_id),
-        Scope::Project => format!("tenant:{tenant_id}:project:*"),
-    }
-}
 
 /// Reads the enforced `p` policy tuples directly from the Casbin enforcer.
 pub async fn list_enforced_policies(
@@ -81,8 +74,8 @@ pub async fn role_permissions(
 }
 
 /// Grants or revokes a `(resource, action)` permission for `role` through
-/// Casbin's `add_policy` / `remove_policy` management API, then persists
-/// the enforcer's resulting policy set.
+/// Casbin's `add_policy` / `remove_policy` management API, auto-persisting
+/// directly into `casbin_rule` via the adapter.
 pub async fn mutate_role_permission(
     db: &NodeDb,
     tenant_id: Uuid,
@@ -98,20 +91,7 @@ pub async fn mutate_role_permission(
     {
         return Err("Cannot remove policy:read or policy:update from root.".to_string());
     }
-    let mut defaults = Vec::new();
-    for s in [Scope::Tenant, Scope::Project] {
-        for (r, res, act) in default_rules_for_scope(s) {
-            defaults.push((
-                s.as_str().to_string(),
-                r.as_str().to_string(),
-                res.as_str().to_string(),
-                act.as_str().to_string(),
-            ));
-        }
-    }
-    db.seed_rbac_rules_if_uninitialized(tenant_id, &defaults)
-        .await
-        .map_err(|e| e.to_string())?;
+    seed_tenant_defaults_if_uninitialized(db, tenant_id).await?;
 
     let scope = role.scope();
     let domain = scope_domain(tenant_id, scope);
@@ -119,32 +99,23 @@ pub async fn mutate_role_permission(
         .await
         .ok_or_else(|| "failed to load Casbin enforcer".to_string())?;
 
-    let rule = vec![
+    let policy_rule = vec![
         role.as_str().to_string(),
         domain,
         resource.as_str().to_string(),
         action.as_str().to_string(),
     ];
     let changed = if grant {
-        enforcer.add_policy(rule).await.map_err(|e| e.to_string())?
+        enforcer
+            .add_policy(policy_rule)
+            .await
+            .map_err(|e| e.to_string())?
     } else {
         enforcer
-            .remove_policy(rule)
+            .remove_policy(policy_rule)
             .await
             .map_err(|e| e.to_string())?
     };
-
-    if changed {
-        let updated: Vec<(String, String, String)> = enforcer
-            .get_policy()
-            .into_iter()
-            .filter(|r| r.len() >= 4)
-            .map(|r| (r[0].clone(), r[2].clone(), r[3].clone()))
-            .collect();
-        db.save_rbac_rules(tenant_id, scope.as_str(), &updated)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
     Ok(changed)
 }
 

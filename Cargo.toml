@@ -185,6 +185,7 @@ apalis-sql = { version = "=0.6.2", features = ["postgres"], optional = true }
 lettre = { version = "=0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "rustls", "aws-lc-rs", "rustls-platform-verifier"], optional = true }
 
 argon2 = "0.5"
+async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 casbin = { version = "=3.0.0", default-features = false, features = ["runtime-tokio"] }
