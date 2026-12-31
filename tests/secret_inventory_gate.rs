@@ -73,6 +73,8 @@ const NOT_ENV: &[&str] = &[
     "SECRETS_SRC",     // restore-script-local archive path variable
     "HAVE_SECRETS",    // restore-script-local boolean flag
     "CREATION_WAIT_PER_KEY_CAP", // a count of waiting creations per API key (C43), not a key value
+    "RUST_KEYWORDS", // the Gate 6 tokeniser's Rust reserved-word table in scripts/check_duplication_gate.py, not configuration
+    "TS_KEYWORDS", // the Gate 6 tokeniser's TypeScript reserved-word table in the same script, not configuration
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
