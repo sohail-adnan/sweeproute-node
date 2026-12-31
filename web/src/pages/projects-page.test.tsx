@@ -68,6 +68,7 @@ describe('ProjectsPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'View project' })).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Create project' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sweep settings' })).toBeInTheDocument();
   });

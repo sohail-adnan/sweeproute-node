@@ -194,9 +194,20 @@ fn uiux_every_built_route_is_wired() {
     // hand-written catalogueRoute is gone; the pin follows the new
     // construction at the same strength — exactly the edition's
     // derived shell routes plus its standalone routes, nothing else.
+    //
+    // N3 fix-round form (audit D-A1, PR 375): the project detail
+    // route was first written by hand in node.ts as a separate
+    // projectDetailRoute entry, because the navigation registry did
+    // not carry it; the fix round registers it in config/nav.ts as
+    // a hidden non-nav page (NON_NAV_PAGES, still reached from a
+    // Projects row at /projects/:id, never from the rail), so it
+    // now derives through shellRoutes like every other shell page
+    // and the hand-written entry is gone; the pin follows the new
+    // construction at the same strength — exactly the edition's
+    // derived shell routes plus its standalone routes, nothing else.
     assert!(
         node_edition.contains("routes: [...shellRoutes, ...standaloneRoutes],"),
-        "node edition must register exactly its derived shell and standalone routes"
+        "node edition must register exactly its derived shell routes and its standalone routes"
     );
     // The registry's planned-entry mechanism: a planned route is a
     // first-class registry state, and — per the active-only filters

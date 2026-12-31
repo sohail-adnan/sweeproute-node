@@ -5,12 +5,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import { queryKeys } from './query-keys';
-import type { CreateProjectRequest, CreateProjectResponse, ProjectActionResponse, ProjectsResponse } from '../types';
+import type {
+  CreateProjectRequest,
+  CreateProjectResponse,
+  ProjectActionResponse,
+  ProjectDetailResponse,
+  ProjectsResponse,
+} from '../types';
 
 export function useProjects() {
   return useQuery({
     queryKey: queryKeys.projects,
     queryFn: () => api.get<ProjectsResponse>('/api/projects'),
+  });
+}
+// Project detail (story N3): the single-project read behind the
+// detail screen. The route is tenant-scoped on the node (the
+// handler resolves the project inside the caller's tenant and
+// refuses outside it); the screen shows only what it serves.
+export function useProject(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.project(projectId),
+    queryFn: () => api.get<ProjectDetailResponse>('/api/projects/' + encodeURIComponent(projectId)),
+    enabled: projectId.length > 0,
   });
 }
 // Merchants and Projects hooks (packet F3): project creation, the

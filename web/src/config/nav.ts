@@ -22,6 +22,12 @@ export interface PageDef {
    *  named in the navigation but has no route yet, so the shell
    *  renders it as a labelled entry, never as a link. */
   status?: 'active' | 'planned';
+  /** A hidden page is registered for pageById resolution only: it
+   *  lives in NON_NAV_PAGES, outside every nav group, so the rail,
+   *  the bottom nav and the menu sheet never render it. It is a
+   *  real routed screen reached from another screen (a list row),
+   *  not from the navigation. */
+  hidden?: boolean;
   /** Why a planned entry remains unimplemented (DESIGN §2 D6). */
   plannedReason?: string;
 }
@@ -38,7 +44,7 @@ function page(
   title: string,
   sub: string,
   permission?: NavPermission,
-  extra?: Pick<PageDef, 'status' | 'plannedReason'>,
+  extra?: Pick<PageDef, 'status' | 'plannedReason' | 'hidden'>,
 ): PageDef {
   return { id, path, label, title, sub, ...(permission ? { permission } : {}), ...extra };
 }
@@ -171,7 +177,28 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-export const ALL_PAGES: PageDef[] = NAV_GROUPS.flatMap((g) => g.pages);
+// Pages that are registered but are not navigation entries
+// (story N3, fix round for audit D-A1): each is a real routed
+// screen reached from a row on another screen, never from the
+// rail, so it lives outside NAV_GROUPS — the shell renders only
+// NAV_GROUPS — while pageById still resolves it from the one
+// registry, exactly as it resolves the rail pages. Before this
+// list existed, the Projects row built the detail path as a
+// hard-coded literal that duplicated the registered path and
+// could drift from it silently.
+export const NON_NAV_PAGES: PageDef[] = [
+  page(
+    'project-detail',
+    '/projects/:id',
+    'Project detail',
+    'Project detail',
+    'One merchant store, exactly as this node holds it.',
+    perm('project', 'read'),
+    { hidden: true },
+  ),
+];
+
+export const ALL_PAGES: PageDef[] = [...NAV_GROUPS.flatMap((g) => g.pages), ...NON_NAV_PAGES];
 
 export function pageById(id: string): PageDef {
   return ALL_PAGES.find((p) => p.id === id) ?? ALL_PAGES[0];
