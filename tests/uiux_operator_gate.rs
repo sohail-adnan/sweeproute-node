@@ -220,8 +220,11 @@ fn uiux_every_built_route_is_wired() {
         "unbuilt merchant view must be labelled planned in the menu"
     );
     assert!(
-        nav.contains("Isolation is not proven yet"),
-        "merchant view must state the isolation gap, never fake it"
+        nav.contains("plannedReason:")
+            && nav.contains(
+                "DESIGN §2 D6: The merchant home is the common screens (overview, projects, invoices, wallet) resolving with merchant scope; a separate merchant-view screen would duplicate them."
+            ),
+        "merchant view must state its planned reason (DESIGN §2 D6) in the registry"
     );
     // The routes the scaffold itself wires: the shell's data hooks and
     // its log out call. Packet F1 adds the standalone auth family's
