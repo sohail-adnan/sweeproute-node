@@ -3,9 +3,10 @@
 // home (U0), the login (U1) and the story C3 screens (region
 // switches and licence, whose Worker routes the MCP-C2 shadow port
 // landed, plus the signed-config publish screen) and the story C6
-// secret status screen, which binds the shadow control plane's
-// credential-health route — the route the cloud login already
-// proves the admin token against. The remaining
+// secret status screen, which binds the deployed Worker's
+// credential-health route (ported by cloud PR 224, migration
+// 0014) — the route the cloud login already proves the admin
+// token against. The remaining
 // C-story screens (operators, scoped keys, deployments, policies,
 // audit) are registered as planned entries with
 // their story ids; they are not routed and never point at a node

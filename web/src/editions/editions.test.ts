@@ -103,8 +103,9 @@ describe('cloud edition', () => {
       expect(active[index].layout).toBe('shell');
     }
     // Story C6: secret status is an active shell route — its
-    // credential-health route exists on the shadow control plane
-    // (the route the cloud login proves the admin token against).
+    // credential-health route exists on the deployed Worker
+    // (ported by cloud PR 224, migration 0014; the route the
+    // cloud login proves the admin token against).
     expect(active[4].path).toBe('/secrets');
     expect(active[4].story).toBe('C6');
     expect(active[4].layout).toBe('shell');
