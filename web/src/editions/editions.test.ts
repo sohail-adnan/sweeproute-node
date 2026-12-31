@@ -53,6 +53,20 @@ describe('node edition', () => {
     expect(catalogue?.path).toBe('/catalogue');
   });
 
+  it('registers the six Money Core pages under story N1', () => {
+    // Story N1: invoices, create invoice, transactions, sweeps,
+    // watcher and escrow were built as F2 and are re-homed on the
+    // shared shell and registry under this story, which re-proves
+    // them; the registry carries the re-homing story, as U1/U4/N2
+    // do for their screens.
+    for (const id of ['invoices', 'create-invoice', 'transactions', 'sweeps', 'watcher', 'escrow']) {
+      const entry = nodeEdition.routes.find((r) => r.id === id);
+      expect(entry?.status).toBe('active');
+      expect(entry?.layout).toBe('shell');
+      expect(entry?.story).toBe('N1');
+    }
+  });
+
   it('registers the PR 350 checkout page as an active payer surface', () => {
     const checkout = nodeEdition.routes.find((r) => r.id === 'checkout');
     expect(checkout).toBeDefined();
