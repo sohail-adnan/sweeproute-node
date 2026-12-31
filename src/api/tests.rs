@@ -42,6 +42,14 @@ mod mcp_isolation_tests;
 #[cfg(all(feature = "fiat", feature = "wallet-registry"))]
 #[path = "mt2_tests/tests.rs"]
 mod mt2_tests;
+#[cfg(all(
+    feature = "fiat",
+    feature = "fiat-gmail",
+    feature = "wallet-registry",
+    feature = "mcp"
+))]
+#[path = "mt3_tests/tests.rs"]
+mod mt3_tests;
 #[cfg(feature = "onramp-embed")]
 #[path = "onramp_embed_tests/tests.rs"]
 mod onramp_embed_tests;

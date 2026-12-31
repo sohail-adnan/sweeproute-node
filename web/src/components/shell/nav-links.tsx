@@ -1,6 +1,8 @@
 import { NavLink } from 'react-router-dom';
+import { hasNavPermission } from '../../config/nav';
 import { text } from '../../config/text';
 import { edition } from '../../editions';
+import { useRbacMe } from '../../lib/api/hooks';
 import { cn } from '../../lib/utils';
 
 // The grouped navigation, rendered identically into the left rail and
@@ -10,50 +12,61 @@ import { cn } from '../../lib/utils';
 // registers and stays edition-blind itself. A page the edition marks
 // planned has no route yet, so it renders as a labelled entry with
 // the planned badge, never as a link to nowhere.
+// Story MT-3: entries carrying a Casbin permission are filtered by the
+// caller's effective permissions from GET /api/rbac/me (presentation only).
 export interface NavLinksProps {
   onNavigate?: () => void;
 }
 
 export function NavLinks({ onNavigate }: NavLinksProps) {
+  const needsPermissions = edition.navGroups.some((g) => g.pages.some((p) => Boolean(p.permission)));
+  const meQ = useRbacMe();
+  const granted = needsPermissions ? meQ.data?.permissions : undefined;
+
   return (
     <div>
-      {edition.navGroups.map((group) => (
-        <div key={group.label}>
-          <p className="mb-1 mt-5 text-xs font-extrabold text-muted first:mt-0">
-            {group.label}
-          </p>
-          {group.pages.map((p) =>
-            p.status === 'planned' ? (
-              <span
-                key={p.id}
-                aria-disabled="true"
-                className="flex w-full items-center justify-between gap-2 rounded-sm border-l-2 border-transparent px-3 py-2 text-left text-sm text-muted"
-              >
-                {p.label}
-                <span className="whitespace-nowrap rounded-full bg-warn-bg px-2 py-0.5 text-xs font-extrabold text-warn">
-                  {text.status.planned}
+      {edition.navGroups.map((group) => {
+        const visiblePages = group.pages.filter((p) => hasNavPermission(granted, p.permission));
+        if (visiblePages.length === 0) return null;
+        return (
+          <div key={group.label}>
+            <p className="mb-1 mt-5 text-xs font-extrabold text-muted first:mt-0">
+              {group.label}
+            </p>
+            {visiblePages.map((p) =>
+              p.status === 'planned' ? (
+                <span
+                  key={p.id}
+                  aria-disabled="true"
+                  title={p.plannedReason}
+                  className="flex w-full items-center justify-between gap-2 rounded-sm border-l-2 border-transparent px-3 py-2 text-left text-sm text-muted"
+                >
+                  {p.label}
+                  <span className="whitespace-nowrap rounded-full bg-warn-bg px-2 py-0.5 text-xs font-extrabold text-warn">
+                    {text.status.planned}
+                  </span>
                 </span>
-              </span>
-            ) : (
-              <NavLink
-                key={p.id}
-                to={p.path}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  cn(
-                    'block w-full rounded-sm border-l-2 px-3 py-2 text-left text-sm',
-                    isActive
-                      ? 'border-accent bg-pill font-extrabold text-accent-ink'
-                      : 'border-transparent text-muted hover:bg-pill hover:text-ink',
-                  )
-                }
-              >
-                {p.label}
-              </NavLink>
-            ),
-          )}
-        </div>
-      ))}
+              ) : (
+                <NavLink
+                  key={p.id}
+                  to={p.path}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    cn(
+                      'block w-full rounded-sm border-l-2 px-3 py-2 text-left text-sm',
+                      isActive
+                        ? 'border-accent bg-pill font-extrabold text-accent-ink'
+                        : 'border-transparent text-muted hover:bg-pill hover:text-ink',
+                    )
+                  }
+                >
+                  {p.label}
+                </NavLink>
+              ),
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

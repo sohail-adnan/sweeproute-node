@@ -132,9 +132,21 @@ pub async fn caller_permissions(db: &NodeDb, claims: &SessionClaims) -> Vec<Perm
     else {
         return Vec::new();
     };
+    let is_operator =
+        role.is_tenant_scoped() && super::is_operator_or_hybrid_tenant(db, claims.tenant_id).await;
     let mut out = Vec::new();
     for resource in Resource::ALL {
+        if role.is_tenant_scoped() && super::is_node_scope_resource(resource) && !is_operator {
+            continue;
+        }
         for action in Action::ALL {
+            if role.is_tenant_scoped()
+                && resource == Resource::Merchant
+                && action == Action::Create
+                && !is_operator
+            {
+                continue;
+            }
             let allowed = enforcer
                 .enforce((
                     subject.clone(),

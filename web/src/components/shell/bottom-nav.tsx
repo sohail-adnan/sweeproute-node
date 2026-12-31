@@ -1,6 +1,8 @@
 import { NavLink } from 'react-router-dom';
+import { hasNavPermission } from '../../config/nav';
 import { text } from '../../config/text';
 import { edition } from '../../editions';
+import { useRbacMe } from '../../lib/api/hooks';
 import { cn } from '../../lib/utils';
 
 // The mobile bottom nav: the edition's fixed entries (four on the
@@ -20,10 +22,14 @@ export interface BottomNavProps {
 }
 
 export function BottomNav({ onMenu }: BottomNavProps) {
+  const meQ = useRbacMe();
+  const granted = meQ.data?.permissions;
+
   return (
     <nav aria-label={text.shell.mainMenu} className="pb-safe fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel rail:hidden">
       {edition.bottomNavIds.map((id) => {
         const p = edition.pageById(id);
+        if (!hasNavPermission(granted, p.permission)) return null;
         return (
           <NavLink
             key={id}

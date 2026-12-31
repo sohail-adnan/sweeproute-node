@@ -281,7 +281,7 @@ fn client() -> reqwest::Client {
 /// tools/list or tools/call) so the proof runs through the
 /// transport, the auth middleware and the Casbin guard exactly
 /// as a merchant's agent client would meet them.
-struct McpClient {
+pub(super) struct McpClient {
     base: String,
     token: String,
     session_id: Option<String>,
@@ -304,7 +304,7 @@ fn parse_rpc_body(content_type: &str, body: &str) -> Value {
 }
 
 impl McpClient {
-    async fn connect(base: &str, token: &str) -> McpClient {
+    pub(super) async fn connect(base: &str, token: &str) -> McpClient {
         let mut client = McpClient {
             base: base.to_string(),
             token: token.to_string(),
@@ -390,7 +390,7 @@ impl McpClient {
         );
     }
 
-    async fn call_tool(&mut self, name: &str, arguments: Value) -> Value {
+    pub(super) async fn call_tool(&mut self, name: &str, arguments: Value) -> Value {
         let (status, body) = self
             .rpc(
                 "tools/call",

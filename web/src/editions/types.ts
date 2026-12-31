@@ -4,7 +4,7 @@
 // (src/theme/tokens.json) are shared, and each edition only declares
 // its name, title, environment label, API base path and route set.
 
-import type { NavGroup, PageDef } from '../config/nav';
+import type { NavGroup, NavPermission, PageDef } from '../config/nav';
 
 export type EditionName = 'node' | 'cloud';
 
@@ -34,6 +34,8 @@ export interface RouteEntry {
   status: RouteStatus;
   story: string;
   layout: RouteLayout;
+  /** Casbin (resource, action) required to surface this route in nav. */
+  permission?: NavPermission;
   /** Why the screen is absent; required when status is 'excluded'. */
   exclusion?: string;
 }
