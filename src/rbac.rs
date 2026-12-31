@@ -9,7 +9,7 @@ use std::str::FromStr;
 
 #[cfg(test)]
 use casbin::StringAdapter;
-use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi};
+use casbin::{CoreApi, DefaultModel, Enforcer, Filter, MgmtApi};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -356,82 +356,7 @@ pub fn domain_for_project(claims: &SessionClaims, project_id: Uuid) -> Option<St
     }
 }
 
-fn default_rules_for_scope(scope: Scope) -> Vec<(Role, Resource, Action)> {
-    let mut rules = Vec::new();
-    match scope {
-        Scope::Tenant => {
-            for policy_role in [Role::Root, Role::OperatorAdmin] {
-                for resource in Resource::ALL {
-                    for action in Action::ALL {
-                        rules.push((policy_role, resource, action));
-                    }
-                }
-            }
-        }
-        Scope::Project => {
-            for resource in [
-                Resource::Merchant,
-                Resource::Project,
-                Resource::Invoice,
-                Resource::ApiKey,
-                Resource::Payout,
-                Resource::Fiat,
-                Resource::Wallet,
-                Resource::RailIdentity,
-                Resource::Whop,
-            ] {
-                for action in [
-                    Action::Read,
-                    Action::Create,
-                    Action::Update,
-                    Action::Disable,
-                    Action::Enable,
-                    Action::Rotate,
-                ] {
-                    rules.push((Role::MerchantAdmin, resource, action));
-                }
-            }
-            rules.push((Role::MerchantAdmin, Resource::Payout, Action::Approve));
-            for action in [Action::Read, Action::Create] {
-                rules.push((Role::MerchantAdmin, Resource::File, action));
-            }
-            rules.push((Role::MerchantAdmin, Resource::Policy, Action::Read));
-            rules.push((Role::MerchantAdmin, Resource::FeeRecord, Action::Read));
-            for (resource, action) in [
-                (Resource::Invoice, Action::Create),
-                (Resource::Invoice, Action::Read),
-                (Resource::Project, Action::Read),
-                (Resource::Fiat, Action::Read),
-                (Resource::Wallet, Action::Read),
-                (Resource::RailIdentity, Action::Read),
-                (Resource::Whop, Action::Read),
-                (Resource::FeeRecord, Action::Read),
-                (Resource::Policy, Action::Read),
-            ] {
-                rules.push((Role::ProjectLead, resource, action));
-            }
-            for resource in [
-                Resource::Merchant,
-                Resource::Project,
-                Resource::Invoice,
-                Resource::ApiKey,
-                Resource::Payout,
-                Resource::Sweep,
-                Resource::Fiat,
-                Resource::Dashboard,
-                Resource::Wallet,
-                Resource::RailIdentity,
-                Resource::Whop,
-                Resource::FeeRecord,
-                Resource::File,
-                Resource::Policy,
-            ] {
-                rules.push((Role::Viewer, resource, Action::Read));
-            }
-        }
-    }
-    rules
-}
+use defaults::default_rules_for_scope;
 
 #[cfg(test)]
 fn format_policy_text(
@@ -457,6 +382,13 @@ async fn build_enforcer(policy: String) -> Option<Enforcer> {
     Enforcer::new(model, adapter).await.ok()
 }
 
+pub(crate) fn scope_domain(tenant_id: Uuid, scope: Scope) -> String {
+    match scope {
+        Scope::Tenant => tenant_domain(tenant_id),
+        Scope::Project => format!("tenant:{tenant_id}:project:*"),
+    }
+}
+
 async fn load_scope_enforcer(
     db: &NodeDb,
     tenant_id: Uuid,
@@ -464,46 +396,72 @@ async fn load_scope_enforcer(
     scope: Scope,
     grouping: Option<(&str, Role)>,
 ) -> Option<Enforcer> {
-    let rules: Vec<(String, String, String)> =
-        match db.load_rbac_rules(tenant_id, scope.as_str()).await {
-            Ok(Some(rows)) => rows
-                .into_iter()
-                .map(|r| (r.role, r.resource, r.action))
-                .collect(),
-            Ok(None) => default_rules_for_scope(scope)
-                .into_iter()
-                .map(|(r, res, act)| {
-                    (
-                        r.as_str().to_string(),
-                        res.as_str().to_string(),
-                        act.as_str().to_string(),
-                    )
-                })
-                .collect(),
-            #[cfg(test)]
-            Err(_) => default_rules_for_scope(scope)
-                .into_iter()
-                .map(|(r, res, act)| {
-                    (
-                        r.as_str().to_string(),
-                        res.as_str().to_string(),
-                        act.as_str().to_string(),
-                    )
-                })
-                .collect(),
-            #[cfg(not(test))]
-            Err(_) => return None,
-        };
+    let adapter = adapter::SqlxCasbinAdapter::new(db.clone());
+    #[cfg(test)]
+    let initialized = adapter
+        .has_tenant_policies(tenant_id)
+        .await
+        .unwrap_or(false);
+    #[cfg(not(test))]
+    let Ok(initialized) = adapter.has_tenant_policies(tenant_id).await
+    else {
+        return None;
+    };
+
     let model = DefaultModel::from_str(MODEL).await.ok()?;
-    let mut enforcer = Enforcer::new(model, MemoryAdapter::default()).await.ok()?;
-    let casbin_rules: Vec<Vec<String>> = rules
-        .into_iter()
-        .map(|(role, resource, action)| vec![role, domain.to_string(), resource, action])
-        .collect();
-    if !casbin_rules.is_empty() {
-        enforcer.add_policies(casbin_rules).await.ok()?;
+    let mut enforcer = Enforcer::new(model, adapter).await.ok()?;
+
+    if initialized {
+        let storage_domain = scope_domain(tenant_id, scope);
+        enforcer
+            .load_filtered_policy(Filter {
+                p: vec![storage_domain.as_str()],
+                g: vec![],
+            })
+            .await
+            .ok()?;
+
+        // Project-scope policies are stored under `tenant:{id}:project:*`.
+        // When enforcing for a concrete project domain, expand them in-memory
+        // with auto_save disabled so concrete project domains are never written
+        // back to `casbin_rule`.
+        if domain != storage_domain {
+            enforcer.enable_auto_save(false);
+            let expanded: Vec<Vec<String>> = enforcer
+                .get_policy()
+                .into_iter()
+                .filter(|r| r.len() >= 4)
+                .map(|r| vec![r[0].clone(), domain.to_string(), r[2].clone(), r[3].clone()])
+                .collect();
+            enforcer.clear_policy().await.ok()?;
+            if !expanded.is_empty() {
+                enforcer.add_policies(expanded).await.ok()?;
+            }
+            enforcer.enable_auto_save(true);
+        }
+    } else {
+        // Uninitialized tenant: fall back to built-in default matrix in-memory
+        // without persisting until the first mutation.
+        enforcer.enable_auto_save(false);
+        let casbin_rules: Vec<Vec<String>> = default_rules_for_scope(scope)
+            .into_iter()
+            .map(|(r, res, act)| {
+                vec![
+                    r.as_str().to_string(),
+                    domain.to_string(),
+                    res.as_str().to_string(),
+                    act.as_str().to_string(),
+                ]
+            })
+            .collect();
+        if !casbin_rules.is_empty() {
+            enforcer.add_policies(casbin_rules).await.ok()?;
+        }
+        enforcer.enable_auto_save(true);
     }
+
     if let Some((subject, role)) = grouping {
+        enforcer.enable_auto_save(false);
         enforcer
             .add_grouping_policy(vec![
                 subject.to_string(),
@@ -512,8 +470,50 @@ async fn load_scope_enforcer(
             ])
             .await
             .ok()?;
+        enforcer.enable_auto_save(true);
     }
     Some(enforcer)
+}
+
+/// Seeds the built-in default policy matrix for `tenant_id` into `casbin_rule`
+/// through Casbin's `MgmtApi` (`add_policies` with `auto_save` enabled) if the
+/// tenant has no persisted policies yet.
+pub(crate) async fn seed_tenant_defaults_if_uninitialized(
+    db: &NodeDb,
+    tenant_id: Uuid,
+) -> Result<(), String> {
+    let adapter = adapter::SqlxCasbinAdapter::new(db.clone());
+    if adapter.has_tenant_policies(tenant_id).await? {
+        return Ok(());
+    }
+
+    let model = DefaultModel::from_str(MODEL)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut enforcer = Enforcer::new(model, adapter.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut rules = Vec::new();
+    for scope in [Scope::Tenant, Scope::Project] {
+        let dom = scope_domain(tenant_id, scope);
+        for (role, resource, action) in default_rules_for_scope(scope) {
+            rules.push(vec![
+                role.as_str().to_string(),
+                dom.clone(),
+                resource.as_str().to_string(),
+                action.as_str().to_string(),
+            ]);
+        }
+    }
+    if !rules.is_empty() {
+        enforcer
+            .add_policies(rules)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    adapter.mark_tenant_initialized(tenant_id).await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -725,6 +725,8 @@ pub async fn authorize_project_merchant_only(
     authorize(db, claims, resource, action, &domain).await
 }
 
+mod adapter;
+mod defaults;
 mod mgmt;
 pub use mgmt::{
     caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions,

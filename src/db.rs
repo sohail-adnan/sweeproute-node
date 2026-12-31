@@ -23,7 +23,7 @@ mod onramp;
 #[cfg(feature = "payouts")]
 mod payouts;
 mod projects;
-mod rbac;
+pub(crate) mod rbac;
 mod records;
 #[cfg(feature = "shopify")]
 mod shopify;
@@ -49,7 +49,7 @@ pub use onramp::{
     CreateOnrampOutcome, NewOnrampSession, OnrampArrivalOutcome, OnrampSessionRecord,
     OnrampWebhookOutcome,
 };
-pub use rbac::{RbacAuditRecord, RbacRuleRow};
+pub use rbac::RbacAuditRecord;
 pub use records::*;
 #[cfg(feature = "shopify")]
 pub use shopify::{ShopifyOrderLinkRecord, ShopifyShopRecord};

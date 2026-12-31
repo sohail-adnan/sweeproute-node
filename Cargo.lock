@@ -10511,6 +10511,7 @@ dependencies = [
  "apalis",
  "apalis-sql",
  "argon2",
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "bdk_chain",
