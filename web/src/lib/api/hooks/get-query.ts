@@ -2,16 +2,18 @@
 // of the per-area hook files: the bare read — one GET, one typed
 // answer, no retry — is the shape the simple status hooks share,
 // so it lives once here and the area files name only their route,
-// their key and their type. Hooks that poll, gate on input or
-// transform the answer keep their own useQuery in their area file.
+// their key and their type. Hooks that poll or transform the
+// answer keep their own useQuery in their area file; story N4 adds
+// the optional enabled flag for reads gated on an id or a pick.
 
 import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
 
-export function useGetQuery<Res>(queryKey: QueryKey, path: string) {
+export function useGetQuery<Res>(queryKey: QueryKey, path: string, enabled = true) {
   return useQuery({
     queryKey,
     queryFn: () => api.get<Res>(path),
     retry: false,
+    enabled,
   });
 }

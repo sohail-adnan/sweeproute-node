@@ -29,5 +29,6 @@ export * from './types/settings';
 export * from './types/sweep-settings';
 export * from './types/sweeps';
 export * from './types/users';
+export * from './types/wallet-registry';
 export * from './types/webhooks';
 export * from './types/whop';

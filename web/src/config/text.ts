@@ -411,6 +411,129 @@ export const text = {
       noReason: 'the exchange gave no reason',
     },
   },
+  // The Wallet registry screen (story N4): the registry's twelve
+  // routes as one screen — operator wallets, one merchant's
+  // wallets, the fee pulls and the registry audit — plus the two
+  // fee surfaces no route serves yet, named as planned with their
+  // reasons. The fee wording states Sohail's settled fee rule
+  // exactly: the platform fee is USD 1.00 plus 1%, locked when the
+  // invoice is created; a standalone conversion of money that never
+  // came through an invoice carries the same fee, pulled before the
+  // conversion runs; when a pull fails the amount is held in the
+  // fee_owed state, visible and audited, and nothing confirms until
+  // the pull succeeds; money that came through an invoice is never
+  // charged twice. The screen shows fee amounts exactly as the node
+  // serves them; it never works a fee out itself.
+  walletRegistry: {
+    feeRule:
+      'The platform fee is USD 1.00 plus 1% of the payment, locked when the invoice is created. A conversion of money that never came through an invoice carries the same fee, pulled before the conversion runs. When a fee pull fails, the payment is held in the fee_owed state — visible and audited — and it does not confirm until the pull succeeds. Money that came through an invoice is never charged twice.',
+    loadFailed: 'This list could not be loaded. The node said: {message}',
+    operator: {
+      panelTitle: 'Operator wallets',
+      panelSub:
+        'The wallets this operator holds in the registry: fiat rail accounts and the main stablecoin wallet on each chain. Amounts are minor units, exactly as the node serves them.',
+      empty: 'No operator wallets are registered yet. Register the first one below.',
+      registerSubmit: 'Register for this operator',
+      panelNote: 'Every change here goes through the registry on this node, under your sign-in role; the node refuses a change your role does not allow.',
+    },
+    merchant: {
+      panelTitle: 'Merchant wallets',
+      panelSub: 'The registry wallets of one merchant. Pick the merchant, then register or change that merchant’s wallets.',
+      projectLabel: 'Merchant',
+      noProjectOption: 'No active merchant yet.',
+      noProject: 'No active merchant yet. Add one first.',
+      empty: 'No wallets are registered for this merchant yet.',
+    },
+    wallet: {
+      allowance: {
+        line: 'Fee-pull allowance: {remaining} remaining of {cap} approved (minor units)',
+        none: 'No fee-pull allowance has been approved on this wallet yet.',
+      },
+      line: '{identifier} · {currency} · {kindLabel}',
+      kindStablecoin: 'Stablecoin wallet on {chain}',
+      kindFiat: 'Fiat account on {rail}',
+      statusLine: 'Status {status} · Verification {verification}',
+      limitLine: 'Per-payment limit: {limit} (minor units)',
+      view: 'View wallet',
+      notSet: 'not set',
+    },
+    actions: {
+      statusLabel: 'New status for {id}',
+      statusOptions: { unverified: 'Unverified', verified: 'Verified', active: 'Active', paused: 'Paused' },
+      applyStatus: 'Apply status',
+      statusSaved: 'Wallet status saved.',
+      attestedByLabel: 'Attested by',
+      attestedByPlaceholder: 'Your name or role',
+      recordAttestation: 'Record attestation',
+      attestationSaved: 'Attestation recorded. An attestation is never shown as bank-verified.',
+      allowance: {
+        label: 'New allowance cap (minor units)',
+        placeholder: 'e.g. 10000000',
+        approve: 'Approve allowance',
+        saved: 'Allowance approved.',
+        error: 'Enter the allowance cap as a whole number of minor units.',
+      },
+    },
+    detail: {
+      panelTitle: 'Wallet detail',
+      panelSub: 'One registry wallet, exactly as the node serves it.',
+      loadFailed: 'This wallet could not be loaded. The node said: {message}',
+      scopeOperator: 'Scope: operator',
+      scopeMerchant: 'Scope: merchant {merchantId}',
+      feeSweep: {
+        line: 'Fee auto-sweep: threshold {threshold}, hard cap {hardCap} (minor units)',
+        none: 'Fee auto-sweep: no signed threshold or hard cap is set on this wallet.',
+      },
+      policyEpochLine: 'Signed policy epoch applied: {epoch}',
+      reporting: { line: 'Allowance reporting in heartbeats: {state}', on: 'on', off: 'off' },
+    },
+    register: {
+      panelTitle: 'Register a wallet',
+      panelSub:
+        'Public identifiers only — a payment address, a virtual payment address, an IBAN or a rail key. Never a private key or any secret: the registry refuses secret-shaped identifiers.',
+      id: { label: 'Wallet id', placeholder: 'e.g. op-main-base' },
+      kindLabel: 'Kind',
+      kindStablecoinOption: 'Stablecoin wallet',
+      kindFiatOption: 'Fiat rail account',
+      identifier: { label: 'Public identifier', placeholder: 'Public address or rail identifier' },
+      currency: { label: 'Currency or token', placeholder: 'e.g. USDC or INR' },
+      done: 'Wallet registered.',
+      needProject: 'Pick a merchant first.',
+      submitMerchant: 'Register for the picked merchant',
+      selects: { chainLabel: 'Chain', railLabel: 'Rail' },
+    },
+    fee: {
+      panelTitle: 'Fee state',
+      panelSub:
+        'Every fee pull the registry has recorded, in order, with the state the node serves for it. A pull with no settlement is still owed to the platform: it is accrued, not settled.',
+      empty: 'No fee pulls have been recorded yet.',
+      pull: {
+        line: 'Pull {seq} · {walletId} · payer {payerParty} · Source {source}',
+        amount: '{amount} minor units',
+        merchant: 'Merchant {merchantId}',
+        invoice: 'Invoice {invoiceId}',
+        fx: 'Stored rate {rate} from {provider} ({rateDate})',
+        settled: 'Settled by fee sweep {sweepTxRef} at {when}',
+        unsettled: 'Not yet collected — accrued and owed, not settled',
+        at: 'Recorded at {when}',
+      },
+    },
+    planned: {
+      feeOwedTitle: 'Payments held in fee_owed',
+      feeOwed:
+        'A payment whose platform fee pull fails is held in the fee_owed state: the money stays held and owed, never settled or confirmed, until the pull succeeds. This node serves no list of the payments in that state yet, so this screen does not invent one — the list lands when the backend route that serves it does (a backend packet is owed).',
+      feeSweepTitle: 'Fee-sweep attempts',
+      feeSweep:
+        'The node records every platform fee-sweep attempt in its registry, but no route serves those records yet (foundation defect G-6), so this screen does not invent them — the attempts view lands when the backend route that serves it does (a backend packet is owed).',
+    },
+    audit: {
+      panelTitle: 'Registry audit',
+      panelSub: 'Every change to a registry wallet, with the person or channel that made it.',
+      empty: 'No registry changes have been recorded yet.',
+      line: '{action} · wallet {walletId} · by {actor}',
+      at: 'At {when}',
+    },
+  },
   // The Merchants and Projects pages (migration packet F3): All
   // merchants, the shared Add merchant / Create project form, All
   // projects and Sweep settings. Every string is carried over

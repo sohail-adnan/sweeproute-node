@@ -13,9 +13,14 @@
 // merchant, projects, create project, API keys, webhooks and
 // deliveries, built as F3/F4) and completes the project detail
 // screen, which binds the single-project read those packets
-// left unbound; the detail screen is registered in the navigation
-// registry as a hidden non-nav page, reached from a Projects row
-// rather than the rail. A page the navigation registry marks
+// left unbound. Story N4 re-homes the Wallet balance and
+// Conversions surfaces the same way (built as F5) and adds the
+// Wallet registry screen, which binds the wallet registry's
+// twelve routes (operator and merchant wallets, fee pulls and
+// the registry audit) that no screen bound before. The project
+// detail screen is registered in the navigation registry as a
+// hidden non-nav page, reached from a Projects row rather than
+// the rail. A page the navigation registry marks
 // planned (merchant-view by DESIGN §2 D6, fiat-rails until story
 // N5 lands its screens) is registered here as planned too — the
 // NAV-CLOSE packet closed the earlier derivation that forced every
@@ -45,8 +50,9 @@ const STORY_BY_PAGE: Record<string, string> = {
   sweeps: 'N1',
   escrow: 'N1',
   watcher: 'N1',
-  'wallet-balance': 'F5',
-  conversions: 'F5',
+  'wallet-balance': 'N4',
+  conversions: 'N4',
+  'wallet-registry': 'N4',
   'fiat-rails': 'F9',
   'api-keys': 'N3',
   webhooks: 'N3',
