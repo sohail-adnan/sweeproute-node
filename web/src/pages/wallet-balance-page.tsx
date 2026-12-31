@@ -38,7 +38,10 @@ import { formatTokenUnits, toMinorUnits } from '../lib/utils';
 // area and the sign button stays usable while the job still waits
 // for its transfer. Nothing else changes: the messages, the order
 // they appear in, and the move to Conversions once the transfer is
-// recorded are the retired ones.
+// recorded are the retired ones. One recorded fix (NAV-CLOSE
+// packet): the DetailPage back button goes to the Conversions
+// list — the off-ramp list this page feeds — not to the Overview;
+// it previously navigated to '/' from all three render states.
 export function WalletBalancePage() {
   const page = pageById('wallet-balance');
   const t = text.offramp.wallet;
@@ -48,7 +51,7 @@ export function WalletBalancePage() {
 
   if (projectsQ.isLoading) {
     return (
-      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate('/')}>
+      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
         <p className="text-muted">{text.common.loading}</p>
       </DetailPage>
     );
@@ -56,7 +59,7 @@ export function WalletBalancePage() {
 
   if (projectsQ.isError) {
     return (
-      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate('/')}>
+      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
         <ErrorNote
           title={text.common.errorTitle}
           body={text.common.errorBody}
@@ -75,7 +78,7 @@ export function WalletBalancePage() {
   const selectedProject = projectId || projects[0]?.id || '';
 
   return (
-    <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate('/')}>
+    <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
       <div className="mb-4 rounded-xl border border-line bg-warn-bg p-4">
         <strong>{t.noticeLead}</strong>
         {t.noticeBody}

@@ -1,12 +1,16 @@
 // The NODE edition (story U0). Its route registry is derived from
 // the one navigation registry (config/nav.ts) that already drives the
 // router, the left rail and the mobile nav, plus the standalone
-// routes (login, setup, public checkout) and the component catalogue,
-// so the registry can never drift from the routes the node serves.
-// Every route that exists on main is active here, byte-for-byte the
-// same screens; the story ids are the migration packets that ported
-// each page (router.tsx records them), with the public checkout
-// registered under story N2 (PR 350).
+// routes (login, setup, public checkout), so the registry can
+// never drift from the routes the node serves. Every route that
+// exists on main is active here, byte-for-byte the same screens;
+// the story ids are the migration packets that ported each page
+// (router.tsx records them), with the public checkout registered
+// under story N2 (PR 350). A page the navigation registry marks
+// planned (merchant-view by DESIGN §2 D6, fiat-rails until story
+// N5 lands its screens) is registered here as planned too — the
+// NAV-CLOSE packet closed the earlier derivation that forced every
+// page to 'active' and so routed both to the placeholder page.
 
 import { ALL_PAGES, BOTTOM_NAV_IDS, NAV_GROUPS, pageById } from '../config/nav';
 import { text } from '../config/text';
@@ -55,22 +59,16 @@ const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   label: p.label,
   title: p.title,
   group: GROUP_BY_PAGE.get(p.id) ?? '',
-  status: 'active',
+  // The registry's own status, in the registry's own shape: a page
+  // config/nav.ts marks planned is planned here (labelled in the
+  // nav, never routed), exactly as the cloud registry writes its
+  // planned entries by hand. The planned reason itself lives on
+  // the PageDef (plannedReason), where the shell renders it.
+  status: p.status === 'planned' ? 'planned' : 'active',
   story: STORY_BY_PAGE[p.id] ?? 'F0',
   layout: 'shell',
   ...(p.permission ? { permission: p.permission } : {}),
 }));
-
-const catalogueRoute: RouteEntry = {
-  id: 'catalogue',
-  path: '/catalogue',
-  label: text.catalogue.title,
-  title: text.catalogue.title,
-  group: 'Library',
-  status: 'active',
-  story: 'F0',
-  layout: 'shell',
-};
 
 const standaloneRoutes: RouteEntry[] = [
   {
@@ -126,7 +124,7 @@ export const nodeEdition: EditionConfig = {
   title: 'SweepRoute operator node',
   environmentLabel: text.brand.sub,
   apiBasePath: '/api',
-  routes: [...shellRoutes, catalogueRoute, ...standaloneRoutes],
+  routes: [...shellRoutes, ...standaloneRoutes],
   navGroups: NAV_GROUPS,
   bottomNavIds: BOTTOM_NAV_IDS,
   pageById,

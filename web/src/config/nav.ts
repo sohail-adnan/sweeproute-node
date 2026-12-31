@@ -113,9 +113,24 @@ export const NAV_GROUPS: NavGroup[] = [
       page('watcher', '/watcher', 'Watcher', 'Watcher', 'Payments seen and confirmed on each network.', perm('dashboard', 'read')),
       page('wallet-balance', '/wallet-balance', 'Wallet balance', 'Wallet balance', 'Your contract wallet balances and one-click conversion to your bank.', perm('wallet', 'read')),
       page('conversions', '/conversions', 'Conversions', 'Conversions', 'One-click conversions to your bank account, stage by stage.', perm('payout', 'read')),
-      // Added by PR 318 (Fiat rails). Title/subtitle wording is
-      // reconciled against the merged page in migration packet F9.
-      page('fiat-rails', '/fiat-rails', 'Fiat rails', 'Fiat rails', 'Bank QR rails: register, build, claim, confirm.', perm('fiat', 'read')),
+      // Added by PR 318 (Fiat rails). No fiat-rails screen is
+      // built yet — there is no page file and no PORTED_PAGES
+      // entry, so the route only ever rendered the placeholder.
+      // Marked planned (NAV-CLOSE packet) until the rails screens
+      // owed by story N5 land: a labelled entry, never a link.
+      page(
+        'fiat-rails',
+        '/fiat-rails',
+        'Fiat rails',
+        'Fiat rails',
+        'Bank QR rails: register, build, claim, confirm.',
+        perm('fiat', 'read'),
+        {
+          status: 'planned',
+          plannedReason:
+            'No fiat-rails screen is built yet: the bank-rail screens are owed by story N5, and until they land this entry is a labelled plan, never a link to the placeholder page.',
+        },
+      ),
     ],
   },
   {
@@ -134,6 +149,24 @@ export const NAV_GROUPS: NavGroup[] = [
       page('security', '/security', 'Security', 'Security', 'Password and two-factor sign in.', perm('dashboard', 'read')),
       page('secret-manager', '/secret-manager', 'Secrets', 'Secrets', 'Encrypted secret entries. Masked by default; reveal requires admin permission and a one-time code.', perm('secret_rotation', 'read')),
       page('settings', '/settings', 'Settings', 'Settings', 'This node, its fee and its theme.', perm('remote_patch', 'read')),
+    ],
+  },
+  {
+    // The component catalogue (story F0) was an active routed
+    // screen in no nav group — reachable only by typing the
+    // address. The NAV-CLOSE packet joins it to the navigation
+    // under the group its edition registry entry already names
+    // ('Library' in editions/node.ts).
+    label: 'Library',
+    pages: [
+      page(
+        'catalogue',
+        '/catalogue',
+        'Component catalogue',
+        'Component catalogue',
+        'Every standard part of the component library, rendered once here. A part is not standard until it appears on this page (DESIGN rule 3).',
+        perm('dashboard', 'read'),
+      ),
     ],
   },
 ];

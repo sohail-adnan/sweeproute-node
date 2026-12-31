@@ -19,12 +19,15 @@ describe('node edition', () => {
     expect(nodeEdition.navGroups).toBe(NAV_GROUPS);
   });
 
-  it('registers every existing dashboard page as an active shell route', () => {
+  it('registers every dashboard page as a shell route with the registry status', () => {
     for (const p of ALL_PAGES) {
       const entry = nodeEdition.routes.find((r) => r.id === p.id);
       expect(entry, p.id).toBeDefined();
       expect(entry?.path).toBe(p.path);
-      expect(entry?.status).toBe('active');
+      // The edition registry carries the navigation registry's own
+      // status (NAV-CLOSE): a page config/nav.ts marks planned is
+      // planned here, everything else is active.
+      expect(entry?.status).toBe(p.status === 'planned' ? 'planned' : 'active');
       expect(entry?.layout).toBe('shell');
       expect(entry?.story).toMatch(/^[A-Z]\d$/);
     }
@@ -59,8 +62,17 @@ describe('node edition', () => {
     expect(checkout?.story).toBe('N2');
   });
 
-  it('has no planned or duplicate routes', () => {
-    expect(nodeEdition.routes.every((r) => r.status === 'active')).toBe(true);
+  it('marks exactly the two screenless pages planned, with no duplicate routes', () => {
+    // NAV-CLOSE: merchant-view (DESIGN §2 D6, no page by design)
+    // and fiat-rails (no page file; screens owed by story N5) are
+    // planned — labelled in the nav, never routed — and keep their
+    // story ids. Every other route is active. This test previously
+    // pinned the dishonest all-active registry and was updated by
+    // the same packet.
+    const planned = Object.fromEntries(
+      nodeEdition.routes.filter((r) => r.status === 'planned').map((r) => [r.id, r.story]),
+    );
+    expect(planned).toEqual({ 'merchant-view': 'F3', 'fiat-rails': 'F9' });
     const ids = nodeEdition.routes.map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
