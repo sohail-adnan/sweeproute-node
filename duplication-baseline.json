@@ -1,0 +1,5142 @@
+{
+ "note": "Gate 6 baseline (2026-12-31): every duplicated block of >= 50 normalised tokens found on main when the gate landed, frozen once. Each entry names the cleanup packet that will remove it. The ratchet may only shrink: entries are removed as their packet lands, never added or raised without owner approval.",
+ "threshold_tokens": 50,
+ "entries": [
+  {
+   "id": "00589c0bcbf9c8be",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/card_onramp.rs:225",
+    "src/api/fiat/mod.rs:491"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "00a1c99014afa524",
+   "tokens": 52,
+   "occurrences": 8,
+   "extra_copies": 7,
+   "locations": [
+    "web/src/config/nav.ts:100",
+    "web/src/config/nav.ts:108",
+    "web/src/config/nav.ts:111",
+    "web/src/config/nav.ts:114",
+    "web/src/config/nav.ts:124",
+    "web/src/config/nav.ts:132",
+    "web/src/config/nav.ts:63",
+    "web/src/config/nav.ts:80"
+   ],
+   "cleanup_packet": "cleanup: web config dedup"
+  },
+  {
+   "id": "00b13492646990e1",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/db/rbac.rs:283",
+    "src/db/sweeps.rs:167",
+    "src/db/webhooks.rs:112",
+    "src/db/webhooks.rs:75"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "010eeae389af2f51",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/chains_solana.rs:117",
+    "src/shopify.rs:355"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "02a236fd9bc5ecfb",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:445",
+    "src/api/fiat/upi_rails.rs:503"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "02ae924a0a1e6ea3",
+   "tokens": 64,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/main.rs:194",
+    "src/main.rs:225"
+   ],
+   "cleanup_packet": "cleanup: node entrypoint dedup"
+  },
+  {
+   "id": "030429f065d43e60",
+   "tokens": 75,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:260",
+    "web/src/pages/permissions-page.tsx:283",
+    "web/src/pages/permissions-page.tsx:363"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "03482f3bc461babf",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/sweep.rs:135",
+    "src/api/sweep.rs:298"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "04756a733f15ce71",
+   "tokens": 50,
+   "occurrences": 13,
+   "extra_copies": 12,
+   "locations": [
+    "web/src/pages/cloud-page.tsx:110",
+    "web/src/pages/create-invoice-page.tsx:168",
+    "web/src/pages/merchant-form-page.tsx:69",
+    "web/src/pages/merchant-form-page.tsx:78",
+    "web/src/pages/merchant-form-page.tsx:87",
+    "web/src/pages/setup-page.tsx:76",
+    "web/src/pages/setup-page.tsx:93",
+    "web/src/pages/wallet-balance-page.tsx:397",
+    "web/src/pages/wallet-balance-page.tsx:406",
+    "web/src/pages/wallet-balance-page.tsx:415",
+    "web/src/pages/wallet-balance-page.tsx:424",
+    "web/src/pages/wallet-balance-page.tsx:433",
+    "web/src/pages/wallet-balance-page.tsx:442"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "063c8741d999b9b7",
+   "tokens": 51,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/exchange_conversion/wire.rs:105",
+    "src/exchange_conversion/wire.rs:117",
+    "src/exchange_conversion/wire.rs:242",
+    "src/exchange_conversion/wire.rs:272"
+   ],
+   "cleanup_packet": "cleanup: wire dedup"
+  },
+  {
+   "id": "0695434b58322ead",
+   "tokens": 65,
+   "occurrences": 13,
+   "extra_copies": 12,
+   "locations": [
+    "src/emvco_rails.rs:183",
+    "src/exchange_conversion.rs:173",
+    "src/fiat.rs:121",
+    "src/fiat/upi.rs:37",
+    "src/fiat_gmail.rs:131",
+    "src/fx_quotes.rs:81",
+    "src/jobs.rs:72",
+    "src/khqr_rail.rs:175",
+    "src/offramp.rs:199",
+    "src/sepa_rail.rs:154",
+    "src/shopify.rs:183",
+    "src/sweeper/relayer.rs:16",
+    "src/wallet_registry.rs:310"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "06ce2298f660e14c",
+   "tokens": 62,
+   "occurrences": 16,
+   "extra_copies": 15,
+   "locations": [
+    "src/db/fiat.rs:146",
+    "src/db/fiat.rs:335",
+    "src/db/gmail.rs:203",
+    "src/db/gmail.rs:219",
+    "src/db/gmail.rs:491",
+    "src/db/offramp.rs:235",
+    "src/db/offramp.rs:252",
+    "src/db/onramp.rs:241",
+    "src/db/shopify.rs:162",
+    "src/db/unified_checkout.rs:113",
+    "src/db/unified_checkout.rs:127",
+    "src/db/unified_checkout.rs:98",
+    "src/db/whop.rs:261",
+    "src/db/whop.rs:274",
+    "src/db/whop.rs:363",
+    "src/db/whop.rs:392"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "077c7e8ae53a36d1",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:193",
+    "src/api/fiat/upi_rails.rs:619"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "07bb6efa20d3b89a",
+   "tokens": 80,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/checkout_hosted.rs:122",
+    "src/checkout_popup.rs:123"
+   ],
+   "cleanup_packet": "cleanup: checkout surfaces dedup"
+  },
+  {
+   "id": "07cdeef2394ce195",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/main.rs:438",
+    "src/main.rs:448",
+    "src/main.rs:466"
+   ],
+   "cleanup_packet": "cleanup: node entrypoint dedup"
+  },
+  {
+   "id": "07d0b2a80d0ed4bd",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:608",
+    "web/src/lib/api/hooks.ts:712"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "085d78b2d504a8ff",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/checkout-page.tsx:514",
+    "web/src/pages/checkout-page.tsx:534"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "08c648d3c5c7251a",
+   "tokens": 53,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/pages/invoices-page.tsx:23",
+    "web/src/pages/merchants-page.tsx:63",
+    "web/src/pages/secrets-page.tsx:155",
+    "web/src/pages/transactions-page.tsx:24"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "08d441b87b2426d5",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed/transak.rs:442",
+    "src/whop_gateway/whop_api.rs:133"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "0920890f187fa381",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/rbac_admin.rs:521",
+    "src/api/sweep.rs:62",
+    "src/api/webhook_config.rs:170"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "098f6dd332e085cc",
+   "tokens": 91,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/dashboard.rs:44",
+    "src/api/rbac_admin.rs:265"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "09d87eaca0f87298",
+   "tokens": 78,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/users.rs:28",
+    "src/db/whop.rs:588"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "09e1dd667706dba8",
+   "tokens": 136,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:383",
+    "src/whop_gateway.rs:617"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "0a5741b0d99e2d30",
+   "tokens": 56,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/lib.rs:103",
+    "crates/sweeproute-modules/src/lib.rs:107",
+    "crates/sweeproute-modules/src/lib.rs:99"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "0a9a5974b59b6ae9",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/analytics.rs:31",
+    "src/x402.rs:47"
+   ],
+   "cleanup_packet": "cleanup: analytics dedup"
+  },
+  {
+   "id": "0ac14ac2fd32876d",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:306",
+    "web/src/pages/permissions-page.tsx:433"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "0b4c9ffa6edc1c1c",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/sweep_settings.rs:136",
+    "src/api/sweep_settings.rs:33"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "0ba425890c39031b",
+   "tokens": 68,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:37",
+    "src/api/fiat/spei_rails.rs:37"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "0c27156215bfd25e",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/dashboard.rs:115",
+    "src/api/sweep.rs:230"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "0ccdfb8285836023",
+   "tokens": 57,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:33",
+    "src/api/fiat/gulf_rails.rs:35",
+    "src/api/fiat/khqr_rails.rs:37",
+    "src/api/fiat/spei_rails.rs:33",
+    "src/api/rbac_admin.rs:530",
+    "src/api/secrets.rs:28"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "0d5a178941b686d7",
+   "tokens": 52,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:333",
+    "crates/sweeproute-modules/src/effects.rs:359",
+    "crates/sweeproute-modules/src/effects.rs:403",
+    "src/config.rs:103",
+    "src/config.rs:129",
+    "src/config.rs:51",
+    "src/config.rs:77"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "0db7a074a02f0b0a",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:109",
+    "web/src/pages/permissions-page.tsx:148"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "0dd2a9f190eab303",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/onramp.rs:191",
+    "src/db/whop.rs:555"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "0efacf98e70c1411",
+   "tokens": 53,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:148",
+    "src/api/fiat/europe_rails.rs:158",
+    "src/api/fiat/europe_rails.rs:169"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "0f754a1fb1050371",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/security-page.tsx:206",
+    "web/src/pages/security-page.tsx:240"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "0fd38e6b9789e505",
+   "tokens": 51,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/lib/api/hooks.ts:132",
+    "web/src/lib/api/hooks.ts:149",
+    "web/src/lib/api/hooks.ts:425"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "10100b8ec28db424",
+   "tokens": 56,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/wallet_registry.rs:204",
+    "src/db/wallet_registry.rs:361",
+    "src/db/wallet_registry.rs:396"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "103bd50fcc618042",
+   "tokens": 60,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/gmail.rs:239",
+    "src/db/whop.rs:458",
+    "src/db/whop.rs:527"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "10646ea7cc49dabd",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/offramp.rs:24",
+    "src/api/offramp_connection.rs:8",
+    "src/api/remote_patch.rs:19"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "106c8eef48a140b3",
+   "tokens": 68,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/invoices-page.tsx:31",
+    "web/src/pages/merchants-page.tsx:71",
+    "web/src/pages/transactions-page.tsx:32"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "11610498bffaa854",
+   "tokens": 70,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/registrations.rs:159",
+    "src/europe_rails/registrations.rs:74"
+   ],
+   "cleanup_packet": "cleanup: registrations dedup"
+  },
+  {
+   "id": "1212491f9ec2489b",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/wallet-balance-page.tsx:24",
+    "web/src/pages/webhooks-page.tsx:10"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "1258c9bbbc0db305",
+   "tokens": 113,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/api-keys-page.tsx:120",
+    "web/src/pages/merchants-page.tsx:152"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "1299065e34d1da63",
+   "tokens": 64,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "web/src/lib/api/hooks.ts:173",
+    "web/src/lib/api/hooks.ts:198",
+    "web/src/lib/api/hooks.ts:209",
+    "web/src/lib/api/hooks.ts:288",
+    "web/src/lib/api/hooks.ts:372"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "12a81352cbd0590a",
+   "tokens": 53,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/db/blacklist.rs:250",
+    "src/db/blacklist.rs:275",
+    "src/db/onramp.rs:268",
+    "src/db/users.rs:266",
+    "src/db/users.rs:288"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "1387097dfec25fe8",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/chains_bitcoin.rs:149",
+    "src/chains_solana.rs:236",
+    "src/chains_tron.rs:207"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "1513ebe6b19b2a67",
+   "tokens": 67,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat_gmail/oauth.rs:124",
+    "src/fiat_gmail/oauth.rs:140"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "15246b7df784fa36",
+   "tokens": 94,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/rbac_admin.rs:368",
+    "src/api/rbac_admin.rs:436"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "15ba427c7855dc56",
+   "tokens": 58,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/checkout_popup.rs:170",
+    "src/foundation_payouts.rs:575",
+    "src/foundation_payouts.rs:580"
+   ],
+   "cleanup_packet": "cleanup: foundation payouts dedup"
+  },
+  {
+   "id": "162118a50fe18fe1",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/cloud-page.tsx:74",
+    "web/src/pages/permissions-page.tsx:444",
+    "web/src/pages/users-page.tsx:54"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "164a7cf3d071ef28",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/age_backup.rs:85",
+    "src/age_backup.rs:96"
+   ],
+   "cleanup_packet": "cleanup: age backup dedup"
+  },
+  {
+   "id": "16facc2e8dbe94cb",
+   "tokens": 66,
+   "occurrences": 10,
+   "extra_copies": 9,
+   "locations": [
+    "src/api/account/users.rs:98",
+    "src/api/health_routes.rs:116",
+    "src/api/health_routes.rs:193",
+    "src/api/merchant_keys.rs:14",
+    "src/api/onramp_embed.rs:439",
+    "src/api/shopify.rs:435",
+    "src/api/shopify.rs:501",
+    "src/api/sweep.rs:77",
+    "src/api/sweep_settings.rs:27",
+    "src/api/webhook_config.rs:179"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "170bdd3178dcaf0f",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/onramp.rs:545",
+    "src/db/shopify.rs:186"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "173d07094bd55935",
+   "tokens": 52,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "web/src/pages/backup-page.tsx:1",
+    "web/src/pages/cloud-page.tsx:1",
+    "web/src/pages/conversions-page.tsx:1",
+    "web/src/pages/security-page.tsx:1",
+    "web/src/pages/users-page.tsx:4"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "17dd4bc0a3d10b51",
+   "tokens": 62,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/integrity.rs:430",
+    "src/integrity.rs:447",
+    "src/integrity.rs:471"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "19c36f7c37c835ca",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/blacklist.rs:29",
+    "src/db/gmail.rs:293",
+    "src/db/shopify.rs:203"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "1bcf40d3910c427a",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/checkout_partial.rs:129",
+    "src/rpc.rs:125"
+   ],
+   "cleanup_packet": "cleanup: checkout surfaces dedup"
+  },
+  {
+   "id": "1c29a68e88d7439b",
+   "tokens": 73,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/config/accessors.rs:29",
+    "src/config/accessors.rs:45",
+    "src/config/accessors.rs:81"
+   ],
+   "cleanup_packet": "cleanup: config accessors dedup"
+  },
+  {
+   "id": "1cfc7d91ff929147",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/conversions-page.tsx:164",
+    "web/src/pages/conversions-page.tsx:171"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "1cfc8e2339693da1",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/payouts.rs:100",
+    "src/db/payouts.rs:107"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "1d310510af7aa7a9",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/email_outbox.rs:94",
+    "src/db/fiat.rs:634"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "1e1df4251a878d5b",
+   "tokens": 50,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/checkout.rs:123",
+    "src/api/checkout.rs:84",
+    "src/api/merchant.rs:285",
+    "src/api/offramp_connection.rs:206"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "1ed9a7c4018c4c38",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/config/accessors.rs:230",
+    "src/config/plan.rs:66"
+   ],
+   "cleanup_packet": "cleanup: config accessors dedup"
+  },
+  {
+   "id": "1f0a793b41701be7",
+   "tokens": 137,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/secrets-page.tsx:337",
+    "web/src/pages/secrets-page.tsx:388"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "1f17206a5ed0793f",
+   "tokens": 73,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/offramp_connection.rs:374",
+    "src/api/offramp_connection.rs:422",
+    "src/api/offramp_connection.rs:436"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "1f501e0f818edbc0",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/registrations.rs:355",
+    "src/europe_rails/registrations.rs:367"
+   ],
+   "cleanup_packet": "cleanup: registrations dedup"
+  },
+  {
+   "id": "1f70ee4b1e54d7f9",
+   "tokens": 55,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/europe_rails/upn.rs:44",
+    "src/europe_rails/upn.rs:55",
+    "src/europe_rails/upn.rs:66",
+    "src/europe_rails/upn.rs:77",
+    "src/europe_rails/upn.rs:88"
+   ],
+   "cleanup_packet": "cleanup: upn dedup"
+  },
+  {
+   "id": "2015c0d96bb1011d",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/mod.rs:544",
+    "src/api/fiat/mod.rs:633"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "2136ee076d539616",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/metrics_routes.rs:114",
+    "src/api/metrics_routes.rs:126"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "213daa1be67d5e21",
+   "tokens": 63,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "src/main.rs:10",
+    "src/main.rs:109",
+    "src/main.rs:22",
+    "src/main.rs:37",
+    "src/main.rs:54",
+    "src/main.rs:66",
+    "src/main.rs:78"
+   ],
+   "cleanup_packet": "cleanup: node entrypoint dedup"
+  },
+  {
+   "id": "23127f4fb58348b9",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/integrity.rs:74",
+    "src/sweeper.rs:149",
+    "src/watcher.rs:316"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "23c7a585cc3af619",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/projects.rs:25",
+    "src/db/projects.rs:56"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "23e6d9e15d47db3b",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/foundation_payouts.rs:158",
+    "src/api/offramp_connection.rs:268"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "240c44602d825cdb",
+   "tokens": 79,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/offramp.rs:240",
+    "src/api/offramp.rs:566",
+    "src/api/offramp_connection.rs:182"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "25116aac36bae4fb",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/cloud-login-page.tsx:2",
+    "web/src/pages/permissions-page.tsx:5"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "2541a024d909bba1",
+   "tokens": 53,
+   "occurrences": 19,
+   "extra_copies": 18,
+   "locations": [
+    "src/config.rs:174",
+    "src/config.rs:181",
+    "src/config.rs:193",
+    "src/config.rs:204",
+    "src/config.rs:213",
+    "src/config.rs:224",
+    "src/config.rs:233",
+    "src/config.rs:243",
+    "src/config.rs:255",
+    "src/config.rs:269",
+    "src/config.rs:294",
+    "src/config.rs:314",
+    "src/config.rs:335",
+    "src/config.rs:355",
+    "src/config.rs:374",
+    "src/db/offramp.rs:48",
+    "src/khqr_rail.rs:304",
+    "src/offramp.rs:128",
+    "src/offramp.rs:142"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "268284c3c84767e6",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:176",
+    "crates/sweeproute-modules/src/effects.rs:249"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "26e486e5490caede",
+   "tokens": 63,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:195",
+    "src/api/fiat/gulf_rails.rs:295",
+    "src/api/fiat/spei_rails.rs:183"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "26ffc2a3fccc916b",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/upn.rs:102",
+    "src/europe_rails/upn.rs:103"
+   ],
+   "cleanup_packet": "cleanup: upn dedup"
+  },
+  {
+   "id": "28c13e9fa353ed71",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/shopify.rs:206",
+    "src/api/webhook_config.rs:111"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "290eebe6deb8e904",
+   "tokens": 68,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:510",
+    "crates/sweeproute-modules/src/effects.rs:558",
+    "crates/sweeproute-modules/src/effects.rs:580"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "2a70a416e2e537e7",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/age_backup.rs:179",
+    "src/main.rs:747",
+    "src/secrets.rs:555",
+    "src/signed_config/collector.rs:218"
+   ],
+   "cleanup_packet": "cleanup: age backup dedup"
+  },
+  {
+   "id": "2afaf33de8f23662",
+   "tokens": 52,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/account/totp.rs:211",
+    "src/api/account/totp.rs:275",
+    "src/api/account/totp.rs:80",
+    "src/api/secrets.rs:188"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "2ca2b21259e09c20",
+   "tokens": 53,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/account/users.rs:184",
+    "src/api/account/users.rs:254",
+    "src/api/checkout.rs:78",
+    "src/api/fiat/upi_rails.rs:549",
+    "src/api/unified_checkout.rs:189"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "2d50c977f046aaf3",
+   "tokens": 50,
+   "occurrences": 14,
+   "extra_copies": 13,
+   "locations": [
+    "src/db/blacklist.rs:149",
+    "src/db/ledger.rs:123",
+    "src/db/memberships.rs:67",
+    "src/db/onramp.rs:376",
+    "src/db/projects.rs:108",
+    "src/db/projects.rs:123",
+    "src/db/projects.rs:96",
+    "src/db/sweeps.rs:391",
+    "src/db/sweeps.rs:488",
+    "src/db/sweeps.rs:587",
+    "src/db/sweeps/settings.rs:77",
+    "src/db/users.rs:164",
+    "src/db/users.rs:233",
+    "src/db/users.rs:567"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "2da1d3ac73232040",
+   "tokens": 67,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/fiat/egypt.rs:44",
+    "src/fiat/gulf.rs:48",
+    "src/fiat/spei.rs:42"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "2ed2fad02032b916",
+   "tokens": 85,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/fiat.rs:398",
+    "src/fiat/egypt.rs:83",
+    "src/fiat/europe.rs:100",
+    "src/fiat/gulf.rs:112",
+    "src/fiat/khqr.rs:128",
+    "src/fiat/spei.rs:81"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "2f6b50fbe21cabe6",
+   "tokens": 68,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/config/accessors.rs:177",
+    "src/config/accessors.rs:61"
+   ],
+   "cleanup_packet": "cleanup: config accessors dedup"
+  },
+  {
+   "id": "30a4be7918818969",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/onramp.rs:21",
+    "src/watcher.rs:19"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "315388f4a0464e01",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:140",
+    "crates/sweeproute-modules/src/effects.rs:223"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "315d4f9b8ab8298e",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/text.ts:127",
+    "web/src/config/text.ts:893"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "318786bca02c6eee",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/remote_patch.rs:29",
+    "src/api/smart_bridge.rs:31"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "325de37e0b058fbd",
+   "tokens": 51,
+   "occurrences": 9,
+   "extra_copies": 8,
+   "locations": [
+    "src/api/card_onramp.rs:39",
+    "src/api/fiat/gmail_rails.rs:44",
+    "src/api/fiat/upi_rails.rs:22",
+    "src/api/offramp.rs:56",
+    "src/api/onramp_embed.rs:46",
+    "src/api/shopify.rs:48",
+    "src/api/smart_bridge.rs:37",
+    "src/api/unified_checkout.rs:43",
+    "src/api/wallet_registry.rs:67"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "32c88b9d4cbf5c59",
+   "tokens": 71,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "src/api/secrets.rs:154",
+    "src/api/secrets.rs:231",
+    "src/api/sweep.rs:117",
+    "src/api/sweep.rs:152",
+    "src/api/sweep.rs:281",
+    "src/api/sweep_settings.rs:91",
+    "src/api/webhook_config.rs:41"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "3326d1255695f238",
+   "tokens": 80,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/projects-page.tsx:69",
+    "web/src/pages/settings-page.tsx:49"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "33a3cc191cdf6683",
+   "tokens": 62,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/components/shell/top-bar.tsx:75",
+    "web/src/layouts/checkout-page.tsx:14",
+    "web/src/layouts/dashboard-shell.tsx:43"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "33a9f43be09aee80",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/fiat/egypt.rs:23",
+    "src/fiat/gulf.rs:28",
+    "src/fiat/spei.rs:23"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "33ebbfdfbb96fdcf",
+   "tokens": 67,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/gmail.rs:152",
+    "src/db/gmail.rs:378"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "33f95d34ec20de9b",
+   "tokens": 71,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:9",
+    "crates/sweeproute-modules/src/lib.rs:30"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "3452e35c815701e5",
+   "tokens": 54,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/config.rs:644",
+    "src/config.rs:671",
+    "src/config/accessors.rs:12",
+    "src/config/accessors.rs:130",
+    "src/config/accessors.rs:149"
+   ],
+   "cleanup_packet": "cleanup: config accessors dedup"
+  },
+  {
+   "id": "34f6165ca388c60b",
+   "tokens": 59,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/fiat/mod.rs:110",
+    "src/api/fiat/mod.rs:124",
+    "src/api/fiat/mod.rs:89",
+    "src/api/fiat/mod.rs:98"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "35566efe609138cb",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/components/ui/form-field.tsx:33",
+    "web/src/components/ui/form-field.tsx:43"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "35e24c2c68ed44b8",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/age_backup.rs:47",
+    "src/age_backup.rs:50"
+   ],
+   "cleanup_packet": "cleanup: age backup dedup"
+  },
+  {
+   "id": "3630aa321dea82ba",
+   "tokens": 61,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "web/src/config/text.ts:146",
+    "web/src/config/text.ts:237",
+    "web/src/config/text.ts:597",
+    "web/src/config/text.ts:801",
+    "web/src/config/text.ts:826",
+    "web/src/config/text.ts:850"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "37d4579cdcdf9e18",
+   "tokens": 54,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/cloud-page.tsx:27",
+    "web/src/pages/permissions-page.tsx:55",
+    "web/src/pages/wallet-balance-page.tsx:226"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "37eb440d8650f41f",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/merchant.rs:419",
+    "src/api/merchant.rs:485"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "38f0ad58322b0e9a",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/shopify.rs:255",
+    "src/api/shopify.rs:599",
+    "src/api/whop_gateway/payout.rs:105"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "394c9d24b9ea5381",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/text.ts:538",
+    "web/src/config/text.ts:779"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "39b376387c3997aa",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:2",
+    "web/src/pages/sweep-settings-page.tsx:2",
+    "web/src/pages/wallet-balance-page.tsx:2",
+    "web/src/pages/webhooks-page.tsx:1"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "3a01a53c01c2f6ab",
+   "tokens": 56,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/db/email_outbox.rs:60",
+    "src/db/users.rs:101",
+    "src/db/users.rs:126",
+    "src/db/users.rs:147"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "3b08251f47375b53",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/gulf_rails.rs:84",
+    "src/api/fiat/khqr_rails.rs:95",
+    "src/api/fiat/rails.rs:276"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "3b0b3b7e2ffda8fb",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/mod.rs:395",
+    "src/api/smart_bridge.rs:90"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "3dc28181d3881df1",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:574",
+    "src/api/unified_checkout.rs:269"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "3ddeff2669502f1f",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/unified_checkout.rs:220",
+    "src/db/unified_checkout.rs:326"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "3f6e49c0331ee58d",
+   "tokens": 71,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/mod.rs:251",
+    "src/api/remote_patch.rs:129"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "3f83dd36ddf8e523",
+   "tokens": 84,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:322",
+    "src/whop_gateway.rs:558"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "408d9331a0aca548",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/card_onramp.rs:237",
+    "src/khqr_rail.rs:554"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "40ea8fd75b15c825",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:302",
+    "src/api/fiat/europe_rails.rs:328",
+    "src/api/fiat/europe_rails.rs:432"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "4300dd7336f64be5",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/chains_solana.rs:366",
+    "src/chains_solana.rs:388"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "43729ae10376c2e2",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/whop_gateway/apply.rs:159",
+    "src/api/whop_gateway/apply.rs:243"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "44882704a4589203",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/checkout.rs:160",
+    "src/api/wallet_registry.rs:182"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "45b453cf58f7bb7f",
+   "tokens": 53,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/api/card_onramp.rs:25",
+    "src/api/fiat/mod.rs:25",
+    "src/api/fiat/rails.rs:9",
+    "src/api/wallet_registry.rs:47",
+    "src/api/webhook_config.rs:1",
+    "src/api/whop_gateway.rs:26"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "4628a57c0fce0ff7",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/checkout_link.rs:144",
+    "src/onboarding_referral.rs:271"
+   ],
+   "cleanup_packet": "cleanup: checkout surfaces dedup"
+  },
+  {
+   "id": "463a93748c695548",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/memberships.rs:80",
+    "src/db/users.rs:175"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "465b25cee535b5c8",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:95",
+    "web/src/pages/permissions-page.tsx:97"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "46814d4e6109e484",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/secrets.rs:451",
+    "src/signed_config/collector.rs:526"
+   ],
+   "cleanup_packet": "cleanup: secrets dedup"
+  },
+  {
+   "id": "46bb181e8fb8d91d",
+   "tokens": 104,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/chains.ts:24",
+    "web/src/config/chains.ts:42"
+   ],
+   "cleanup_packet": "cleanup: web config dedup"
+  },
+  {
+   "id": "46c55fe2972d3b5b",
+   "tokens": 74,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/shopify.rs:121",
+    "src/shopify.rs:441",
+    "src/shopify.rs:474"
+   ],
+   "cleanup_packet": "cleanup: shopify adapter dedup"
+  },
+  {
+   "id": "46cc2ff1115daeda",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/lib.rs:208",
+    "crates/sweeproute-modules/src/lib.rs:215"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "4b0e574b0f72fec6",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/fiat.rs:385",
+    "src/db/fiat.rs:403"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "4b5decb6f38b4e9f",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:254",
+    "web/src/lib/api/hooks.ts:268"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "4bf8ce1799ca53a7",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/components/ui/ledger-row.tsx:16",
+    "web/src/components/ui/page-head.tsx:16"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "4c33307a7d5d7257",
+   "tokens": 144,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/offramp/driver.rs:367",
+    "src/offramp/driver.rs:454"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "4cb7a6b6468ee870",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/text.ts:109",
+    "web/src/config/text.ts:94"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "4d190136fc0f51e2",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:129",
+    "src/fx_quotes.rs:88"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "4fc450b49a71b635",
+   "tokens": 65,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:98",
+    "src/api/fiat/gulf_rails.rs:133",
+    "src/api/fiat/khqr_rails.rs:113",
+    "src/api/fiat/rails.rs:78"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "504b87761fa12322",
+   "tokens": 58,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/exchange_conversion/wire.rs:231",
+    "src/exchange_conversion/wire.rs:263",
+    "src/exchange_conversion/wire.rs:95"
+   ],
+   "cleanup_packet": "cleanup: wire dedup"
+  },
+  {
+   "id": "50807b1b2278b4ee",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/age_backup.rs:110",
+    "src/secrets.rs:249"
+   ],
+   "cleanup_packet": "cleanup: age backup dedup"
+  },
+  {
+   "id": "5083ce2c4e046f2a",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/ledger.rs:227",
+    "src/db/sweeps.rs:196"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "510766d0eb7c778e",
+   "tokens": 58,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/fiat.rs:257",
+    "src/db/fiat.rs:486",
+    "src/db/fiat.rs:665"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "51151e59798cead9",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/watcher.rs:271",
+    "src/watcher.rs:291"
+   ],
+   "cleanup_packet": "cleanup: watcher dedup"
+  },
+  {
+   "id": "5188a0e7ff5bdab7",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/offramp.rs:545",
+    "src/api/offramp.rs:597"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "51c0d2c877847dde",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/editions/cloud.ts:30",
+    "web/src/editions/cloud.ts:34"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "520ff90554158f73",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/exchange_conversion.rs:105",
+    "src/exchange_conversion/offramp.rs:110",
+    "src/foundation_payouts.rs:94"
+   ],
+   "cleanup_packet": "cleanup: exchange conversion dedup"
+  },
+  {
+   "id": "52faa1a78b784be1",
+   "tokens": 82,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/config.rs:606",
+    "src/config.rs:626"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "535e5b3b4bc7bf6b",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/foundation_payouts.rs:323",
+    "src/offramp/driver.rs:99"
+   ],
+   "cleanup_packet": "cleanup: foundation payouts dedup"
+  },
+  {
+   "id": "537446b5676bfd00",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/shopify.rs:301",
+    "src/db/unified_checkout.rs:145",
+    "src/db/whop.rs:666"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "54d370d59621f9fa",
+   "tokens": 55,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/emvco_rails.rs:85",
+    "src/offramp.rs:80",
+    "src/onramp_embed.rs:227",
+    "src/whop_gateway.rs:398",
+    "src/whop_gateway.rs:403"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "550263d623ea817f",
+   "tokens": 85,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/forgot-password-page.tsx:122",
+    "web/src/pages/setup-page.tsx:104"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "55966e0ff278e3bb",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/integrity.rs:107",
+    "src/integrity.rs:98"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "5695436e1be84e65",
+   "tokens": 65,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "web/src/pages/login-page.tsx:76",
+    "web/src/pages/security-page.tsx:136",
+    "web/src/pages/security-page.tsx:169",
+    "web/src/pages/security-page.tsx:226",
+    "web/src/pages/setup-page.tsx:62"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "592316b5f378ddc1",
+   "tokens": 69,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/main.rs:779",
+    "src/secret_tools.rs:79"
+   ],
+   "cleanup_packet": "cleanup: node entrypoint dedup"
+  },
+  {
+   "id": "59f96177e39a8e70",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/whop_gateway/apply.rs:24",
+    "src/whop_gateway/whop_api.rs:126"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "5d322988dd4468dd",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/wallet_registry.rs:483",
+    "src/fee_sweep_wiring.rs:311"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "5d8118a8df509d10",
+   "tokens": 55,
+   "occurrences": 11,
+   "extra_copies": 10,
+   "locations": [
+    "src/api/account/users.rs:155",
+    "src/api/account/users.rs:29",
+    "src/api/checkout.rs:26",
+    "src/api/health_routes.rs:122",
+    "src/api/health_routes.rs:164",
+    "src/api/health_routes.rs:199",
+    "src/api/sweep.rs:124",
+    "src/api/sweep.rs:159",
+    "src/api/sweep.rs:288",
+    "src/api/sweep.rs:52",
+    "src/api/sweep.rs:83"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "5e78a7ff468fd242",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/wallet_registry/allowance.rs:205",
+    "src/wallet_registry/allowance.rs:233"
+   ],
+   "cleanup_packet": "cleanup: allowance dedup"
+  },
+  {
+   "id": "5ecda0096ef7de04",
+   "tokens": 66,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/config/accessors.rs:104",
+    "src/config/accessors.rs:110"
+   ],
+   "cleanup_packet": "cleanup: config accessors dedup"
+  },
+  {
+   "id": "5fbc649ae6d4cd78",
+   "tokens": 94,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/secrets/bulk.rs:109",
+    "src/secrets/bulk.rs:41"
+   ],
+   "cleanup_packet": "cleanup: bulk dedup"
+  },
+  {
+   "id": "600ece81adfe5467",
+   "tokens": 146,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/pages/api-keys-page.tsx:33",
+    "web/src/pages/projects-page.tsx:21",
+    "web/src/pages/sweep-settings-page.tsx:45",
+    "web/src/pages/webhooks-page.tsx:31"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "60b004befe520f20",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/config.rs:402",
+    "src/config.rs:423"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "60e96780ad70f458",
+   "tokens": 70,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat_gmail/poller.rs:244",
+    "src/fiat_gmail/poller.rs:346"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "613eacb54ba7c117",
+   "tokens": 53,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/account/users.rs:279",
+    "src/api/shopify.rs:316",
+    "src/api/shopify.rs:403"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "61dec2d9afad71ed",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/blacklist.rs:336",
+    "src/db/users.rs:334"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "623feaf4c6b73c0c",
+   "tokens": 55,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "src/api/fiat/gmail_rails.rs:584",
+    "src/api/fiat/rails.rs:185",
+    "src/api/fiat/upi_rails.rs:716",
+    "src/api/unified_checkout.rs:239",
+    "src/api/wallet_registry.rs:350",
+    "src/api/wallet_registry.rs:378",
+    "src/api/wallet_registry.rs:425"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "624f5984f3acaf0e",
+   "tokens": 53,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/cloud-page.tsx:123",
+    "web/src/pages/sweep-settings-page.tsx:198",
+    "web/src/pages/users-page.tsx:113"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "627894b8c544ed7b",
+   "tokens": 50,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/db/sweeps.rs:256",
+    "src/db/sweeps.rs:302",
+    "src/db/sweeps.rs:436",
+    "src/db/sweeps.rs:467"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "655be6d4d8a736ec",
+   "tokens": 64,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/exchange_conversion.rs:328",
+    "src/whop_gateway/whop_api.rs:68"
+   ],
+   "cleanup_packet": "cleanup: exchange conversion dedup"
+  },
+  {
+   "id": "65867208e80fbbd7",
+   "tokens": 81,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:360",
+    "src/whop_gateway.rs:593"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "65c1c0958e1a9c09",
+   "tokens": 53,
+   "occurrences": 11,
+   "extra_copies": 10,
+   "locations": [
+    "src/api/fiat/mod.rs:332",
+    "src/api/offramp.rs:189",
+    "src/api/offramp.rs:203",
+    "src/api/offramp_connection.rs:33",
+    "src/api/onramp_embed.rs:79",
+    "src/api/onramp_embed.rs:88",
+    "src/db/whop.rs:684",
+    "src/db/whop.rs:701",
+    "src/db/whop.rs:722",
+    "src/db/whop.rs:739",
+    "src/mcp_server.rs:403"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "65c403b3a05fe871",
+   "tokens": 117,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/registrations.rs:194",
+    "src/europe_rails/registrations.rs:30"
+   ],
+   "cleanup_packet": "cleanup: registrations dedup"
+  },
+  {
+   "id": "65fb31e3bcad9d57",
+   "tokens": 70,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/exchange_conversion/wire.rs:173",
+    "src/exchange_conversion/wire.rs:35",
+    "src/exchange_conversion/wire.rs:59",
+    "src/fx_quotes.rs:242"
+   ],
+   "cleanup_packet": "cleanup: wire dedup"
+  },
+  {
+   "id": "6655285e4ce18cb1",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/integrity.rs:376",
+    "src/sweeper.rs:388"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "673f0cd569dbf2bf",
+   "tokens": 139,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/registrations.rs:127",
+    "src/europe_rails/registrations.rs:43"
+   ],
+   "cleanup_packet": "cleanup: registrations dedup"
+  },
+  {
+   "id": "6776b0f88b6cf5bd",
+   "tokens": 62,
+   "occurrences": 25,
+   "extra_copies": 24,
+   "locations": [
+    "src/api/card_onramp.rs:166",
+    "src/api/fiat/egypt_rails.rs:125",
+    "src/api/fiat/egypt_rails.rs:283",
+    "src/api/fiat/europe_rails.rs:194",
+    "src/api/fiat/europe_rails.rs:362",
+    "src/api/fiat/gulf_rails.rs:165",
+    "src/api/fiat/gulf_rails.rs:389",
+    "src/api/fiat/khqr_rails.rs:143",
+    "src/api/fiat/khqr_rails.rs:321",
+    "src/api/fiat/mod.rs:413",
+    "src/api/fiat/mod.rs:561",
+    "src/api/fiat/rails.rs:261",
+    "src/api/fiat/rails.rs:383",
+    "src/api/fiat/rails.rs:97",
+    "src/api/fiat/spei_rails.rs:121",
+    "src/api/fiat/spei_rails.rs:271",
+    "src/api/fiat/upi_rails.rs:151",
+    "src/api/fiat/upi_rails.rs:243",
+    "src/api/fiat/upi_rails.rs:600",
+    "src/api/fiat/upi_rails.rs:644",
+    "src/api/foundation_payouts.rs:195",
+    "src/api/remote_patch.rs:178",
+    "src/api/unified_checkout.rs:139",
+    "src/api/wallet_registry.rs:262",
+    "src/api/wallet_registry.rs:279"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "69dec42d65586115",
+   "tokens": 52,
+   "occurrences": 11,
+   "extra_copies": 10,
+   "locations": [
+    "web/src/pages/alerts-page.tsx:1",
+    "web/src/pages/api-keys-page.tsx:5",
+    "web/src/pages/checkout-page.tsx:4",
+    "web/src/pages/deliveries-page.tsx:2",
+    "web/src/pages/health-page.tsx:1",
+    "web/src/pages/merchants-page.tsx:5",
+    "web/src/pages/overview-page.tsx:6",
+    "web/src/pages/projects-page.tsx:4",
+    "web/src/pages/secrets-page.tsx:2",
+    "web/src/pages/transactions-page.tsx:1",
+    "web/src/pages/watcher-page.tsx:2"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "6a4481830b07a8f8",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/gmail_rails.rs:374",
+    "src/fiat_gmail/poller.rs:208"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "6a6f8eb40ed2aefe",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/lib/api/hooks.ts:700",
+    "web/src/lib/api/hooks.ts:717",
+    "web/src/lib/api/hooks.ts:733"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "6b4841264d05434f",
+   "tokens": 76,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat_gmail/client.rs:98",
+    "src/fiat_gmail/oauth.rs:83"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "6b80eb7d06395db1",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/gmail.rs:420",
+    "src/db/gmail.rs:74"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "6c311e172860cd4a",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/integrity.rs:333",
+    "src/sweeper.rs:352"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "6ce5758b55b90633",
+   "tokens": 102,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/sepa_rail.rs:409",
+    "src/sepa_rail.rs:422"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "6d3c66eef45e5d8d",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:203",
+    "src/fiat.rs:209"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "6e46f9a392ea9037",
+   "tokens": 70,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/lib.rs:140",
+    "crates/sweeproute-modules/src/lib.rs:192"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "6e98303d51e6aa88",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/records.rs:52",
+    "src/db/records.rs:8"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "6f0e3e1182105223",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat_gmail/extract.rs:64",
+    "src/shopify.rs:203"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "7146a4b038380e8e",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:184",
+    "web/src/lib/api/hooks.ts:443"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "71942a885f4314d1",
+   "tokens": 63,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/foundation_payouts.rs:238",
+    "src/foundation_payouts.rs:432",
+    "src/foundation_payouts.rs:456"
+   ],
+   "cleanup_packet": "cleanup: foundation payouts dedup"
+  },
+  {
+   "id": "71e79634ac150c70",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/components/shell/top-bar.tsx:3",
+    "web/src/components/ui/payment-row.tsx:1"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "7233bc6415027b66",
+   "tokens": 50,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/exchange_conversion.rs:371",
+    "src/exchange_conversion/offramp.rs:29",
+    "src/offramp.rs:260",
+    "src/offramp.rs:304",
+    "src/shopify.rs:155"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "7279b7132f31a25b",
+   "tokens": 71,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:36",
+    "src/whop_gateway.rs:48"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "733e24bf8b6241ae",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/conversions-page.tsx:80",
+    "web/src/pages/wallet-balance-page.tsx:201"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "73d669890525c6b4",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/api-keys-page.tsx:77",
+    "web/src/pages/secrets-page.tsx:217"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "74d031c1c9dbe98c",
+   "tokens": 83,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat/upi.rs:70",
+    "src/khqr_rail.rs:226"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "750eb60c52692e11",
+   "tokens": 74,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat_gmail/extract.rs:100",
+    "src/fiat_gmail/extract.rs:106"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "753f7fe42a826e7a",
+   "tokens": 84,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/shopify.rs:418",
+    "src/api/shopify.rs:483"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "76b734195f499d7a",
+   "tokens": 55,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/account/totp.rs:147",
+    "src/api/account/totp.rs:34",
+    "src/api/account/users.rs:107",
+    "src/api/remote_patch.rs:88",
+    "src/api/secrets.rs:163"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "774f550baa502639",
+   "tokens": 64,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/editions/cloud.ts:45",
+    "web/src/editions/node.ts:104",
+    "web/src/editions/node.ts:80"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "77ecb737c9396f64",
+   "tokens": 74,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/api-keys-page.tsx:67",
+    "web/src/pages/invoices-page.tsx:49",
+    "web/src/pages/merchants-page.tsx:105"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "791a4ede9e9ff296",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/text.ts:490",
+    "web/src/config/text.ts:971"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "79284a2f2315a271",
+   "tokens": 66,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/onramp_embed.rs:150",
+    "src/api/onramp_embed.rs:169"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "7a0f89439252fe52",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/offramp_connection.rs:21",
+    "src/api/wallet_registry.rs:58"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "7ab173ca6b6897eb",
+   "tokens": 80,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/backup.rs:30",
+    "src/secrets.rs:353"
+   ],
+   "cleanup_packet": "cleanup: backup dedup"
+  },
+  {
+   "id": "7b1ae9f0fd1f947f",
+   "tokens": 78,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:106",
+    "web/src/lib/api/hooks.ts:354"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "7bfac91d12f3cc64",
+   "tokens": 69,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:4",
+    "src/api/unified_checkout.rs:26"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "7c930290c4ec7bad",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/exchange_conversion/wire.rs:128",
+    "src/exchange_conversion/wire.rs:160"
+   ],
+   "cleanup_packet": "cleanup: wire dedup"
+  },
+  {
+   "id": "7dd269979fb02412",
+   "tokens": 68,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweep-settings-page.tsx:165",
+    "web/src/pages/sweeps-page.tsx:186"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "7e368a9ac4f3e22a",
+   "tokens": 124,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/rbac/adapter.rs:151",
+    "src/rbac/adapter.rs:183"
+   ],
+   "cleanup_packet": "cleanup: adapter dedup"
+  },
+  {
+   "id": "7f364ea7f7b00bf0",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:121",
+    "web/src/pages/merchant-form-page.tsx:58"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "7fd3abb5aedd45a6",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/records.rs:33",
+    "src/x402.rs:143"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "807f2cd4952aea6a",
+   "tokens": 98,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/wallet_registry.rs:551",
+    "src/openbao.rs:178"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "81348495a5408c3a",
+   "tokens": 58,
+   "occurrences": 75,
+   "extra_copies": 74,
+   "locations": [
+    "src/api/card_onramp.rs:129",
+    "src/api/card_onramp.rs:186",
+    "src/api/fiat/egypt_rails.rs:187",
+    "src/api/fiat/egypt_rails.rs:223",
+    "src/api/fiat/egypt_rails.rs:247",
+    "src/api/fiat/egypt_rails.rs:299",
+    "src/api/fiat/egypt_rails.rs:329",
+    "src/api/fiat/europe_rails.rs:253",
+    "src/api/fiat/europe_rails.rs:297",
+    "src/api/fiat/europe_rails.rs:382",
+    "src/api/fiat/gmail_rails.rs:227",
+    "src/api/fiat/gmail_rails.rs:424",
+    "src/api/fiat/gmail_rails.rs:518",
+    "src/api/fiat/gmail_rails.rs:529",
+    "src/api/fiat/gmail_rails.rs:594",
+    "src/api/fiat/gmail_rails.rs:605",
+    "src/api/fiat/gulf_rails.rs:187",
+    "src/api/fiat/gulf_rails.rs:286",
+    "src/api/fiat/gulf_rails.rs:325",
+    "src/api/fiat/gulf_rails.rs:350",
+    "src/api/fiat/gulf_rails.rs:405",
+    "src/api/fiat/gulf_rails.rs:430",
+    "src/api/fiat/gulf_rails.rs:463",
+    "src/api/fiat/khqr_rails.rs:223",
+    "src/api/fiat/khqr_rails.rs:261",
+    "src/api/fiat/khqr_rails.rs:285",
+    "src/api/fiat/khqr_rails.rs:349",
+    "src/api/fiat/khqr_rails.rs:380",
+    "src/api/fiat/mod.rs:379",
+    "src/api/fiat/mod.rs:433",
+    "src/api/fiat/mod.rs:449",
+    "src/api/fiat/mod.rs:577",
+    "src/api/fiat/mod.rs:603",
+    "src/api/fiat/mod.rs:661",
+    "src/api/fiat/rails.rs:150",
+    "src/api/fiat/rails.rs:198",
+    "src/api/fiat/rails.rs:222",
+    "src/api/fiat/rails.rs:291",
+    "src/api/fiat/rails.rs:341",
+    "src/api/fiat/rails.rs:402",
+    "src/api/fiat/rails.rs:446",
+    "src/api/fiat/rails.rs:491",
+    "src/api/fiat/spei_rails.rs:175",
+    "src/api/fiat/spei_rails.rs:211",
+    "src/api/fiat/spei_rails.rs:235",
+    "src/api/fiat/spei_rails.rs:292",
+    "src/api/fiat/spei_rails.rs:322",
+    "src/api/fiat/upi_rails.rs:203",
+    "src/api/fiat/upi_rails.rs:334",
+    "src/api/fiat/upi_rails.rs:352",
+    "src/api/fiat/upi_rails.rs:487",
+    "src/api/fiat/upi_rails.rs:610",
+    "src/api/fiat/upi_rails.rs:654",
+    "src/api/foundation_payouts.rs:224",
+    "src/api/foundation_payouts.rs:241",
+    "src/api/foundation_payouts.rs:257",
+    "src/api/foundation_payouts.rs:296",
+    "src/api/foundation_payouts.rs:312",
+    "src/api/rbac_admin.rs:181",
+    "src/api/rbac_admin.rs:209",
+    "src/api/rbac_admin.rs:320",
+    "src/api/rbac_admin.rs:403",
+    "src/api/rbac_admin.rs:83",
+    "src/api/remote_patch.rs:153",
+    "src/api/remote_patch.rs:213",
+    "src/api/remote_patch.rs:228",
+    "src/api/remote_patch.rs:243",
+    "src/api/remote_patch.rs:259",
+    "src/api/smart_bridge.rs:113",
+    "src/api/wallet_registry.rs:309",
+    "src/api/wallet_registry.rs:332",
+    "src/api/wallet_registry.rs:361",
+    "src/api/wallet_registry.rs:389",
+    "src/api/wallet_registry.rs:411",
+    "src/api/wallet_registry.rs:436"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "81356ff98a1e2cf2",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/offramp.rs:309",
+    "src/db/whop.rs:305"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "814b9244187eeba3",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/ledger.rs:194",
+    "src/db/ledger.rs:209"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "82600d109526d042",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/blacklist.rs:106",
+    "src/db/blacklist.rs:128"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "827ebafe73664cb2",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:558",
+    "src/api/unified_checkout.rs:218"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "8417a83525d98c2b",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/card_onramp.rs:77",
+    "src/api/wallet_registry.rs:117"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "8426e15fac5ff07e",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/offramp.rs:98",
+    "src/onramp_embed/transak.rs:214"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "84474dae942874a5",
+   "tokens": 51,
+   "occurrences": 8,
+   "extra_copies": 7,
+   "locations": [
+    "src/emvco_rails.rs:192",
+    "src/exchange_conversion.rs:181",
+    "src/onramp_embed.rs:124",
+    "src/sepa_rail.rs:163",
+    "src/tls_acme.rs:65",
+    "src/tls_acme.rs:71",
+    "src/wallet_registry.rs:335",
+    "src/whop_gateway.rs:112"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "845fb557680307cd",
+   "tokens": 54,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "web/src/layouts/dashboard-shell.tsx:2",
+    "web/src/pages/invoices-page.tsx:1",
+    "web/src/pages/settings-page.tsx:1",
+    "web/src/router.tsx:13",
+    "web/src/router.tsx:21",
+    "web/src/router.tsx:29",
+    "web/src/router.tsx:5"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "8496d05bbfa9f220",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/emvco_rails.rs:280",
+    "src/wallet_registry/allowance.rs:341"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "850b075e3010ad74",
+   "tokens": 101,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/emvco_rails.rs:363",
+    "src/khqr_rail.rs:395"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "85215422119f47b8",
+   "tokens": 66,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweep-settings-page.tsx:186",
+    "web/src/pages/users-page.tsx:100"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "852f60c3fa758ef9",
+   "tokens": 69,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/checkout_link.rs:95",
+    "src/checkout_popup.rs:96"
+   ],
+   "cleanup_packet": "cleanup: checkout surfaces dedup"
+  },
+  {
+   "id": "85369201cef790ab",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:468",
+    "src/fiat/khqr.rs:23"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "85eb0c24e13d43b5",
+   "tokens": 110,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/session.rs:297",
+    "src/api/session.rs:69"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "85f7851107c24f22",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/gmail.rs:22",
+    "src/db/gmail.rs:305",
+    "src/db/records.rs:22"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "862332223d0e1e87",
+   "tokens": 79,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:111",
+    "src/api/fiat/spei_rails.rs:97"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "86e20e14bf0c6538",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/merchant.rs:9",
+    "src/api/session.rs:10"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "8807e76933f22a40",
+   "tokens": 88,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/mcp_server.rs:323",
+    "src/mcp_server.rs:375"
+   ],
+   "cleanup_packet": "cleanup: mcp server dedup"
+  },
+  {
+   "id": "882e12fd1632562c",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:513",
+    "src/fx_quotes.rs:315"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "8855b03fe2a3ccfa",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/ledger.rs:294",
+    "src/db/onramp.rs:384"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "88a1c27bcf2a8109",
+   "tokens": 53,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/dashboard.rs:91",
+    "src/api/merchant.rs:114",
+    "src/api/merchant_provision.rs:95",
+    "src/api/wallet_registry.rs:247"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "8915db9562dbaedb",
+   "tokens": 53,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:383",
+    "web/src/pages/permissions-page.tsx:392",
+    "web/src/pages/permissions-page.tsx:401"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "8a74ac905ddc6c75",
+   "tokens": 51,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/account/totp.rs:140",
+    "src/api/account/totp.rs:246",
+    "src/api/account/totp.rs:54",
+    "src/api/merchant.rs:658",
+    "src/api/merchant.rs:666"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "8b43c73e7639dabc",
+   "tokens": 50,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/db/fiat.rs:63",
+    "src/db/onramp.rs:31",
+    "src/db/unified_checkout.rs:19",
+    "src/db/whop.rs:36",
+    "src/wallet_registry.rs:215"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "8b59d80f652d4c1c",
+   "tokens": 63,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/blacklist.rs:174",
+    "src/db/fiat.rs:518",
+    "src/db/fiat.rs:569"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "8b61edcaaf465c2e",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/escrow-page.tsx:75",
+    "web/src/pages/merchant-form-page.tsx:115"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "8bd6f154b2cda5b9",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat/upi.rs:107",
+    "src/fiat/upi.rs:94"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "8bf1c9114c4f9c3b",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/signed_config/collector.rs:288",
+    "src/signed_config/collector.rs:322"
+   ],
+   "cleanup_packet": "cleanup: collector dedup"
+  },
+  {
+   "id": "8c6a241dafad8ccc",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/shopify.rs:106",
+    "src/db/users.rs:253",
+    "src/db/webhook_secrets.rs:20"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "8ce3e9e263d4e720",
+   "tokens": 85,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:84",
+    "src/api/unified_checkout.rs:110"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "8d136d1d1e3e260f",
+   "tokens": 56,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/lib/api/hooks.ts:757",
+    "web/src/lib/api/hooks.ts:779",
+    "web/src/lib/api/hooks.ts:795",
+    "web/src/lib/api/hooks.ts:810"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "8d64eed7c24afe18",
+   "tokens": 61,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/emvco_rails.rs:575",
+    "src/foundation_payouts.rs:404",
+    "src/foundation_payouts.rs:416",
+    "src/onboarding_referral.rs:204"
+   ],
+   "cleanup_packet": "cleanup: foundation payouts dedup"
+  },
+  {
+   "id": "8d9eca36c87211f7",
+   "tokens": 106,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/wallet_registry.rs:344",
+    "src/db/wallet_registry.rs:371"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "8da3bed5667eea6a",
+   "tokens": 83,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/merchant.rs:138",
+    "src/api/merchant_provision.rs:105"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "8f41a33d41ab1f0f",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/lib.rs:295",
+    "crates/sweeproute-modules/src/lib.rs:304",
+    "crates/sweeproute-modules/src/lib.rs:314"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "903a23bbf67a0f7c",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/wallet_registry/allowance.rs:77",
+    "src/wallet_registry/fee_sweep/mod.rs:101"
+   ],
+   "cleanup_packet": "cleanup: allowance dedup"
+  },
+  {
+   "id": "91292228eb03bbb5",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/config.rs:566",
+    "src/config.rs:573",
+    "src/config.rs:582",
+    "src/config.rs:594"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "91cf73635c133d7a",
+   "tokens": 57,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/account/auth.rs:184",
+    "src/api/account/users.rs:231",
+    "src/api/account/users.rs:303",
+    "src/api/merchant.rs:167"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "91dce874eb438752",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat/gulf.rs:63",
+    "src/fiat/gulf.rs:71"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "91e1440c2ed3e038",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/cloud-page.tsx:98",
+    "web/src/pages/users-page.tsx:77"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "91e96988c010658b",
+   "tokens": 56,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/lib.rs:77",
+    "src/chains_bitcoin.rs:122",
+    "src/chains_bitcoin.rs:129"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "92900d9e07fd98b3",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/checkout-page.tsx:121",
+    "web/src/pages/checkout-page.tsx:127"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "933358664f0371c7",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:38",
+    "src/api/fiat/gulf_rails.rs:42"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "94721aadb5c7cdd8",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/memberships.rs:28",
+    "src/db/rbac.rs:301"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "94785e50c0a80f72",
+   "tokens": 122,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/fiat_gmail/client.rs:122",
+    "src/fiat_gmail/client.rs:171",
+    "src/fiat_gmail/client.rs:204"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "94887559e1cb394c",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/gmail.rs:479",
+    "src/db/sweeps/settings.rs:45"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "94ab1c86c28de964",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/wallet_registry.rs:515",
+    "src/openbao.rs:136"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "94b4e90e67e5903c",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/card_onramp.rs:292",
+    "src/wallet_registry.rs:111",
+    "src/wallet_registry.rs:194"
+   ],
+   "cleanup_packet": "cleanup: wallet registry dedup"
+  },
+  {
+   "id": "94d9ae35716c1879",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/signed_config/collector.rs:469",
+    "src/signed_config/collector.rs:500"
+   ],
+   "cleanup_packet": "cleanup: collector dedup"
+  },
+  {
+   "id": "95047c821474d0fa",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/rbac.rs:157",
+    "src/db/sweeps/settings.rs:111"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "954a11b8361d3030",
+   "tokens": 66,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/gmail_rails.rs:534",
+    "src/api/fiat/upi_rails.rs:492"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9602932b4d81ef45",
+   "tokens": 56,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/ledger.rs:176",
+    "src/db/shopify.rs:269",
+    "src/db/shopify.rs:57"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "966a9eb665efbdbb",
+   "tokens": 74,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:130",
+    "src/api/fiat/europe_rails.rs:200",
+    "src/api/fiat/gulf_rails.rs:170",
+    "src/api/fiat/spei_rails.rs:127"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "96e8edad5f269032",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account/auth.rs:103",
+    "src/api/account/auth.rs:237"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "9805cbfc9d346f10",
+   "tokens": 64,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/lib/api/hooks.ts:328",
+    "web/src/lib/api/hooks.ts:393",
+    "web/src/lib/api/hooks.ts:518",
+    "web/src/lib/api/hooks.ts:555"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "99267a9843f71a3a",
+   "tokens": 58,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:222",
+    "src/api/fiat/khqr_rails.rs:200",
+    "src/api/fiat/rails.rs:163",
+    "src/api/fiat/rails.rs:310"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9994de5250db6b75",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/components/ui/ledger-row.tsx:1",
+    "web/src/components/ui/page-head.tsx:1"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "99bab5a40642338f",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:212",
+    "web/src/pages/permissions-page.tsx:244"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "9a58aa38bbebcd23",
+   "tokens": 64,
+   "occurrences": 15,
+   "extra_copies": 14,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:234",
+    "src/api/fiat/egypt_rails.rs:264",
+    "src/api/fiat/egypt_rails.rs:347",
+    "src/api/fiat/europe_rails.rs:310",
+    "src/api/fiat/europe_rails.rs:342",
+    "src/api/fiat/europe_rails.rs:446",
+    "src/api/fiat/gulf_rails.rs:336",
+    "src/api/fiat/gulf_rails.rs:367",
+    "src/api/fiat/gulf_rails.rs:481",
+    "src/api/fiat/khqr_rails.rs:272",
+    "src/api/fiat/khqr_rails.rs:302",
+    "src/api/fiat/khqr_rails.rs:398",
+    "src/api/fiat/spei_rails.rs:222",
+    "src/api/fiat/spei_rails.rs:252",
+    "src/api/fiat/spei_rails.rs:340"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9a6f4a88f550bb0d",
+   "tokens": 103,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweeps-page.tsx:156",
+    "web/src/pages/sweeps-page.tsx:166"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "9ba8bfae313de449",
+   "tokens": 128,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/europe_rails/registrations.rs:419",
+    "src/khqr_rail.rs:604",
+    "src/sepa_rail.rs:259"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9bac52cfdf762b7e",
+   "tokens": 63,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/wallet_registry.rs:506",
+    "src/wallet_registry.rs:629",
+    "src/wallet_registry/allowance.rs:149"
+   ],
+   "cleanup_packet": "cleanup: wallet registry dedup"
+  },
+  {
+   "id": "9cfa28251634207d",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/overview-page.tsx:82",
+    "web/src/pages/overview-page.tsx:84"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "9d558d7b06b388e7",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/chains_alloy.rs:76",
+    "src/chains_bitcoin.rs:104"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "9e34e6a208d1bce4",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:305",
+    "web/src/lib/api/hooks.ts:531"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "9f4f109020c6c7f3",
+   "tokens": 54,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/europe_rails.rs:82",
+    "src/api/fiat/gulf_rails.rs:100",
+    "src/api/onramp_embed.rs:97"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9f53243193fa5c60",
+   "tokens": 76,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:70",
+    "src/api/fiat/khqr_rails.rs:73",
+    "src/api/fiat/spei_rails.rs:69"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "9f6673dd4b47b19f",
+   "tokens": 66,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/wallet-balance-page.tsx:455",
+    "web/src/pages/webhooks-page.tsx:133"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "a1a98c598f81ac6c",
+   "tokens": 51,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/users.rs:222",
+    "src/db/users.rs:489",
+    "src/db/users.rs:500"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "a1abf435dab1a2b5",
+   "tokens": 83,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:308",
+    "src/api/fiat/gulf_rails.rs:440",
+    "src/api/fiat/spei_rails.rs:301"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "a470bf6e6da39142",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/jobs.rs:116",
+    "src/jobs.rs:126"
+   ],
+   "cleanup_packet": "cleanup: jobs dedup"
+  },
+  {
+   "id": "a4baab05ca72cc2d",
+   "tokens": 52,
+   "occurrences": 28,
+   "extra_copies": 27,
+   "locations": [
+    "web/src/config/text.ts:192",
+    "web/src/config/text.ts:20",
+    "web/src/config/text.ts:220",
+    "web/src/config/text.ts:255",
+    "web/src/config/text.ts:313",
+    "web/src/config/text.ts:330",
+    "web/src/config/text.ts:343",
+    "web/src/config/text.ts:358",
+    "web/src/config/text.ts:380",
+    "web/src/config/text.ts:413",
+    "web/src/config/text.ts:430",
+    "web/src/config/text.ts:458",
+    "web/src/config/text.ts:508",
+    "web/src/config/text.ts:523",
+    "web/src/config/text.ts:562",
+    "web/src/config/text.ts:584",
+    "web/src/config/text.ts:628",
+    "web/src/config/text.ts:653",
+    "web/src/config/text.ts:666",
+    "web/src/config/text.ts:679",
+    "web/src/config/text.ts:69",
+    "web/src/config/text.ts:701",
+    "web/src/config/text.ts:715",
+    "web/src/config/text.ts:733",
+    "web/src/config/text.ts:752",
+    "web/src/config/text.ts:765",
+    "web/src/config/text.ts:876",
+    "web/src/config/text.ts:921"
+   ],
+   "cleanup_packet": "cleanup: web config text dedup"
+  },
+  {
+   "id": "a4f104e49c60fdbc",
+   "tokens": 52,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/db/analytics.rs:7",
+    "src/db/records.rs:117",
+    "src/db/whop.rs:18",
+    "src/onramp_embed.rs:139"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "a54b4c8226252e9e",
+   "tokens": 51,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/offramp_connection.rs:106",
+    "src/api/offramp_connection.rs:158",
+    "src/api/offramp_connection.rs:244"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "a6c9a9e3bf06e23d",
+   "tokens": 70,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweep-settings-page.tsx:35",
+    "web/src/pages/users-page.tsx:28"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "a7ba047603bf4a37",
+   "tokens": 71,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/checkout.rs:148",
+    "src/api/fiat/upi_rails.rs:583",
+    "src/api/unified_checkout.rs:233"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "a8ca3a1991b56401",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/users.rs:368",
+    "src/db/users.rs:448"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "a90242c6e559e1e9",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/card_onramp.rs:150",
+    "src/card_onramp.rs:158"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "a99a5b7d72065118",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:152",
+    "src/api/fiat/gulf_rails.rs:239"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "a99b226eae697869",
+   "tokens": 58,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/effects/validate.rs:50",
+    "crates/sweeproute-modules/src/effects/validate.rs:67",
+    "crates/sweeproute-modules/src/effects/validate.rs:90"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "aa4d6ed02a1f1602",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/offramp.rs:216",
+    "src/db/rbac.rs:66"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "aa59e78ce70919e2",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/sweep.rs:189",
+    "src/api/sweep.rs:31"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ab423c16742af546",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:226",
+    "web/src/lib/api/hooks.ts:407"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "ab5842851f393ef0",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/foundation_payouts.rs:186",
+    "src/api/remote_patch.rs:142"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ac425b48838cda08",
+   "tokens": 53,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "src/config/defaults.rs:102",
+    "src/config/defaults.rs:18",
+    "src/config/defaults.rs:32",
+    "src/config/defaults.rs:46",
+    "src/config/defaults.rs:60",
+    "src/config/defaults.rs:74",
+    "src/config/defaults.rs:88"
+   ],
+   "cleanup_packet": "cleanup: defaults dedup"
+  },
+  {
+   "id": "acd227f8647678c9",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/ledger.rs:313",
+    "src/db/sweeps.rs:554"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "ace335deef021c1f",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/whop_gateway/apply.rs:140",
+    "src/api/whop_gateway/apply.rs:181"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ad824dfc81a10b11",
+   "tokens": 64,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/shopify.rs:107",
+    "src/api/shopify.rs:465"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ad8fceddbf7bfcf7",
+   "tokens": 62,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/openbao.rs:119",
+    "src/secrets.rs:236"
+   ],
+   "cleanup_packet": "cleanup: openbao dedup"
+  },
+  {
+   "id": "add7a4453ca33f4c",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/wallet_registry.rs:123",
+    "src/wallet_registry/fee_sweep/mod.rs:82"
+   ],
+   "cleanup_packet": "cleanup: wallet registry dedup"
+  },
+  {
+   "id": "aeb8e68deeacd780",
+   "tokens": 77,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/wallet_registry/allowance.rs:119",
+    "src/wallet_registry/scope.rs:95"
+   ],
+   "cleanup_packet": "cleanup: allowance dedup"
+  },
+  {
+   "id": "aecb4f5542d93f19",
+   "tokens": 65,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/exchange_conversion.rs:71",
+    "src/fiat.rs:171",
+    "src/fiat_gmail/trust.rs:65",
+    "src/khqr_rail.rs:111",
+    "src/khqr_rail.rs:70",
+    "src/sepa_rail.rs:93"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "afcc1dd62ebf29fc",
+   "tokens": 50,
+   "occurrences": 7,
+   "extra_copies": 6,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:34",
+    "web/src/pages/merchant-form-page.tsx:25",
+    "web/src/pages/security-page.tsx:46",
+    "web/src/pages/security-page.tsx:52",
+    "web/src/pages/setup-page.tsx:21",
+    "web/src/pages/wallet-balance-page.tsx:351",
+    "web/src/pages/wallet-balance-page.tsx:356"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "b0bf1209ef2cadb4",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/integrity.rs:358",
+    "src/sweeper.rs:370"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "b11ad9554e52796f",
+   "tokens": 50,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/api/fiat/upi_rails.rs:627",
+    "src/api/fiat/upi_rails.rs:672",
+    "src/api/fiat/upi_rails.rs:693",
+    "src/api/fiat/upi_rails.rs:711",
+    "src/api/rbac_admin.rs:465",
+    "src/api/wallet_registry.rs:344"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "b170dd3df914f6f8",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/merchant.rs:469",
+    "src/api/merchant.rs:52",
+    "src/api/sweep_settings.rs:51",
+    "src/api/terms.rs:19"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "b1f7e213c0486e11",
+   "tokens": 105,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/card_onramp.rs:412",
+    "src/fiat.rs:578"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "b35a25752abac1b0",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/gmail_rails.rs:172",
+    "src/api/fiat/mod.rs:267"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "b388ca0eba8dcacd",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/gmail_rails.rs:26",
+    "src/api/shopify.rs:31"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "b38ea148c250423c",
+   "tokens": 58,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:209",
+    "src/api/fiat/europe_rails.rs:283",
+    "src/api/fiat/gulf_rails.rs:310",
+    "src/api/fiat/khqr_rails.rs:247",
+    "src/api/fiat/spei_rails.rs:197"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "b5b40372b717e539",
+   "tokens": 70,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/account/users.rs:23",
+    "src/api/merchant.rs:81",
+    "src/api/merchant_provision.rs:61"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "b6f232cc684df645",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/forgot-password-page.tsx:2",
+    "web/src/pages/login-page.tsx:2"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "b8b6c513258503d8",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/escrow.rs:10",
+    "src/offramp/chain.rs:15"
+   ],
+   "cleanup_packet": "cleanup: escrow dedup"
+  },
+  {
+   "id": "b936d919297a99c0",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/foundation_payouts.rs:282",
+    "src/foundation_payouts.rs:348"
+   ],
+   "cleanup_packet": "cleanup: foundation payouts dedup"
+  },
+  {
+   "id": "b998e22eade55193",
+   "tokens": 51,
+   "occurrences": 13,
+   "extra_copies": 12,
+   "locations": [
+    "src/config.rs:503",
+    "src/config.rs:507",
+    "src/config.rs:514",
+    "src/config.rs:520",
+    "src/config.rs:524",
+    "src/config.rs:530",
+    "src/config.rs:534",
+    "src/config.rs:538",
+    "src/config.rs:542",
+    "src/config.rs:549",
+    "src/config.rs:553",
+    "src/config.rs:557",
+    "src/config.rs:561"
+   ],
+   "cleanup_packet": "cleanup: config dedup"
+  },
+  {
+   "id": "bad5a0313cb77101",
+   "tokens": 86,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/blacklist.rs:188",
+    "src/db/blacklist.rs:341"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "bb7c401cfe1360f1",
+   "tokens": 51,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/chains_alloy.rs:22",
+    "src/chains_bitcoin.rs:41",
+    "src/chains_tron.rs:54"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "bbc06bdd3e28eb91",
+   "tokens": 51,
+   "occurrences": 9,
+   "extra_copies": 8,
+   "locations": [
+    "src/db/blacklist.rs:299",
+    "src/db/blacklist.rs:321",
+    "src/db/memberships.rs:55",
+    "src/db/projects.rs:220",
+    "src/db/users.rs:198",
+    "src/db/users.rs:307",
+    "src/db/whop.rs:443",
+    "src/db/whop.rs:482",
+    "src/db/whop.rs:511"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "bbf1b8ba400deb32",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/emvco_rails.rs:380",
+    "src/khqr_rail.rs:428"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "bd8cfe66c23af682",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:166",
+    "web/src/pages/permissions-page.tsx:184"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "bebc7451c2e3ef93",
+   "tokens": 67,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/rbac_admin.rs:340",
+    "src/api/sweep.rs:173"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "bec6e2c662b2133a",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/overview-page.tsx:92",
+    "web/src/pages/transactions-page.tsx:60"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "c0c8e196d0d79e3c",
+   "tokens": 64,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/pages/forgot-password-page.tsx:143",
+    "web/src/pages/forgot-password-page.tsx:92",
+    "web/src/pages/login-page.tsx:103"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "c0ff15220bb28695",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:41",
+    "web/src/pages/overview-page.tsx:49"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "c12539186bd1f50b",
+   "tokens": 60,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/checkout_link.rs:130",
+    "src/checkout_popup.rs:158",
+    "src/foundation_payouts.rs:565",
+    "src/onramp_embed.rs:116",
+    "src/whop_gateway.rs:104",
+    "src/x402.rs:283"
+   ],
+   "cleanup_packet": "cleanup: checkout surfaces dedup"
+  },
+  {
+   "id": "c126a2bd7e8b7a34",
+   "tokens": 78,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/card_onramp.rs:63",
+    "src/api/fiat/mod.rs:160",
+    "src/api/remote_patch.rs:71",
+    "src/api/smart_bridge.rs:50"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "c24c6a16e11ac2c4",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:53",
+    "web/src/pages/wallet-balance-page.tsx:59"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "c61fb7c2cbf3dca8",
+   "tokens": 59,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/merchant.rs:58",
+    "src/api/sweep_settings.rs:64"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "c83c6f63284e24a6",
+   "tokens": 60,
+   "occurrences": 13,
+   "extra_copies": 12,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:32",
+    "crates/sweeproute-modules/src/effects.rs:80",
+    "crates/sweeproute-modules/src/lib.rs:68",
+    "src/email_outbox.rs:67",
+    "src/emvco_rails.rs:110",
+    "src/emvco_rails.rs:125",
+    "src/emvco_rails.rs:138",
+    "src/emvco_rails.rs:155",
+    "src/emvco_rails.rs:68",
+    "src/offramp.rs:64",
+    "src/onramp_embed.rs:213",
+    "src/wallet_registry.rs:73",
+    "src/whop_gateway.rs:381"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "c84ec75123f16678",
+   "tokens": 54,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/exchange_conversion.rs:135",
+    "src/exchange_conversion/offramp.rs:138",
+    "src/exchange_conversion/offramp.rs:88"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "c8b19da858313254",
+   "tokens": 51,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/db/fiat.rs:215",
+    "src/db/fiat.rs:612",
+    "src/db/projects.rs:149",
+    "src/db/projects.rs:166",
+    "src/db/shopify.rs:253"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "ca02f51ca17f3f88",
+   "tokens": 99,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "web/src/pages/conversions-page.tsx:57",
+    "web/src/pages/create-invoice-page.tsx:127",
+    "web/src/pages/sweep-settings-page.tsx:110",
+    "web/src/pages/wallet-balance-page.tsx:83",
+    "web/src/pages/webhooks-page.tsx:111"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "ca1d85bb6c85c74c",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/chains_solana.rs:134",
+    "src/chains_tron.rs:187"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "ca3efbf945d1fd6a",
+   "tokens": 50,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:451",
+    "web/src/pages/projects-page.tsx:51",
+    "web/src/pages/sweep-settings-page.tsx:140",
+    "web/src/pages/transactions-page.tsx:74"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "ca4d3e762b371f21",
+   "tokens": 60,
+   "occurrences": 8,
+   "extra_copies": 7,
+   "locations": [
+    "src/db/offramp.rs:21",
+    "src/db/onramp.rs:60",
+    "src/db/records.rs:130",
+    "src/db/records.rs:62",
+    "src/db/records.rs:82",
+    "src/db/whop.rs:74",
+    "src/offramp.rs:278",
+    "src/offramp.rs:96"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "cb39ae4f29533317",
+   "tokens": 51,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:505",
+    "crates/sweeproute-modules/src/effects.rs:518",
+    "crates/sweeproute-modules/src/effects.rs:533"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "cb7ec9803e169989",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/integrity.rs:382",
+    "src/sweeper.rs:396"
+   ],
+   "cleanup_packet": "cleanup: integrity dedup"
+  },
+  {
+   "id": "cb98607f32304f49",
+   "tokens": 54,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account/auth.rs:305",
+    "src/api/session.rs:258"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "cd5f33f41fb1810a",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/payouts.rs:197",
+    "src/db/payouts.rs:235"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "cdd205cc43634fa7",
+   "tokens": 74,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/card_onramp.rs:54",
+    "src/fiat.rs:53"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "ce638c7144ee9815",
+   "tokens": 94,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/onramp_embed/transak.rs:192",
+    "src/onramp_embed/transak.rs:323",
+    "src/onramp_embed/transak.rs:361"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "cf4233537407a6ce",
+   "tokens": 73,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/sweeper.rs:557",
+    "src/sweeper.rs:609"
+   ],
+   "cleanup_packet": "cleanup: sweeper dedup"
+  },
+  {
+   "id": "cf67d64cc630d487",
+   "tokens": 56,
+   "occurrences": 17,
+   "extra_copies": 16,
+   "locations": [
+    "src/api/account/users.rs:150",
+    "src/api/dashboard.rs:39",
+    "src/api/dashboard.rs:85",
+    "src/api/health_routes.rs:159",
+    "src/api/health_routes.rs:57",
+    "src/api/health_routes.rs:68",
+    "src/api/health_routes.rs:78",
+    "src/api/merchant.rs:564",
+    "src/api/merchant_provision.rs:187",
+    "src/api/rbac_admin.rs:234",
+    "src/api/rbac_admin.rs:254",
+    "src/api/rbac_admin.rs:39",
+    "src/api/rbac_admin.rs:507",
+    "src/api/rbac_admin.rs:51",
+    "src/api/shopify.rs:574",
+    "src/api/sweep.rs:47",
+    "src/api/webhook_config.rs:165"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "d05b2d388e0ce875",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/offramp/driver.rs:333",
+    "src/offramp/driver.rs:422"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "d09bda9ee44ec52f",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/emvco_rails.rs:622",
+    "src/wallet_registry.rs:161"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "d31d3d6d1ccb1a38",
+   "tokens": 77,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/cloud-login-page.tsx:25",
+    "web/src/pages/login-page.tsx:28"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "d3a42352cdd31f1c",
+   "tokens": 109,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/card_onramp.rs:200",
+    "src/api/fiat/mod.rs:466"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "d49fc5c97e39f7dd",
+   "tokens": 63,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/router.tsx:55",
+    "web/src/router.tsx:66"
+   ],
+   "cleanup_packet": "cleanup: web frontend dedup"
+  },
+  {
+   "id": "d5a4218ee78c97cd",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/api/hooks.ts:31",
+    "web/src/lib/api/hooks.ts:5"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "d64b98b4f3b787b3",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/offramp_connection.rs:191",
+    "src/api/offramp_connection.rs:217",
+    "src/api/offramp_connection.rs:257"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "d879e49d167152ba",
+   "tokens": 73,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/lib/checkout.ts:92",
+    "web/src/lib/escrow.ts:163"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "d8c1e1b78d125d61",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/records.rs:159",
+    "src/db/records.rs:262"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "d8f46124baff0da5",
+   "tokens": 52,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/card_onramp.rs:138",
+    "src/integrity.rs:61",
+    "src/sweeper.rs:133"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "dba2ac87ee1ecbda",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/permissions-page.tsx:33",
+    "web/src/pages/users-page.tsx:13"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "dc3884b1e0c3d56f",
+   "tokens": 128,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "web/src/pages/alerts-page.tsx:19",
+    "web/src/pages/backup-page.tsx:19",
+    "web/src/pages/cloud-page.tsx:49",
+    "web/src/pages/deliveries-page.tsx:53",
+    "web/src/pages/health-page.tsx:22",
+    "web/src/pages/watcher-page.tsx:36"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "dd188ccbc1f46cdc",
+   "tokens": 90,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:11",
+    "src/api/fiat/europe_rails.rs:9",
+    "src/api/fiat/gulf_rails.rs:15",
+    "src/api/fiat/khqr_rails.rs:9",
+    "src/api/fiat/spei_rails.rs:11"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "de3fb96c96591770",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/onramp_embed.rs:124",
+    "src/api/onramp_embed.rs:302"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "deda09a4aa8e1629",
+   "tokens": 53,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/db/fiat.rs:132",
+    "src/db/gmail.rs:164",
+    "src/db/gmail.rs:463",
+    "src/db/shopify.rs:111",
+    "src/db/whop.rs:230",
+    "src/db/whop.rs:341"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "df922b6293a0ce4f",
+   "tokens": 75,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/catalogue-page.tsx:74",
+    "web/src/pages/catalogue-page.tsx:85"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "e0733012ae8eb66d",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/gulf_rails.rs:201",
+    "src/api/fiat/khqr_rails.rs:159"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "e136123f24d02576",
+   "tokens": 50,
+   "occurrences": 16,
+   "extra_copies": 15,
+   "locations": [
+    "src/api/card_onramp.rs:48",
+    "src/api/fiat/gmail_rails.rs:53",
+    "src/api/fiat/gmail_rails.rs:65",
+    "src/api/fiat/gmail_rails.rs:77",
+    "src/api/fiat/mod.rs:61",
+    "src/api/fiat/mod.rs:76",
+    "src/api/fiat/upi_rails.rs:40",
+    "src/api/fiat/upi_rails.rs:60",
+    "src/api/fiat/upi_rails.rs:72",
+    "src/api/offramp.rs:86",
+    "src/api/onramp_embed.rs:55",
+    "src/api/remote_patch.rs:48",
+    "src/api/shopify.rs:54",
+    "src/api/unified_checkout.rs:52",
+    "src/api/wallet_registry.rs:76",
+    "src/api/wallet_registry.rs:88"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "e2a30abf4a060103",
+   "tokens": 56,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/chains_tron.rs:118",
+    "src/checkout_hosted.rs:160",
+    "src/export.rs:138",
+    "src/log_rotation.rs:84",
+    "src/onboarding_referral.rs:256"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "e2d7be8e1f83db96",
+   "tokens": 60,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweeps-page.tsx:104",
+    "web/src/pages/sweeps-page.tsx:73"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "e3a64859b19c93ff",
+   "tokens": 70,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/wallet_registry.rs:100",
+    "src/db/wallet_registry.rs:80",
+    "src/db/wallet_registry.rs:90"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "e7f2f53845f24059",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/khqr_rails.rs:326",
+    "src/api/fiat/rails.rs:387"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "e98ab2ec761f9ab0",
+   "tokens": 54,
+   "occurrences": 46,
+   "extra_copies": 45,
+   "locations": [
+    "src/db/analytics.rs:75",
+    "src/db/blacklist.rs:72",
+    "src/db/blacklist.rs:88",
+    "src/db/email_outbox.rs:31",
+    "src/db/fiat.rs:102",
+    "src/db/fiat.rs:108",
+    "src/db/fiat.rs:86",
+    "src/db/gmail.rs:324",
+    "src/db/gmail.rs:330",
+    "src/db/gmail.rs:47",
+    "src/db/gmail.rs:53",
+    "src/db/ledger.rs:139",
+    "src/db/onramp.rs:127",
+    "src/db/onramp.rs:133",
+    "src/db/onramp.rs:139",
+    "src/db/onramp.rs:145",
+    "src/db/onramp.rs:151",
+    "src/db/projects.rs:10",
+    "src/db/projects.rs:254",
+    "src/db/projects.rs:260",
+    "src/db/projects.rs:266",
+    "src/db/rbac.rs:48",
+    "src/db/shopify.rs:224",
+    "src/db/shopify.rs:32",
+    "src/db/sweeps.rs:16",
+    "src/db/sweeps.rs:22",
+    "src/db/sweeps.rs:65",
+    "src/db/sweeps.rs:71",
+    "src/db/sweeps/settings.rs:58",
+    "src/db/sweeps/settings.rs:64",
+    "src/db/sweeps/settings.rs:90",
+    "src/db/sweeps/settings.rs:96",
+    "src/db/unified_checkout.rs:55",
+    "src/db/users.rs:12",
+    "src/db/users.rs:18",
+    "src/db/webhooks.rs:105",
+    "src/db/webhooks.rs:26",
+    "src/db/webhooks.rs:99",
+    "src/db/whop.rs:138",
+    "src/db/whop.rs:144",
+    "src/db/whop.rs:155",
+    "src/db/whop.rs:161",
+    "src/db/whop.rs:173",
+    "src/db/whop.rs:179",
+    "src/db/whop.rs:191",
+    "src/db/whop.rs:197"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "ea61dedca82e6af1",
+   "tokens": 60,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/db/offramp.rs:103",
+    "src/db/offramp.rs:142",
+    "src/db/offramp.rs:159",
+    "src/db/offramp.rs:165",
+    "src/db/offramp.rs:91",
+    "src/db/offramp.rs:97"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "eab3177b2240daee",
+   "tokens": 97,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/payouts.rs:211",
+    "src/db/payouts.rs:249"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "eb429eda49b723c6",
+   "tokens": 55,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account.rs:21",
+    "src/api/merchant.rs:676"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ec01089193292d01",
+   "tokens": 53,
+   "occurrences": 23,
+   "extra_copies": 22,
+   "locations": [
+    "src/api/fiat/egypt_rails.rs:93",
+    "src/api/fiat/europe_rails.rs:324",
+    "src/api/fiat/europe_rails.rs:427",
+    "src/api/fiat/europe_rails.rs:97",
+    "src/api/fiat/gmail_rails.rs:218",
+    "src/api/fiat/gmail_rails.rs:415",
+    "src/api/fiat/gmail_rails.rs:438",
+    "src/api/fiat/gulf_rails.rs:116",
+    "src/api/fiat/khqr_rails.rs:108",
+    "src/api/fiat/mod.rs:235",
+    "src/api/fiat/mod.rs:538",
+    "src/api/fiat/rails.rs:469",
+    "src/api/fiat/rails.rs:540",
+    "src/api/fiat/rails.rs:556",
+    "src/api/fiat/rails.rs:69",
+    "src/api/fiat/spei_rails.rs:92",
+    "src/api/fiat/upi_rails.rs:185",
+    "src/api/fiat/upi_rails.rs:309",
+    "src/api/remote_patch.rs:195",
+    "src/api/smart_bridge.rs:84",
+    "src/api/wallet_registry.rs:299",
+    "src/api/wallet_registry.rs:457",
+    "src/api/wallet_registry.rs:469"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "ec4673a0f54462ae",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/backup-page.tsx:43",
+    "web/src/pages/health-page.tsx:36"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "ec8c7e6b312a90aa",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "crates/sweeproute-modules/src/effects.rs:196",
+    "crates/sweeproute-modules/src/effects.rs:209"
+   ],
+   "cleanup_packet": "cleanup: modules crate dedup"
+  },
+  {
+   "id": "ecce376a2ce3a668",
+   "tokens": 73,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/security-page.tsx:117",
+    "web/src/pages/settings-page.tsx:27"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "edb4095ac13f3788",
+   "tokens": 103,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/secrets.rs:206",
+    "src/api/secrets.rs:247"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "eddeb2755985ae19",
+   "tokens": 55,
+   "occurrences": 17,
+   "extra_copies": 16,
+   "locations": [
+    "src/db/fiat.rs:167",
+    "src/db/fiat.rs:187",
+    "src/db/fiat.rs:357",
+    "src/db/fiat.rs:374",
+    "src/db/fiat.rs:431",
+    "src/db/fiat.rs:457",
+    "src/db/gmail.rs:192",
+    "src/db/gmail.rs:535",
+    "src/db/offramp.rs:278",
+    "src/db/offramp.rs:299",
+    "src/db/shopify.rs:287",
+    "src/db/shopify.rs:316",
+    "src/db/whop.rs:295",
+    "src/db/whop.rs:381",
+    "src/db/whop.rs:417",
+    "src/db/whop.rs:570",
+    "src/db/whop.rs:649"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "ee074425b7701962",
+   "tokens": 64,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account/totp.rs:3",
+    "src/api/account/users.rs:3"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "ee1ac4c9db66ccbb",
+   "tokens": 65,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:243",
+    "src/whop_gateway.rs:465"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "ee5300fd0c75afb6",
+   "tokens": 55,
+   "occurrences": 6,
+   "extra_copies": 5,
+   "locations": [
+    "src/db/fiat.rs:241",
+    "src/db/fiat.rs:651",
+    "src/db/gmail.rs:262",
+    "src/db/onramp.rs:402",
+    "src/db/sweeps.rs:653",
+    "src/db/unified_checkout.rs:191"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "ef003e3d580d7b0d",
+   "tokens": 78,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/alerts.rs:78",
+    "src/backup.rs:136"
+   ],
+   "cleanup_packet": "cleanup: alerts dedup"
+  },
+  {
+   "id": "ef19a01a4a9f0954",
+   "tokens": 54,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/db/sweeps.rs:220",
+    "src/db/sweeps.rs:454",
+    "src/db/sweeps.rs:525",
+    "src/db/users.rs:391"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "f272f488f3bb8026",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account/auth.rs:110",
+    "src/api/sweep.rs:206"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f30d8f1ca40fa6f8",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/email_outbox.rs:14",
+    "src/db/shopify.rs:8"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "f3f474540e19359e",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/europe_rails/upn.rs:15",
+    "src/sepa_rail.rs:366"
+   ],
+   "cleanup_packet": "cleanup: upn dedup"
+  },
+  {
+   "id": "f4a0df501f4fb2c0",
+   "tokens": 51,
+   "occurrences": 4,
+   "extra_copies": 3,
+   "locations": [
+    "src/api/account/totp.rs:189",
+    "src/api/account/totp.rs:227",
+    "src/api/account/totp.rs:293",
+    "src/api/account/users.rs:133"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f4ff3335a5997076",
+   "tokens": 56,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/create-invoice-page.tsx:177",
+    "web/src/pages/create-invoice-page.tsx:191"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "f54889edb03f15ca",
+   "tokens": 50,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/session.rs:211",
+    "src/api/sweep.rs:21"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f55333102069f553",
+   "tokens": 73,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fx_quotes.rs:129",
+    "src/fx_quotes.rs:212"
+   ],
+   "cleanup_packet": "cleanup: fx quotes dedup"
+  },
+  {
+   "id": "f5ef8578f5c46ddc",
+   "tokens": 89,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/sweep-settings-page.tsx:132",
+    "web/src/pages/sweeps-page.tsx:205"
+   ],
+   "cleanup_packet": "cleanup: dashboard pages dedup"
+  },
+  {
+   "id": "f6f04caff0313283",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/onramp_embed.rs:180",
+    "src/sepa_rail.rs:443"
+   ],
+   "cleanup_packet": "cleanup: on/off-ramp dedup"
+  },
+  {
+   "id": "f774645ed18c2238",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/account.rs:30",
+    "src/api/rbac_admin.rs:539"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f7f999dc7fe49001",
+   "tokens": 64,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/blacklist.rs:23",
+    "src/api/rbac_admin.rs:13",
+    "src/api/whop_gateway/payout.rs:22"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f867d0ad0668c54e",
+   "tokens": 73,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:368",
+    "src/fiat/europe.rs:71"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "f89b1d2d86c4b963",
+   "tokens": 63,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "src/api/merchant.rs:431",
+    "src/api/merchant.rs:87",
+    "src/api/merchant_keys.rs:22",
+    "src/api/merchant_provision.rs:196",
+    "src/api/merchant_provision.rs:265"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "f8c031c3c00e732b",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/blacklist.rs:13",
+    "src/db/fiat.rs:34"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "f9d6b46ba9af1101",
+   "tokens": 53,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/merchant.rs:449",
+    "src/api/merchant.rs:99",
+    "src/api/sweep_settings.rs:109"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "fa8bc124263e0d89",
+   "tokens": 61,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/secrets.rs:135",
+    "src/api/secrets.rs:79"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "fb89a900dee5435a",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/api/fiat/rails.rs:297",
+    "src/api/fiat/rails.rs:407"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "fbb425fe27f491b4",
+   "tokens": 57,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:225",
+    "src/fiat.rs:232"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "fbcb2a36982b4f58",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/api/account/users.rs:123",
+    "src/api/account/users.rs:294",
+    "src/api/merchant_keys.rs:37"
+   ],
+   "cleanup_packet": "cleanup: api handlers dedup"
+  },
+  {
+   "id": "fc03afc2e642a32d",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/email_outbox.rs:120",
+    "src/db/whop.rs:633"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "fc4c549eec375673",
+   "tokens": 75,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/rbac.rs:213",
+    "src/db/rbac.rs:227"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "fc4c7737942c12c4",
+   "tokens": 52,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/signed_config/collector.rs:39",
+    "src/signed_config/collector.rs:49"
+   ],
+   "cleanup_packet": "cleanup: collector dedup"
+  },
+  {
+   "id": "fc66072e79158ef7",
+   "tokens": 75,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/fiat.rs:259",
+    "src/fiat.rs:333"
+   ],
+   "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "fd113e080e135214",
+   "tokens": 58,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/onramp.rs:349",
+    "src/db/onramp.rs:514",
+    "src/db/unified_checkout.rs:259"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "fddb07c18daf0b44",
+   "tokens": 54,
+   "occurrences": 5,
+   "extra_copies": 4,
+   "locations": [
+    "web/src/lib/api/hooks.ts:123",
+    "web/src/lib/api/hooks.ts:468",
+    "web/src/lib/api/hooks.ts:493",
+    "web/src/lib/api/hooks.ts:504",
+    "web/src/lib/api/hooks.ts:586"
+   ],
+   "cleanup_packet": "cleanup: web lib dedup"
+  },
+  {
+   "id": "fe6fc52f155ea1b1",
+   "tokens": 163,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/chains_alloy.rs:41",
+    "src/chains_bitcoin.rs:58",
+    "src/chains_tron.rs:74"
+   ],
+   "cleanup_packet": "cleanup: chain adapters dedup"
+  }
+ ]
+}
