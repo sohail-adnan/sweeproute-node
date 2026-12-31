@@ -110,6 +110,9 @@ const standaloneRoutes: RouteEntry[] = [
   {
     // The public checkout page merged in PR 350 (story N2): an
     // active payer surface, registered exactly as it exists on main.
+    // Story N2 re-proved both checkout surfaces (the public pay page
+    // and the unified checkout, one route and one screen) on the
+    // unified standard without changing the screen's behaviour.
     id: 'checkout',
     path: '/checkout/:id',
     label: text.standalone.checkout.title,

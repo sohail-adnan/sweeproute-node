@@ -45,6 +45,11 @@
 // the Escrow claim against an injected fake browser wallet landing
 // on the confirmed line (Create invoice and Sweeps already had
 // their submit flows; Transactions and Watcher have no action).
+// Story N2 re-proves the checkout surfaces on the unified standard:
+// both surfaces keep their four cells, and the public pay page's
+// desktop-light cell gains the action flow E1 did not drive — the
+// QR mode toggle landing on the address-only warning (the unified
+// checkout already had its choose-step flow).
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -1212,10 +1217,18 @@ const PAGES = [
     waitFor: '25.50 USDC → AED · Credited at your exchange',
   },
   {
-    // Public checkout (E1): standalone payer surface, no operator sign-in.
+    // Public checkout (E1, re-proved by story N2): standalone payer
+    // surface, no operator sign-in. The flow drives the page's own
+    // QR mode toggle — no address shortcut past its controls.
     name: 'checkout',
     path: '/checkout/pay-1',
     waitFor: 'Amount still to pay',
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Address only' }).click();
+      await page.waitForSelector('text=address-only code does not carry the coin, network or amount', {
+        timeout: 15000,
+      });
+    },
     routes: async (page) => {
       await page.route('**/api/checkout/unified/pay-1', (route) =>
         fulfillJson(route, 404, { error: 'checkout not found' }),
@@ -1255,7 +1268,7 @@ const PAGES = [
     },
   },
   {
-    // Unified checkout (E1): choose step across crypto, UPI, card on-ramp, Whop.
+    // Unified checkout (E1, re-proved by story N2): choose step across crypto, UPI, card on-ramp, Whop.
     name: 'checkout-unified',
     path: '/checkout/uni-1',
     waitFor: 'Choose how to pay',
