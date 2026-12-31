@@ -38,6 +38,13 @@
 // a hard refresh (which ends the in-memory cloud session by
 // design); the desktop-light cloud cells run the set/clear,
 // publish-refused-then-accepted and revoke flows.
+// Story N1 re-proves the Money Core pages on the unified standard:
+// the six pages keep their four cells, and the desktop-light cells
+// gain the two action flows F2 did not drive — the Invoices page's
+// Create invoice button landing on the Create invoice form, and
+// the Escrow claim against an injected fake browser wallet landing
+// on the confirmed line (Create invoice and Sweeps already had
+// their submit flows; Transactions and Watcher have no action).
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -676,7 +683,18 @@ const PAGES = [
   },
   // Money Core pages (packet F2): the signed-in boot fixture from
   // FIXTURES applies; each page reads its own fixture route above.
-  { name: 'invoices', path: '/invoices', waitFor: 'Order inv-1001' },
+  {
+    // Invoices (F2, re-proved by story N1): the page's one action
+    // is the Create invoice button; the flow clicks it and the
+    // Create invoice form must land.
+    name: 'invoices',
+    path: '/invoices',
+    waitFor: 'Order inv-1001',
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Create invoice' }).click();
+      await page.waitForSelector('text=Create invoice and QR code', { timeout: 15000 });
+    },
+  },
   {
     // Create invoice (F2): the flow fills the form; the create POST
     // is intercepted with a created payment, and the success block
@@ -746,7 +764,40 @@ const PAGES = [
     path: '/watcher',
     waitFor: 'Last block seen 12345. Needs 3 confirmation(s). Chain identity checked.',
   },
-  { name: 'escrow', path: '/escrow', waitFor: 'Escrowed: 5.00 USDC (5000000 smallest units)' },
+  {
+    // Escrow (F2, re-proved by story N1): the claim flow runs
+    // against an injected fake browser wallet for the fixture's
+    // beneficiary (the wallet-balance flow's pattern): the fake
+    // answers the claim module's calls in the component test's
+    // shapes, and the confirmed line must appear. No real wallet
+    // or chain is involved.
+    name: 'escrow',
+    path: '/escrow',
+    waitFor: 'Escrowed: 5.00 USDC (5000000 smallest units)',
+    routes: async (page) => {
+      await page.addInitScript(() => {
+        window.ethereum = {
+          request: async ({ method, params }) => {
+            if (method === 'eth_requestAccounts') return ['0x1111111111111111111111111111111111111111'];
+            if (method === 'wallet_switchEthereumChain') return null;
+            if (method === 'eth_chainId') return '0x14a34';
+            if (method === 'eth_call') {
+              const data = params[0].data;
+              if (data.startsWith('0x6d5ddf71')) return '0x' + '4c4b40'.padStart(64, '0');
+              return '0x';
+            }
+            if (method === 'eth_sendTransaction') return '0xproofclaim';
+            if (method === 'eth_getTransactionReceipt') return { status: '0x1' };
+            throw new Error('unexpected ' + method);
+          },
+        };
+      });
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Claim escrowed funds' }).click();
+      await page.waitForSelector('text=Claim confirmed. Tx: 0xproofclaim', { timeout: 15000 });
+    },
+  },
   // Merchants and Projects pages (packet F3): the signed-in boot
   // fixture applies; the merchants and add-merchant and
   // sweep-settings desktop-light cells run their action flows

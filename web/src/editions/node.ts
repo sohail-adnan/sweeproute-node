@@ -6,7 +6,9 @@
 // exists on main is active here, byte-for-byte the same screens;
 // the story ids are the migration packets that ported each page
 // (router.tsx records them), with the public checkout registered
-// under story N2 (PR 350). A page the navigation registry marks
+// under story N2 (PR 350) and the six Money Core pages re-homed
+// under story N1, which re-proved them on the shared shell and
+// registry without changing their screens. A page the navigation registry marks
 // planned (merchant-view by DESIGN §2 D6, fiat-rails until story
 // N5 lands its screens) is registered here as planned too — the
 // NAV-CLOSE packet closed the earlier derivation that forced every
@@ -29,12 +31,12 @@ const STORY_BY_PAGE: Record<string, string> = {
   projects: 'F3',
   'create-project': 'F3',
   'sweep-settings': 'F3',
-  invoices: 'F2',
-  'create-invoice': 'F2',
-  transactions: 'F2',
-  sweeps: 'F2',
-  escrow: 'F2',
-  watcher: 'F2',
+  invoices: 'N1',
+  'create-invoice': 'N1',
+  transactions: 'N1',
+  sweeps: 'N1',
+  escrow: 'N1',
+  watcher: 'N1',
   'wallet-balance': 'F5',
   conversions: 'F5',
   'fiat-rails': 'F9',
