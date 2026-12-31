@@ -50,7 +50,7 @@ function CheckoutStepper({ status }: { status: string }) {
     { label: t.complete, active: step3 },
   ];
   return (
-    <div className="my-3 flex flex-wrap gap-2" aria-label="Payment progress">
+    <div className="my-3 flex flex-wrap gap-2" aria-label={t.label}>
       {steps.map((s) => (
         <span
           key={s.label}

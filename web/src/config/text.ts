@@ -855,6 +855,7 @@ export const text = {
       sub: 'Testnet only. No real money. Check the amount, network and address before you pay.',
       checking: 'Checking',
       steps: {
+        label: 'Payment progress',
         waiting: 'Waiting for payment',
         confirming: 'Confirming',
         complete: 'Complete',

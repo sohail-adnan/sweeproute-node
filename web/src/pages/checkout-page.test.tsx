@@ -91,7 +91,7 @@ describe('PublicCheckoutPage', () => {
       return Promise.reject(new Error('unexpected path ' + path));
     });
 
-    renderCheckout('pay-1');
+    const { container } = renderCheckout('pay-1');
 
     expect(await screen.findByText('7.50 USDC')).toBeInTheDocument();
     expect(screen.getByText('7500000 of 10000000 smallest units')).toBeInTheDocument();
@@ -102,6 +102,9 @@ describe('PublicCheckoutPage', () => {
     expect(screen.getByText('0x2222222222222222222222222222222222222222')).toBeInTheDocument();
     expect(screen.getByText('How this payment splits')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /8\.70/ })).toBeInTheDocument();
+
+    // The stepper's accessible name comes from central text (story N2).
+    expect(container.querySelector('[aria-label="Payment progress"]')).not.toBeNull();
 
     const qrImg = screen.getByAltText('Payment QR code') as HTMLImageElement;
     expect(qrImg.getAttribute('src')).toBe('/api/checkout/pay-1/qr.svg?mode=uri');
