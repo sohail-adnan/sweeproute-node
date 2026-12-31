@@ -332,6 +332,7 @@ impl Module {
 pub const CORE_ADAPTERS: &[&str] = &[
     "src/main.rs",
     "src/config.rs",
+    "src/config/persist.rs",
     "src/api.rs",
     "src/api/account.rs",
     "src/api/account/totp.rs",
@@ -494,6 +495,7 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // Central configuration: the one place the node reads its
         // environment; every other module uses the typed snapshot.
         ("src/config.rs", &[Env]),
+        ("src/config/persist.rs", &[Fs]),
         ("src/api/sweep.rs", &[Network]),
         // Shopify handlers: network for token grants, clock for
         // ID-token expiry checks; stored expiry uses the DB clock.

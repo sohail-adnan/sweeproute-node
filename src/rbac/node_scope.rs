@@ -5,11 +5,12 @@ use uuid::Uuid;
 use super::{authorize_tenant, Action, Resource, SessionClaims};
 use crate::db::NodeDb;
 
-pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 4] = [
+pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 5] = [
     Resource::SecretRotation,
     Resource::Collector,
     Resource::RemotePatch,
     Resource::Sweep,
+    Resource::Settings,
 ];
 
 /// Returns `true` for resources that act on the node itself rather than on

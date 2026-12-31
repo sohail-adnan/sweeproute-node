@@ -25,6 +25,7 @@ export * from './types/projects';
 export * from './types/rbac';
 export * from './types/secrets';
 export * from './types/session';
+export * from './types/settings';
 export * from './types/sweep-settings';
 export * from './types/sweeps';
 export * from './types/users';

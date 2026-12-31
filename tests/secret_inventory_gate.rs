@@ -69,9 +69,10 @@ const NOT_ENV: &[&str] = &[
     "SECRET_DIR",                // directory path, holds no value itself
     "OPERATOR_KEY_ID",           // key identifier, not the key value
     "SECRET_PATH_MARKER",        // path marker constant, not configuration
+    "SECRET_", // prefix pattern in the config surface group classifier (story N9), not a variable name
     "MASTER_KEY_FILE", // entrypoint-local path variable, classified via SECRET_MASTER_KEY_FILE
-    "SECRETS_SRC",     // restore-script-local archive path variable
-    "HAVE_SECRETS",    // restore-script-local boolean flag
+    "SECRETS_SRC", // restore-script-local archive path variable
+    "HAVE_SECRETS", // restore-script-local boolean flag
     "CREATION_WAIT_PER_KEY_CAP", // a count of waiting creations per API key (C43), not a key value
     "RUST_KEYWORDS", // the Gate 6 tokeniser's Rust reserved-word table in scripts/check_duplication_gate.py, not configuration
     "TS_KEYWORDS", // the Gate 6 tokeniser's TypeScript reserved-word table in the same script, not configuration

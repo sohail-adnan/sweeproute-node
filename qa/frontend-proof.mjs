@@ -239,6 +239,83 @@ const FIXTURES = {
       { id: 'u2', email: 'viewer@sweeproute.test', role: 'viewer', totpEnabled: false },
     ],
   },
+  // Central configuration (story N9): the real GET
+  // /api/settings/config shape, trimmed to four rows — an
+  // environment-set value, one writable unset value, one
+  // secret-bearing key shown by set state only, and the three
+  // excluded proposed-extension groups.
+  '/api/settings/config': {
+    configFile: '/srv/node/node.toml',
+    entries: [
+      {
+        key: 'PORT',
+        group: 'server',
+        kind: 'integer',
+        secret: false,
+        isSet: true,
+        value: '8080',
+        source: 'environment',
+        pendingValue: null,
+        pendingSet: null,
+        appliesAt: 'restart',
+        writable: false,
+        writeBlockedReason:
+          'This key is set in the environment, which overrides the configuration file at load; change it in the deployment environment.',
+      },
+      {
+        key: 'BACKUP_DIR',
+        group: 'backup',
+        kind: 'string',
+        secret: false,
+        isSet: false,
+        value: null,
+        source: 'default',
+        pendingValue: null,
+        pendingSet: null,
+        appliesAt: 'restart',
+        writable: true,
+        writeBlockedReason: null,
+      },
+      {
+        key: 'SENTRY_DSN',
+        group: 'telemetry',
+        kind: 'string',
+        secret: true,
+        isSet: true,
+        value: null,
+        source: 'environment',
+        pendingValue: null,
+        pendingSet: false,
+        appliesAt: 'restart',
+        writable: false,
+        writeBlockedReason:
+          'Secret-bearing keys are never written through this surface; set them through the secret manager or the deployment environment.',
+      },
+    ],
+    excludedGroups: [
+      {
+        id: 'module-switches',
+        label: 'Module enable and disable switches',
+        keys: ['SWEEPROUTE_ENABLED_MODULES', 'SWEEPROUTE_DISABLED_MODULES'],
+        reason:
+          "Awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9).",
+      },
+      {
+        id: 'limiter-parameters',
+        label: 'Rate limiter and creation wait parameters',
+        keys: ['CREATION_WAIT_MAX_SECS', 'CREATION_WAIT_PER_KEY_CAP', 'CREATION_WAIT_GLOBAL_CAP'],
+        reason:
+          "Awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9).",
+      },
+      {
+        id: 'chain-rpc-endpoints',
+        label: 'Chain RPC endpoints',
+        keys: ['BASE_RPC_URL', 'BASE_SEPOLIA_RPC_URL', 'BSC_RPC_URL', 'BSC_TESTNET_RPC_URL'],
+        reason:
+          "Awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9).",
+      },
+    ],
+  },
   // Off-ramp fixtures (packet F5): the real API shapes for the
   // first project's connection, balances and jobs routes. The key
   // reference is assembled from fragments (a reference, never a
@@ -866,18 +943,46 @@ const PAGES = [
     },
   },
   {
-    // Settings (F4): the flow flips the theme through the shared
-    // switch (the document theme must follow), then follows the
+    // Settings (F4 + N9): the flow flips the theme through the
+    // shared switch (the document theme must follow), saves a
+    // central-configuration value through the config API (the PUT
+    // is intercepted with the updated entry), then follows the
     // Cloud link shortcut to the cloud page.
     name: 'settings',
     path: '/settings',
     waitFor: 'Testnet. No real money moves on this dashboard.',
+    routes: async (page) => {
+      await page.route('**/api/settings/config/BACKUP_DIR', (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        return fulfillJson(route, 200, {
+          key: 'BACKUP_DIR',
+          group: 'backup',
+          kind: 'string',
+          secret: false,
+          isSet: true,
+          value: '/srv/backups',
+          source: 'file',
+          pendingValue: null,
+          pendingSet: null,
+          appliesAt: 'restart',
+          writable: true,
+          writeBlockedReason: null,
+        });
+      });
+    },
     flow: async (page) => {
       await page.getByRole('button', { name: 'Switch light or dark theme' }).click();
       await page.waitForFunction(
         () => document.documentElement.dataset.theme === 'dark',
         { timeout: 15000 },
       );
+      await page.waitForSelector('text=Central configuration', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Edit' }).click();
+      await page.getByLabel('New value: BACKUP_DIR').fill('/srv/backups');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.waitForSelector('text=Saved. It takes effect when the node restarts.', {
+        timeout: 15000,
+      });
       await page.getByRole('button', { name: 'Cloud link' }).click();
       await page.waitForSelector('text=Cloud connected.', { timeout: 15000 });
     },

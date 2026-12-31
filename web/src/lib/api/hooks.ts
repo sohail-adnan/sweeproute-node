@@ -22,6 +22,7 @@ export * from './hooks/query-keys';
 export * from './hooks/rbac';
 export * from './hooks/secrets';
 export * from './hooks/session';
+export * from './hooks/settings';
 export * from './hooks/sweep-settings';
 export * from './hooks/sweeps';
 export * from './hooks/users';

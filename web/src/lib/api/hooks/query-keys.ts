@@ -31,6 +31,7 @@ export const queryKeys = {
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
   publicCheckout: (id: string) => ['public-checkout', id] as const,
   unifiedCheckout: (id: string) => ['unified-checkout', id] as const,
+  configSurface: ['settings', 'config'] as const,
   secrets: (limit: number, offset: number, q: string) => ['secrets', limit, offset, q] as const,
   secretMetadata: (name: string) => ['secrets', name, 'metadata'] as const,
 };
