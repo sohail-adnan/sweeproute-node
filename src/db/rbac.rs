@@ -40,9 +40,7 @@ impl NodeDb {
                 .fetch_optional(&self.pool)
                 .await?;
 
-        let initialized: bool = init_row
-            .map(|r| r.get::<bool, _>("initialized"))
-            .unwrap_or(false);
+        let initialized: bool = init_row.is_some_and(|r| r.get::<bool, _>("initialized"));
         if !initialized {
             return Ok(None);
         }
