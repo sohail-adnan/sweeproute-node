@@ -251,3 +251,49 @@ fn webhook_flat_shape_parses_and_unknown_status_stays_unknown() {
     let bad = client.parse_webhook(b"not json");
     assert!(bad.is_err());
 }
+
+#[test]
+fn webhook_jwt_rejects_algorithm_confusion_and_alg_none() {
+    let client = client("http://127.0.0.1:9");
+    let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let payload = json!({
+        "webhookData": {
+            "id": "order-10",
+            "partnerOrderId": "session-uuid-10",
+            "status": "COMPLETED",
+            "cryptoAmount": "10.0"
+        },
+        "eventID": "ORDER_COMPLETED"
+    });
+    let body_b64 = engine.encode(payload.to_string());
+
+    // alg=RS256 signed with HMAC using the webhook secret (algorithm confusion).
+    let rs_hdr = engine.encode(json!({ "alg": "RS256", "typ": "JWT" }).to_string());
+    let mut mac = Hmac::<Sha256>::new_from_slice(WEBHOOK_SECRET.as_bytes()).unwrap();
+    mac.update(format!("{rs_hdr}.{body_b64}").as_bytes());
+    let rs_sig = engine.encode(mac.finalize().into_bytes());
+    let rs_body = json!({ "data": format!("{rs_hdr}.{body_b64}.{rs_sig}") }).to_string();
+    assert!(
+        !client.verify_provider_webhook(rs_body.as_bytes(), None),
+        "RS256 algorithm confusion must be refused"
+    );
+
+    // alg=HS384 signed with HMAC-SHA256 must be refused.
+    let hs384_hdr = engine.encode(json!({ "alg": "HS384", "typ": "JWT" }).to_string());
+    let mut mac = Hmac::<Sha256>::new_from_slice(WEBHOOK_SECRET.as_bytes()).unwrap();
+    mac.update(format!("{hs384_hdr}.{body_b64}").as_bytes());
+    let hs384_sig = engine.encode(mac.finalize().into_bytes());
+    let hs384_body = json!({ "data": format!("{hs384_hdr}.{body_b64}.{hs384_sig}") }).to_string();
+    assert!(
+        !client.verify_provider_webhook(hs384_body.as_bytes(), None),
+        "HS384 must be refused when HS256 is pinned"
+    );
+
+    // alg=none must be refused.
+    let none_hdr = engine.encode(json!({ "alg": "none", "typ": "JWT" }).to_string());
+    let none_body = json!({ "data": format!("{none_hdr}.{body_b64}.") }).to_string();
+    assert!(
+        !client.verify_provider_webhook(none_body.as_bytes(), None),
+        "alg=none must be refused"
+    );
+}

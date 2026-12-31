@@ -368,34 +368,12 @@ impl std::fmt::Display for IdTokenError {
 impl std::error::Error for IdTokenError {}
 
 #[derive(serde::Deserialize)]
-struct IdTokenHeader {
-    alg: String,
-}
-
-#[derive(serde::Deserialize)]
 struct IdTokenPayload {
     iss: String,
     dest: String,
-    aud: String,
     sub: String,
     exp: i64,
     nbf: Option<i64>,
-}
-
-fn base64url_decode(segment: &str) -> Result<Vec<u8>, IdTokenError> {
-    // Shopify's documented format check: base64url characters
-    // only, no padding. Anything else is malformed, not decoded
-    // leniently.
-    if segment.is_empty()
-        || !segment
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return Err(IdTokenError::Malformed);
-    }
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(segment)
-        .map_err(|_| IdTokenError::Malformed)
 }
 
 /// Verify a Shopify ID token and extract its claims.
@@ -403,10 +381,10 @@ fn base64url_decode(segment: &str) -> Result<Vec<u8>, IdTokenError> {
 /// Follows Shopify's documented validation (shopify.dev,
 /// "Authenticate an embedded app without a template", checked
 /// 2026-12-29): strict compact JWS shape, HS256 signature keyed
-/// with the app client secret (verified by the `hmac` library in
-/// constant time), `aud` equal to the client id, `dest` naming
-/// the shop and `iss` equal to `dest` + `/admin`, `exp` in the
-/// future and `nbf` in the past. `now_unix` is supplied by the
+/// with the app client secret (verified by `jsonwebtoken` with
+/// `Algorithm::HS256` pinned), `aud` equal to the client id, `dest`
+/// naming the shop and `iss` equal to `dest` + `/admin`, `exp` in
+/// the future and `nbf` in the past. `now_unix` is supplied by the
 /// caller so tests control the clock.
 pub fn verify_shopify_id_token(
     client_secret: &str,
@@ -417,32 +395,31 @@ pub fn verify_shopify_id_token(
     if client_secret.is_empty() || client_id.is_empty() {
         return Err(IdTokenError::BadClaims);
     }
-    let mut segments = token.split('.');
-    let (Some(header_segment), Some(payload_segment), Some(signature_segment), None) = (
-        segments.next(),
-        segments.next(),
-        segments.next(),
-        segments.next(),
-    ) else {
-        return Err(IdTokenError::Malformed);
-    };
-    let header: IdTokenHeader = serde_json::from_slice(&base64url_decode(header_segment)?)
-        .map_err(|_| IdTokenError::Malformed)?;
-    if header.alg != "HS256" {
-        return Err(IdTokenError::UnexpectedAlgorithm);
-    }
-    let signature = base64url_decode(signature_segment)?;
-    let Ok(mut mac) = HmacSha256::new_from_slice(client_secret.as_bytes()) else {
-        return Err(IdTokenError::BadClaims);
-    };
-    mac.update(format!("{header_segment}.{payload_segment}").as_bytes());
-    mac.verify_slice(&signature)
-        .map_err(|_| IdTokenError::BadSignature)?;
-    let payload: IdTokenPayload = serde_json::from_slice(&base64url_decode(payload_segment)?)
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    validation.leeway = 0;
+    validation.validate_exp = false;
+    validation.validate_nbf = false;
+    validation.set_audience(&[client_id]);
+    validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+    let key = jsonwebtoken::DecodingKey::from_secret(client_secret.as_bytes())
         .map_err(|_| IdTokenError::BadClaims)?;
-    if payload.aud != client_id {
-        return Err(IdTokenError::WrongAudience);
-    }
+    let token_data = jsonwebtoken::decode::<IdTokenPayload>(token, &key, &validation).map_err(
+        |err| match err.kind() {
+            jsonwebtoken::errors::ErrorKind::InvalidAlgorithm
+            | jsonwebtoken::errors::ErrorKind::InvalidAlgorithmName => {
+                IdTokenError::UnexpectedAlgorithm
+            }
+            jsonwebtoken::errors::ErrorKind::InvalidSignature => IdTokenError::BadSignature,
+            jsonwebtoken::errors::ErrorKind::InvalidAudience => IdTokenError::WrongAudience,
+            jsonwebtoken::errors::ErrorKind::ExpiredSignature
+            | jsonwebtoken::errors::ErrorKind::ImmatureSignature => {
+                IdTokenError::NotYetValidOrExpired
+            }
+            jsonwebtoken::errors::ErrorKind::MissingRequiredClaim(_) => IdTokenError::BadClaims,
+            _ => IdTokenError::Malformed,
+        },
+    )?;
+    let payload = token_data.claims;
     let shop_domain = payload
         .dest
         .strip_prefix("https://")
@@ -514,287 +491,4 @@ pub fn build_refresh_token_form(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Shopify's own documented webhook example digest for the body
-    // `{"foo":"bar"}` under the shared secret `hush`.
-    const DOC_SECRET: &str = "hush";
-    const DOC_BODY: &[u8] = br#"{"foo":"bar"}"#;
-    const DOC_SIGNATURE: &str = "kxsFTgDOlihbs91PqCBFjROWdTQGkFF0NzCvVuvOLsU=";
-
-    #[test]
-    fn shopify_webhook_valid_signature_accepted() {
-        assert!(verify_shopify_webhook(DOC_SECRET, DOC_BODY, DOC_SIGNATURE));
-    }
-
-    #[test]
-    fn shopify_webhook_tampered_body_rejected() {
-        assert!(!verify_shopify_webhook(
-            DOC_SECRET,
-            br#"{"foo":"baz"}"#,
-            DOC_SIGNATURE
-        ));
-    }
-
-    #[test]
-    fn shopify_webhook_wrong_secret_rejected() {
-        assert!(!verify_shopify_webhook(
-            "not-the-secret",
-            DOC_BODY,
-            DOC_SIGNATURE
-        ));
-    }
-
-    #[test]
-    fn shopify_webhook_malformed_signatures_rejected() {
-        assert!(!verify_shopify_webhook(
-            DOC_SECRET,
-            DOC_BODY,
-            "!!!not-base64!!!"
-        ));
-        assert!(!verify_shopify_webhook(DOC_SECRET, DOC_BODY, ""));
-        assert!(!verify_shopify_webhook("", DOC_BODY, DOC_SIGNATURE));
-        // Valid base64, wrong digest length.
-        assert!(!verify_shopify_webhook(DOC_SECRET, DOC_BODY, "aHVzaA=="));
-    }
-
-    #[test]
-    fn shopify_oauth_hmac_roundtrip_and_tamper() {
-        let secret = "oauth-test-secret-value";
-        let params = vec![
-            ("shop".to_string(), "dev-store.myshopify.com".to_string()),
-            ("timestamp".to_string(), "1700000000".to_string()),
-        ];
-        let message = "shop=dev-store.myshopify.com&timestamp=1700000000";
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("hmac key");
-        mac.update(message.as_bytes());
-        let digest = hex::encode(mac.finalize().into_bytes());
-        assert!(verify_shopify_oauth_hmac(secret, &params, &digest));
-        let tampered = vec![
-            ("shop".to_string(), "evil-store.myshopify.com".to_string()),
-            ("timestamp".to_string(), "1700000000".to_string()),
-        ];
-        assert!(!verify_shopify_oauth_hmac(secret, &tampered, &digest));
-        assert!(!verify_shopify_oauth_hmac("", &params, &digest));
-        assert!(!verify_shopify_oauth_hmac(secret, &params, "zzzz"));
-    }
-
-    #[test]
-    fn shopify_auth_url_and_token_form_shape() {
-        let url = build_shopify_auth_url(
-            "client-123",
-            "https://node.example/api/shopify/oauth/callback",
-            &["read_orders", "write_orders"],
-            "dev-store.myshopify.com",
-            "state-abc",
-        );
-        assert!(url.starts_with("https://dev-store.myshopify.com/admin/oauth/authorize?"));
-        assert!(url.contains("client_id=client-123"));
-        assert!(url.contains("scope=read_orders,write_orders"));
-        assert!(url.contains("state=state-abc"));
-        let form = build_token_exchange_form("client-123", "client-secret-value", "code-xyz");
-        assert_eq!(form.len(), 4);
-        assert!(form.contains(&("code".to_string(), "code-xyz".to_string())));
-        assert!(form.contains(&("grant_type".to_string(), "authorization_code".to_string())));
-    }
-
-    #[test]
-    fn shopify_domain_validation() {
-        assert_eq!(
-            validate_shop_domain("Dev-Store.myshopify.com").as_deref(),
-            Some("dev-store.myshopify.com")
-        );
-        assert_eq!(
-            validate_shop_domain("  dev-store.myshopify.com ").as_deref(),
-            Some("dev-store.myshopify.com")
-        );
-        for bad in [
-            "",
-            "myshopify.com",
-            ".myshopify.com",
-            "a.b.myshopify.com",
-            "dev-store.example.com",
-            "https://dev-store.myshopify.com",
-            "dev-store.myshopify.com/admin",
-            "-dev.myshopify.com",
-            "dev-.myshopify.com",
-            "dev_store.myshopify.com",
-            "dev store.myshopify.com",
-        ] {
-            assert_eq!(validate_shop_domain(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn shopify_token_response_parsing() {
-        let parsed = parse_token_response(
-            br#"{"access_token":"shpua_x","scope":"read_orders","expires_in":3599,"refresh_token":"shprt_y"}"#,
-        )
-        .expect("valid response");
-        assert_eq!(parsed.access_token, "shpua_x");
-        assert_eq!(parsed.scope, "read_orders");
-        assert_eq!(parsed.expires_in, Some(3599));
-        assert_eq!(parsed.refresh_token.as_deref(), Some("shprt_y"));
-        // Non-expiring shape: no expiry, no refresh token.
-        let plain = parse_token_response(br#"{"access_token":"shpat_x","scope":"read_orders"}"#)
-            .expect("valid response");
-        assert_eq!(plain.expires_in, None);
-        assert_eq!(plain.refresh_token, None);
-        // Error payloads and empty tokens fail, never parse as success.
-        assert!(parse_token_response(br#"{"error":"invalid_grant"}"#).is_err());
-        assert!(parse_token_response(br#"{"access_token":"","scope":"read_orders"}"#).is_err());
-        assert!(parse_token_response(b"not json").is_err());
-        assert_eq!(
-            token_endpoint_url("dev-store.myshopify.com"),
-            "https://dev-store.myshopify.com/admin/oauth/access_token"
-        );
-    }
-
-    fn mint_id_token(secret: &str, payload: &serde_json::Value) -> String {
-        use base64::Engine as _;
-        let encode = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-        let header = encode(br#"{"alg":"HS256","typ":"JWT"}"#);
-        let body = encode(payload.to_string().as_bytes());
-        let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("hmac key");
-        mac.update(format!("{header}.{body}").as_bytes());
-        let signature = encode(&mac.finalize().into_bytes());
-        format!("{header}.{body}.{signature}")
-    }
-
-    fn id_token_payload() -> serde_json::Value {
-        serde_json::json!({
-            "iss": "https://dev-store.myshopify.com/admin",
-            "dest": "https://dev-store.myshopify.com",
-            "aud": "client-123",
-            "sub": "12345678",
-            "exp": 2_000_000_100,
-            "nbf": 1_999_999_900,
-            "iat": 1_999_999_900,
-            "jti": "test-jti",
-            "sid": "test-sid"
-        })
-    }
-
-    #[test]
-    fn shopify_id_token_verifies_and_binds_the_shop() {
-        let token = mint_id_token("id-token-secret", &id_token_payload());
-        let claims =
-            verify_shopify_id_token("id-token-secret", &token, "client-123", 2_000_000_000)
-                .expect("valid id token");
-        assert_eq!(claims.shop_domain, "dev-store.myshopify.com");
-        assert_eq!(claims.subject, "12345678");
-    }
-
-    #[test]
-    fn shopify_id_token_refusals() {
-        let secret = "id-token-secret";
-        let now = 2_000_000_000;
-        let good = mint_id_token(secret, &id_token_payload());
-        // Wrong key, wrong audience, expired, future nbf, wrong iss.
-        assert_eq!(
-            verify_shopify_id_token("other-secret", &good, "client-123", now),
-            Err(IdTokenError::BadSignature)
-        );
-        assert_eq!(
-            verify_shopify_id_token(secret, &good, "client-999", now),
-            Err(IdTokenError::WrongAudience)
-        );
-        let mut expired = id_token_payload();
-        expired["exp"] = serde_json::json!(1_999_999_999);
-        assert_eq!(
-            verify_shopify_id_token(secret, &mint_id_token(secret, &expired), "client-123", now),
-            Err(IdTokenError::NotYetValidOrExpired)
-        );
-        let mut early = id_token_payload();
-        early["nbf"] = serde_json::json!(2_000_000_050);
-        assert_eq!(
-            verify_shopify_id_token(secret, &mint_id_token(secret, &early), "client-123", now),
-            Err(IdTokenError::NotYetValidOrExpired)
-        );
-        let mut bad_iss = id_token_payload();
-        bad_iss["iss"] = serde_json::json!("https://dev-store.myshopify.com");
-        assert_eq!(
-            verify_shopify_id_token(secret, &mint_id_token(secret, &bad_iss), "client-123", now),
-            Err(IdTokenError::WrongDestination)
-        );
-        // Shape failures: two segments, padding, garbage, empty secret.
-        assert_eq!(
-            verify_shopify_id_token(secret, "only.two", "client-123", now),
-            Err(IdTokenError::Malformed)
-        );
-        assert_eq!(
-            verify_shopify_id_token(secret, &format!("{good}="), "client-123", now),
-            Err(IdTokenError::Malformed)
-        );
-        assert_eq!(
-            verify_shopify_id_token("", &good, "client-123", now),
-            Err(IdTokenError::BadClaims)
-        );
-        // Grant form shapes.
-        let form = build_token_exchange_grant_form("cid", "sec", "idtok");
-        assert!(form.contains(&(
-            "grant_type".to_string(),
-            "urn:ietf:params:oauth:grant-type:token-exchange".to_string()
-        )));
-        assert!(form.contains(&("expiring".to_string(), "1".to_string())));
-        let refresh = build_refresh_token_form("cid", "sec", "shprt_x");
-        assert!(refresh.contains(&("grant_type".to_string(), "refresh_token".to_string())));
-        assert!(refresh.contains(&("refresh_token".to_string(), "shprt_x".to_string())));
-    }
-
-    #[test]
-    fn shopify_order_mapping_exact_amounts() {
-        let order = ShopifyOrderWebhook {
-            id: 5_432_109,
-            total_price: "109.95".to_string(),
-            currency: "usd".to_string(),
-            financial_status: "paid".to_string(),
-        };
-        let draft = order_to_invoice_draft(&order).expect("valid order");
-        assert_eq!(draft.amount_minor, 10_995);
-        assert_eq!(draft.currency, "USD");
-        assert!(draft.shopify_reported_paid);
-        let unpaid = ShopifyOrderWebhook {
-            financial_status: "pending".to_string(),
-            ..order.clone()
-        };
-        assert!(
-            !order_to_invoice_draft(&unpaid)
-                .expect("valid")
-                .shopify_reported_paid
-        );
-    }
-
-    #[test]
-    fn shopify_order_mapping_rejects_bad_inputs() {
-        for (total, currency) in [
-            ("-1.00", "USD"),
-            ("1.005", "USD"),
-            ("abc", "USD"),
-            ("10.00", "US"),
-            ("10.00", "US1"),
-        ] {
-            let order = ShopifyOrderWebhook {
-                id: 7,
-                total_price: total.to_string(),
-                currency: currency.to_string(),
-                financial_status: "paid".to_string(),
-            };
-            assert!(
-                order_to_invoice_draft(&order).is_err(),
-                "{total} {currency}"
-            );
-        }
-        let zero = ShopifyOrderWebhook {
-            id: 0,
-            total_price: "1.00".to_string(),
-            currency: "USD".to_string(),
-            financial_status: "paid".to_string(),
-        };
-        assert_eq!(
-            order_to_invoice_draft(&zero),
-            Err(ShopifyMappingError::InvalidOrderId)
-        );
-    }
-}
+mod tests;
