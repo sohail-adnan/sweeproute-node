@@ -107,3 +107,11 @@ location = "src/ssrf.rs"
 symbols = ["is_safe_webhook_url", "is_safe_webhook_url_with_policy"]
 library_considered = "sweeproute-core"
 reason = "Core-by-design shim adapting node config (`allow_insecure_http_webhooks`) onto `sweeproute_core::ssrf::validate_webhook_url_with_policy`; SSRF policy lives once in `sweeproute-core` (CONTRACTS.md C21)."
+
+[[entry]]
+id = "node-auth-legacy-session-bridge"
+status = "keep_with_reason"
+location = "src/auth.rs"
+symbols = ["verify_legacy_session_token"]
+library_considered = "jsonwebtoken"
+reason = "Migration bridge for session tokens issued in the pre-JWT two-segment format so existing sessions are not invalidated; verification keeps the constant-time compare and the expiry check; the entry is removable once every legacy token has aged past the maximum session lifetime."
