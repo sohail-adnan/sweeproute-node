@@ -1,21 +1,6 @@
 // Settings screen registration (packet REG-SPLIT). The shell loads
 // every registration in this folder through routes/index.ts; adding
 // a screen is adding a file here, never editing the router.
-import { Suspense, lazy } from 'react';
-import { text } from '../config/text';
-import type { ScreenRegistration } from './types';
+import { defineRegistration } from './types';
 
-const Page = lazy(() =>
-  import('../pages/settings-page').then((m) => ({ default: m.SettingsPage })),
-);
-
-export const registration: ScreenRegistration = {
-  id: 'settings',
-  path: '/settings',
-  layout: 'shell',
-  element: (
-    <Suspense fallback={<p className="text-muted">{text.common.loading}</p>}>
-      <Page />
-    </Suspense>
-  ),
-};
+export const registration = defineRegistration('settings', '/settings', 'shell', () => import('../pages/settings-page'), 'SettingsPage');

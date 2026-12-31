@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
@@ -42,6 +42,28 @@ import { formatTokenUnits, toMinorUnits } from '../lib/utils';
 // packet): the DetailPage back button goes to the Conversions
 // list — the off-ramp list this page feeds — not to the Overview;
 // it previously navigated to '/' from all three render states.
+// The detail-page shell for this page, in one place for all three
+// render states (Gate 6 fix): its back control returns to the
+// Conversions list — the off-ramp list this page feeds — per the
+// NAV-CLOSE note on WalletBalancePage above.
+function BackToConversions({
+  title,
+  sub,
+  onBack,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <DetailPage title={title} sub={sub} backLabel={text.offramp.back} onBack={onBack}>
+      {children}
+    </DetailPage>
+  );
+}
+
 export function WalletBalancePage() {
   const page = pageById('wallet-balance');
   const t = text.offramp.wallet;
@@ -51,15 +73,15 @@ export function WalletBalancePage() {
 
   if (projectsQ.isLoading) {
     return (
-      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
+      <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
         <p className="text-muted">{text.common.loading}</p>
-      </DetailPage>
+      </BackToConversions>
     );
   }
 
   if (projectsQ.isError) {
     return (
-      <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
+      <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
         <ErrorNote
           title={text.common.errorTitle}
           body={text.common.errorBody}
@@ -68,7 +90,7 @@ export function WalletBalancePage() {
             void projectsQ.refetch();
           }}
         />
-      </DetailPage>
+      </BackToConversions>
     );
   }
 
@@ -78,7 +100,7 @@ export function WalletBalancePage() {
   const selectedProject = projectId || projects[0]?.id || '';
 
   return (
-    <DetailPage title={page.title} sub={page.sub} backLabel={text.offramp.back} onBack={() => navigate(pageById('conversions').path)}>
+    <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
       <div className="mb-4 rounded-xl border border-line bg-warn-bg p-4">
         <strong>{t.noticeLead}</strong>
         {t.noticeBody}
@@ -112,7 +134,7 @@ export function WalletBalancePage() {
         )}
       </Panel>
       <ConnectionForm projectId={selectedProject} />
-    </DetailPage>
+    </BackToConversions>
   );
 }
 
