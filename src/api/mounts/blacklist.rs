@@ -8,8 +8,8 @@ use std::sync::Arc;
 use crate::api::NodeState;
 
 #[path = "../blacklist.rs"]
-pub(in crate::api) mod blacklist;
+pub(in crate::api) mod blacklist_routes;
 
 pub(super) fn mount(router: axum::Router<Arc<NodeState>>) -> axum::Router<Arc<NodeState>> {
-    blacklist::mount_blacklist_routes(router)
+    blacklist_routes::mount_blacklist_routes(router)
 }

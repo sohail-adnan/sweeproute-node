@@ -8,8 +8,8 @@ use std::sync::Arc;
 use crate::api::NodeState;
 
 #[path = "../whop_gateway.rs"]
-pub(in crate::api) mod whop_gateway;
+pub(in crate::api) mod whop_routes;
 
 pub(super) fn mount(router: axum::Router<Arc<NodeState>>) -> axum::Router<Arc<NodeState>> {
-    whop_gateway::mount_whop_routes(router)
+    whop_routes::mount_whop_routes(router)
 }

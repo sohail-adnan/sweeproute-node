@@ -7,8 +7,8 @@ use std::sync::Arc;
 use crate::api::NodeState;
 
 #[path = "../secrets.rs"]
-pub(in crate::api) mod secrets;
+pub(in crate::api) mod secret_routes;
 
 pub(super) fn mount(router: axum::Router<Arc<NodeState>>) -> axum::Router<Arc<NodeState>> {
-    secrets::mount_secret_routes(router)
+    secret_routes::mount_secret_routes(router)
 }

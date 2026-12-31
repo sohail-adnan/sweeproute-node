@@ -7,6 +7,11 @@ import { CheckoutPage } from './layouts/checkout-page';
 import { DashboardShell } from './layouts/dashboard-shell';
 import { PlaceholderPage } from './pages/placeholder-page';
 import { screenElement } from './routes';
+import { registration as checkout } from './routes/checkout';
+import { registration as cloudLogin } from './routes/cloud-login';
+import { registration as forgotPassword } from './routes/forgot-password';
+import { registration as login } from './routes/login';
+import { registration as setup } from './routes/setup';
 
 // The route table is built from the active edition's route registry
 // (src/editions/, story U0): only routes the edition marks active are
@@ -14,7 +19,10 @@ import { screenElement } from './routes';
 // planned route is never routed at another edition's screen. The
 // screen elements come from the registrations in src/routes/ (packet
 // REG-SPLIT): one file per screen, loaded by the folder's index, so
-// adding a screen edits no shared file. A route whose id has no
+// adding a screen edits no shared file. Merchant view is not among
+// the registrations: it stays the planned placeholder, gated on the
+// tenant-isolation proof (MIGRATION section 3.7), per DESIGN section
+// 2 D6. A route whose id has no
 // registration (today the two planned placeholders, merchant view and
 // fiat rails) renders the honest placeholder, exactly as before the
 // split; the screens ported by packets F1 to F5 and stories U1, U2
@@ -63,11 +71,28 @@ const shellRoute: RouteObject = {
   ],
 };
 
+// The standalone screens resolve from their registration files,
+// split by edition exactly as the table was before the split: the
+// two editions share the login id, so the map is built per edition
+// and a standalone route exists only when its registration is
+// present in this map.
+const STANDALONE_PAGES: Record<string, ReactNode> =
+  edition.name === 'cloud'
+    ? {
+        [cloudLogin.id]: cloudLogin.element,
+      }
+    : {
+        [login.id]: login.element,
+        [setup.id]: setup.element,
+        [forgotPassword.id]: forgotPassword.element,
+        [checkout.id]: checkout.element,
+      };
+
 const standaloneRoutes: RouteObject[] = edition.routes
-  .filter((r) => r.layout === 'standalone' && r.status === 'active' && screenElement(r.id))
+  .filter((r) => r.layout === 'standalone' && r.status === 'active' && STANDALONE_PAGES[r.id])
   .map((r) => ({
     path: r.path,
-    element: <CheckoutPage>{screenElement(r.id)}</CheckoutPage>,
+    element: <CheckoutPage>{STANDALONE_PAGES[r.id]}</CheckoutPage>,
   }));
 
 export const router = createBrowserRouter([shellRoute, ...standaloneRoutes]);

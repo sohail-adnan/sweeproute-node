@@ -18,6 +18,15 @@ function editionsCarrying(id: string): EditionConfig[] {
 }
 
 describe('screen registrations', () => {
+  it('share an id only across the two editions of the login screen', () => {
+    const counts = new Map<string, number>();
+    for (const registration of registrations) {
+      counts.set(registration.id, (counts.get(registration.id) ?? 0) + 1);
+    }
+    const duplicated = [...counts.entries()].filter(([, n]) => n > 1);
+    expect(duplicated).toEqual([['login', 2]]);
+  });
+
   it('has no duplicate registration for one id and edition scope', () => {
     const seen = new Set<string>();
     for (const reg of registrations) {
