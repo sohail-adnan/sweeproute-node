@@ -25,8 +25,12 @@
 // shortcut navigation against intercepted answers. The Wallet
 // balance desktop-light cell runs the convert flow against an
 // intercepted create answer and the sign step against an injected
-// fake browser wallet, landing on the Conversions page. Exits
-// non-zero on any page error.
+// fake browser wallet, landing on the Conversions page. After the
+// per-page cells, every cell also runs the navigation journey
+// (NAV-CLOSE packet): a real sign-in, then movement between
+// screens by clicking the rail, the bottom nav and the menu sheet
+// — never by address — ending in a sign-out through the shell.
+// Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build`:
 //   node qa/frontend-proof.mjs
@@ -1156,6 +1160,222 @@ for (const pageDef of PAGES) {
     await context.close();
   }
 }
+// Navigation journey (NAV-CLOSE packet): the per-page cells above
+// reach every screen by direct address; this journey is the proof
+// that a user can CLICK through the shell. In every cell it signs
+// in through the real login form, then moves by clicking — the
+// left rail on desktop, the bottom nav and the mobile menu sheet
+// on mobile — through Overview, Merchants, Secrets, Permissions,
+// Users, Settings and the Catalogue, asserting at every stop that
+// the destination renders its real content and never the
+// placeholder page (whose migration note is the failure marker).
+// The two pages the NAV-CLOSE packet marked planned in the
+// registry (merchant-view, fiat-rails) must appear in the nav as
+// labelled entries and never as links, so no nav-reachable route
+// can land on the placeholder. The journey ends by signing out
+// through the shell's own Log out control and landing back on the
+// login page. From this packet on, the journey is part of the
+// proof script's standard run.
+const JOURNEY_PERMISSIONS = [
+  ['dashboard', 'read'],
+  ['collector', 'read'],
+  ['merchant', 'create'],
+  ['project', 'read'],
+  ['project', 'create'],
+  ['sweep', 'read'],
+  ['invoice', 'read'],
+  ['invoice', 'create'],
+  ['wallet', 'read'],
+  ['payout', 'read'],
+  ['fiat', 'read'],
+  ['api_key', 'read'],
+  ['user', 'read'],
+  ['policy', 'read'],
+  ['secret_rotation', 'read'],
+  ['remote_patch', 'read'],
+].map(([resource, action]) => ({ resource, action }));
+
+const JOURNEY_STOPS = [
+  { id: 'overview', label: 'Overview', bottomLabel: 'Overview', path: '/', waitFor: 'Get set up' },
+  { id: 'merchants', label: 'All merchants', bottomLabel: 'Merchants', path: '/merchants', waitFor: 'Operator commission so far: 0.20.' },
+  { id: 'secret-manager', label: 'Secrets', path: '/secret-manager', waitFor: 'proof-exchange-key' },
+  { id: 'permissions', label: 'Permissions', path: '/permissions', waitFor: 'Enforced Casbin policy' },
+  { id: 'users', label: 'Users', path: '/users', waitFor: 'Root owner. Two-factor is on.' },
+  { id: 'settings', label: 'Settings', path: '/settings', waitFor: 'Testnet. No real money moves on this dashboard.' },
+  { id: 'catalogue', label: 'Component catalogue', path: '/catalogue', waitFor: 'Component catalogue' },
+];
+const PLACEHOLDER_MARKER = 'This page is part of the framework migration.';
+
+async function runJourney(cell) {
+  const mobile = cell.name.startsWith('mobile');
+  const context = await browser.newContext({ viewport: cell.viewport });
+  await context.addCookies([{ name: 'sr-theme', value: cell.theme, url: base }]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  // The journey's fixture world: the same stateful sign-in flip
+  // the Login cell proves, plus the RBAC and secret-manager reads
+  // the shell and the Admin screens need. Every other read comes
+  // from the shared FIXTURES the per-page cells already use.
+  const state = { authed: false };
+  await page.route('**/api/auth/setup-status', (route) =>
+    fulfillJson(route, 200, {
+      initialized: true,
+      requiresSetupToken: false,
+      user: state.authed ? PROOF_USER : null,
+      canRefresh: false,
+    }),
+  );
+  await page.route('**/api/auth/login', (route) => {
+    state.authed = true;
+    return fulfillJson(route, 200, { user: PROOF_USER });
+  });
+  await page.route('**/api/auth/logout', (route) => {
+    state.authed = false;
+    return fulfillJson(route, 200, {});
+  });
+  await page.route('**/api/rbac/me', (route) =>
+    fulfillJson(route, 200, { role: 'operator_admin', permissions: JOURNEY_PERMISSIONS }),
+  );
+  await page.route('**/api/secrets*', (route) =>
+    fulfillJson(route, 200, {
+      secrets: [
+        { name: 'proof-exchange-key', path: 'file/proof-exchange-key', createdUnix: 1767000000, expiresUnix: null },
+      ],
+      total: 1,
+      limit: 25,
+      offset: 0,
+      badEntries: [],
+    }),
+  );
+  await page.route('**/api/rbac/roles', (route) =>
+    fulfillJson(route, 200, {
+      roles: [{ id: 'operator_admin', label: 'Operator admin', scope: 'tenant', grantedCount: 1 }],
+    }),
+  );
+  await page.route('**/api/rbac/roles/operator_admin', (route) =>
+    fulfillJson(route, 200, {
+      role: { id: 'operator_admin', label: 'Operator admin', scope: 'tenant' },
+      granted: [{ resource: 'dashboard', action: 'read' }],
+      available: [],
+    }),
+  );
+  await page.route('**/api/rbac/policies', (route) =>
+    fulfillJson(route, 200, {
+      policies: [{ scope: 'tenant', role: 'operator_admin', domain: '*', resource: 'dashboard', action: 'read' }],
+    }),
+  );
+  await page.route('**/api/rbac/assignments', (route) =>
+    fulfillJson(route, 200, { users: [], memberships: [], projects: [] }),
+  );
+  await page.route('**/api/rbac/audit', (route) => fulfillJson(route, 200, { events: [] }));
+
+  const rail = page.locator('aside[aria-label="Operator menu"]');
+  const bottomNav = page.locator('nav[aria-label="Main menu"]');
+  const sheet = page.getByRole('dialog', { name: 'All menu items' });
+  const openSheet = async () => {
+    await bottomNav.getByRole('button', { name: 'Menu', exact: true }).click();
+    await sheet.waitFor({ state: 'visible', timeout: 15000 });
+  };
+  // Click a stop's nav entry from the surface this cell uses: the
+  // rail on desktop; on mobile the bottom nav for its fixed
+  // entries (Overview, Merchants) and the menu sheet for the rest.
+  const clickStop = async (stop) => {
+    if (!mobile) {
+      await rail.getByRole('link', { name: stop.label, exact: true }).click();
+    } else if (stop.bottomLabel) {
+      await bottomNav.getByRole('link', { name: stop.bottomLabel, exact: true }).click();
+    } else {
+      await openSheet();
+      await sheet.getByRole('link', { name: stop.label, exact: true }).click();
+    }
+  };
+  const assertStop = async (stop) => {
+    // Scoped to <main>: a stop's marker can also be its own nav
+    // label (the catalogue is both), and on mobile the hidden rail
+    // copy of that label would otherwise be the first match.
+    await page.waitForSelector('main >> text=' + stop.waitFor, { timeout: 15000 });
+    const path = new URL(page.url()).pathname;
+    if (path !== stop.path) {
+      throw new Error('journey stop ' + stop.id + ': expected path ' + stop.path + ', landed on ' + path);
+    }
+    const placeholderHits = await page.getByText(PLACEHOLDER_MARKER).count();
+    if (placeholderHits > 0) {
+      throw new Error('journey stop ' + stop.id + ': landed on the placeholder page');
+    }
+    await page.screenshot({ path: join(OUT, 'journey-' + stop.id + '-' + cell.name + '.png'), fullPage: true });
+  };
+  // The planned entries are labelled, never links — checked in the
+  // surface this cell navigates with (rail on desktop, the menu
+  // sheet on mobile).
+  const assertPlannedNotLinked = async (navRoot) => {
+    for (const plannedPath of ['/merchant-view', '/fiat-rails']) {
+      const links = await navRoot.locator('a[href="' + plannedPath + '"]').count();
+      if (links > 0) {
+        throw new Error('planned route ' + plannedPath + ' is still rendered as a nav link');
+      }
+    }
+    await navRoot.getByText('Merchant view (planned)').waitFor({ state: 'visible', timeout: 15000 });
+    await navRoot.getByText('Fiat rails').waitFor({ state: 'visible', timeout: 15000 });
+  };
+
+  // Sign in through the real login flow and land on the Overview.
+  await page.goto(base + '/login', { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Sign in securely', { timeout: 15000 });
+  await page.getByLabel('Email').fill('operator@sweeproute.test');
+  await page.getByLabel('Password').fill('a-long-password');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await assertStop(JOURNEY_STOPS[0]);
+
+  if (mobile) {
+    await openSheet();
+    await assertPlannedNotLinked(sheet);
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await sheet.waitFor({ state: 'detached', timeout: 15000 });
+  } else {
+    await assertPlannedNotLinked(rail);
+  }
+
+  for (const stop of JOURNEY_STOPS.slice(1)) {
+    await clickStop(stop);
+    await assertStop(stop);
+  }
+  // Back to the Overview by click, then out through the shell's
+  // own Log out control (the rail's on desktop, the sheet's on
+  // mobile).
+  await clickStop(JOURNEY_STOPS[0]);
+  await assertStop(JOURNEY_STOPS[0]);
+  if (mobile) {
+    await openSheet();
+    await sheet.getByRole('button', { name: 'Log out', exact: true }).click();
+  } else {
+    await rail.getByRole('button', { name: 'Log out', exact: true }).click();
+  }
+  await page.waitForSelector('text=Sign in securely', { timeout: 15000 });
+  const outPath = new URL(page.url()).pathname;
+  if (outPath !== '/login') {
+    throw new Error('journey sign-out: expected /login, landed on ' + outPath);
+  }
+  if (errors.length > 0) {
+    throw new Error('journey page errors: ' + errors.join(' | '));
+  }
+  await context.close();
+}
+
+for (const cell of CELLS) {
+  try {
+    await runJourney(cell);
+    console.log(
+      'journey-' + cell.name,
+      '| sign in,',
+      JOURNEY_STOPS.length,
+      'clicked stops, sign out | planned entries labelled, not linked | no placeholder landings | page errors: 0',
+    );
+  } catch (err) {
+    failures += 1;
+    console.error('journey-' + cell.name, '| FAILED:', err instanceof Error ? err.message : String(err));
+  }
+}
 // Reduced motion (quality floor): with the media query emulated, the
 // page must load clean and no animation may be running (index.css
 // kills transitions and animations under prefers-reduced-motion).
@@ -1187,5 +1407,7 @@ if (failures > 0) {
 console.log(
   'frontend-proof: ' +
     PAGES.length * CELLS.length +
-    ' cells, zero page errors, no horizontal overflow, focus visible, reduced motion honoured',
+    ' cells plus the ' +
+    CELLS.length +
+    '-cell navigation journey, zero page errors, no horizontal overflow, focus visible, reduced motion honoured',
 );
