@@ -13,40 +13,25 @@ use crate::secrets::SecretProvider;
 #[cfg(feature = "shopify")]
 use super::shopify;
 
-/// Issuer blacklist routes (feature `blacklist-monitor`,
-/// C33). Declared here rather than in `super` because
-/// `src/api.rs` sits at its ratcheted line cap; the routes
-/// hang off this shared state, like the state itself.
-#[cfg(feature = "blacklist-monitor")]
-#[path = "blacklist.rs"]
-pub(super) mod blacklist;
 #[path = "creation_queue.rs"]
 pub mod creation_queue;
-#[path = "rbac_admin.rs"]
-mod rbac_admin;
-#[path = "secrets.rs"]
-pub(super) mod secrets;
 
-/// Whop fiat-gateway routes (feature `fiat-whop`, C39).
-/// Declared here for the same reason as the blacklist
-/// routes: `src/api.rs` sits at its ratcheted line cap.
-#[cfg(feature = "fiat-whop")]
-#[path = "whop_gateway.rs"]
-pub(super) mod whop_gateway;
+/// Per-area route mounts for the routes declared beside the
+/// shared state (packet REG-SPLIT): one mount file per area
+/// under `mounts/`, called through the folder's central list,
+/// so a new area touches no shared file. The mount list is
+/// re-exported here so `build_router` calls it exactly as
+/// before.
+#[path = "mounts/mod.rs"]
+mod mounts;
 
-/// Mounts the default-off feature routes declared beside
-/// the shared state (today: the blacklist monitor's routes).
+/// Mounts the default-off feature routes declared beside the
+/// shared state, through the mounts folder's central list.
 /// Called from `build_router` in the mount chain.
 pub(super) fn mount_state_feature_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
-    let router = secrets::mount_secret_routes(router);
-    let router = rbac_admin::mount_rbac_routes(router);
-    #[cfg(feature = "blacklist-monitor")]
-    let router = blacklist::mount_blacklist_routes(router);
-    #[cfg(feature = "fiat-whop")]
-    let router = whop_gateway::mount_whop_routes(router);
-    router
+    mounts::mount_state_feature_routes(router)
 }
 
 pub struct NodeState {
