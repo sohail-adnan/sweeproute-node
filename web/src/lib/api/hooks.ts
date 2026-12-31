@@ -17,6 +17,7 @@ export * from './hooks/health';
 export * from './hooks/offramp';
 export * from './hooks/overview';
 export * from './hooks/payments';
+export * from './hooks/post-mutation';
 export * from './hooks/projects';
 export * from './hooks/query-keys';
 export * from './hooks/rbac';

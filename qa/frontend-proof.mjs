@@ -30,9 +30,18 @@
 // (NAV-CLOSE packet): a real sign-in, then movement between
 // screens by clicking the rail, the bottom nav and the menu sheet
 // — never by address — ending in a sign-out through the shell.
+// Story C3 adds the cloud edition's cells: a second fixture server
+// serves the built cloud edition (web/dist-cloud) with the cloud
+// Worker's documented admin shapes, and the Region switches,
+// Signed config and Licence screens are proven in four cells each
+// from a signed-out deep link, through the cloud login, and across
+// a hard refresh (which ends the in-memory cloud session by
+// design); the desktop-light cloud cells run the set/clear,
+// publish-refused-then-accepted and revoke flows.
 // Exits non-zero on any page error.
 //
-// Run from the repo root after `cd web && npm run build`:
+// Run from the repo root after `cd web && npm run build` and
+// `npm run build:cloud`:
 //   node qa/frontend-proof.mjs
 // Playwright is resolved from web/node_modules (the CI job installs it
 // there with `npm i --no-save playwright` + `npx playwright install
@@ -457,6 +466,54 @@ const server = createServer(async (req, res) => {
 
 await new Promise((resolve) => server.listen(0, resolve));
 const base = 'http://localhost:' + server.address().port;
+
+// Cloud edition fixture server (story C3): serves the built cloud
+// edition (web/dist-cloud) with the same SPA fallback, plus fixture
+// answers for the deployed cloud Worker's admin routes in the
+// shapes admin_control.rs returns. The cloud admin token is proven
+// against GET /admin/credential-health (the cloud login's own
+// check); the region-switches read answers for the proof operator
+// with upi decided on and sepa decided off — every other region is
+// undecided, which the screen must show as its own state.
+const CLOUD_DIST = join(root, 'web', 'dist-cloud');
+const CLOUD_FIXTURES = {
+  '/admin/credential-health': { status: 'ok' },
+  '/admin/region-switches': {
+    operatorId: 'op-proof',
+    switches: [
+      { region: 'upi', enabled: true },
+      { region: 'sepa', enabled: false },
+    ],
+    effectiveOn: 'next_signed_config',
+  },
+};
+
+const cloudServer = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname;
+  if (CLOUD_FIXTURES[path]) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(CLOUD_FIXTURES[path]));
+    return;
+  }
+  if (path.startsWith('/admin/') || path.startsWith('/operator/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'route not found' }));
+    return;
+  }
+  const filePath = normalize(join(CLOUD_DIST, path === '/' ? 'index.html' : path));
+  try {
+    const data = await readFile(filePath);
+    res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    const data = await readFile(join(CLOUD_DIST, 'index.html'));
+    res.writeHead(200, { 'Content-Type': MIME['.html'] });
+    res.end(data);
+  }
+});
+
+await new Promise((resolve) => cloudServer.listen(0, resolve));
+const cloudBase = 'http://localhost:' + cloudServer.address().port;
 
 const CELLS = [
   { name: 'desktop-light', viewport: { width: 1280, height: 800 }, theme: 'light' },
@@ -1503,8 +1560,201 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
+// Cloud edition cells (story C3): the three C3 screens in the
+// cloud edition's own build, four cells each. A cell signs in
+// through the real cloud login form from the deep link, proves the
+// hard-refresh behaviour (the in-memory session ends; the login
+// returns the visitor to the same screen), then checks overflow
+// and screenshots. The desktop-light cell also runs the screen's
+// action flow against intercepted answers in the Worker's shapes.
+const CLOUD_PAGES = [
+  {
+    name: 'cloud-regions',
+    path: '/regions',
+    waitFor: 'Not decided',
+    arrive: async (page) => {
+      await page.getByLabel('Operator ID').fill('op-proof');
+      await page.getByRole('button', { name: 'Show switches' }).click();
+    },
+    routes: async (page) => {
+      await page.route('**/admin/region-switches', (route) => {
+        const method = route.request().method();
+        if (method === 'PUT') {
+          const body = route.request().postDataJSON() ?? {};
+          return fulfillJson(route, 200, {
+            status: 'updated',
+            operatorId: body.operatorId,
+            region: body.region,
+            enabled: body.enabled,
+            effectiveOn: 'next_signed_config',
+          });
+        }
+        if (method === 'DELETE') {
+          const body = route.request().postDataJSON() ?? {};
+          return fulfillJson(route, 200, {
+            status: 'cleared',
+            operatorId: body.operatorId,
+            region: body.region,
+            effectiveOn: 'next_signed_config',
+          });
+        }
+        return route.continue();
+      });
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Clear decision' }).first().click();
+      await page.waitForSelector('text=Decision cleared.', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Turn on' }).first().click();
+      await page.waitForSelector('text=Switch updated.', { timeout: 15000 });
+    },
+  },
+  {
+    // Signed config (C3): the flow publishes once into the Worker's
+    // 409 publish-lock refusal (the region switches in the document
+    // do not match the stored ones) and sees the refusal line, then
+    // publishes again into the 201 answer and sees the epoch line.
+    name: 'cloud-signed-config',
+    path: '/signed-config',
+    waitFor: 'Publish a signed config',
+    routes: async (page, state) => {
+      await page.route('**/admin/signed-config', (route) => {
+        state.publishes = (state.publishes ?? 0) + 1;
+        if (state.publishes === 1) {
+          return fulfillJson(route, 409, {
+            error:
+              'region switch mismatch: config region switches do not match the stored region switches for this operator',
+          });
+        }
+        return fulfillJson(route, 201, { status: 'published', operatorId: 'op-proof', epoch: 4 });
+      });
+    },
+    flow: async (page) => {
+      const doc = JSON.stringify({
+        keyId: 'platform-1',
+        operatorId: 'op-proof',
+        epoch: 4,
+        issuedAt: 1767000000,
+        expiresAt: 1769600000,
+        graceSecs: 0,
+        revokedAt: 0,
+        revocationMode: 'none',
+        revocationGraceDays: 0,
+        revocationReasonCode: 0,
+        revocationEffectiveAt: 0,
+        revocationRequestedBy: '',
+        revocationSecondApprover: '',
+        feePolicy: {
+          defaultTerms: { flatMicros: 1000000, platformBps: 100 },
+          tiers: [],
+          operatorMarkupBps: 0,
+          operatorBpsCap: 1500,
+        },
+        flags: 0,
+        regionSwitches: [{ region: 'upi', enabled: true }],
+        signatureHex: 'ab12',
+      });
+      await page.getByLabel('Signed config document (JSON)').fill(doc);
+      await page.getByRole('button', { name: 'Publish signed config' }).click();
+      await page.waitForSelector('text=region switch mismatch', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Publish signed config' }).click();
+      await page.waitForSelector('text=Config published for operator op-proof, epoch 4.', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    name: 'cloud-licence',
+    path: '/licence',
+    waitFor: 'Revoke a licence',
+    routes: async (page) => {
+      await page.route('**/admin/licence/revoke', (route) =>
+        fulfillJson(route, 200, {
+          status: 'revoked',
+          operatorId: 'op-proof',
+          revocationMode: 'immediate',
+          revocationGraceDays: 0,
+          revocationEffectiveAt: 1767000000,
+          epoch: 5,
+          scope: 'new_invoices_only',
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByLabel('Operator ID').fill('op-proof');
+      await page.getByRole('button', { name: 'Revoke licence' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Revoke licence' }).click();
+      await page.waitForSelector('text=Licence revoked for operator op-proof.', { timeout: 15000 });
+    },
+  },
+];
+
+async function cloudSignIn(page, path) {
+  await page.waitForSelector('text=Sign in securely', { timeout: 15000 });
+  const loginPath = new URL(page.url()).pathname;
+  if (loginPath !== '/login') {
+    throw new Error('cloud sign-in: expected /login, landed on ' + loginPath);
+  }
+  await page.getByLabel('Admin token').fill('proof-admin-token');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
+  await page.waitForURL('**' + path, { timeout: 15000 });
+}
+
+for (const pageDef of CLOUD_PAGES) {
+  for (const cell of CELLS) {
+    const context = await browser.newContext({ viewport: cell.viewport });
+    await context.addCookies([{ name: 'sr-theme', value: cell.theme, url: cloudBase }]);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    const state = {};
+    if (pageDef.routes) {
+      await pageDef.routes(page, state);
+    }
+    // Deep link, signed out: the gate sends the visitor to the
+    // cloud login with this page as the return target.
+    await page.goto(cloudBase + pageDef.path, { waitUntil: 'networkidle' });
+    await cloudSignIn(page, pageDef.path);
+    if (pageDef.arrive) {
+      await pageDef.arrive(page);
+    }
+    await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
+    // Hard refresh: the in-memory cloud session ends by design, so
+    // the same deep link lands on the login again and signing in
+    // returns to the screen.
+    await page.reload({ waitUntil: 'networkidle' });
+    await cloudSignIn(page, pageDef.path);
+    if (pageDef.arrive) {
+      await pageDef.arrive(page);
+    }
+    await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
+    const overflow = await page.evaluate(() => {
+      const iw = window.innerWidth;
+      let worst = 0;
+      document.querySelectorAll('*').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.right > worst) worst = r.right;
+      });
+      return worst - iw;
+    });
+    const file = pageDef.name + '-' + cell.name + '.png';
+    await page.screenshot({ path: join(OUT, file), fullPage: true });
+    console.log(file, '| page errors:', errors.length, '| horizontal overflow px:', Math.max(0, Math.round(overflow)));
+    if (errors.length > 0 || overflow > 1) failures += 1;
+    if (cell.name === 'desktop-light' && pageDef.flow) {
+      await pageDef.flow(page);
+      const flowErrors = errors.length;
+      const flowFile = pageDef.name + '-after-flow-' + cell.name + '.png';
+      await page.screenshot({ path: join(OUT, flowFile), fullPage: true });
+      console.log(flowFile, '| flow completed | page errors:', flowErrors);
+      if (flowErrors > 0) failures += 1;
+    }
+    await context.close();
+  }
+}
 await browser.close();
 server.close();
+cloudServer.close();
 if (failures > 0) {
   console.error('frontend-proof: ' + failures + ' failing cell(s)');
   process.exit(1);

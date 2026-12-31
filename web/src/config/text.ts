@@ -10,6 +10,14 @@ export function fill(template: string, values: Record<string, string | number>):
   return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''));
 }
 
+/** The operator-id field wording, shared by the cloud operator-control
+ *  screens that ask for an operator first (story C3): one home for the
+ *  pair, spread into each screen's section below. */
+const operatorFieldText = {
+  operatorLabel: 'Operator ID',
+  operatorPlaceholder: 'Operator ID from the operators list',
+};
+
 export const text = {
   brand: {
     name: 'SweepRoute',
@@ -949,6 +957,76 @@ export const text = {
     plannedSub:
       'Each screen below arrives with its own story. Until then it is listed here and in the menu as planned, and no cloud screen borrows a node page.',
     storyLine: 'Story {story}',
+  },
+  // Story C3 — the cloud edition's operator-control screens. The
+  // wording lives here like every other screen's; the pages carry
+  // no product strings of their own.
+  cloudRegions: {
+    title: 'Region switches',
+    sub: 'The thirteen fiat rail regions, decided per operator. A change takes effect on the next signed config published for that operator — never before.',
+    ...operatorFieldText,
+    load: 'Show switches',
+    loading: 'Loading the switches…',
+    loadFailed: 'Could not load the switches: {message}',
+    prompt: 'Type the operator ID and choose Show switches to see the current decisions.',
+    state: {
+      on: 'On',
+      off: 'Off',
+      undecided: 'Not decided',
+    },
+    turnOn: 'Turn on',
+    turnOff: 'Turn off',
+    clear: 'Clear decision',
+    updated: 'Switch updated. It takes effect on the next signed config.',
+    cleared: 'Decision cleared. The region is not decided until it is set again.',
+    actionFailed: 'The cloud refused that change: {message}',
+  },
+  cloudSignedConfig: {
+    title: 'Signed config',
+    sub: 'Publish a signed config document for an operator. The document is signed by the platform signing tool before it reaches this screen; this screen never signs anything.',
+    publish: {
+      title: 'Publish a signed config',
+      sub: 'Paste the whole signed config document exactly as the signing tool produced it. The cloud checks the signature, the epoch and the region switches before it accepts the document.',
+      documentLabel: 'Signed config document (JSON)',
+      documentPlaceholder: 'Paste the signed config JSON document',
+      button: 'Publish signed config',
+      invalidJson: 'That is not a JSON document. Paste the whole signed config document and try again.',
+      published: 'Config published for operator {operatorId}, epoch {epoch}.',
+      publishFailed: 'The cloud refused the publish: {message}',
+    },
+    view: {
+      title: 'Current published config',
+      planned:
+        'There is no admin read route for the current published config in the cloud today: the only read route answers an operator\u2019s own scoped key, not the admin token. This screen does not pretend to show a state it cannot read. The publish answer above is the state the cloud confirms.',
+    },
+  },
+  cloudLicence: {
+    title: 'Licence',
+    sub: 'An operator\u2019s licence is carried in its signed configs. Revoking it stops new invoices for that operator from the time the revocation takes effect.',
+    view: {
+      title: 'Licence state',
+      planned:
+        'There is no licence read route in the cloud today, so this screen cannot show a live licence state and does not pretend to. Revoking below is the one licence action the cloud exposes.',
+    },
+    revokeTitle: 'Revoke a licence',
+    revokeSub:
+      'Revocation is recorded by the cloud and carried into the operator\u2019s next signed config epoch. It applies to new invoices only.',
+    ...operatorFieldText,
+    mode: {
+      label: 'When the revocation takes effect',
+      immediate: 'Immediately',
+      grace: 'After a grace period',
+    },
+    graceLabel: 'Grace period in days (1 to 90)',
+    revoke: 'Revoke licence',
+    confirm: {
+      title: 'Revoke this licence?',
+      body: 'The operator will no longer be able to take new invoices once the revocation takes effect. This cannot be undone from this screen.',
+      confirmLabel: 'Revoke licence',
+      cancelLabel: 'Cancel',
+    },
+    revoked: 'Licence revoked for operator {operatorId}. It takes effect at {effectiveAt} (epoch {epoch}).',
+    revokeFailed: 'The cloud refused the revocation: {message}',
   },
   placeholder: {
     badge: 'Planned',

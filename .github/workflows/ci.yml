@@ -967,9 +967,11 @@ jobs:
       - name: Component tests
         working-directory: web
         run: npm run test
-      - name: Build
+      - name: Build (node + cloud editions)
         working-directory: web
-        run: npm run build
+        run: |
+          npm run build
+          npm run build:cloud
       - name: Visual proof (4 cells x Overview + catalogue + Login + Setup + Forgot password + Money Core + Merchants + Projects + Overview remainders + Connect + Admin + Off-ramp)
         run: |
           (cd web && npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium)

@@ -18,8 +18,6 @@ describe('CloudHomePage', () => {
     for (const title of [
       'Operators',
       'Scoped keys',
-      'Region switches',
-      'Licence',
       'Deployments',
       'Policies',
       'Audit log',
@@ -29,6 +27,14 @@ describe('CloudHomePage', () => {
     }
     expect(screen.getByText('Story C1')).toBeInTheDocument();
     expect(screen.getByText('Story C6')).toBeInTheDocument();
-    expect(screen.getAllByText('Planned')).toHaveLength(8);
+    expect(screen.getAllByText('Planned')).toHaveLength(6);
+  });
+
+  it('does not list the active C3 screens as planned', () => {
+    render(<CloudHomePage />);
+    expect(screen.queryByText('Region switches')).not.toBeInTheDocument();
+    expect(screen.queryByText('Signed config')).not.toBeInTheDocument();
+    expect(screen.queryByText('Licence')).not.toBeInTheDocument();
+    expect(screen.queryByText('Story C3')).not.toBeInTheDocument();
   });
 });
