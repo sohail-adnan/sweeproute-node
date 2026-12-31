@@ -61,6 +61,37 @@ export function TextInputField({ label, ...props }: TextInputFieldProps) {
   );
 }
 
+export interface SelectFieldOption {
+  value: string;
+  label: string;
+  key?: string;
+}
+
+export interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  label: string;
+  options: SelectFieldOption[];
+}
+
+/** One labelled select over a value/label option list (Gate 6 fix
+ *  round for story N5): the FormField + Select + option-map pairing
+ *  the picker screens repeat, composed once here alongside
+ *  TextInputField. Every other select prop (value, onChange,
+ *  aria-label…) passes through to the Select. An option's key
+ *  defaults to its value. */
+export function SelectField({ label, options, ...props }: SelectFieldProps) {
+  return (
+    <FormField label={label}>
+      <Select {...props}>
+        {options.map((option) => (
+          <option key={option.key ?? option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </FormField>
+  );
+}
+
 export interface FieldSetProps {
   legend: string;
   children: ReactNode;

@@ -538,6 +538,125 @@ const FIXTURES = {
       },
     ],
   },
+  // Fiat-rails fixtures (story N5): the region switch states as
+  // GET /api/fiat/regions serves them (upi on from the cloud-signed
+  // config, spei off from the cloud-signed config, khqr on from
+  // the local fallback), one rail family's info shape, and the UPI
+  // rail's accounts and invoices — one invoice held in fee_owed
+  // (its payment arrived, its fee pull failed) and one confirmed.
+  '/api/fiat/regions': {
+    regions: [
+      { region: 'upi', enabled: true, source: 'cloud' },
+      { region: 'spei', enabled: false, source: 'cloud' },
+      { region: 'khqr', enabled: true, source: 'local' },
+    ],
+  },
+  '/api/fiat/sepa/info': {
+    rail: 'sepa',
+    feeReality: 'SEPA transfers settle at the bank rate.',
+    automaticConfirmationSource: 'bank statement match',
+  },
+  '/api/fiat/emvco/info': {
+    rails: [{ rail: 'promptpay', feeReality: 'PromptPay settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/khqr/info': {
+    rails: [{ rail: 'khqr', feeReality: 'Bakong settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/europe/info': {
+    rails: [{ rail: 'spayd', feeReality: 'SPAYD settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/spei/info': {
+    rails: [{ rail: 'spei', feeReality: 'SPEI settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/egypt/info': {
+    rails: [{ rail: 'egypt', feeReality: 'InstaPay settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/gulf/info': {
+    rails: [{ rail: 'aani', feeReality: 'Aani settles at the bank rate.' }],
+    claimSource: 'payer claim',
+    confirmationSource: 'operator confirmation',
+    automaticConfirmation: false,
+  },
+  '/api/fiat/rail-accounts': {
+    railAccounts: [
+      {
+        id: 'acct-1',
+        projectId: null,
+        accountScope: 'operator',
+        rail: 'upi',
+        vpa: 'operator@okhdfcbank',
+        payeeName: 'Operator Name',
+        verificationStatus: 'verified',
+        verificationMethod: 'operator_attestation',
+        verifiedBy: 'operator@sweeproute.test',
+        verifiedAt: '2026-12-30T00:00:00Z',
+        createdAt: '2026-12-30T00:00:00Z',
+      },
+    ],
+  },
+  '/api/fiat/invoices': {
+    invoices: [
+      {
+        id: 'inv-owed',
+        projectId: null,
+        accountScope: 'operator',
+        externalRef: 'order-owed',
+        rail: 'upi',
+        amountFiatMinor: 50000,
+        currency: 'INR',
+        amountUsdMicros: 6000000,
+        payeeName: 'Operator Name',
+        payeeVpa: 'operator@okhdfcbank',
+        txnRef: 'SR-OWED',
+        status: 'fee_owed',
+        confirmationState:
+          "The payment arrived in the account owner's bank account, but the platform fee could not be collected yet, so this invoice is not confirmed. Confirmation completes once the fee pull succeeds.",
+        upiPayload: null,
+        payerUtr: 'UTR123',
+        confirmationMethod: null,
+        confirmedBy: null,
+        confirmedAt: null,
+        createdAt: '2026-12-30T00:00:00Z',
+      },
+      {
+        id: 'inv-done',
+        projectId: null,
+        accountScope: 'operator',
+        externalRef: 'order-done',
+        rail: 'upi',
+        amountFiatMinor: 25000,
+        currency: 'INR',
+        amountUsdMicros: 3000000,
+        payeeName: 'Operator Name',
+        payeeVpa: 'operator@okhdfcbank',
+        txnRef: 'SR-DONE',
+        status: 'operator_confirmed',
+        confirmationState:
+          'The operator confirmed receipt in his own bank account. This was a manual confirmation, recorded with actor and time.',
+        upiPayload: null,
+        payerUtr: 'UTR456',
+        confirmationMethod: 'operator_manual_bank_app',
+        confirmedBy: 'operator@sweeproute.test',
+        confirmedAt: '2026-12-30T01:00:00Z',
+        createdAt: '2026-12-30T00:00:00Z',
+      },
+    ],
+  },
   '/api/wallet-registry/audit': {
     audit: [
       {
@@ -1453,6 +1572,55 @@ const PAGES = [
     },
   },
   {
+    // Fiat rails (story N5): the rails console — region switches
+    // as served, the UPI invoices with one held in fee_owed, and
+    // one panel per rail family. The flow drives the KHQR panel:
+    // a payer claim is recorded (state claimed, never confirmed),
+    // then the operator confirm lands with the served confirmed
+    // state and its confirmation source.
+    name: 'fiat-rails',
+    path: '/fiat-rails',
+    waitFor: 'Held in fee_owed: the payment arrived, but the platform fee pull could not be collected yet',
+    routes: async (page) => {
+      await page.route('**/api/fiat/khqr/payments/inv-9/claim', (route) =>
+        fulfillJson(route, 200, {
+          invoiceId: 'inv-9',
+          rail: 'khqr',
+          merchantId: null,
+          accountScope: 'operator',
+          amountMinor: 1200,
+          currency: 'USD',
+          fxRateRef: null,
+          state: 'claimed',
+          confirmationSource: 'payer claim',
+        }),
+      );
+      await page.route('**/api/fiat/khqr/payments/inv-9/confirm', (route) =>
+        fulfillJson(route, 200, {
+          invoiceId: 'inv-9',
+          rail: 'khqr',
+          merchantId: null,
+          accountScope: 'operator',
+          amountMinor: 1200,
+          currency: 'USD',
+          fxRateRef: null,
+          state: 'confirmed',
+          confirmationSource: 'operator confirmation',
+        }),
+      );
+    },
+    flow: async (page) => {
+      const khqr = page.locator('section', { has: page.getByRole('heading', { name: 'KHQR (Cambodia)' }) });
+      await khqr.getByLabel('Invoice identifier').nth(1).fill('inv-9');
+      await khqr.getByLabel('Payer reference').fill('REF-1');
+      await khqr.getByRole('button', { name: 'Record claim' }).click();
+      await page.waitForSelector('text=State: claimed', { timeout: 15000 });
+      await khqr.getByLabel('Invoice identifier').last().fill('inv-9');
+      await khqr.getByRole('button', { name: 'Confirm payment' }).click();
+      await page.waitForSelector('text=State: confirmed', { timeout: 15000 });
+    },
+  },
+  {
     // Public checkout (E1, re-proved by story N2): standalone payer
     // surface, no operator sign-in. The flow drives the page's own
     // QR mode toggle — no address shortcut past its controls.
@@ -1661,10 +1829,12 @@ for (const pageDef of PAGES) {
 // Users, Settings and the Catalogue, asserting at every stop that
 // the destination renders its real content and never the
 // placeholder page (whose migration note is the failure marker).
-// The two pages the NAV-CLOSE packet marked planned in the
-// registry (merchant-view, fiat-rails) must appear in the nav as
-// labelled entries and never as links, so no nav-reachable route
-// can land on the placeholder. The journey ends by signing out
+// The one page the NAV-CLOSE packet's planned marking still
+// covers (merchant-view) must appear in the nav as a labelled
+// entry and never as a link, so no nav-reachable route can land
+// on the placeholder. Fiat-rails, the other page that packet
+// marked planned, is a built screen from story N5 and is a
+// journey stop of its own. The journey ends by signing out
 // through the shell's own Log out control and landing back on the
 // login page. From this packet on, the journey is part of the
 // proof script's standard run.
@@ -1695,6 +1865,7 @@ const JOURNEY_STOPS = [
   { id: 'users', label: 'Users', path: '/users', waitFor: 'Root owner. Two-factor is on.' },
   { id: 'settings', label: 'Settings', path: '/settings', waitFor: 'Testnet. No real money moves on this dashboard.' },
   { id: 'catalogue', label: 'Component catalogue', path: '/catalogue', waitFor: 'Component catalogue' },
+  { id: 'fiat-rails', label: 'Fiat rails', path: '/fiat-rails', waitFor: 'Region switches' },
 ];
 const PLACEHOLDER_MARKER = 'This page is part of the framework migration.';
 
@@ -1801,14 +1972,19 @@ async function runJourney(cell) {
   // surface this cell navigates with (rail on desktop, the menu
   // sheet on mobile).
   const assertPlannedNotLinked = async (navRoot) => {
-    for (const plannedPath of ['/merchant-view', '/fiat-rails']) {
+    // Merchant view is the one remaining planned entry (DESIGN
+    // §2 D6): labelled, never a link. Fiat rails was the second
+    // planned entry until story N5 built its screen; it is now a
+    // journey stop of its own (see JOURNEY_STOPS), reached by
+    // clicking its nav link like every other built screen.
+    for (const plannedPath of ['/merchant-view']) {
       const links = await navRoot.locator('a[href="' + plannedPath + '"]').count();
       if (links > 0) {
         throw new Error('planned route ' + plannedPath + ' is still rendered as a nav link');
       }
     }
     await navRoot.getByText('Merchant view (planned)').waitFor({ state: 'visible', timeout: 15000 });
-    await navRoot.getByText('Fiat rails').waitFor({ state: 'visible', timeout: 15000 });
+    await navRoot.getByRole('link', { name: 'Fiat rails', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
   };
 
   // Sign in through the real login flow and land on the Overview.

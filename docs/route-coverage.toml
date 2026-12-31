@@ -289,136 +289,106 @@ reason = "Public payer UPI UTR submission API route (no operator sign-in)."
 method = "POST"
 path = "/api/fiat/egypt/accounts"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/egypt/info"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/egypt/instructions"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/egypt/payments/{invoice_id}/claim"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/egypt/payments/{invoice_id}/confirm"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/emvco/accounts"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/emvco/info"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/emvco/payments/{invoice_id}/claim"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/emvco/payments/{invoice_id}/confirm"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/emvco/qr"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/europe/info"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/europe/{rail}/accounts"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/europe/{rail}/payments/{invoice_id}/claim"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/europe/{rail}/payments/{invoice_id}/confirm"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/europe/{rail}/qr"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
@@ -512,379 +482,295 @@ reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/s
 method = "POST"
 path = "/api/fiat/gulf/accounts"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/gulf/accounts/bank-terms"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/gulf/info"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/gulf/instructions"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/gulf/payments/{invoice_id}/claim"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/gulf/payments/{invoice_id}/confirm"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/invoices"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/invoices"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/invoices/{id}"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/invoices/{id}/cancel"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/invoices/{id}/confirm"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/khqr/accounts"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/khqr/info"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/khqr/payments/{invoice_id}/claim"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/khqr/payments/{invoice_id}/confirm"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/khqr/qr"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/egypt/accounts"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/egypt/instructions"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/egypt/payments/{invoice_id}/confirm"
 source = "src/api/fiat/egypt_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/emvco/accounts"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/emvco/payments/{invoice_id}/confirm"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/emvco/qr"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/europe/{rail}/accounts"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/europe/{rail}/payments/{invoice_id}/confirm"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/europe/{rail}/qr"
 source = "src/api/fiat/europe_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/gulf/accounts"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/gulf/accounts/bank-terms"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/gulf/instructions"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/gulf/payments/{invoice_id}/confirm"
 source = "src/api/fiat/gulf_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/khqr/accounts"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/khqr/payments/{invoice_id}/confirm"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/khqr/qr"
 source = "src/api/fiat/khqr_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/sepa/accounts"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/sepa/qr"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/sepa/statements/match"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/spei/accounts"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/spei/instructions"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/merchant/spei/payments/{invoice_id}/confirm"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/rail-accounts"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/rail-accounts"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/rail-accounts/{id}/attest"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/regions"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
@@ -926,91 +812,71 @@ reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/
 method = "POST"
 path = "/api/fiat/sepa/accounts"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/sepa/accounts/{iban}/verify"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/sepa/info"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/sepa/qr"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/sepa/statements/match"
 source = "src/api/fiat/mod.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/spei/accounts"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/spei/info"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/spei/instructions"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/spei/payments/{invoice_id}/claim"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/spei/payments/{invoice_id}/confirm"
 source = "src/api/fiat/spei_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
@@ -1272,73 +1138,57 @@ reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/s
 method = "GET"
 path = "/api/projects/{projectId}/fiat/invoices"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/invoices"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/fiat/invoices/{id}"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/invoices/{id}/cancel"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/invoices/{id}/confirm"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/fiat/rail-accounts"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/rail-accounts"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/rail-accounts/{id}/attest"
 source = "src/api/fiat/upi_rails.rs"
-status = "gap"
-closing_packet = "E2"
-dated = "2026-12-30"
-reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/src/router.tsx); tracked for packet E2."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
 
 [[route]]
 method = "GET"

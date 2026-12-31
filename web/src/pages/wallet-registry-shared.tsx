@@ -31,24 +31,28 @@ export function readStatus(query: { isLoading: boolean; isError: boolean }): 'lo
 }
 
 /** The read state of one list panel: the shared ReadState line,
- *  then the empty note when the read served no rows. */
+ *  then the empty note when the read served no rows. The failure
+ *  line defaults to this screen's own; another screen sharing the
+ *  shape (the Fiat rails console, story N5) passes its own. */
 export function SectionState({
   status,
   errorMessage,
   isEmpty,
   emptyMessage,
+  loadFailedText = text.walletRegistry.loadFailed,
 }: {
   status: 'loading' | 'error' | 'ready';
   errorMessage?: string;
   isEmpty: boolean;
   emptyMessage: string;
+  loadFailedText?: string;
 }) {
   return (
     <>
       <ReadState
         status={status}
         loadingText={text.common.loading}
-        loadFailedText={text.walletRegistry.loadFailed}
+        loadFailedText={loadFailedText}
         errorMessage={errorMessage}
       />
       {status === 'ready' && isEmpty ? <EmptyState message={emptyMessage} /> : null}

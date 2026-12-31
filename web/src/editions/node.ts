@@ -20,11 +20,13 @@
 // the registry audit) that no screen bound before. The project
 // detail screen is registered in the navigation registry as a
 // hidden non-nav page, reached from a Projects row rather than
-// the rail. A page the navigation registry marks
-// planned (merchant-view by DESIGN §2 D6, fiat-rails until story
-// N5 lands its screens) is registered here as planned too — the
-// NAV-CLOSE packet closed the earlier derivation that forced every
-// page to 'active' and so routed both to the placeholder page.
+// the rail. Story N5 builds the fiat-rails screen (the rails
+// console binding the rail routes of src/api/fiat/), so that page
+// is active from this story on. A page the navigation registry
+// marks planned (merchant-view by DESIGN §2 D6) is registered here
+// as planned too — the NAV-CLOSE packet closed the earlier
+// derivation that forced every page to 'active' and so routed
+// both to the placeholder page.
 
 import { ALL_PAGES, BOTTOM_NAV_IDS, NAV_GROUPS, pageById } from '../config/nav';
 import { text } from '../config/text';
@@ -53,7 +55,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   'wallet-balance': 'N4',
   conversions: 'N4',
   'wallet-registry': 'N4',
-  'fiat-rails': 'F9',
+  'fiat-rails': 'N5',
   'api-keys': 'N3',
   webhooks: 'N3',
   deliveries: 'N3',
