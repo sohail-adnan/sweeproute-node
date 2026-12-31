@@ -1158,17 +1158,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "3326d1255695f238",
-   "tokens": 80,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/projects-page.tsx:69",
-    "web/src/pages/settings-page.tsx:49"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "33a3cc191cdf6683",
    "tokens": 62,
    "occurrences": 3,

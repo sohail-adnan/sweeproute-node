@@ -3848,6 +3848,10 @@ criteria = "safe-to-deploy"
 version = "1.1.7+spec-1.1.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.toml_writer]]
+version = "1.2.0+spec-1.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.tonic]]
 version = "0.14.11"
 criteria = "safe-to-deploy"
