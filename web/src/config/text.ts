@@ -1029,4 +1029,46 @@ export const text = {
       rowSub: 'A supporting line under the label.',
     },
   },
+  settingsConfig: {
+    config: {
+      configPanelTitle: 'Central configuration',
+      configPanelSub:
+        'Every setting this node runs on, read from the one central configuration. Changes are saved to the configuration file and take effect when the node restarts.',
+      configLoading: 'Loading configuration.',
+      configLoadFailed: 'The configuration could not be loaded. Try again.',
+      configFile: 'Configuration file',
+      configNoFile: 'No configuration file is configured on this node.',
+      secretNote: 'Secret-bearing. The value is never shown here.',
+      // Indexed by the API's source word: environment, file,
+      // default — and by set state: set, unset.
+      sources: ['From the environment', 'From the configuration file', 'Built-in default'],
+      states: ['Set', 'Not set'],
+    },
+    configEdit: {
+      pendingNote: 'The file holds a different value, used at the next restart if the environment does not override it.',
+      restartNote: 'Takes effect at restart',
+      edit: 'Edit',
+      save: 'Save',
+      cancel: 'Cancel',
+      newValueLabel: 'New value',
+      excludedTitle: 'Not controlled here',
+      // Indexed by outcome: saved, failed.
+      saveNotes: [
+        'Saved. It takes effect when the node restarts.',
+        'That value could not be saved.',
+      ],
+    },
+    configGroups: {
+      groupServer: 'Server',
+      groupChains: 'Chains',
+      groupOperatorAndCloud: 'Operator and cloud link',
+      groupBackgroundWorkers: 'Background workers',
+      groupBackup: 'Backup',
+      groupSecretsAndProvider: 'Secrets and provider',
+      groupIntegrations: 'Integrations',
+      groupRiskAndFees: 'Risk and fees',
+      groupTelemetry: 'Telemetry',
+      groupFiatRegions: 'Fiat regions (local fallback)',
+    },
+    },
 } as const;

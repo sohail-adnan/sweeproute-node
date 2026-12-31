@@ -12,6 +12,7 @@ use super::NodeState;
 
 #[cfg(feature = "blacklist-monitor")]
 mod blacklist;
+mod config_surface;
 mod rbac;
 mod secrets;
 #[cfg(feature = "fiat-whop")]
@@ -24,7 +25,7 @@ pub(super) fn mount_state_feature_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
     let router = secrets::mount(router);
-    let router = rbac::mount(router);
+    let router = config_surface::mount(rbac::mount(router));
     #[cfg(feature = "blacklist-monitor")]
     let router = blacklist::mount(router);
     #[cfg(feature = "fiat-whop")]

@@ -193,6 +193,12 @@ casbin = { version = "=3.0.0", default-features = false, features = ["runtime-to
 # Always compiled: it replaces the hand-rolled startup parsing, so an
 # off switch would need a second parser. Only env/toml providers.
 figment = { version = "=0.11.0", default-features = false, features = ["env", "toml"] }
+# toml_edit 0.25, MIT OR Apache-2.0: the TOML document editor the
+# central config write path (story N9) uses to change one key in the
+# configuration file while preserving every other key and comment.
+# Already in the lock as figment's TOML parser backend; this makes
+# the direct use explicit.
+toml_edit = "=0.25.22"
 chacha20poly1305 = { version = "0.10", optional = true }
 time = { version = "0.3", features = ["serde", "macros"] }
 hex = "0.4"

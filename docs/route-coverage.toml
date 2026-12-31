@@ -1685,6 +1685,20 @@ surfaces = ["web/src/lib/api/hooks/secrets.ts"]
 
 [[route]]
 method = "GET"
+path = "/api/settings/config"
+source = "src/api/config_surface.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/settings.ts"]
+
+[[route]]
+method = "PUT"
+path = "/api/settings/config/{key}"
+source = "src/api/config_surface.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/settings.ts"]
+
+[[route]]
+method = "GET"
 path = "/api/shopify/install"
 source = "src/api/shopify.rs"
 status = "gap"

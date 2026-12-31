@@ -31,7 +31,7 @@ use figment::{
     providers::{Env, Format, Toml},
     Figment,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The keys whose fields are typed (numbers, and the one exact-`true` boolean): Figment's default value parser types
 /// their environment values, exactly as the pre-centralization Figment load did. Every other key in [`ENV_KEYS`] feeds a raw
@@ -159,7 +159,7 @@ const ENV_KEYS: &[&str] = &[
     "FIAT_REGION_QRIS",
 ];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub port: u16,
@@ -441,6 +441,22 @@ fn env_var(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
 
+/// Presence of one named variable in the process environment, for
+/// the configuration surface's source attribution (story N9): the
+/// read lives here so the surface module needs no environment
+/// access of its own.
+pub(crate) fn env_present(key: &str) -> bool {
+    std::env::var_os(key).is_some()
+}
+
+/// The configuration file this process loads (and the surface
+/// writes), named by the `CONFIG_FILE` bootstrap read. `None` when
+/// no file is configured: the surface then reports values as
+/// environment/default only and refuses writes.
+pub fn config_file_path() -> Option<std::path::PathBuf> {
+    env_non_empty("CONFIG_FILE").map(std::path::PathBuf::from)
+}
+
 /// Bootstrap read: the one-time `SETUP_TOKEN` setup credential.
 /// It is a secret value, and this struct refuses plaintext secret
 /// fields by design, so `main` imports it once through here.
@@ -469,8 +485,22 @@ impl Config {
     /// Load from `CONFIG_FILE` (optional TOML) overridden by env.
     /// An explicitly named file that is missing or invalid fails.
     pub fn load() -> Result<Self, String> {
+        Self::from_figment(Self::merged_figment(
+            env_non_empty("CONFIG_FILE").map(std::path::PathBuf::from),
+        ))
+    }
+
+    /// Load with an explicit configuration file in place of the
+    /// `CONFIG_FILE` bootstrap read: the surface write path
+    /// validates a just-written file through the same merged load
+    /// a restart would run (story N9).
+    pub(crate) fn load_with_file(path: &std::path::Path) -> Result<Self, String> {
+        Self::from_figment(Self::merged_figment(Some(path.to_path_buf())))
+    }
+
+    fn merged_figment(file: Option<std::path::PathBuf>) -> Figment {
         let mut figment = Figment::new();
-        if let Some(path) = env_non_empty("CONFIG_FILE") {
+        if let Some(path) = file {
             figment = figment.merge(Toml::file(path).required(true));
         }
         // Two environment providers with disjoint key sets. The raw provider keeps every value the exact string the deployment
@@ -486,7 +516,7 @@ impl Config {
                 .parser(|value: &str| value.to_owned().into())
                 .only(&raw_keys),
         );
-        Self::from_figment(figment)
+        figment
     }
 
     fn from_figment(figment: Figment) -> Result<Self, String> {
@@ -698,7 +728,11 @@ mod accessors;
 mod bsc_testnet;
 mod defaults;
 mod mainnet;
+mod persist;
 mod plan;
+mod surface;
+
+pub use surface::{apply_config_write, config_surface_report, WriteErrorKind};
 
 #[cfg(test)]
 pub use plan::plan_diff;
