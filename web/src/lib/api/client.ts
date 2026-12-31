@@ -106,4 +106,7 @@ export const api = {
   put<T>(path: string, body?: unknown): Promise<T> {
     return request<T>(path, { method: 'PUT', body: body ?? {} });
   },
+  delete<T>(path: string): Promise<T> {
+    return request<T>(path, { method: 'DELETE' });
+  },
 };

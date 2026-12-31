@@ -60,4 +60,45 @@ impl NodeDb {
         .await?;
         Ok(result.rows_affected() > 0)
     }
+
+    pub async fn list_tenant_memberships(
+        &self,
+        tenant_id: Uuid,
+    ) -> Result<Vec<ProjectMembership>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT tenant_id, user_id, project_id, role
+             FROM user_project_memberships
+             WHERE tenant_id = $1
+             ORDER BY user_id ASC, project_id ASC",
+        )
+        .bind(tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ProjectMembership {
+                tenant_id: r.get("tenant_id"),
+                user_id: r.get("user_id"),
+                project_id: r.get("project_id"),
+                role: r.get("role"),
+            })
+            .collect())
+    }
+
+    pub async fn delete_membership(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        project_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        let res = sqlx::query(
+            "DELETE FROM user_project_memberships WHERE tenant_id = $1 AND user_id = $2 AND project_id = $3",
+        )
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(project_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
 }

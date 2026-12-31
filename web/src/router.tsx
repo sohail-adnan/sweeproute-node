@@ -42,7 +42,9 @@ const SecretsPage = lazy(() =>
   import('./pages/secrets-page').then((m) => ({ default: m.SecretsPage })),
 );
 
-// Pages ported by packets F2 (Money core), F3 (Merchants and
+const PermissionsPage = lazy(() =>
+  import('./pages/permissions-page').then((m) => ({ default: m.PermissionsPage })),
+);
 // Projects), F4 (Overview remainders, Connect and Admin) and F5
 // (off-ramp: Wallet balance and Conversions) render real content;
 // the rest keep the honest placeholder until their packet lands.
@@ -71,6 +73,11 @@ const PORTED_PAGES: Record<string, ReactNode> = {
   webhooks: <WebhooksPage />,
   deliveries: <DeliveriesPage />,
   users: <UsersPage />,
+  permissions: (
+    <Suspense fallback={<div className="p-6 text-muted">Loading permissions...</div>}>
+      <PermissionsPage />
+    </Suspense>
+  ),
   security: <SecurityPage />,
   'secret-manager': (
     <Suspense fallback={<p className="text-muted">{text.common.loading}</p>}>

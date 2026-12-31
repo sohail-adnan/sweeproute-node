@@ -24,6 +24,8 @@ pub(super) mod blacklist;
 pub mod creation_queue;
 #[path = "secrets.rs"]
 pub(super) mod secrets;
+#[path = "rbac_admin.rs"]
+mod rbac_admin;
 
 /// Whop fiat-gateway routes (feature `fiat-whop`, C39).
 /// Declared here for the same reason as the blacklist
@@ -39,6 +41,7 @@ pub(super) fn mount_state_feature_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
     let router = secrets::mount_secret_routes(router);
+    let router = rbac_admin::mount_rbac_routes(router);
     #[cfg(feature = "blacklist-monitor")]
     let router = blacklist::mount_blacklist_routes(router);
     #[cfg(feature = "fiat-whop")]
