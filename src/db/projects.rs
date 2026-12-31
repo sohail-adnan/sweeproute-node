@@ -20,8 +20,40 @@ pub(super) fn project_record(r: &sqlx::postgres::PgRow) -> ProjectRecord {
 }
 
 impl NodeDb {
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_project(
         &self,
+        tenant_id: Uuid,
+        name: &str,
+        recipient_address: &str,
+        fee_payer_mode: &str,
+        webhook_url: Option<&str>,
+        webhook_secret_ref: &str,
+        webhook_secret_fingerprint: &str,
+        api_key_hash: &str,
+        operator_fee_bps: i16,
+    ) -> Result<ProjectRecord, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let proj = Self::create_project_tx(
+            &mut tx,
+            tenant_id,
+            name,
+            recipient_address,
+            fee_payer_mode,
+            webhook_url,
+            webhook_secret_ref,
+            webhook_secret_fingerprint,
+            api_key_hash,
+            operator_fee_bps,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(proj)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn create_project_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         tenant_id: Uuid,
         name: &str,
         recipient_address: &str,
@@ -52,7 +84,7 @@ impl NodeDb {
         .bind(webhook_secret_fingerprint)
         .bind(api_key_hash)
         .bind(operator_fee_bps)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut **tx)
         .await?;
 
         Ok(project_record(&row))
@@ -83,6 +115,43 @@ impl NodeDb {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|r| project_record(&r)).collect())
+    }
+
+    pub async fn list_projects_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+    ) -> Result<Vec<ProjectRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
+                    pr.webhook_url, pr.operator_fee_bps, pr.created_at, pr.disabled_at
+             FROM projects pr
+             JOIN tenants t ON t.id = pr.tenant_id
+             WHERE t.id = $1 OR t.mode = 'merchant'
+             ORDER BY pr.created_at DESC",
+        )
+        .bind(operator_tenant_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| project_record(&r)).collect())
+    }
+
+    pub async fn get_project_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+        project_id: Uuid,
+    ) -> Result<Option<ProjectRecord>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
+                    pr.webhook_url, pr.operator_fee_bps, pr.created_at, pr.disabled_at
+             FROM projects pr
+             JOIN tenants t ON t.id = pr.tenant_id
+             WHERE pr.id = $1 AND (t.id = $2 OR t.mode = 'merchant')",
+        )
+        .bind(project_id)
+        .bind(operator_tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(project_record))
     }
 
     pub async fn get_project(
@@ -155,5 +224,53 @@ impl NodeDb {
                 .execute(&self.pool)
                 .await?;
         Ok(result.rows_affected() > 0)
+    }
+
+    pub async fn list_payments_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<super::PaymentRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+                    d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
+                    p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
+                    p.expires_at, p.created_at
+             FROM payments p
+             JOIN projects pr ON pr.id = p.project_id
+             JOIN tenants t ON t.id = pr.tenant_id
+             JOIN deposit_addresses d ON d.id = p.deposit_address_id
+             WHERE t.id = $1 OR t.mode = 'merchant'
+             ORDER BY p.created_at DESC LIMIT $2",
+        )
+        .bind(operator_tenant_id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| super::PaymentRecord {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                chain_id: r.get("chain_id"),
+                token_address: r.get("token_address"),
+                token_symbol: r.get("token_symbol"),
+                token_decimals: r.get("token_decimals"),
+                deposit_address: r.get("deposit_address"),
+                order_id: r.get("order_id"),
+                base_amount: r.get("base_amount"),
+                expected_amount: r.get("expected_amount"),
+                received_amount: r.get("received_amount"),
+                platform_fee: r.get("platform_fee"),
+                operator_fee: r.get("operator_fee"),
+                net_amount: r.get("net_amount"),
+                fee_payer_mode: r.get("fee_payer_mode"),
+                status: r.get("status"),
+                confirmations: r.get("confirmations"),
+                expires_at: r.get("expires_at"),
+                created_at: r.get("created_at"),
+            })
+            .collect())
     }
 }

@@ -516,6 +516,47 @@ pub(crate) async fn seed_tenant_defaults_if_uninitialized(
     Ok(())
 }
 
+/// Seeds a newly provisioned merchant tenant's default Casbin policies inside
+/// the provisioning transaction through the MT-1 adapter: tenant-scope defaults
+/// minus the D5 node-scope resource set, plus project-scope defaults as-is.
+pub(crate) async fn seed_merchant_tenant_defaults_tx(
+    db: &NodeDb,
+    tx: crate::db::DbTx,
+    tenant_id: Uuid,
+) -> Result<(), String> {
+    let adapter = adapter::SqlxCasbinAdapter::new_tx(db.clone(), tx);
+    let model = DefaultModel::from_str(MODEL)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut enforcer = Enforcer::new(model, adapter.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut rules = Vec::new();
+    for scope in [Scope::Tenant, Scope::Project] {
+        let dom = scope_domain(tenant_id, scope);
+        for (role, resource, action) in default_rules_for_scope(scope) {
+            if scope == Scope::Tenant && is_node_scope_resource(resource) {
+                continue;
+            }
+            rules.push(vec![
+                role.as_str().to_string(),
+                dom.clone(),
+                resource.as_str().to_string(),
+                action.as_str().to_string(),
+            ]);
+        }
+    }
+    if !rules.is_empty() {
+        enforcer
+            .add_policies(rules)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    adapter.mark_tenant_initialized(tenant_id).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 async fn enforce_role(
     role: Role,
@@ -612,6 +653,11 @@ pub async fn authorize(
     let subject = claims.user_id.to_string();
     if role.is_tenant_scoped() {
         if domain != tenant_domain(claims.tenant_id) {
+            return false;
+        }
+        if is_node_scope_resource(resource)
+            && !is_operator_or_hybrid_tenant(db, claims.tenant_id).await
+        {
             return false;
         }
         return enforce_role_with_db(
@@ -728,9 +774,12 @@ pub async fn authorize_project_merchant_only(
 mod adapter;
 mod defaults;
 mod mgmt;
+mod node_scope;
 pub use mgmt::{
     caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions,
 };
+pub use node_scope::authorize_provisioning;
+pub(crate) use node_scope::{is_node_scope_resource, is_operator_or_hybrid_tenant};
 
 #[cfg(test)]
 mod tests;

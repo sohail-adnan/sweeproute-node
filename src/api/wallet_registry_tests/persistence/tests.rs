@@ -65,7 +65,7 @@ fn isolated_url(base: &str, suffix: &str) -> String {
 fn base_entry() -> WalletEntry {
     WalletEntry {
         id: WALLET_ID.to_string(),
-        scope: WalletScope::Operator,
+        scope: WalletScope::node_operator(),
         kind: WalletKind::Stablecoin {
             chain: ChainKind::Base,
         },
@@ -158,6 +158,7 @@ async fn wallet_registry_state_survives_restart_with_fee_pull_dedupe() {
                     id: "merchant-iban-1".to_string(),
                     scope: WalletScope::Merchant {
                         merchant_id: "merchant-42".to_string(),
+                        tenant_id: None,
                     },
                     kind: WalletKind::Fiat { rail: Rail::Iban },
                     identifier: "DE89370400440532013000".to_string(),
@@ -248,7 +249,7 @@ async fn wallet_registry_state_survives_restart_with_fee_pull_dedupe() {
         .expect("boot load rebuilds the registry");
 
     let entry = loaded
-        .wallet_scoped(&WalletScope::Operator, WALLET_ID)
+        .wallet_scoped(&WalletScope::node_operator(), WALLET_ID)
         .expect("entry survives");
     assert_eq!(entry.status, WalletStatus::Active);
     assert_eq!(entry.verification.label(), "attested");
@@ -268,6 +269,7 @@ async fn wallet_registry_state_survives_restart_with_fee_pull_dedupe() {
         .wallet_scoped(
             &WalletScope::Merchant {
                 merchant_id: "merchant-42".to_string(),
+                tenant_id: None,
             },
             "merchant-iban-1",
         )
@@ -348,7 +350,7 @@ async fn wallet_registry_state_survives_restart_with_fee_pull_dedupe() {
         let guard = state2.wallet_registry.lock().expect("registry lock");
         assert_eq!(guard.fee_pulls().len(), 2, "no second pull was recorded");
         let entry = guard
-            .wallet_scoped(&WalletScope::Operator, WALLET_ID)
+            .wallet_scoped(&WalletScope::node_operator(), WALLET_ID)
             .expect("entry still present");
         assert_eq!(
             entry.allowance_remaining_minor,

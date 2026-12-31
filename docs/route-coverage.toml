@@ -1152,6 +1152,15 @@ status = "covered"
 surfaces = ["web/src/lib/api/hooks.ts"]
 
 [[route]]
+method = "POST"
+path = "/api/merchants"
+source = "src/api/merchant.rs"
+status = "gap"
+closing_packet = "MT-3"
+dated = "2026-12-31"
+reason = "Merchant provisioning UI wired in MT-3."
+
+[[route]]
 method = "GET"
 path = "/api/projects"
 source = "src/api/merchant.rs"

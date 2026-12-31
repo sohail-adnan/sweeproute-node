@@ -19,11 +19,60 @@ pub(super) async fn list_payments(
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    let list = state
-        .db
-        .list_payments(claims.tenant_id, 100)
+    let Ok(role) = claims.role.parse::<crate::rbac::Role>() else {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+    };
+    let list = if role.is_tenant_scoped() {
+        if !crate::rbac::authorize_tenant(
+            &state.db,
+            &claims,
+            crate::rbac::Resource::Invoice,
+            crate::rbac::Action::Read,
+        )
         .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        {
+            return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
+        }
+        let node_scope = state
+            .db
+            .is_node_scope_tenant(claims.tenant_id)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if node_scope {
+            state
+                .db
+                .list_payments_in_node(claims.tenant_id, 100)
+                .await
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        } else {
+            state
+                .db
+                .list_payments(claims.tenant_id, 100)
+                .await
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        }
+    } else {
+        let all = state
+            .db
+            .list_payments(claims.tenant_id, 100)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut visible = Vec::new();
+        for payment in all {
+            if crate::rbac::authorize_project(
+                &state.db,
+                &claims,
+                crate::rbac::Resource::Invoice,
+                crate::rbac::Action::Read,
+                payment.project_id,
+            )
+            .await
+            {
+                visible.push(payment);
+            }
+        }
+        visible
+    };
     let payments: Vec<Value> = list.iter().map(payment_with_split).collect();
     Ok(Json(json!({ "payments": payments })))
 }

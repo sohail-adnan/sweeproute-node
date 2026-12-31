@@ -42,7 +42,7 @@ fn golden_item() -> SweepBatchFeeItem {
 fn main_wallet(chain: ChainKind) -> WalletEntry {
     WalletEntry {
         id: WALLET_ID.to_string(),
-        scope: WalletScope::Operator,
+        scope: WalletScope::node_operator(),
         kind: WalletKind::Stablecoin { chain },
         identifier: WALLET_ADDR.to_string(),
         currency: "USDC".to_string(),

@@ -79,6 +79,9 @@ pub struct FeeSettlement {
 pub struct FeePullRecord {
     /// Monotonic sequence within the ledger.
     pub seq: u64,
+    /// Owning tenant id for this fee pull.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<uuid::Uuid>,
     /// Wallet the fee was pulled from (the responsible party's
     /// main wallet — the operator's for merchant fiat payments).
     pub wallet_id: String,
@@ -110,6 +113,32 @@ impl WalletRegistry {
     #[must_use]
     pub fn fee_pulls(&self) -> &[FeePullRecord] {
         &self.fee_pulls
+    }
+
+    /// Fee-pull records visible to `scope`, in order.
+    #[must_use]
+    pub fn fee_pulls_scoped(&self, scope: &WalletScope) -> Vec<&FeePullRecord> {
+        match scope {
+            WalletScope::Operator { tenant_id: None } => self.fee_pulls.iter().collect(),
+            WalletScope::Operator { tenant_id: Some(t) } => self
+                .fee_pulls
+                .iter()
+                .filter(|p| p.tenant_id == Some(*t))
+                .collect(),
+            WalletScope::Merchant {
+                merchant_id,
+                tenant_id,
+            } => self
+                .fee_pulls
+                .iter()
+                .filter(|p| {
+                    p.merchant_id.as_deref() == Some(merchant_id.as_str())
+                        && (tenant_id.is_none()
+                            || p.tenant_id.is_none()
+                            || p.tenant_id == *tenant_id)
+                })
+                .collect(),
+        }
     }
 
     /// Record the owner's allowance approval on a main wallet:
@@ -171,8 +200,37 @@ impl WalletRegistry {
     /// any pull above the remaining allowance, so a pull can
     /// never exceed the owner's approved cap. On success the
     /// pull is appended to the fee ledger and audited.
+    #[allow(clippy::too_many_arguments)]
     pub fn pull_fee(
         &mut self,
+        actor: &str,
+        wallet_id: &str,
+        amount_minor: u64,
+        payer_party: &str,
+        merchant_id: Option<String>,
+        invoice_id: Option<String>,
+        fx: Option<StoredFxRate>,
+        at: u64,
+    ) -> Result<FeePullRecord, RegistryError> {
+        self.pull_fee_in_tenant(
+            None,
+            actor,
+            wallet_id,
+            amount_minor,
+            payer_party,
+            merchant_id,
+            invoice_id,
+            fx,
+            at,
+        )
+    }
+
+    /// Pull a fiat fee from a main wallet's allowance, recording `tenant_id`
+    /// (falling back to the wallet entry's tenant when `None`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pull_fee_in_tenant(
+        &mut self,
+        tenant_id: Option<uuid::Uuid>,
         actor: &str,
         wallet_id: &str,
         amount_minor: u64,
@@ -208,8 +266,10 @@ impl WalletRegistry {
             });
         }
         entry.allowance_remaining_minor = Some(remaining - amount_minor);
+        let resolved_tenant = tenant_id.or_else(|| entry.scope.tenant_id());
         let record = FeePullRecord {
             seq: self.fee_pulls.len() as u64 + 1,
+            tenant_id: resolved_tenant,
             wallet_id: wallet_id.to_string(),
             payer_party: payer_party.to_string(),
             merchant_id,
@@ -304,7 +364,7 @@ pub(super) fn validate_entry(entry: &WalletEntry) -> Result<(), RegistryError> {
     // party may hold fiat rail identities and one main stablecoin
     // wallet per chain at its own scope; uniqueness is enforced
     // at registration, where the other entries are visible.
-    if let WalletScope::Merchant { merchant_id } = &entry.scope {
+    if let WalletScope::Merchant { merchant_id, .. } = &entry.scope {
         if merchant_id.trim().is_empty() || merchant_id.len() > 64 {
             return Err(RegistryError::Invalid(
                 "merchant scope requires a merchant id of 1-64 characters".into(),

@@ -41,6 +41,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 /// Fiat rails whose accounts the registry can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,40 +115,6 @@ impl ChainKind {
             Self::Bsc => "bsc",
             Self::Bitcoin => "bitcoin",
             Self::Solana => "solana",
-        }
-    }
-}
-
-/// Scope of a registry entry. Native bank rails exist at both
-/// levels: operator-scope entries belong to the operator, and
-/// merchant-scope entries belong to one merchant (tenant/project)
-/// and carry that ownership on the entry itself. Every party —
-/// platform/operator and each merchant alike — has its own main
-/// stablecoin wallet at its own scope; a merchant's fiat fee
-/// obligation is nevertheless pulled from the OPERATOR's main
-/// wallet (the responsible party per the fee rule), with the pull
-/// record naming the merchant and the invoice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "scope")]
-pub enum WalletScope {
-    /// Owned by the operator.
-    Operator,
-    /// Owned by one merchant (tenant/project).
-    Merchant {
-        /// The owning merchant id.
-        merchant_id: String,
-    },
-}
-
-impl WalletScope {
-    /// Whether this scope may touch an entry of `entry_scope`.
-    /// The operator scope may touch every entry; a merchant scope
-    /// may touch only its own entries — never another merchant's.
-    #[must_use]
-    pub fn may_touch(&self, entry_scope: &WalletScope) -> bool {
-        match self {
-            Self::Operator => true,
-            Self::Merchant { .. } => self == entry_scope,
         }
     }
 }
@@ -397,6 +364,9 @@ impl std::error::Error for RegistryError {}
 pub struct RegistryAuditEntry {
     /// Monotonic sequence within this registry's audit log.
     pub seq: u64,
+    /// Owning tenant id of the acted wallet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<Uuid>,
     /// Who made the change.
     pub actor: String,
     /// Action name, for example `wallet.register`.
@@ -512,7 +482,7 @@ impl WalletRegistry {
     #[must_use]
     pub fn merchant_of(&self, wallet_id: &str) -> Option<&str> {
         match self.entries.get(wallet_id).map(|entry| &entry.scope) {
-            Some(WalletScope::Merchant { merchant_id }) => Some(merchant_id.as_str()),
+            Some(WalletScope::Merchant { merchant_id, .. }) => Some(merchant_id.as_str()),
             _ => None,
         }
     }
@@ -546,7 +516,7 @@ impl WalletRegistry {
         if !scope.may_touch(&entry.scope) {
             return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
         }
-        if matches!(scope, WalletScope::Operator)
+        if matches!(scope, WalletScope::Operator { .. })
             && matches!(entry.scope, WalletScope::Merchant { .. })
         {
             return Err(RegistryError::ScopeDenied(wallet_id.to_string()));
@@ -555,9 +525,26 @@ impl WalletRegistry {
     }
 
     fn record(&mut self, actor: &str, action: &str, wallet_id: &str, at: u64, detail: String) {
+        let tenant_id = self
+            .entries
+            .get(wallet_id)
+            .and_then(|entry| entry.scope.tenant_id());
+        self.record_with_tenant(tenant_id, actor, action, wallet_id, at, detail);
+    }
+
+    fn record_with_tenant(
+        &mut self,
+        tenant_id: Option<Uuid>,
+        actor: &str,
+        action: &str,
+        wallet_id: &str,
+        at: u64,
+        detail: String,
+    ) {
         let seq = self.audit.len() as u64 + 1;
         self.audit.push(RegistryAuditEntry {
             seq,
+            tenant_id,
             actor: actor.to_string(),
             action: action.to_string(),
             wallet_id: wallet_id.to_string(),
@@ -594,7 +581,9 @@ impl WalletRegistry {
         entry.status = WalletStatus::Unverified;
         entry.policy_epoch = 0;
         let id = entry.id.clone();
-        self.record(
+        let tenant_id = entry.scope.tenant_id();
+        self.record_with_tenant(
+            tenant_id,
             actor,
             "wallet.register",
             &id,
@@ -689,8 +678,11 @@ impl WalletRegistry {
         let policy_scope = match &policy.merchant_id {
             Some(merchant_id) => WalletScope::Merchant {
                 merchant_id: merchant_id.clone(),
+                tenant_id: entry.scope.tenant_id(),
             },
-            None => WalletScope::Operator,
+            None => WalletScope::Operator {
+                tenant_id: entry.scope.tenant_id(),
+            },
         };
         if policy_scope != entry.scope {
             return Err(RegistryError::ScopeDenied(policy.wallet_id.clone()));
@@ -754,8 +746,10 @@ impl WalletRegistryView for WalletRegistry {
     fn main_wallet(&self, scope: Option<&str>, chain: ChainKind) -> Option<&WalletEntry> {
         self.entries.values().find(|entry| {
             let scope_ok = match (scope, &entry.scope) {
-                (None, WalletScope::Operator) => true,
-                (Some(merchant), WalletScope::Merchant { merchant_id }) => merchant_id == merchant,
+                (None, WalletScope::Operator { .. }) => true,
+                (Some(merchant), WalletScope::Merchant { merchant_id, .. }) => {
+                    merchant_id == merchant
+                }
                 _ => false,
             };
             scope_ok && matches!(entry.kind, WalletKind::Stablecoin { chain: c } if c == chain)
@@ -787,6 +781,9 @@ impl WalletRegistryView for WalletRegistry {
 mod allowance;
 mod fee_sweep;
 mod restore;
+mod scope;
+
+pub use scope::WalletScope;
 
 use allowance::{transition_allowed, validate_entry};
 #[allow(unused_imports)]

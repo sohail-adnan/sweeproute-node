@@ -127,6 +127,33 @@ impl NodeDb {
         Ok(())
     }
 
+    pub(crate) async fn casbin_mark_tenant_initialized_tx(
+        tx: &mut sqlx::Transaction<'_, Postgres>,
+        tenant_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
+             VALUES ($1, TRUE, NOW())
+             ON CONFLICT (tenant_id) DO UPDATE
+             SET initialized = TRUE, updated_at = NOW()",
+        )
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn casbin_add_policies_tx(
+        tx: &mut sqlx::Transaction<'_, Postgres>,
+        rows: &[CasbinRuleRow],
+    ) -> Result<bool, sqlx::Error> {
+        let mut affected = 0u64;
+        for row in rows {
+            affected += exec_rule_stmt(&mut **tx, INSERT_CASBIN_RULE_SQL, row).await?;
+        }
+        Ok(affected > 0)
+    }
+
     pub(crate) async fn casbin_load_all(&self) -> Result<Vec<CasbinRuleRow>, sqlx::Error> {
         let rows = sqlx::query(
             "SELECT ptype, v0, v1, v2, v3, v4, v5

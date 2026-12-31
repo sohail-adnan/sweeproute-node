@@ -94,6 +94,51 @@ impl NodeDb {
         ))
     }
 
+    pub(crate) async fn create_tenant_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        name: &str,
+        mode: &str,
+        operator_collector: &str,
+    ) -> Result<TenantRecord, sqlx::Error> {
+        let tenant_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+        )
+        .bind(tenant_id)
+        .bind(name)
+        .bind(mode)
+        .bind(operator_collector)
+        .execute(&mut **tx)
+        .await?;
+        Ok(TenantRecord {
+            id: tenant_id,
+            name: name.to_string(),
+            mode: mode.to_string(),
+            operator_collector: operator_collector.to_string(),
+        })
+    }
+
+    pub(crate) async fn create_user_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        email: &str,
+        password_hash: &str,
+        role: &str,
+    ) -> Result<Uuid, sqlx::Error> {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(email)
+        .bind(password_hash)
+        .bind(role)
+        .execute(&mut **tx)
+        .await?;
+        Ok(id)
+    }
+
     pub async fn create_user(
         &self,
         tenant_id: Uuid,
@@ -479,12 +524,25 @@ impl NodeDb {
         ttl_minutes: i64,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
+        Self::create_password_reset_token_tx(&mut tx, tenant_id, user_id, token_hash, ttl_minutes)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn create_password_reset_token_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        token_hash: &str,
+        ttl_minutes: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE password_reset_tokens SET used_at = now()
              WHERE user_id = $1 AND used_at IS NULL",
         )
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         sqlx::query(
             "INSERT INTO password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at)
@@ -495,9 +553,8 @@ impl NodeDb {
         .bind(user_id)
         .bind(token_hash)
         .bind(ttl_minutes)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 
@@ -523,5 +580,15 @@ impl NodeDb {
             user_id: r.get("user_id"),
             email: r.get("email"),
         }))
+    }
+
+    /// Returns `true` when `tenant_id` has mode `operator` or `hybrid`
+    /// (DESIGN §2 D3: operator-mode tenant-scoped roles resolve to node scope).
+    pub async fn is_node_scope_tenant(&self, tenant_id: Uuid) -> Result<bool, sqlx::Error> {
+        let mode: Option<String> = sqlx::query_scalar("SELECT mode FROM tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(matches!(mode.as_deref(), Some("operator" | "hybrid")))
     }
 }

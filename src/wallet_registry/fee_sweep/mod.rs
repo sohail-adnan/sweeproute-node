@@ -103,6 +103,9 @@ pub enum FeeSweepOutcome {
 pub struct FeeSweepAttempt {
     /// Monotonic sequence within the attempt ledger.
     pub seq: u64,
+    /// Owning tenant id of the wallet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<uuid::Uuid>,
     /// Main wallet the accrued fees were swept from.
     pub wallet_id: String,
     /// Platform collector the sweep was addressed to (from
@@ -154,11 +157,12 @@ impl WalletRegistry {
                 "fee accrual amount must be positive".into(),
             ));
         }
-        if !self.entries.contains_key(wallet_id) {
+        let Some(entry) = self.entries.get(wallet_id) else {
             return Err(RegistryError::NotFound(wallet_id.to_string()));
-        }
+        };
         let record = super::FeePullRecord {
             seq: self.fee_pulls.len() as u64 + 1,
+            tenant_id: entry.scope.tenant_id(),
             wallet_id: wallet_id.to_string(),
             payer_party: "platform".to_string(),
             merchant_id,
@@ -309,8 +313,13 @@ impl WalletRegistry {
             Err(reason) => FeeSweepOutcome::Failed { reason },
         };
         let succeeded = matches!(outcome, FeeSweepOutcome::Succeeded { .. });
+        let tenant_id = self
+            .entries
+            .get(wallet_id)
+            .and_then(|e| e.scope.tenant_id());
         self.fee_sweep_attempts.push(FeeSweepAttempt {
             seq: self.fee_sweep_attempts.len() as u64 + 1,
+            tenant_id,
             wallet_id: wallet_id.to_string(),
             collector: collector.to_string(),
             amount_minor: amount,

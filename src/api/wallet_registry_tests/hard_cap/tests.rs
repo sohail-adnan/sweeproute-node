@@ -92,7 +92,7 @@ async fn g4_crypto_creation_pauses_at_hard_cap_until_sweep_lands() {
                 "operator",
                 WalletEntry {
                     id: MAIN_WALLET.to_string(),
-                    scope: WalletScope::Operator,
+                    scope: WalletScope::node_operator(),
                     kind: WalletKind::Stablecoin {
                         chain: ChainKind::Base,
                     },

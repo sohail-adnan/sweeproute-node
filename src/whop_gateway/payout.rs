@@ -59,8 +59,8 @@ fn payout_project(registry: &WalletRegistry, to_address: &str) -> Option<Uuid> {
             && entry.identifier.eq_ignore_ascii_case(to_address)
     })?;
     match &entry.scope {
-        WalletScope::Merchant { merchant_id } => Uuid::parse_str(merchant_id).ok(),
-        WalletScope::Operator => None,
+        WalletScope::Merchant { merchant_id, .. } => Uuid::parse_str(merchant_id).ok(),
+        WalletScope::Operator { .. } => None,
     }
 }
 

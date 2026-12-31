@@ -43,6 +43,7 @@ mod health_routes;
 mod mcp_route;
 mod merchant;
 mod merchant_keys;
+mod merchant_provision;
 mod metrics_routes;
 mod session;
 mod state;

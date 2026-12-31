@@ -94,6 +94,7 @@ fn registry_with_wallet(project_id: Uuid) -> Mutex<WalletRegistry> {
                 id: "merchant-main-base".to_string(),
                 scope: WalletScope::Merchant {
                     merchant_id: project_id.to_string(),
+                    tenant_id: None,
                 },
                 kind: WalletKind::Stablecoin {
                     chain: ChainKind::Base,

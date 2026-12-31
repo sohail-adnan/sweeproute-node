@@ -367,6 +367,42 @@ impl NodeDb {
         Ok(row.as_ref().map(invoice_record))
     }
 
+    /// One fiat invoice in node scope (operator tenant + all merchant tenants).
+    pub async fn get_fiat_invoice_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
+        let row = sqlx::query(&format!(
+            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+             WHERE id = $1
+               AND tenant_id IN (SELECT id FROM tenants WHERE id = $2 OR mode = 'merchant')"
+        ))
+        .bind(invoice_id)
+        .bind(operator_tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.as_ref().map(invoice_record))
+    }
+
+    /// List fiat invoices in node scope (operator tenant + all merchant tenants).
+    pub async fn list_fiat_invoices_in_node(
+        &self,
+        operator_tenant_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
+        let rows = sqlx::query(&format!(
+            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+             WHERE tenant_id IN (SELECT id FROM tenants WHERE id = $1 OR mode = 'merchant')
+             ORDER BY created_at DESC LIMIT $2"
+        ))
+        .bind(operator_tenant_id)
+        .bind(limit.clamp(1, 200))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(invoice_record).collect())
+    }
+
     /// List a tenant's fiat invoices, newest first.
     pub async fn list_fiat_invoices(
         &self,

@@ -439,11 +439,20 @@ pub(super) async fn list_connections(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Read).await?;
-    let connections = state
+    let node_scope = state
         .db
-        .list_gmail_connections(claims.tenant_id)
+        .is_node_scope_tenant(claims.tenant_id)
         .await
         .map_err(db_err)?;
+    let connections = if node_scope {
+        state
+            .db
+            .list_gmail_connections_in_node(claims.tenant_id)
+            .await
+    } else {
+        state.db.list_gmail_connections(claims.tenant_id).await
+    }
+    .map_err(db_err)?;
     let list: Vec<Value> = connections.iter().map(connection_json).collect();
     Ok(Json(json!({ "connections": list })))
 }
