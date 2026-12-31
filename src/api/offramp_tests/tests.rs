@@ -183,6 +183,63 @@ async fn fixture() -> Fixture {
             1,
         )
         .expect("register bank entry");
+    state_mut.factories.insert(
+        84532,
+        sweeproute_core::evm::parse_address("0x1000000000000000000000000000000000000001")
+            .expect("factory address"),
+    );
+    state_mut.chain_rpcs.insert(
+        84532,
+        crate::rpc::ChainRpcConfig {
+            chain_id: 84532,
+            rpc_urls: vec!["http://127.0.0.1:9".to_string()],
+            confirmations: 1,
+            max_block_span: 100,
+        },
+    );
+    {
+        let mut reg = state_mut.wallet_registry.lock().expect("registry");
+        reg.register(
+            "root",
+            WalletEntry {
+                id: "wallet-usdc-base".to_string(),
+                scope: WalletScope::Merchant {
+                    merchant_id: project_a.to_string(),
+                    tenant_id: Some(tenant.id),
+                },
+                kind: WalletKind::Stablecoin {
+                    chain: crate::wallet_registry::ChainKind::Base,
+                },
+                identifier: "0x1000000000000000000000000000000000000099".to_string(),
+                currency: "USDC".to_string(),
+                status: WalletStatus::Active,
+                verification: Verification::None,
+                limit_minor: None,
+                allowance_cap_minor: None,
+                allowance_remaining_minor: None,
+                allowance_reporting_enabled: false,
+                fee_sweep_threshold_minor: None,
+                fee_sweep_hard_cap_minor: None,
+                policy_epoch: 0,
+            },
+            1,
+        )
+        .expect("register stablecoin entry");
+        reg.set_verification(
+            "root",
+            "wallet-usdc-base",
+            Verification::Attestation {
+                by: "root".to_string(),
+                at: 2,
+            },
+            2,
+        )
+        .expect("verify stablecoin entry");
+        reg.set_status("root", "wallet-usdc-base", WalletStatus::Verified, 3)
+            .expect("verify status");
+        reg.set_status("root", "wallet-usdc-base", WalletStatus::Active, 4)
+            .expect("activate stablecoin entry");
+    }
     let (base, server) = start_test_server(Arc::clone(&state)).await;
     Fixture {
         base,
@@ -515,4 +572,51 @@ async fn bank_change_needs_a_second_member_and_then_cools() {
         .await
         .expect("operator fallback approval");
     assert_eq!(operator_approved.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn offramp_create_job_nonpositive_amount_and_percent_rejected() {
+    let fx = fixture().await;
+    let _ = seed_job(&fx).await;
+    let http = reqwest::Client::new();
+    let wallet_id = "wallet-usdc-base";
+    let jobs_url = format!("{}/api/projects/{}/offramp/jobs", fx.base, fx.project_a);
+
+    for bad_amount in [0_i64, -5_i64] {
+        let resp = http
+            .post(&jobs_url)
+            .bearer_auth(&fx.merchant_token)
+            .json(&serde_json::json!({
+                "walletEntryId": wallet_id,
+                "amountMinor": bad_amount,
+            }))
+            .send()
+            .await
+            .expect("offramp bad amount");
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "expected 400 for offramp amountMinor={bad_amount}, got {status}: {body}"
+        );
+    }
+
+    for bad_percent in [0_u32, 101_u32] {
+        let resp = http
+            .post(&jobs_url)
+            .bearer_auth(&fx.merchant_token)
+            .json(&serde_json::json!({
+                "walletEntryId": wallet_id,
+                "percent": bad_percent,
+            }))
+            .send()
+            .await
+            .expect("offramp bad percent");
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for offramp percent={bad_percent}"
+        );
+    }
 }

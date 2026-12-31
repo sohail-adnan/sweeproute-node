@@ -601,3 +601,59 @@ async fn c39_refund_click_is_ledgered_first_and_follows_the_provider_total() {
         .expect("foreign refund request");
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn whop_refund_above_session_amount_refused_locally() {
+    let fx = fixture().await;
+    let (_connection_id, session_id, _invoice_id) = paid_session(&fx).await;
+    let requests_before = fx
+        .whop
+        .received_requests()
+        .await
+        .expect("wiremock requests")
+        .len();
+    let resp = client()
+        .post(format!(
+            "{}/api/projects/{}/whop/sessions/{session_id}/refund",
+            fx.base, fx.project_id
+        ))
+        .bearer_auth(&fx.merchant_token)
+        .json(&json!({ "amountMinor": AMOUNT_MINOR + 1 }))
+        .send()
+        .await
+        .expect("over-refund request");
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let requests_after = fx
+        .whop
+        .received_requests()
+        .await
+        .expect("wiremock requests")
+        .len();
+    assert_eq!(
+        requests_after, requests_before,
+        "provider stub must see zero calls when requested refund exceeds paid amount"
+    );
+}
+
+#[tokio::test]
+async fn whop_refund_zero_and_negative_refused() {
+    let fx = fixture().await;
+    let (_connection_id, session_id, _invoice_id) = paid_session(&fx).await;
+    for bad in [0_i64, -5_i64] {
+        let resp = client()
+            .post(format!(
+                "{}/api/projects/{}/whop/sessions/{session_id}/refund",
+                fx.base, fx.project_id
+            ))
+            .bearer_auth(&fx.merchant_token)
+            .json(&json!({ "amountMinor": bad }))
+            .send()
+            .await
+            .expect("non-positive refund request");
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "expected 422 for amountMinor={bad}"
+        );
+    }
+}

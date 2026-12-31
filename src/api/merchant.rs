@@ -306,6 +306,8 @@ pub(super) async fn create_payment_inner(
         .trim()
         .parse()
         .map_err(|_| err(StatusCode::BAD_REQUEST, "invalid baseAmount"))?;
+    let positive_base = sweeproute_core::fees::PositiveTokenAmount::new(base_amt)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     // Signed fee policy consumed at creation (C29.E8): core-locked
     // terms from the cached verified config, with weekly settled
     // volume for tiers and the project id as the merchant key for
@@ -339,7 +341,7 @@ pub(super) async fn create_payment_inner(
     )
     .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let split = quote_split(&SplitRequest {
-        amount: base_amt,
+        amount: positive_base.get(),
         token_decimals: token_dec,
         flat_fee_usd_micros: fees.flat_fee_usd_micros,
         platform_fee_bps: fees.platform_fee_bps,
@@ -390,7 +392,7 @@ pub(super) async fn create_payment_inner(
             fees.flat_fee_usd_micros as i32,
             fees.platform_fee_bps as i16,
             fees.operator_fee_bps as i16,
-            &base_amt.to_string(),
+            &positive_base.get().to_string(),
             &split.gross_amount.to_string(),
             &split.platform_fee.to_string(),
             &split.operator_fee.to_string(),

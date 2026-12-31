@@ -317,3 +317,14 @@ fn fee_labels_are_honest() {
     }
     assert!(ZBP_FEE_REALITY.contains("BLIK is a separate paid"));
 }
+
+#[test]
+fn rail_amount_text_minus_and_zero_rejected() {
+    for bad in ["-1.00", "0", "0.00", "000"] {
+        assert!(
+            validate_amount_text_for(bad, 2).is_err(),
+            "expected {bad:?} to be rejected"
+        );
+    }
+    assert!(validate_amount_text_for("0.01", 2).is_ok());
+}

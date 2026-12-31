@@ -113,6 +113,26 @@ pub(super) async fn upsert_sweep_setting(
             crate::validation::first_validation_error(report),
         ));
     }
+    let address_activation_balance = body.address_activation_balance.trim();
+    let min_sweep_amount = body.min_sweep_amount.trim();
+    for (field, raw) in [
+        ("addressActivationBalance", address_activation_balance),
+        ("minSweepAmount", min_sweep_amount),
+    ] {
+        sweeproute_core::fees::parse_nonnegative_decimal_amount(raw, 0).map_err(|_| {
+            err(
+                StatusCode::BAD_REQUEST,
+                format!("{field} must be a non-negative integer minor-unit amount"),
+            )
+        })?;
+    }
+    let max_bps = i16::try_from(sweeproute_core::constants::BPS_DENOMINATOR).unwrap_or(i16::MAX);
+    if !(0..=max_bps).contains(&body.contract_rate_bps) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("contractRateBps must be 0..={max_bps}"),
+        ));
+    }
     if state
         .db
         .get_project(claims.tenant_id, project_id)
