@@ -1,10 +1,16 @@
 // The CLOUD edition (story U0). The cloud console's route set:
-// only the screens that already exist in framework form are active —
-// tonight that is the console home inside the shared shell. The
+// the screens that exist in framework form are active — the console
+// home (U0), the login (U1) and the story C3 screens (region
+// switches and licence, whose Worker routes the MCP-C2 shadow port
+// landed, plus the signed-config publish screen). The remaining
 // C-story screens (operators, scoped keys, deployments, policies,
-// region switches, licence, secret status, audit) are registered as
-// planned entries with their story ids; they are not routed and
-// never point at a node screen. The account screens are story U1:
+// secret status, audit) are registered as planned entries with
+// their story ids; they are not routed and never point at a node
+// screen. Inside the C3 screens, the two surfaces the Worker still
+// has no admin read route for — the current published config and
+// the licence state — stay planned on the screens themselves,
+// which say so plainly instead of showing a state they cannot
+// read. The account screens are story U1:
 // login is active (it binds the cloud admin credential), and
 // sign-up and forgot password are EXCLUDED with their reasons —
 // the cloud's auth shape cannot serve them and they are never faked.
@@ -30,8 +36,9 @@ const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
   entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1'),
   entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'planned', 'C2'),
-  entry('regions', '/regions', 'Region switches', 'Region switches', 'Platform', 'planned', 'C3'),
-  entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'planned', 'C3'),
+  entry('regions', '/regions', 'Region switches', 'Region switches', 'Platform', 'active', 'C3'),
+  entry('signed-config', '/signed-config', 'Signed config', 'Signed config', 'Platform', 'active', 'C3'),
+  entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'active', 'C3'),
   entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4'),
   entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
   entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'planned', 'C5'),

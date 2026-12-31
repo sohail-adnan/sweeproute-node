@@ -86,14 +86,25 @@ describe('cloud edition', () => {
     expect(cloudEdition.apiBasePath).toBe('/api');
   });
 
-  it('has exactly two active routes: its console home and the U1 login', () => {
+  it('has exactly five active routes: its console home, the C3 screens and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
-    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'login']);
+    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'regions', 'signed-config', 'licence', 'login']);
     expect(active[0].path).toBe('/');
     expect(active[0].story).toBe('U0');
-    expect(active[1].path).toBe('/login');
-    expect(active[1].story).toBe('U1');
-    expect(active[1].layout).toBe('standalone');
+    // Story C3: region switches, signed config and licence are
+    // active shell routes — their Worker routes exist (MCP-C2).
+    for (const [index, path] of [
+      [1, '/regions'],
+      [2, '/signed-config'],
+      [3, '/licence'],
+    ] as const) {
+      expect(active[index].path).toBe(path);
+      expect(active[index].story).toBe('C3');
+      expect(active[index].layout).toBe('shell');
+    }
+    expect(active[4].path).toBe('/login');
+    expect(active[4].story).toBe('U1');
+    expect(active[4].layout).toBe('standalone');
   });
 
   it('registers the C-story screens as planned, each with its story id', () => {
@@ -103,8 +114,6 @@ describe('cloud edition', () => {
     expect(planned).toEqual({
       operators: 'C1',
       keys: 'C2',
-      regions: 'C3',
-      licence: 'C3',
       deployments: 'C4',
       policies: 'C4',
       audit: 'C5',
@@ -141,12 +150,17 @@ describe('cloud edition', () => {
     expect(pages.filter((p) => p.status === 'planned').map((p) => p.id)).toEqual([
       'operators',
       'keys',
-      'regions',
-      'licence',
       'deployments',
       'policies',
       'audit',
       'secrets',
+    ]);
+    // Story C3: the three C3 screens are active nav entries.
+    expect(pages.filter((p) => p.status === 'active').map((p) => p.id)).toEqual([
+      'cloud-overview',
+      'regions',
+      'signed-config',
+      'licence',
     ]);
     expect(cloudEdition.bottomNavIds).toEqual(['cloud-overview']);
     expect(cloudEdition.pageById('secrets').path).toBe('/secrets');
