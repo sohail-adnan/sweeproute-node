@@ -58,6 +58,7 @@ const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   status: 'active',
   story: STORY_BY_PAGE[p.id] ?? 'F0',
   layout: 'shell',
+  ...(p.permission ? { permission: p.permission } : {}),
 }));
 
 const catalogueRoute: RouteEntry = {

@@ -4,17 +4,26 @@
 // order, same wording — and drives the router, the left rail, the
 // mobile bottom nav and the menu sheet from this one source.
 
+export interface NavPermission {
+  resource: string;
+  action: string;
+}
+
 export interface PageDef {
   id: string;
   path: string;
   label: string;
   title: string;
   sub: string;
-  /** Set by an edition registry (story U0): a 'planned' page is
+  /** Casbin (resource, action) required to show this entry in navigation.
+   *  Presentation only — derived from GET /api/rbac/me; API enforces. */
+  permission?: NavPermission;
+  /** Set by an edition registry (story U0) or planned entry: a 'planned' page is
    *  named in the navigation but has no route yet, so the shell
-   *  renders it as a labelled entry, never as a link. Node pages
-   *  leave this unset — every node page is routed. */
+   *  renders it as a labelled entry, never as a link. */
   status?: 'active' | 'planned';
+  /** Why a planned entry remains unimplemented (DESIGN §2 D6). */
+  plannedReason?: string;
 }
 
 export interface NavGroup {
@@ -22,15 +31,36 @@ export interface NavGroup {
   pages: PageDef[];
 }
 
-function page(id: string, path: string, label: string, title: string, sub: string): PageDef {
-  return { id, path, label, title, sub };
+function page(
+  id: string,
+  path: string,
+  label: string,
+  title: string,
+  sub: string,
+  permission?: NavPermission,
+  extra?: Pick<PageDef, 'status' | 'plannedReason'>,
+): PageDef {
+  return { id, path, label, title, sub, ...(permission ? { permission } : {}), ...extra };
+}
+
+function perm(resource: string, action: string): NavPermission {
+  return { resource, action };
+}
+
+export function hasNavPermission(
+  granted: readonly NavPermission[] | undefined,
+  required?: NavPermission,
+): boolean {
+  if (!required) return true;
+  if (!granted) return false;
+  return granted.some((p) => p.resource === required.resource && p.action === required.action);
 }
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
     pages: [
-      page('overview', '/', 'Overview', 'Overview', 'Merchants, projects, invoices, sweeps and commission. This node does not hold customer money.'),
+      page('overview', '/', 'Overview', 'Overview', 'Merchants, projects, invoices, sweeps and commission. This node does not hold customer money.', perm('dashboard', 'read')),
       // Packet F4 records one path change: the Health page cannot
       // live at /health — that path is the node's public health API
       // route, registered ahead of the SPA fallback, so a browser
@@ -38,60 +68,72 @@ export const NAV_GROUPS: NavGroup[] = [
       // render. The page keeps its id, label, title and subtitle;
       // only its URL moves to a path the fallback can serve. The
       // page's data read stays GET /health, unchanged.
-      page('health', '/node-health', 'Health', 'Health', 'Is this node well?'),
-      page('alerts', '/alerts', 'Alerts', 'Alerts', 'Problems that need you.'),
-      page('backup', '/backup', 'Backup', 'Backup', 'Can this node be restored?'),
-      page('cloud', '/cloud', 'Cloud link', 'Cloud link', 'Operator control only. No money, no merchant data.'),
+      page('health', '/node-health', 'Health', 'Health', 'Is this node well?', perm('collector', 'read')),
+      page('alerts', '/alerts', 'Alerts', 'Alerts', 'Problems that need you.', perm('collector', 'read')),
+      page('backup', '/backup', 'Backup', 'Backup', 'Can this node be restored?', perm('collector', 'read')),
+      page('cloud', '/cloud', 'Cloud link', 'Cloud link', 'Operator control only. No money, no merchant data.', perm('collector', 'read')),
     ],
   },
   {
     label: 'Merchants',
     pages: [
-      page('merchants', '/merchants', 'All merchants', 'Merchants', 'Add, check and safely remove merchants.'),
-      page('add-merchant', '/add-merchant', 'Add merchant', 'Add merchant', 'Their wallet, their money. You take your markup on each payment.'),
-      page('merchant-view', '/merchant-view', 'Merchant view (planned)', 'Merchant view', 'Planned. Isolation is not proven yet.'),
+      page('merchants', '/merchants', 'All merchants', 'Merchants', 'Add, check and safely remove merchants.', perm('merchant', 'create')),
+      page('add-merchant', '/add-merchant', 'Add merchant', 'Add merchant', 'Their wallet, their money. You take your markup on each payment.', perm('merchant', 'create')),
+      page(
+        'merchant-view',
+        '/merchant-view',
+        'Merchant view (planned)',
+        'Merchant view',
+        'Planned. Common screens already resolve with merchant scope.',
+        undefined,
+        {
+          status: 'planned',
+          plannedReason:
+            'DESIGN §2 D6: The merchant home is the common screens (overview, projects, invoices, wallet) resolving with merchant scope; a separate merchant-view screen would duplicate them.',
+        },
+      ),
     ],
   },
   {
     label: 'Projects',
     pages: [
-      page('projects', '/projects', 'All projects', 'Projects', 'One project per merchant store.'),
-      page('create-project', '/create-project', 'Create project', 'Create project', 'Wallet, webhook, fee payer and your markup.'),
-      page('sweep-settings', '/sweep-settings', 'Sweep settings', 'Sweep settings', 'When paid deposits move on.'),
+      page('projects', '/projects', 'All projects', 'Projects', 'One project per merchant store.', perm('project', 'read')),
+      page('create-project', '/create-project', 'Create project', 'Create project', 'Wallet, webhook, fee payer and your markup.', perm('project', 'create')),
+      page('sweep-settings', '/sweep-settings', 'Sweep settings', 'Sweep settings', 'When paid deposits move on.', perm('sweep', 'read')),
     ],
   },
   {
     label: 'Money',
     pages: [
-      page('invoices', '/invoices', 'Invoices', 'Invoices', 'Deposit address and QR code for each order.'),
-      page('create-invoice', '/create-invoice', 'Create invoice', 'Create invoice', 'Exact amount, fresh address, clear split.'),
-      page('transactions', '/transactions', 'Transactions', 'Transactions', 'Every payment and its three-way split.'),
-      page('sweeps', '/sweeps', 'Sweeps', 'Sweeps', 'Paid deposits sent to merchant, operator and platform.'),
-      page('escrow', '/escrow', 'Escrow', 'Escrow', 'Blocked payouts stay claimable by the old wallet.'),
-      page('watcher', '/watcher', 'Watcher', 'Watcher', 'Payments seen and confirmed on each network.'),
-      page('wallet-balance', '/wallet-balance', 'Wallet balance', 'Wallet balance', 'Your contract wallet balances and one-click conversion to your bank.'),
-      page('conversions', '/conversions', 'Conversions', 'Conversions', 'One-click conversions to your bank account, stage by stage.'),
+      page('invoices', '/invoices', 'Invoices', 'Invoices', 'Deposit address and QR code for each order.', perm('invoice', 'read')),
+      page('create-invoice', '/create-invoice', 'Create invoice', 'Create invoice', 'Exact amount, fresh address, clear split.', perm('invoice', 'create')),
+      page('transactions', '/transactions', 'Transactions', 'Transactions', 'Every payment and its three-way split.', perm('invoice', 'read')),
+      page('sweeps', '/sweeps', 'Sweeps', 'Sweeps', 'Paid deposits sent to merchant, operator and platform.', perm('sweep', 'read')),
+      page('escrow', '/escrow', 'Escrow', 'Escrow', 'Blocked payouts stay claimable by the old wallet.', perm('dashboard', 'read')),
+      page('watcher', '/watcher', 'Watcher', 'Watcher', 'Payments seen and confirmed on each network.', perm('dashboard', 'read')),
+      page('wallet-balance', '/wallet-balance', 'Wallet balance', 'Wallet balance', 'Your contract wallet balances and one-click conversion to your bank.', perm('wallet', 'read')),
+      page('conversions', '/conversions', 'Conversions', 'Conversions', 'One-click conversions to your bank account, stage by stage.', perm('payout', 'read')),
       // Added by PR 318 (Fiat rails). Title/subtitle wording is
       // reconciled against the merged page in migration packet F9.
-      page('fiat-rails', '/fiat-rails', 'Fiat rails', 'Fiat rails', 'Bank QR rails: register, build, claim, confirm.'),
+      page('fiat-rails', '/fiat-rails', 'Fiat rails', 'Fiat rails', 'Bank QR rails: register, build, claim, confirm.', perm('fiat', 'read')),
     ],
   },
   {
     label: 'Connect',
     pages: [
-      page('api-keys', '/api-keys', 'API keys', 'API keys', 'Shown once, stored as a fingerprint only.'),
-      page('webhooks', '/webhooks', 'Webhooks', 'Webhooks', 'Paid messages to the merchant system.'),
-      page('deliveries', '/deliveries', 'Deliveries', 'Deliveries', 'Did the merchant system get the message?'),
+      page('api-keys', '/api-keys', 'API keys', 'API keys', 'Shown once, stored as a fingerprint only.', perm('api_key', 'read')),
+      page('webhooks', '/webhooks', 'Webhooks', 'Webhooks', 'Paid messages to the merchant system.', perm('project', 'read')),
+      page('deliveries', '/deliveries', 'Deliveries', 'Deliveries', 'Did the merchant system get the message?', perm('project', 'read')),
     ],
   },
   {
     label: 'Admin',
     pages: [
-      page('users', '/users', 'Users', 'Users', 'Who can sign in, and with what role.'),
-      page('permissions', '/permissions', 'Permissions', 'Permissions', 'Roles, Casbin policies, and who can do what.'),
-      page('security', '/security', 'Security', 'Security', 'Password and two-factor sign in.'),
-      page('secret-manager', '/secret-manager', 'Secrets', 'Secrets', 'Encrypted secret entries. Masked by default; reveal requires admin permission and a one-time code.'),
-      page('settings', '/settings', 'Settings', 'Settings', 'This node, its fee and its theme.'),
+      page('users', '/users', 'Users', 'Users', 'Who can sign in, and with what role.', perm('user', 'read')),
+      page('permissions', '/permissions', 'Permissions', 'Permissions', 'Roles, Casbin policies, and who can do what.', perm('policy', 'read')),
+      page('security', '/security', 'Security', 'Security', 'Password and two-factor sign in.', perm('dashboard', 'read')),
+      page('secret-manager', '/secret-manager', 'Secrets', 'Secrets', 'Encrypted secret entries. Masked by default; reveal requires admin permission and a one-time code.', perm('secret_rotation', 'read')),
+      page('settings', '/settings', 'Settings', 'Settings', 'This node, its fee and its theme.', perm('remote_patch', 'read')),
     ],
   },
 ];

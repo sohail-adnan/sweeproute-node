@@ -341,4 +341,32 @@ async fn d5_node_scope_resources_deny_merchant_tenant_and_allow_operator_tenant(
             "merchant tenant root must still read {resource:?}",
         );
     }
+
+    // GET /api/rbac/me (caller_permissions) must match D5 + authorize_provisioning:
+    // operator root sees node-scope + merchant:create; merchant root must not.
+    let op_perms = crate::rbac::caller_permissions(&db, &op_claims).await;
+    assert!(op_perms
+        .iter()
+        .any(|p| p.resource == "secret_rotation" && p.action == "read"));
+    assert!(op_perms
+        .iter()
+        .any(|p| p.resource == "merchant" && p.action == "create"));
+
+    let merch_perms = crate::rbac::caller_permissions(&db, &merch_claims).await;
+    for forbidden in [
+        ("secret_rotation", "read"),
+        ("collector", "read"),
+        ("remote_patch", "read"),
+        ("sweep", "read"),
+        ("merchant", "create"),
+    ] {
+        assert!(
+            !merch_perms
+                .iter()
+                .any(|p| p.resource == forbidden.0 && p.action == forbidden.1),
+            "caller_permissions must omit {}:{} for merchant tenant",
+            forbidden.0,
+            forbidden.1,
+        );
+    }
 }
