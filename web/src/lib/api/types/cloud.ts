@@ -139,6 +139,36 @@ export interface SignedConfigPublishResponse {
   epoch: number;
 }
 
+// Story C6 — secret status. The cloud's one secret-status surface
+// is the shadow control plane's GET /admin/credential-health
+// (sweeproute-cloud, shadow/worker/src/services.rs list_secret_health,
+// gateway rule: Caller::Admin) — the same route the cloud login
+// proves the admin token against. It serves the latest secret-health
+// report per operator and secret name: a name, a health state, an
+// optional expiry and the last report time. The wire rows also carry
+// a SHA-256 fingerprint of the secret; that field is deliberately
+// NOT declared here and never rendered — this screen shows names
+// and rotation state only, and a value or anything derived from one
+// has no place on it. There is no rotation-time field on the wire;
+// the page says so instead of inventing one.
+
+/** The health states the shadow core's SecretHealthStatus serves. */
+export type CredentialHealthStatus = 'ok' | 'expiring' | 'expired' | 'missing';
+
+export interface CredentialHealthEntry {
+  operatorId: string;
+  operatorName: string;
+  name: string;
+  status: CredentialHealthStatus;
+  expiresAt: number | null;
+  reportedAt: number;
+}
+
+/** GET /admin/credential-health */
+export interface CredentialHealthResponse {
+  credentialHealth: CredentialHealthEntry[];
+}
+
 /** POST /admin/licence/revoke — the only licence route the Worker
  *  exposes; there is no licence read route (see the licence page). */
 export interface RevokeLicenceRequest {

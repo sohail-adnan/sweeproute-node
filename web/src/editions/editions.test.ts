@@ -86,9 +86,9 @@ describe('cloud edition', () => {
     expect(cloudEdition.apiBasePath).toBe('/api');
   });
 
-  it('has exactly five active routes: its console home, the C3 screens and the U1 login', () => {
+  it('has exactly six active routes: its console home, the C3 screens, the C6 screen and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
-    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'regions', 'signed-config', 'licence', 'login']);
+    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'regions', 'signed-config', 'licence', 'secrets', 'login']);
     expect(active[0].path).toBe('/');
     expect(active[0].story).toBe('U0');
     // Story C3: region switches, signed config and licence are
@@ -102,9 +102,16 @@ describe('cloud edition', () => {
       expect(active[index].story).toBe('C3');
       expect(active[index].layout).toBe('shell');
     }
-    expect(active[4].path).toBe('/login');
-    expect(active[4].story).toBe('U1');
-    expect(active[4].layout).toBe('standalone');
+    // Story C6: secret status is an active shell route — its
+    // credential-health route exists on the deployed Worker
+    // (ported by cloud PR 224, migration 0014; the route the
+    // cloud login proves the admin token against).
+    expect(active[4].path).toBe('/secrets');
+    expect(active[4].story).toBe('C6');
+    expect(active[4].layout).toBe('shell');
+    expect(active[5].path).toBe('/login');
+    expect(active[5].story).toBe('U1');
+    expect(active[5].layout).toBe('standalone');
   });
 
   it('registers the C-story screens as planned, each with its story id', () => {
@@ -117,7 +124,6 @@ describe('cloud edition', () => {
       deployments: 'C4',
       policies: 'C4',
       audit: 'C5',
-      secrets: 'C6',
     });
   });
 
@@ -153,14 +159,15 @@ describe('cloud edition', () => {
       'deployments',
       'policies',
       'audit',
-      'secrets',
     ]);
-    // Story C3: the three C3 screens are active nav entries.
+    // Story C3: the three C3 screens are active nav entries, and
+    // story C6 adds secret status as an active nav entry.
     expect(pages.filter((p) => p.status === 'active').map((p) => p.id)).toEqual([
       'cloud-overview',
       'regions',
       'signed-config',
       'licence',
+      'secrets',
     ]);
     expect(cloudEdition.bottomNavIds).toEqual(['cloud-overview']);
     expect(cloudEdition.pageById('secrets').path).toBe('/secrets');

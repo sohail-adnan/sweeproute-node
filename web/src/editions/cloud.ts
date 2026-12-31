@@ -2,9 +2,13 @@
 // the screens that exist in framework form are active — the console
 // home (U0), the login (U1) and the story C3 screens (region
 // switches and licence, whose Worker routes the MCP-C2 shadow port
-// landed, plus the signed-config publish screen). The remaining
+// landed, plus the signed-config publish screen) and the story C6
+// secret status screen, which binds the deployed Worker's
+// credential-health route (ported by cloud PR 224, migration
+// 0014) — the route the cloud login already proves the admin
+// token against. The remaining
 // C-story screens (operators, scoped keys, deployments, policies,
-// secret status, audit) are registered as planned entries with
+// audit) are registered as planned entries with
 // their story ids; they are not routed and never point at a node
 // screen. Inside the C3 screens, the two surfaces the Worker still
 // has no admin read route for — the current published config and
@@ -37,6 +41,8 @@ function entry(
 const regionsRoute = entry('regions', '/regions', 'Region switches', 'Region switches', 'Platform', 'active', 'C3');
 const signedConfigRoute = entry('signed-config', '/signed-config', 'Signed config', 'Signed config', 'Platform', 'active', 'C3');
 const licenceRoute = entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'active', 'C3');
+// Story C6's screen: secret status by name and health state only.
+const secretsRoute = entry('secrets', '/secrets', 'Secret status', 'Secret status', 'Platform', 'active', 'C6');
 
 const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
@@ -48,7 +54,7 @@ const routes: RouteEntry[] = [
   entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4'),
   entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
   entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'planned', 'C5'),
-  entry('secrets', '/secrets', 'Secret status', 'Secret status', 'Platform', 'planned', 'C6'),
+  secretsRoute,
   entry('login', '/login', text.standalone.login.title, text.standalone.login.title, 'Standalone', 'active', 'U1', 'standalone'),
   {
     id: 'signup',
