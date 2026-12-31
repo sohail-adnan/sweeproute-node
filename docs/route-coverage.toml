@@ -36,7 +36,7 @@ method = "GET"
 path = "/api/alerts"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/alerts.ts"]
 
 [[route]]
 method = "GET"
@@ -52,14 +52,14 @@ method = "POST"
 path = "/api/auth/change-password"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/login"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
@@ -73,63 +73,63 @@ method = "POST"
 path = "/api/auth/password-reset/complete"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/password-reset/request"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/refresh"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/client.ts", "web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/client.ts", "web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/setup"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/auth/setup-status"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/totp/disable"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/totp/setup"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/auth/totp/verify"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/session.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/backup/status"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/backup.ts"]
 
 [[route]]
 method = "POST"
@@ -197,21 +197,21 @@ method = "GET"
 path = "/api/checkout/unified/{id}"
 source = "src/api/unified_checkout.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/checkout.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/checkout/unified/{id}/card-session"
 source = "src/api/onramp_embed.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/card-onramp.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/checkout/unified/{id}/choose"
 source = "src/api/unified_checkout.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/checkout.ts"]
 
 [[route]]
 method = "GET"
@@ -225,14 +225,14 @@ method = "POST"
 path = "/api/checkout/unified/{id}/whop-session"
 source = "src/api/whop_gateway.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/whop.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/checkout/{id}"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts", "web/src/lib/checkout.ts"]
+surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/checkout.ts"]
 
 [[route]]
 method = "GET"
@@ -246,14 +246,14 @@ method = "GET"
 path = "/api/cloud/status"
 source = "src/api/health_routes.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/cloud.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/escrow"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "GET"
@@ -1021,6 +1021,15 @@ reason = "Inbound fiat provider webhook callback (x-fiat-signature); machine-to-
 
 [[route]]
 method = "POST"
+path = "/api/merchants"
+source = "src/api/merchant.rs"
+status = "gap"
+closing_packet = "MT-3"
+dated = "2026-12-31"
+reason = "Merchant provisioning UI wired in MT-3."
+
+[[route]]
+method = "POST"
 path = "/api/offramp/connections/{connectionId}/approve-change"
 source = "src/api/offramp.rs"
 status = "gap"
@@ -1058,21 +1067,21 @@ method = "GET"
 path = "/api/overview"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/overview.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/payments"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/api/hooks/payments.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payments"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/api/hooks/payments.ts"]
 
 [[route]]
 method = "GET"
@@ -1133,7 +1142,7 @@ method = "GET"
 path = "/api/platform-collector/audit"
 source = "src/api/health_routes.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/collector.ts"]
 
 [[route]]
 method = "POST"
@@ -1149,30 +1158,21 @@ method = "POST"
 path = "/api/platform-collector/veto"
 source = "src/api/health_routes.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
-
-[[route]]
-method = "POST"
-path = "/api/merchants"
-source = "src/api/merchant.rs"
-status = "gap"
-closing_packet = "MT-3"
-dated = "2026-12-31"
-reason = "Merchant provisioning UI wired in MT-3."
+surfaces = ["web/src/lib/api/hooks/collector.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects"
 source = "src/api/merchant.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects"
 source = "src/api/merchant.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "GET"
@@ -1188,42 +1188,42 @@ method = "POST"
 path = "/api/projects/{id}/api-key/rotate"
 source = "src/api/merchant.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/api-keys.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{id}/disable"
 source = "src/api/merchant.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{id}/enable"
 source = "src/api/merchant.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{id}/sweep-settings"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts", "web/src/pages/overview-page.tsx"]
+surfaces = ["web/src/lib/api/hooks/sweep-settings.ts", "web/src/pages/overview-page.tsx"]
 
 [[route]]
 method = "PUT"
 path = "/api/projects/{id}/sweep-settings"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts", "web/src/pages/overview-page.tsx"]
+surfaces = ["web/src/lib/api/hooks/sweep-settings.ts", "web/src/pages/overview-page.tsx"]
 
 [[route]]
 method = "PUT"
 path = "/api/projects/{id}/webhook"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/webhooks.ts"]
 
 [[route]]
 method = "POST"
@@ -1347,49 +1347,49 @@ method = "GET"
 path = "/api/projects/{projectId}/offramp/balances"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/offramp/connection"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "PUT"
 path = "/api/projects/{projectId}/offramp/connection"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/offramp/connection/approve-change"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/offramp/connection/cancel-change"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/offramp/jobs"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/offramp/jobs"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "GET"
@@ -1405,7 +1405,7 @@ method = "POST"
 path = "/api/projects/{projectId}/offramp/jobs/{jobId}/transfer"
 source = "src/api/offramp.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 
 [[route]]
 method = "GET"
@@ -1520,77 +1520,77 @@ method = "GET"
 path = "/api/rbac/assignments"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/rbac/audit"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/rbac/me"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/rbac/policies"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/rbac/roles"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/rbac/roles/{role}"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "DELETE"
 path = "/api/rbac/roles/{role}/permissions"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/rbac/roles/{role}/permissions"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "PUT"
 path = "/api/rbac/users/{id}/memberships"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "DELETE"
 path = "/api/rbac/users/{id}/memberships/{project_id}"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "PUT"
 path = "/api/rbac/users/{id}/role"
 source = "src/api/rbac_admin.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 
 [[route]]
 method = "GET"
@@ -1660,28 +1660,28 @@ method = "GET"
 path = "/api/secrets"
 source = "src/api/secrets.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/secrets.ts"]
 
 [[route]]
 method = "PUT"
 path = "/api/secrets/{name}"
 source = "src/api/secrets.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/secrets.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/secrets/{name}/metadata"
 source = "src/api/secrets.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/secrets.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/secrets/{name}/reveal"
 source = "src/api/secrets.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/secrets.ts"]
 
 [[route]]
 method = "GET"
@@ -1763,49 +1763,49 @@ method = "GET"
 path = "/api/sweeps"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/sweeps/trigger"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/sweeps/{id}/confirmed"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/sweeps/{id}/requeue"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/sweeps/{id}/submitted"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/users"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/users.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/users"
 source = "src/api/account.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/users.ts"]
 
 [[route]]
 method = "POST"
@@ -1891,21 +1891,21 @@ method = "GET"
 path = "/api/watcher/status"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/webhooks/deliveries"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/webhooks.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/webhooks/deliveries/{id}/retry"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/webhooks.ts"]
 
 [[route]]
 method = "GET"
@@ -1937,7 +1937,7 @@ method = "GET"
 path = "/health"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks.ts"]
+surfaces = ["web/src/lib/api/hooks/health.ts", "web/src/lib/api/hooks.ts", "web/src/lib/api/types.ts"]
 
 [[route]]
 method = "*"
