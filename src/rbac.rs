@@ -490,7 +490,7 @@ pub(crate) async fn seed_tenant_defaults_if_uninitialized(
     let model = DefaultModel::from_str(MODEL)
         .await
         .map_err(|e| e.to_string())?;
-    let mut enforcer = Enforcer::new(model, adapter)
+    let mut enforcer = Enforcer::new(model, adapter.clone())
         .await
         .map_err(|e| e.to_string())?;
 
@@ -512,6 +512,7 @@ pub(crate) async fn seed_tenant_defaults_if_uninitialized(
             .await
             .map_err(|e| e.to_string())?;
     }
+    adapter.mark_tenant_initialized(tenant_id).await?;
     Ok(())
 }
 

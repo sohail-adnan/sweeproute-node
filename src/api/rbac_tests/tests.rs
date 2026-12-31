@@ -29,7 +29,7 @@ async fn isolated_db(tag: &str) -> NodeDb {
     db
 }
 
-async fn grant_membership(
+pub(super) async fn grant_membership(
     db: &NodeDb,
     tenant_id: Uuid,
     user_id: Uuid,
@@ -53,7 +53,7 @@ async fn grant_membership(
     .await;
 }
 
-async fn create_project(db: &NodeDb, tenant_id: Uuid, name: &str) -> Uuid {
+pub(super) async fn create_project(db: &NodeDb, tenant_id: Uuid, name: &str) -> Uuid {
     db.create_project(
         tenant_id,
         name,

@@ -77,10 +77,24 @@ where
 }
 
 impl NodeDb {
+    /// Returns `true` when `tenant_id` is initialized: `rbac_policy_state` is
+    /// authoritative when a row exists; when no state row exists (e.g. tenants
+    /// seeded between 0035 and the 0036 state-retention fix), falls back to
+    /// checking whether any `casbin_rule` `p` rows exist for this tenant.
     pub(crate) async fn casbin_has_tenant_policies(
         &self,
         tenant_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        let state = sqlx::query_scalar::<_, bool>(
+            "SELECT initialized FROM rbac_policy_state WHERE tenant_id = $1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(initialized) = state {
+            return Ok(initialized);
+        }
+
         let tenant_dom = format!("tenant:{tenant_id}");
         let project_dom = format!("tenant:{tenant_id}:project:*");
         sqlx::query_scalar::<_, bool>(
@@ -93,6 +107,24 @@ impl NodeDb {
         .bind(project_dom)
         .fetch_one(&self.pool)
         .await
+    }
+
+    /// Records `tenant_id` as initialized in `rbac_policy_state` so revoking
+    /// every rule later does not cause the tenant to fall back to defaults.
+    pub(crate) async fn casbin_mark_tenant_initialized(
+        &self,
+        tenant_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
+             VALUES ($1, TRUE, NOW())
+             ON CONFLICT (tenant_id) DO UPDATE
+             SET initialized = TRUE, updated_at = NOW()",
+        )
+        .bind(tenant_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     pub(crate) async fn casbin_load_all(&self) -> Result<Vec<CasbinRuleRow>, sqlx::Error> {

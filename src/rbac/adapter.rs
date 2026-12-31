@@ -31,11 +31,19 @@ impl SqlxCasbinAdapter {
         }
     }
 
-    /// Returns `true` when `casbin_rule` already holds persisted `p` policies
-    /// for this tenant (either tenant-scope or project-scope).
+    /// Returns `true` when this tenant is initialized (`rbac_policy_state`
+    /// when a row exists, falling back to `casbin_rule` existence otherwise).
     pub(crate) async fn has_tenant_policies(&self, tenant_id: Uuid) -> Result<bool, String> {
         self.db
             .casbin_has_tenant_policies(tenant_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// Marks `tenant_id` as initialized in `rbac_policy_state`.
+    pub(crate) async fn mark_tenant_initialized(&self, tenant_id: Uuid) -> Result<(), String> {
+        self.db
+            .casbin_mark_tenant_initialized(tenant_id)
             .await
             .map_err(|e| e.to_string())
     }
