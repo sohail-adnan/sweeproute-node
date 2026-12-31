@@ -68,7 +68,14 @@ export function ProjectsPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => navigate('/projects/' + encodeURIComponent(project.id))}
+                    onClick={() =>
+                      navigate(
+                        pageById('project-detail').path.replace(
+                          ':id',
+                          encodeURIComponent(project.id),
+                        ),
+                      )
+                    }
                   >
                     {t.view}
                   </Button>

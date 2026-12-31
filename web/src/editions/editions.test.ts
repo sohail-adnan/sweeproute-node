@@ -88,6 +88,12 @@ describe('node edition', () => {
     expect(detail?.path).toBe('/projects/:id');
     expect(detail?.story).toBe('N3');
     expect(detail?.permission).toEqual({ resource: 'project', action: 'read' });
+    // Fix round for audit D-A1: the detail route resolves through
+    // the one registry the Projects page navigates by — pageById
+    // returns its registered path — while no nav group carries it,
+    // so the rail never renders it as an entry.
+    expect(nodeEdition.pageById('project-detail').path).toBe('/projects/:id');
+    expect(NAV_GROUPS.flatMap((g) => g.pages).some((p) => p.id === 'project-detail')).toBe(false);
   });
 
   it('registers the PR 350 checkout page as an active payer surface', () => {

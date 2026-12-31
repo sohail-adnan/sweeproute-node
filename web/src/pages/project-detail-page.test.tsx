@@ -50,6 +50,16 @@ beforeEach(() => {
 });
 
 describe('ProjectDetailPage', () => {
+  it('shows the shared loading line while the project read is pending', () => {
+    // The read never resolves: the page stays in the loading state
+    // it renders through the shared ReadState — the central loading
+    // line, and none of the record yet.
+    get.mockImplementation(() => new Promise(() => {}));
+    renderDetail();
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.queryByText('Acme Store')).not.toBeInTheDocument();
+  });
+
   it('renders the served project record, field for field', async () => {
     renderDetail();
     expect(await screen.findByText('Acme Store')).toBeInTheDocument();

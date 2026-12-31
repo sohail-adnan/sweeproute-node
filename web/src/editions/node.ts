@@ -12,8 +12,10 @@
 // Merchants and Projects surfaces the same way (merchants, add
 // merchant, projects, create project, API keys, webhooks and
 // deliveries, built as F3/F4) and completes the project detail
-// screen below, which binds the single-project read those packets
-// left unbound. A page the navigation registry marks
+// screen, which binds the single-project read those packets
+// left unbound; the detail screen is registered in the navigation
+// registry as a hidden non-nav page, reached from a Projects row
+// rather than the rail. A page the navigation registry marks
 // planned (merchant-view by DESIGN §2 D6, fiat-rails until story
 // N5 lands its screens) is registered here as planned too — the
 // NAV-CLOSE packet closed the earlier derivation that forced every
@@ -35,6 +37,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   'merchant-view': 'F3',
   projects: 'N3',
   'create-project': 'N3',
+  'project-detail': 'N3',
   'sweep-settings': 'F3',
   invoices: 'N1',
   'create-invoice': 'N1',
@@ -59,6 +62,10 @@ const GROUP_BY_PAGE = new Map<string, string>();
 for (const group of NAV_GROUPS) {
   for (const p of group.pages) GROUP_BY_PAGE.set(p.id, group.label);
 }
+// The one non-nav page (project detail, in NON_NAV_PAGES) belongs
+// to no nav group; its registry group is the Projects group whose
+// list screen it is reached from.
+GROUP_BY_PAGE.set('project-detail', 'Projects');
 
 const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   id: p.id,
@@ -77,22 +84,14 @@ const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   ...(p.permission ? { permission: p.permission } : {}),
 }));
 
-// Project detail (story N3): a shell route the navigation registry
-// does not carry — it is reached from a Projects row, not from the
-// rail — so its entry is written here by hand, in the registry's
-// own shape, carrying the same project read permission the
-// Projects page itself requires in the navigation registry.
-const projectDetailRoute: RouteEntry = {
-  id: 'project-detail',
-  path: '/projects/:id',
-  label: text.merchants.detail.title,
-  title: text.merchants.detail.title,
-  group: 'Projects',
-  status: 'active',
-  story: 'N3',
-  layout: 'shell',
-  permission: { resource: 'project', action: 'read' },
-};
+// Project detail (story N3) needs no hand-written entry here: the
+// fix round for audit D-A1 registered it in config/nav.ts as a
+// hidden non-nav page (NON_NAV_PAGES), so it derives through
+// shellRoutes from ALL_PAGES like every other shell page — same
+// path (/projects/:id), same project read permission, group set
+// above — and pageById('project-detail') resolves it for the
+// Projects row that opens it. It is reached from that row, not
+// from the rail, and no nav group carries it.
 
 const standaloneRoutes: RouteEntry[] = [
   {
@@ -151,7 +150,7 @@ export const nodeEdition: EditionConfig = {
   title: 'SweepRoute operator node',
   environmentLabel: text.brand.sub,
   apiBasePath: '/api',
-  routes: [...shellRoutes, projectDetailRoute, ...standaloneRoutes],
+  routes: [...shellRoutes, ...standaloneRoutes],
   navGroups: NAV_GROUPS,
   bottomNavIds: BOTTOM_NAV_IDS,
   pageById,
