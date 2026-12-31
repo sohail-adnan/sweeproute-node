@@ -223,20 +223,6 @@ impl FromStr for Resource {
     }
 }
 
-pub(crate) const NODE_SCOPE_RESOURCES: [Resource; 4] = [
-    Resource::SecretRotation,
-    Resource::Collector,
-    Resource::RemotePatch,
-    Resource::Sweep,
-];
-
-/// Returns `true` for resources that act on the node itself rather than on
-/// tenant data (DESIGN §2 D5). Tenant-domain authorization for these resources
-/// additionally requires an `operator` or `hybrid` tenant.
-pub(crate) fn is_node_scope_resource(resource: Resource) -> bool {
-    NODE_SCOPE_RESOURCES.contains(&resource)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Read,
@@ -669,13 +655,10 @@ pub async fn authorize(
         if domain != tenant_domain(claims.tenant_id) {
             return false;
         }
-        if is_node_scope_resource(resource) {
-            let Ok(Some(tenant)) = db.get_tenant(claims.tenant_id).await else {
-                return false;
-            };
-            if !matches!(tenant.mode.as_str(), "operator" | "hybrid") {
-                return false;
-            }
+        if is_node_scope_resource(resource)
+            && !is_operator_or_hybrid_tenant(db, claims.tenant_id).await
+        {
+            return false;
         }
         return enforce_role_with_db(
             db,
@@ -730,20 +713,6 @@ pub async fn authorize_tenant(
 ) -> bool {
     let domain = tenant_domain(claims.tenant_id);
     authorize(db, claims, resource, action, &domain).await
-}
-
-/// Authorizes merchant provisioning (`POST /api/merchants`): tenant-domain
-/// `(Merchant, Create)` must be granted AND the caller's tenant mode must be
-/// `operator` or `hybrid`. Kept in `rbac` so handlers never inspect tenant
-/// modes or role strings directly.
-pub async fn authorize_provisioning(db: &NodeDb, claims: &SessionClaims) -> bool {
-    let Ok(Some(tenant)) = db.get_tenant(claims.tenant_id).await else {
-        return false;
-    };
-    if !matches!(tenant.mode.as_str(), "operator" | "hybrid") {
-        return false;
-    }
-    authorize_tenant(db, claims, Resource::Merchant, Action::Create).await
 }
 
 /// Authorizes a dashboard read. Dashboard handlers only ever read
@@ -805,9 +774,12 @@ pub async fn authorize_project_merchant_only(
 mod adapter;
 mod defaults;
 mod mgmt;
+mod node_scope;
 pub use mgmt::{
     caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions,
 };
+pub use node_scope::authorize_provisioning;
+pub(crate) use node_scope::{is_node_scope_resource, is_operator_or_hybrid_tenant};
 
 #[cfg(test)]
 mod tests;
