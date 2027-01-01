@@ -17,6 +17,7 @@
 // The auth routes themselves never redirect — the login and reset
 // screens show their own honest errors.
 
+import { edition } from '../../editions';
 import { clearCloudSession, cloudAdminToken } from './cloud-session';
 
 export class ApiError extends Error {
@@ -36,20 +37,73 @@ interface RequestOptions {
   body?: unknown;
 }
 
+/** The edition's mount prefix with no trailing slash: '' on the
+ *  node edition (basename '/', served at the origin root) and
+ *  '/admin' on the cloud edition. This redirect leaves the router
+ *  (a raw window.location navigation), so it must carry the prefix
+ *  itself — defect D2: at the origin root, '/login' is the cloud
+ *  Worker's API namespace, not the console's login screen. */
+function mountPrefix(basename: string): string {
+  return basename === '/' ? '' : basename;
+}
+
+/** The in-app path for a full browser path under an edition
+ *  basename: the mount prefix stripped, so the value handed to the
+ *  router (as the login screen's `next`) is never prefixed twice. */
+function inAppPath(pathname: string, basename: string): string {
+  const prefix = mountPrefix(basename);
+  if (prefix && (pathname === prefix || pathname.startsWith(prefix + '/'))) {
+    return pathname.slice(prefix.length) || '/';
+  }
+  return pathname;
+}
+
+/** The page to return to after re-login, for a browser location
+ *  under an edition basename: the current in-app path. Only a
+ *  same-origin path is ever produced, and the login screen itself
+ *  is never a return target. */
+export function returnTargetFrom(pathname: string, search: string, basename: string): string {
+  const here = inAppPath(pathname, basename) + search;
+  return here.startsWith('/login') ? '/' : here;
+}
+
+/** The full URL the browser is sent to when a session expires, for
+ *  a browser location under an edition basename — the edition's
+ *  login screen, at its real mounted path, with the in-app return
+ *  target attached — or null when the browser is already on the
+ *  login screen. On the node edition (basename '/') the result is
+ *  byte-for-byte the URL this redirect has always produced. */
+export function sessionExpiredRedirectUrl(
+  pathname: string,
+  search: string,
+  basename: string,
+): string | null {
+  if (inAppPath(pathname, basename).startsWith('/login')) {
+    return null;
+  }
+  const next = encodeURIComponent(returnTargetFrom(pathname, search, basename));
+  return `${mountPrefix(basename)}/login?next=${next}&reason=expired`;
+}
+
 /** The page to return to after re-login: the current in-app path.
  *  Only a same-origin path is ever produced, and the login screen
  *  itself is never a return target. */
 export function returnTarget(): string {
-  const here = window.location.pathname + window.location.search;
-  return here.startsWith('/login') ? '/' : here;
+  return returnTargetFrom(window.location.pathname, window.location.search, edition.basename);
 }
 
 function sessionExpiredRedirect(): void {
-  if (typeof window === 'undefined' || window.location.pathname.startsWith('/login')) {
+  if (typeof window === 'undefined') {
     return;
   }
-  const next = encodeURIComponent(returnTarget());
-  window.location.assign(`/login?next=${next}&reason=expired`);
+  const url = sessionExpiredRedirectUrl(
+    window.location.pathname,
+    window.location.search,
+    edition.basename,
+  );
+  if (url) {
+    window.location.assign(url);
+  }
 }
 
 async function request<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {

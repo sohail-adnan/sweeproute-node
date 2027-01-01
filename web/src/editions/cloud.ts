@@ -169,6 +169,7 @@ export const cloudEditionConfig: EditionConfigBase = {
   title: 'SweepRoute cloud console',
   environmentLabel: 'Cloud console',
   apiBasePath: '/api',
+  basename: '/admin',
   routes,
   navGroups,
   bottomNavIds: ['cloud-overview'],

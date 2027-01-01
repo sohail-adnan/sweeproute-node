@@ -2,7 +2,8 @@
 // edition is build configuration, never a fork: the shell, the
 // component library, the typed client and the one token source
 // (src/theme/tokens.json) are shared, and each edition only declares
-// its name, title, environment label, API base path and route set.
+// its name, title, environment label, API base path, router
+// basename and route set.
 
 import type { NavGroup, NavPermission, PageDef } from '../config/nav';
 
@@ -61,6 +62,14 @@ export interface EditionConfig {
    *  declare '/api'; the value lives here so a future split changes
    *  configuration, not code. */
   apiBasePath: string;
+  /** The mount path the router is based at (React Router's
+   *  `basename` option): the node edition is served at its origin
+   *  root ('/'), and the cloud edition is served by its Worker
+   *  under '/admin' (defect C-1). Page routes are declared without
+   *  the prefix; the router strips it when matching and adds it
+   *  back to every link and navigation. API fetch paths are
+   *  unaffected — they stay absolute from the origin root. */
+  basename: string;
   /** This edition's route registry (active and planned routes). */
   routes: RouteEntry[];
   /** The navigation groups the shared shell renders for this edition. */

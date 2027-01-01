@@ -95,4 +95,13 @@ const standaloneRoutes: RouteObject[] = edition.routes
     element: <CheckoutPage>{STANDALONE_PAGES[r.id]}</CheckoutPage>,
   }));
 
-export const router = createBrowserRouter([shellRoute, ...standaloneRoutes]);
+// The edition's basename is the mount the build is served under
+// (defect C-1): '/' on the node edition — React Router's default,
+// so the node router behaves exactly as before — and '/admin' on
+// the cloud edition, whose Worker serves the console under that
+// prefix. React Router strips the basename when matching and adds
+// it to every Link, Navigate and useNavigate target, so in-app
+// paths stay basename-free everywhere else.
+export const router = createBrowserRouter([shellRoute, ...standaloneRoutes], {
+  basename: edition.basename,
+});

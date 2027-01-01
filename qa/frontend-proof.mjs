@@ -1061,7 +1061,8 @@ await new Promise((resolve) => server.listen(0, resolve));
 const base = 'http://localhost:' + server.address().port;
 
 // Cloud edition fixture server (stories C1, C3 and C6): serves the built cloud
-// edition (web/dist-cloud) with the same SPA fallback, plus fixture
+// edition (web/dist-cloud) at the Worker's /admin mount (see the
+// server below; defect C-1), plus fixture
 // answers for the deployed cloud Worker's admin routes in the
 // shapes admin.rs and admin_control.rs return. The cloud admin token is proven
 // against GET /admin/credential-health (the cloud login's own
@@ -1155,28 +1156,67 @@ const CLOUD_FIXTURES = {
   },
 };
 
+// The cloud fixture server mirrors the deployed Worker's mount
+// (defect C-1): the console shell is served under /admin — /admin
+// and /admin/ return the shell, /admin/<page> browser navigations
+// (Accept: text/html) fall back to the shell, the bundle files are
+// served at /assets/*, and the exact API fixture paths answer JSON.
+// Anything else under /admin/ or /operator/ is the API namespace
+// and answers 404 JSON, as a non-navigation request to the Worker
+// does. Serving the cloud build at the origin root instead hid
+// C-1: the router's missing /admin basename only shows at the
+// real mount.
+async function serveCloudShell(res) {
+  const data = await readFile(join(CLOUD_DIST, 'index.html'));
+  res.writeHead(200, { 'Content-Type': MIME['.html'] });
+  res.end(data);
+}
+
 const cloudServer = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
+  // The Worker's try_serve_ui runs before its API routes: a
+  // browser navigation (Accept: text/html) to ANY /admin path —
+  // including paths that are also API routes, like /admin/operators
+  // (diagnosis D3) — gets the shell, and only API-shaped requests
+  // reach the routes. The fixture answers below are the API side
+  // of that split.
+  const isNavigation =
+    req.method === 'GET' && (req.headers.accept ?? '').includes('text/html');
+  if (isNavigation && (path === '/admin' || path.startsWith('/admin/'))) {
+    await serveCloudShell(res);
+    return;
+  }
   if (CLOUD_FIXTURES[path]) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(CLOUD_FIXTURES[path]));
     return;
   }
+  if (path.startsWith('/assets/')) {
+    const filePath = normalize(join(CLOUD_DIST, path));
+    try {
+      const data = await readFile(filePath);
+      res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] ?? 'application/octet-stream' });
+      res.end(data);
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'route not found' }));
+    }
+    return;
+  }
   if (path.startsWith('/admin/') || path.startsWith('/operator/')) {
+    // SPA fallback, mirroring admin.rs try_serve_ui: a browser
+    // navigation to a page path gets the shell; an API-shaped
+    // request (no text/html Accept) gets the JSON error.
+    if (req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) {
+      await serveCloudShell(res);
+      return;
+    }
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'route not found' }));
     return;
   }
-  const filePath = normalize(join(CLOUD_DIST, path === '/' ? 'index.html' : path));
-  try {
-    const data = await readFile(filePath);
-    res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] ?? 'application/octet-stream' });
-    res.end(data);
-  } catch {
-    const data = await readFile(join(CLOUD_DIST, 'index.html'));
-    res.writeHead(200, { 'Content-Type': MIME['.html'] });
-    res.end(data);
-  }
+  res.writeHead(404, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: 'route not found' }));
 });
 
 await new Promise((resolve) => cloudServer.listen(0, resolve));
@@ -2976,6 +3016,13 @@ const CLOUD_PAGES = [
     waitFor: 'Publish a signed config',
     routes: async (page, state) => {
       await page.route('**/admin/signed-config', (route) => {
+        // At the /admin mount the page path IS this API path
+        // (diagnosis D3): the document navigation belongs to the
+        // shell, only API-shaped requests are answered here — the
+        // same split the Worker makes in try_serve_ui.
+        if (route.request().resourceType() === 'document') {
+          return route.continue();
+        }
         state.publishes = (state.publishes ?? 0) + 1;
         if (state.publishes === 1) {
           return fulfillJson(route, 409, {
@@ -3146,6 +3193,11 @@ const CLOUD_PAGES = [
     waitFor: 'Factory deployments',
     routes: async (page, state) => {
       await page.route('**/admin/deployments', async (route) => {
+        // Page path and API path collide at the /admin mount
+        // (diagnosis D3): navigations continue to the shell.
+        if (route.request().resourceType() === 'document') {
+          return route.continue();
+        }
         if (route.request().method() === 'PUT') {
           const body = route.request().postDataJSON() ?? {};
           await new Promise((resolve) => {
@@ -3204,6 +3256,11 @@ const CLOUD_PAGES = [
     waitFor: 'Look up a fee policy',
     routes: async (page, state) => {
       await page.route('**/admin/policies*', async (route) => {
+        // Page path and API path collide at the /admin mount
+        // (diagnosis D3): navigations continue to the shell.
+        if (route.request().resourceType() === 'document') {
+          return route.continue();
+        }
         if (route.request().method() === 'PUT') {
           const body = route.request().postDataJSON() ?? {};
           await new Promise((resolve) => {
@@ -3277,12 +3334,12 @@ const CLOUD_PAGES = [
 async function cloudSignIn(page, path) {
   await page.waitForSelector('text=Sign in securely', { timeout: 15000 });
   const loginPath = new URL(page.url()).pathname;
-  if (loginPath !== '/login') {
-    throw new Error('cloud sign-in: expected /login, landed on ' + loginPath);
+  if (loginPath !== '/admin/login') {
+    throw new Error('cloud sign-in: expected /admin/login, landed on ' + loginPath);
   }
   await page.getByLabel('Admin token').fill('proof-admin-token');
   await page.getByRole('button', { name: 'Sign in securely' }).click();
-  await page.waitForURL('**' + path, { timeout: 15000 });
+  await page.waitForURL('**/admin' + path, { timeout: 15000 });
 }
 
 for (const pageDef of CLOUD_PAGES) {
@@ -3296,9 +3353,10 @@ for (const pageDef of CLOUD_PAGES) {
     if (pageDef.routes) {
       await pageDef.routes(page, state);
     }
-    // Deep link, signed out: the gate sends the visitor to the
-    // cloud login with this page as the return target.
-    await page.goto(cloudBase + pageDef.path, { waitUntil: 'networkidle' });
+    // Deep link, signed out, at the Worker's /admin mount: the
+    // gate sends the visitor to the cloud login with this page as
+    // the return target.
+    await page.goto(cloudBase + '/admin' + pageDef.path, { waitUntil: 'networkidle' });
     await cloudSignIn(page, pageDef.path);
     if (pageDef.arrive) {
       await pageDef.arrive(page);

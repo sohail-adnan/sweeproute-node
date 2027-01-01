@@ -14,6 +14,9 @@ describe('node edition', () => {
     expect(nodeEdition.title).toBe('SweepRoute operator node');
     expect(nodeEdition.environmentLabel).toBe('Operator node');
     expect(nodeEdition.apiBasePath).toBe('/api');
+    // Defect C-1: the node edition is served at its origin root,
+    // so its router basename is React Router's default.
+    expect(nodeEdition.basename).toBe('/');
     expect(nodeEdition.navGroups).toBe(NAV_GROUPS);
     expect(NAV_GROUPS.map(({ id, homeId }) => [id, homeId])).toEqual([
       ['overview', 'overview'],
@@ -170,6 +173,10 @@ describe('cloud edition', () => {
     expect(cloudEdition.title).toBe('SweepRoute cloud console');
     expect(cloudEdition.environmentLabel).toBe('Cloud console');
     expect(cloudEdition.apiBasePath).toBe('/api');
+    // Defect C-1: the cloud Worker's console mount is /admin, so
+    // the cloud router is based there; without it every cloud URL
+    // renders the router's default 404.
+    expect(cloudEdition.basename).toBe('/admin');
   });
 
   it('has exactly thirteen active routes: its console home, the C1 screens, the C2 screen, the C3 screens, the C4 screens, the C5 screen, the C6 screen and the U1 login', () => {

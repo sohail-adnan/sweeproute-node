@@ -163,6 +163,7 @@ export const nodeEditionConfig: EditionConfigBase = {
   title: 'SweepRoute operator node',
   environmentLabel: text.brand.sub,
   apiBasePath: '/api',
+  basename: '/',
   routes: [...shellRoutes, ...standaloneRoutes],
   navGroups: NAV_GROUPS,
   bottomNavIds: BOTTOM_NAV_IDS,
