@@ -2,27 +2,11 @@
 // one file per screen area; pages import hooks from the
 // lib/api/hooks barrel, never from this file directly.
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../client';
 import { queryKeys } from './query-keys';
-import type { ChooseUnifiedRailResponse, CreatePaymentRequest, CreatePaymentResponse, PublicCheckoutResponse, PublicUnifiedCheckoutResponse } from '../types';
+import type { ChooseUnifiedRailResponse, PublicCheckoutResponse, PublicUnifiedCheckoutResponse } from '../types';
 
-// Money hooks (packet F2): invoice creation, sweep batches and their
-// lifecycle actions, the chain watcher and the escrow rows. The
-// retired pages re-read the core lists after every money action
-// (reloadCore / go("sweeps")); the mutations here invalidate the same
-// keys, so the visible result is the same fresh data.
-export function useCreatePayment() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreatePaymentRequest) => api.post<CreatePaymentResponse>('/api/payments', body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.payments });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
-  });
-}
 // Public payer checkout hooks (packet E1): no operator sign-in required.
 export function useUnifiedCheckout(id: string | undefined) {
   return useQuery({
