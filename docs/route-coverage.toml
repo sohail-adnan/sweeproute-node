@@ -162,28 +162,22 @@ reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for
 method = "POST"
 path = "/api/card-onramp/config"
 source = "src/api/card_onramp.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/pages/integrations-onramp.tsx"]
 
 [[route]]
 method = "POST"
 path = "/api/card-onramp/sessions"
 source = "src/api/card_onramp.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/pages/integrations-onramp.tsx"]
 
 [[route]]
 method = "GET"
 path = "/api/card-onramp/sessions/{id}"
 source = "src/api/card_onramp.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
@@ -916,10 +910,8 @@ reason = "Programme E remaining operator/analytics UI surface not yet wired in w
 method = "GET"
 path = "/api/onramp/sessions/{sessionId}"
 source = "src/api/onramp_embed.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
@@ -1259,10 +1251,8 @@ surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 method = "GET"
 path = "/api/projects/{projectId}/onramp/sessions/{sessionId}"
 source = "src/api/onramp_embed.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
@@ -1296,64 +1286,50 @@ surfaces = ["web/src/lib/api/hooks/wallet-registry.ts"]
 method = "POST"
 path = "/api/projects/{projectId}/whop/connect"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/whop/connection"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/whop/disconnect"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/whop/ledger"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/whop/payout-receipts"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/whop/sessions"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/whop/sessions/{sessionId}/refund"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
@@ -1436,64 +1412,50 @@ surfaces = ["web/src/lib/api/hooks/rbac.ts"]
 method = "GET"
 path = "/api/remote-patches"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/pages/integrations-patch.tsx"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches/kill-switch"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/pages/integrations-patch.tsx"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches/{id}/apply"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches/{id}/approve"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches/{id}/reject"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/remote-patches/{id}/rollback"
 source = "src/api/remote_patch.rs"
-status = "gap"
-closing_packet = "E9"
-dated = "2026-12-30"
-reason = "Programme E remote-patch UI not yet built in web/src; tracked for packet E9."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
@@ -1541,19 +1503,15 @@ surfaces = ["web/src/lib/api/hooks/settings.ts"]
 method = "GET"
 path = "/api/shopify/install"
 source = "src/api/shopify.rs"
-status = "gap"
-closing_packet = "E6"
-dated = "2026-12-30"
-reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/shopify/link"
 source = "src/api/shopify.rs"
-status = "gap"
-closing_packet = "E6"
-dated = "2026-12-30"
-reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+status = "covered"
+surfaces = ["web/src/pages/integrations-shopify.tsx"]
 
 [[route]]
 method = "GET"
@@ -1566,10 +1524,8 @@ reason = "Shopify OAuth redirect callback (HMAC verified); browser redirect endp
 method = "GET"
 path = "/api/shopify/status"
 source = "src/api/shopify.rs"
-status = "gap"
-closing_packet = "E6"
-dated = "2026-12-30"
-reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
@@ -1582,10 +1538,8 @@ reason = "Shopify embedded app ID-token exchange; Shopify App Bridge M2M endpoin
 method = "POST"
 path = "/api/shopify/token-refresh"
 source = "src/api/shopify.rs"
-status = "gap"
-closing_packet = "E6"
-dated = "2026-12-30"
-reason = "Programme E Shopify operator panel not yet built in web/src; tracked for packet E6."
+status = "covered"
+surfaces = ["web/src/pages/integrations-shopify.tsx"]
 
 [[route]]
 method = "POST"
@@ -1598,19 +1552,15 @@ reason = "Inbound Shopify webhook callback (x-shopify-hmac-sha256); machine-to-m
 method = "GET"
 path = "/api/smart-bridge/policy"
 source = "src/api/smart_bridge.rs"
-status = "gap"
-closing_packet = "E10"
-dated = "2026-12-30"
-reason = "Programme E smart-bridge UI not yet built in web/src; tracked for packet E10."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/smart-bridge/quotes/validate"
 source = "src/api/smart_bridge.rs"
-status = "gap"
-closing_packet = "E10"
-dated = "2026-12-30"
-reason = "Programme E smart-bridge UI not yet built in web/src; tracked for packet E10."
+status = "covered"
+surfaces = ["web/src/pages/integrations-bridge.tsx"]
 
 [[route]]
 method = "GET"
@@ -1749,19 +1699,15 @@ surfaces = ["web/src/lib/api/hooks/webhooks.ts"]
 method = "GET"
 path = "/api/whop/connections"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/whop/connections/{connectionId}/payout-receipts"
 source = "src/api/whop_gateway.rs"
-status = "gap"
-closing_packet = "E7"
-dated = "2026-12-30"
-reason = "Programme E Whop / card on-ramp operator UI not yet built in web/src; tracked for packet E7."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/integrations.ts"]
 
 [[route]]
 method = "POST"

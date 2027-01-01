@@ -140,6 +140,12 @@ export const NAV_GROUPS: NavGroup[] = [
       page('api-keys', '/api-keys', 'API keys', 'API keys', 'Shown once, stored as a fingerprint only.', perm('api_key', 'read')),
       page('webhooks', '/webhooks', 'Webhooks', 'Webhooks', 'Paid messages to the merchant system.', perm('project', 'read')),
       page('deliveries', '/deliveries', 'Deliveries', 'Deliveries', 'Did the merchant system get the message?', perm('project', 'read')),
+      // Story N6 builds the integrations screen (one bound
+      // section per integration: Whop with its payout target,
+      // Shopify, the card on-ramp, the on-ramp embed session
+      // reads, the smart bridge and remote patch), so the entry
+      // is a normal active page from this story on.
+      page('integrations', '/integrations', 'Integrations', 'Integrations', 'Whop, Shopify, the card on-ramp, the smart bridge and remote patch.', perm('whop', 'read')),
     ],
   },
   {

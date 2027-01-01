@@ -11,10 +11,10 @@ import {
   useFiatInvoices,
   useFiatRailAccounts,
   useFiatUpiAction,
-  useProjects,
 } from '../lib/api/hooks';
 import type { FiatInvoice, FiatRailAccount } from '../lib/api/types';
-import { ProjectScopeSelect, QueryGate, RowShell, readStatus } from './fiat-rails-shared';
+import { RowShell, readStatus } from './fiat-rails-shared';
+import { ProjectPickerGate, useActiveProjects } from './form-shared';
 import { SectionState } from './wallet-registry-shared';
 
 // The UPI section of the Fiat rails console (story N5): the one
@@ -162,12 +162,10 @@ function ListSection({ title, status, errorMessage, isEmpty, emptyMessage, child
 
 export function UpiSection() {
   const t = text.fiatRails.upi;
-  // The scope pick is this section's own: the shared project
-  // picker always lands on a project, but the UPI rail's operator
-  // scope is the unpicked state, so the section renders its own
-  // select with the operator scope as an explicit first option.
-  const projectsQ = useProjects();
-  const projects = (projectsQ.data?.projects ?? []).filter((p) => !p.disabledAt);
+  // The scope pick rides the shared project picker gate: its
+  // explicit empty first option is this rail's operator scope,
+  // the unpicked state.
+  const activeProjects = useActiveProjects();
   const [selectedProject, setProjectId] = useState('');
   const projectId = selectedProject || undefined;
   const accountsQ = useFiatRailAccounts(projectId);
@@ -223,14 +221,13 @@ export function UpiSection() {
 
   return (
     <Panel title={t.panelTitle} sub={t.panelSub}>
-      <QueryGate
-        isLoading={projectsQ.isLoading}
-        isError={projectsQ.isError}
-        errorMessage={projectsQ.error?.message}
-        loadingText={text.common.loading}
-      >
-        <ProjectScopeSelect projects={projects} value={selectedProject} onChange={setProjectId} />
-      </QueryGate>
+      <ProjectPickerGate
+        {...activeProjects}
+        value={selectedProject}
+        onChange={setProjectId}
+        label={t.projectLabel}
+        emptyLabel={t.noProjectOption}
+      />
 
       <RowListSection
         title={t.accounts.title}

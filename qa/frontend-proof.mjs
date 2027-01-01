@@ -10,7 +10,10 @@
 // remainders, Connect and Admin pages (packet F4): Health, Alerts,
 // Backup, Cloud link, API keys, Webhooks, Deliveries, Users, Security
 // and Settings, and the off-ramp pages (packet F5): Wallet balance
-// and Conversions. The Login
+// and Conversions. Story N6 adds the Integrations console: four
+// cells against the Whop/Shopify/bridge/patch fixtures above, and
+// its desktop-light cell picks the Acme project in the Whop
+// section and lands on the served payout target. The Login
 // and Setup cells carry per-page route fixtures for the boot probe,
 // and their desktop-light cells also run the real form flows: a
 // refused sign-in shows the plain-English line, a good sign-in and a
@@ -656,6 +659,70 @@ const FIXTURES = {
         createdAt: '2026-12-30T00:00:00Z',
       },
     ],
+  },
+  // Integrations console (story N6): the Whop connection view for
+  // the shared Acme project (connected, with its provisioned
+  // payout target), the operator connection list, and the reads
+  // the Shopify, smart-bridge and remote-patch sections open with.
+  '/api/whop/connections': {
+    connections: [
+      {
+        id: 'conn-1',
+        projectId: 'p1',
+        accountId: 'biz_123',
+        apiKeyRef: 'secret://whop/api-key',
+        webhookSecretRef: 'secret://whop/webhook',
+        category: 'software',
+        categoryNote: null,
+        status: 'connected',
+        termsVersion: 3,
+        termsAcknowledgedAt: '2026-12-30T00:00:00Z',
+        createdAt: '2026-12-30T00:00:00Z',
+      },
+    ],
+  },
+  '/api/projects/p1/whop/connection': {
+    connection: {
+      id: 'conn-1',
+      projectId: 'p1',
+      accountId: 'biz_123',
+      apiKeyRef: 'secret://whop/api-key',
+      webhookSecretRef: 'secret://whop/webhook',
+      category: 'software',
+      categoryNote: null,
+      status: 'connected',
+      termsVersion: 3,
+      termsAcknowledgedAt: '2026-12-30T00:00:00Z',
+      createdAt: '2026-12-30T00:00:00Z',
+    },
+    disclosure: 'Whop settles card payments to the merchant account.',
+    disclosureVersion: 3,
+    publishedFees: {
+      cardDomestic: '2.9% + 30c',
+      cardInternationalExtra: '1.5%',
+      currencyConversionExtra: '1%',
+      disputeFee: '15 USD',
+      settlement: 'T+2',
+      note: 'Fees are set by Whop.',
+    },
+    payoutTarget: {
+      address: '0x5555555555555555555555555555555555555555',
+      asset: 'USDC',
+      network: 'base',
+      steps: ['Open Whop payout settings', 'Add this wallet as the crypto payout method'],
+      warnings: ['Double-check the network before saving.'],
+    },
+  },
+  '/api/projects/p1/whop/sessions': { sessions: [] },
+  '/api/projects/p1/whop/ledger': { events: [] },
+  '/api/projects/p1/whop/payout-receipts': { receipts: [] },
+  '/api/shopify/status': { configured: true, shops: [] },
+  '/api/smart-bridge/policy': { maxSpreadBps: 50, maxQuoteWindowSecs: 60 },
+  '/api/remote-patches': {
+    patches: [],
+    currentVersion: '1.0.0',
+    currentChecksum: 'abc123',
+    killSwitchEngaged: false,
   },
   '/api/wallet-registry/audit': {
     audit: [
@@ -1618,6 +1685,24 @@ const PAGES = [
       await khqr.getByLabel('Invoice identifier').last().fill('inv-9');
       await khqr.getByRole('button', { name: 'Confirm payment' }).click();
       await page.waitForSelector('text=State: confirmed', { timeout: 15000 });
+    },
+  },
+  {
+    // Integrations console (story N6): one bound section per
+    // integration — Whop with its payout-target panel, Shopify,
+    // the card on-ramp, the on-ramp embed session reads, the
+    // smart bridge and remote patch — under the fee-rule panel.
+    // The flow picks the Acme project in the Whop section and
+    // lands on the served payout target (address as served).
+    name: 'integrations',
+    path: '/integrations',
+    waitFor: 'The platform fee is USD 1.00 plus 1% of the payment',
+    flow: async (page) => {
+      const whop = page.locator('section', { has: page.getByRole('heading', { name: 'Whop', exact: true }) });
+      await whop.getByLabel('Merchant project').selectOption('p1');
+      await page.waitForSelector('text=Wallet address: 0x5555555555555555555555555555555555555555', {
+        timeout: 15000,
+      });
     },
   },
   {

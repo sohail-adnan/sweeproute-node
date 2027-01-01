@@ -1,11 +1,17 @@
 import type { ReactNode } from 'react';
 import { EmptyState } from '../components/ui/empty-state';
-import { SelectField } from '../components/ui/form-field';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { ReadState } from '../components/ui/read-state';
 import { fill, text } from '../config/text';
 import type { FiatRailInstruction, FiatRailPayment, FiatRegionState, FiatRegionsResponse } from '../lib/api/types';
+import { MutedLine } from './form-shared';
 import { readStatus } from './wallet-registry-shared';
+
+// The read gate and the muted line moved to form-shared (Gate 6
+// extraction, story N6), where the field-form machinery both
+// consoles share lives; this module re-exports the muted line so
+// the sections that already import it from here keep working.
+export { MutedLine } from './form-shared';
 
 // Shared pieces of the Fiat rails console (story N5), in the
 // wallet-registry-shared pattern: the served-state line every
@@ -108,63 +114,6 @@ export function InstructionView({ instruction }: { instruction: FiatRailInstruct
       ) : null}
       <ServedFields value={instruction} />
     </div>
-  );
-}
-
-/** One muted line of served text. */
-export function MutedLine({ children }: { children: string }) {
-  return <p className="text-sm text-muted">{children}</p>;
-}
-
-/** The loading / error / content gate every read in this section
- *  shares: while a read is in flight or failed, the section shows
- *  the state instead of its content. */
-export function QueryGate({
-  isLoading,
-  isError,
-  errorMessage,
-  loadingText,
-  children,
-}: {
-  isLoading: boolean;
-  isError: boolean;
-  errorMessage?: string;
-  loadingText: string;
-  children: ReactNode;
-}) {
-  if (isLoading) {
-    return <p className="text-sm text-muted">{loadingText}</p>;
-  }
-  if (isError) {
-    return (
-      <ReadState status="error" loadingText={loadingText} errorMessage={errorMessage} loadFailedText={text.fiatRails.loadFailed} />
-    );
-  }
-  return <>{children}</>;
-}
-
-/** The UPI scope picker: operator scope, or one merchant project. */
-export function ProjectScopeSelect({
-  projects,
-  value,
-  onChange,
-}: {
-  projects: { id: string; name: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const t = text.fiatRails.upi;
-  const selectOptions = [
-    { value: '', label: t.noProjectOption },
-    ...projects.map((project) => ({ value: project.id, label: project.name })),
-  ];
-  return (
-    <SelectField
-      label={t.projectLabel}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      options={selectOptions}
-    />
   );
 }
 

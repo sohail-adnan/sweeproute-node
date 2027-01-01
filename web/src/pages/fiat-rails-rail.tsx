@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '../components/ui/button';
-import { FormField, Input, Select, Textarea } from '../components/ui/form-field';
+import { FormField, Input, Select } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
 import { ReadState } from '../components/ui/read-state';
 import { fill, text } from '../config/text';
@@ -24,6 +24,14 @@ import type {
   FiatSepaMatchResult,
 } from '../lib/api/types';
 import { InstructionView, MutedLine, PaymentView, ServedFields, readStatus } from './fiat-rails-shared';
+import {
+  ActionRefusal,
+  FieldInputs,
+  SpecForm,
+  collectBody,
+  useFieldValues,
+  type FieldSpec,
+} from './form-shared';
 
 // One rail family's panel of the Fiat rails console (story N5).
 // Every family runs this one panel: the family's served info (its
@@ -41,15 +49,6 @@ import { InstructionView, MutedLine, PaymentView, ServedFields, readStatus } fro
 // field by field.
 
 type SubmitEvent = { preventDefault: () => void };
-
-interface FieldSpec {
-  name: string;
-  label: string;
-  kind?: 'number' | 'select' | 'textarea';
-  options?: { value: string; label: string }[];
-  rows?: number;
-  optional?: boolean;
-}
 
 const F: Record<string, string> = {
   ...text.fiatRails.accountFieldLabels,
@@ -156,72 +155,6 @@ const BUILD_FORMS: Record<FiatRailId, FormSpec> = {
   },
 };
 
-/** Collect one form's body from its field specs: empty optional
- *  fields are left out entirely (the handlers refuse unknown
- *  fields and treat a present-but-empty optional as a value), and
- *  number fields go as numbers. Extra fixed fields (the picked
- *  scheme of the rail-in-body families) merge in first. */
-function collectBody(specs: FieldSpec[], values: Record<string, string>, fixed: FiatRailBody): FiatRailBody {
-  const body: FiatRailBody = { ...fixed };
-  for (const spec of specs) {
-    const raw = (values[spec.name] ?? '').trim();
-    if (raw === '' && spec.optional) continue;
-    body[spec.name] = spec.kind === 'number' ? Number(raw) : raw;
-  }
-  return body;
-}
-
-function FieldInputs({
-  specs,
-  values,
-  onChange,
-}: {
-  specs: FieldSpec[];
-  values: Record<string, string>;
-  onChange: (name: string, value: string) => void;
-}) {
-  return (
-    <>
-      {specs.map((spec) => (
-        <FormField key={spec.name} label={spec.label}>
-          {spec.kind === 'select' ? (
-            <Select
-              aria-label={spec.label}
-              value={values[spec.name] ?? spec.options?.[0]?.value ?? ''}
-              onChange={(e) => onChange(spec.name, e.target.value)}
-            >
-              {(spec.options ?? []).map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          ) : spec.kind === 'textarea' ? (
-            <Textarea
-              aria-label={spec.label}
-              value={values[spec.name] ?? ''}
-              onChange={(e) => onChange(spec.name, e.target.value)}
-              rows={spec.rows}
-            />
-          ) : (
-            <Input
-              aria-label={spec.label}
-              value={values[spec.name] ?? ''}
-              onChange={(e) => onChange(spec.name, e.target.value)}
-            />
-          )}
-        </FormField>
-      ))}
-    </>
-  );
-}
-
-function useFieldValues() {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const onChange = (name: string, value: string) => setValues((prev) => ({ ...prev, [name]: value }));
-  return { values, onChange };
-}
-
 interface RailPost {
   mutate: (call: { path: string; body?: FiatRailBody }) => void;
   isError: boolean;
@@ -250,15 +183,9 @@ function RailActionForm({
   onSubmit: (event: SubmitEvent) => void;
 }) {
   return (
-    <>
-      <h3>{title}</h3>
-      {note ? <p className="text-sm text-muted">{note}</p> : null}
-      <form onSubmit={onSubmit}>
-        <FieldInputs specs={specs} values={fields.values} onChange={fields.onChange} />
-        <Button type="submit">{submitLabel}</Button>
-      </form>
+    <SpecForm title={title} note={note} specs={specs} fields={fields} submitLabel={submitLabel} onSubmit={onSubmit}>
       <ActionResult isError={post.isError} errorMessage={post.error?.message} data={post.data} />
-    </>
+    </SpecForm>
   );
 }
 
@@ -277,11 +204,7 @@ function ActionResult({
 }) {
   const t = text.fiatRails;
   if (isError) {
-    return (
-      <p role="alert" className="font-bold text-danger">
-        {fill(t.actionFailed, { message: errorMessage ?? '' })}
-      </p>
-    );
+    return <ActionRefusal line={fill(t.actionFailed, { message: errorMessage ?? '' })} />;
   }
   if (!data) return null;
   if ('state' in data && 'invoiceId' in data) {
@@ -423,7 +346,7 @@ export function RailPanel({ rail, scope }: { rail: FiatRailId; scope: FiatScope 
           fields={entry.fields}
           submitLabel={entry.submitLabel}
           post={entry.post}
-          onSubmit={submit(entry.post, entry.path, collectBody(specsFor(entry.form), entry.fields.values, railBody))}
+          onSubmit={submit(entry.post, entry.path, collectBody(specsFor(entry.form), entry.fields.values, railBody) as FiatRailBody)}
         />
       ))}
       {rail !== 'sepa' && scope === 'operator' ? (
