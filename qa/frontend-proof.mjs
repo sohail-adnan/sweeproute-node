@@ -2343,7 +2343,7 @@ const PAGES = [
           error: 'not submitted: no chain submitter is wired in this packet; txHash stays null',
         }),
       );
-      await page.route('**/api/payouts/po-1?*', (route) => fulfillJson(route, 200, current));
+      await page.route('**/api/payouts/po-1?projectId=*', (route) => fulfillJson(route, 200, current));
     },
     flow: async (page) => {
       await page.getByRole('button', { name: 'Issue one-time code' }).click();
