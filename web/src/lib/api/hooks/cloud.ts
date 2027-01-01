@@ -12,6 +12,9 @@ import type {
   ClearRegionSwitchResponse,
   CloudStatusResponse,
   CredentialHealthResponse,
+  CreateOperatorRequest,
+  OperatorListResponse,
+  OperatorRecord,
   RegionSwitchesResponse,
   SetRegionSwitchRequest,
   SetRegionSwitchResponse,
@@ -35,6 +38,39 @@ export function useCloudStatus() {
     queryKey: queryKeys.cloudStatus,
     queryFn: () => api.get<CloudStatusResponse>('/api/cloud/status'),
     retry: false,
+  });
+}
+
+// Story C1 — the deployed Worker exposes a paginated collection and
+// create route, but no GET-by-id route. Read every collection page so
+// both the list and the detail screen use only served operator data.
+export function useOperators() {
+  return useQuery({
+    queryKey: queryKeys.cloudOperators,
+    queryFn: async () => {
+      const operators: OperatorRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({ limit: '500' });
+        if (cursor) params.set('cursor', cursor);
+        const page = await api.get<OperatorListResponse>(`/admin/operators?${params.toString()}`);
+        operators.push(...page.operators);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return { operators };
+    },
+    retry: false,
+  });
+}
+
+export function useCreateOperator() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateOperatorRequest) =>
+      api.post<OperatorRecord>('/admin/operators', body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.cloudOperators });
+    },
   });
 }
 
