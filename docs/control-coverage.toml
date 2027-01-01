@@ -131,9 +131,9 @@ owed_by = "PROPOSED chain endpoint settings (extends N9)"
 name = "token-verification-for-providers"
 side = "node"
 class = "build-time"
-status = "uncovered"
-reason = "Verification is hand-rolled today in three places; the named covering library is not yet adopted and the replacement packet is paused; recorded 2027-01-01."
-owed_by = "B-N1 (library replacement packet, paused)"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "jsonwebtoken"
 
 [[control]]
 name = "password-hashing"
