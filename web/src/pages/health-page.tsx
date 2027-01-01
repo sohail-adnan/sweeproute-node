@@ -1,11 +1,8 @@
-import { StatusBadge } from '../components/ui/badge';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { StatusBadge, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
 import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
-import { fill, text } from '../config/text';
+import { text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
 import { useHealth } from '../lib/api/hooks';
 
 // Health (packet F4): the retired pageHealth() — three ledger rows
@@ -24,15 +21,8 @@ export function HealthPage() {
   return (
     <ListPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {healthQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : healthQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {healthQ.error instanceof ApiError && healthQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: healthQ.error.message })}
-          </p>
-        ) : h ? (
+        <OptionalFeatureQueryContent query={healthQ} loadingMessage={t.loading}>
+          {h ? (
           <div>
             <LedgerRow label={t.database} sub={h.postgres ? t.databaseOk : t.databaseBad}>
               <StatusBadge status={h.postgres ? 'live' : 'failed'} />
@@ -48,6 +38,7 @@ export function HealthPage() {
             />
           </div>
         ) : null}
+        </OptionalFeatureQueryContent>
       </Panel>
     </ListPage>
   );

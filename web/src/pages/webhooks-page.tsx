@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { StatusBadge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
-import { ErrorNote } from '../components/ui/error-note';
 import { FormField, Input, Select } from '../components/ui/form-field';
 import { LedgerRow } from '../components/ui/ledger-row';
+import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { Panel } from '../components/ui/panel';
+import { renderPageQueryState } from '../components/ui/page-query-state';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
-import { useProjects, useUpdateWebhook } from '../lib/api/hooks';
+import { useMerchantSearch, useProjects, useUpdateWebhook } from '../lib/api/hooks';
 
 // Webhooks (packet F4): the retired pageWebhooks() — the per-project
 // webhook state as ledger rows (every project, removed ones
@@ -22,34 +23,21 @@ import { useProjects, useUpdateWebhook } from '../lib/api/hooks';
 export function WebhooksPage() {
   const page = pageById('webhooks');
   const t = text.connect.webhooks;
-  const projectsQ = useProjects();
-  const updateWebhook = useUpdateWebhook();
-
   const [projectId, setProjectId] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [msg, setMsg] = useState('');
   const [secret, setSecret] = useState('');
 
-  if (projectsQ.isLoading) {
-    return (
-      <SettingsPage title={page.title} sub={page.sub}>
-        <p className="text-muted">{text.common.loading}</p>
-      </SettingsPage>
-    );
-  }
+  const projectsQ = useProjects();
+  const search = useMerchantSearch(page.permission);
+  const updateWebhook = useUpdateWebhook();
 
-  if (projectsQ.isError) {
-    return (
-      <SettingsPage title={page.title} sub={page.sub}>
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
-          onRetry={() => {
-            void projectsQ.refetch();
-          }}
-        />
-      </SettingsPage>
+  if (projectsQ.isLoading || projectsQ.isError) {
+    return renderPageQueryState(
+      page,
+      'settings',
+      projectsQ.isLoading,
+      () => void projectsQ.refetch(),
     );
   }
 
@@ -90,21 +78,20 @@ export function WebhooksPage() {
   return (
     <SettingsPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        <div>
-          {projects.map((project) => (
+        <MerchantSearchList
+          items={projects}
+          search={search}
+          kind="project"
+          emptyMessage={t.noProjectOption}
+          renderItem={(project) => (
             <LedgerRow
-              key={project.id}
               label={project.name}
-              sub={
-                project.webhookUrl
-                  ? fill(t.sendingTo, { url: project.webhookUrl })
-                  : t.noWebhook
-              }
+              sub={project.webhookUrl ? fill(t.sendingTo, { url: project.webhookUrl }) : t.noWebhook}
             >
               <StatusBadge status={project.webhookUrl ? 'live' : 'pending'} />
             </LedgerRow>
-          ))}
-        </div>
+          )}
+        />
       </Panel>
 
       <Panel title={t.changeTitle}>

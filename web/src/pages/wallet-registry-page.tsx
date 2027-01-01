@@ -1,12 +1,8 @@
+import { Button, EmptyState, Panel, ProjectPicker, useProjectSelection, ReadState, FormField, Input, Select } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { MerchantWalletDetail, OperatorWalletDetail } from './wallet-registry-detail';
 import { FeeState, RegistryAudit } from './wallet-registry-fee';
 import { AllowanceLine, SectionState, WalletHead, minor, readStatus } from './wallet-registry-shared';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { Panel } from '../components/ui/panel';
-import { ProjectPicker, useProjectSelection } from '../components/ui/project-picker';
-import { ReadState } from '../components/ui/read-state';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
@@ -16,7 +12,6 @@ import {
   useWalletRegistryAction,
 } from '../lib/api/hooks';
 import type { RegisterWalletRegistryRequest, WalletRegistryEntry } from '../lib/api/types';
-import { FormField, Input, Select } from '../components/ui/form-field';
 
 // Wallet registry (story N4): the wallet registry's twelve routes
 // as one screen. The operator wallets (list, register, one, verify,

@@ -46,6 +46,13 @@ status = "covered"
 surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
+method = "GET"
+path = "/api/search"
+source = "src/api/search_routes.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/search.ts"]
+
+[[route]]
 method = "POST"
 path = "/api/auth/change-password"
 source = "src/api/account.rs"

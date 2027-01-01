@@ -1,12 +1,8 @@
-import { StatusBadge } from '../components/ui/badge';
-import { EmptyState } from '../components/ui/empty-state';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { StatusBadge, EmptyState, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
 import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
 import { useWatcherStatus } from '../lib/api/hooks';
 import type { WatcherChain } from '../lib/api/types';
 
@@ -38,15 +34,8 @@ export function WatcherPage() {
   return (
     <ListPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {watcherQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : watcherQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {watcherQ.error instanceof ApiError && watcherQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: watcherQ.error.message })}
-          </p>
-        ) : chains.length === 0 ? (
+        <OptionalFeatureQueryContent query={watcherQ} loadingMessage={t.loading}>
+          {chains.length === 0 ? (
           <EmptyState message={t.empty} />
         ) : (
           <div>
@@ -59,7 +48,8 @@ export function WatcherPage() {
               );
             })}
           </div>
-        )}
+          )}
+        </OptionalFeatureQueryContent>
       </Panel>
     </ListPage>
   );

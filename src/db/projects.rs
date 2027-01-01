@@ -117,6 +117,18 @@ impl NodeDb {
         Ok(rows.into_iter().map(|r| project_record(&r)).collect())
     }
 
+    pub async fn list_projects_for_scope(
+        &self,
+        tenant_id: Uuid,
+        include_node_scope: bool,
+    ) -> Result<Vec<ProjectRecord>, sqlx::Error> {
+        if include_node_scope && self.is_node_scope_tenant(tenant_id).await? {
+            self.list_projects_in_node(tenant_id).await
+        } else {
+            self.list_projects(tenant_id).await
+        }
+    }
+
     pub async fn list_projects_in_node(
         &self,
         operator_tenant_id: Uuid,
@@ -272,5 +284,18 @@ impl NodeDb {
                 created_at: r.get("created_at"),
             })
             .collect())
+    }
+
+    pub async fn list_payments_for_scope(
+        &self,
+        tenant_id: Uuid,
+        include_node_scope: bool,
+        limit: i64,
+    ) -> Result<Vec<super::PaymentRecord>, sqlx::Error> {
+        if include_node_scope && self.is_node_scope_tenant(tenant_id).await? {
+            self.list_payments_in_node(tenant_id, limit).await
+        } else {
+            self.list_payments(tenant_id, limit).await
+        }
     }
 }

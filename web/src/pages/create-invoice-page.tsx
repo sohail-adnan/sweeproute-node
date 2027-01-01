@@ -1,11 +1,7 @@
+import { SplitRail, Button, FormField, Input, Select, PageHead, Panel } from '../components/ui';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { SplitRail } from '../components/ui/amount-display';
-import { Button } from '../components/ui/button';
-import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { PageHead } from '../components/ui/page-head';
-import { Panel } from '../components/ui/panel';
+import { PageQueryError } from '../components/ui/page-query-state';
 import { CHAIN_META, CHAIN_ORDER, chainOptionLabel } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
@@ -51,14 +47,7 @@ export function CreateInvoicePage() {
     return (
       <>
         <PageHead title={page.title} sub={page.sub} />
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
-          onRetry={() => {
-            void projectsQ.refetch();
-          }}
-        />
+        <PageQueryError onRetry={() => void projectsQ.refetch()} />
       </>
     );
   }

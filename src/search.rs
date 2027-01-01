@@ -70,6 +70,7 @@ fn build_schema() -> (Schema, Fields) {
 /// Field names in the search schema, in declaration order. Tests use
 /// this to prove no secret-like field is indexed.
 #[must_use]
+#[cfg(test)]
 pub fn schema_field_names() -> Vec<String> {
     let (schema, _) = build_schema();
     schema
@@ -104,7 +105,9 @@ impl MerchantSearch {
 
     /// Delete the whole index and rebuild it from `docs`. Documents
     /// that are not in `docs` are gone afterwards; there is no merge
-    /// with the old index.
+    /// with the old index. Test-only for now: production callers build
+    /// a fresh index with [`MerchantSearch::build`] per search.
+    #[cfg(test)]
     pub fn rebuild(&mut self, docs: &[SearchDocument]) -> Result<(), TantivyError> {
         *self = Self::build(docs)?;
         Ok(())
@@ -297,19 +300,25 @@ mod tests {
         assert_eq!(hits[0].doc_id, "a-refund");
         // Rebuilding from an empty set is a complete delete.
         search.rebuild(&[]).expect("rebuild empty");
-        assert!(search
-            .search("merchant-a.example", "refund", 10)
-            .expect("search after empty rebuild")
-            .is_empty());
+        assert_eq!(
+            search
+                .search("merchant-a.example", "refund", 10)
+                .expect("search after empty rebuild")
+                .len(),
+            0
+        );
     }
 
     #[test]
     fn add_documents_then_search_finds_them_in_their_domain_only() {
         let search = MerchantSearch::new_empty().expect("empty index");
-        assert!(search
-            .search("merchant-a.example", "webhook", 10)
-            .expect("search empty index")
-            .is_empty());
+        assert_eq!(
+            search
+                .search("merchant-a.example", "webhook", 10)
+                .expect("search empty index")
+                .len(),
+            0
+        );
         search
             .add_documents(&[doc(
                 "a-webhook",

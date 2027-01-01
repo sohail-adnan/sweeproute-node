@@ -205,24 +205,11 @@ pub(super) async fn list_projects(
         {
             return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
         }
-        let node_scope = state
+        state
             .db
-            .is_node_scope_tenant(claims.tenant_id)
+            .list_projects_for_scope(claims.tenant_id, true)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if node_scope {
-            state
-                .db
-                .list_projects_in_node(claims.tenant_id)
-                .await
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        } else {
-            state
-                .db
-                .list_projects(claims.tenant_id)
-                .await
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        }
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     } else {
         let all = state
             .db

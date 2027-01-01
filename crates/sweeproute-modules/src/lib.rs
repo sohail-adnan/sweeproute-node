@@ -20,37 +20,40 @@ pub use effects::{
 
 /// Every optional module of the operator node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(usize)]
 pub enum Module {
-    MerchantApi,
-    Invoice,
-    Watcher,
-    Sweeper,
-    Webhook,
-    Dashboard,
-    Escrow,
-    Backup,
-    Alerts,
-    ConfigSync,
-    Jobs,
-    Analytics,
-    Payouts,
-    RemotePatch,
+    MerchantApi = 0,
+    Invoice = 1,
+    Watcher = 2,
+    Sweeper = 3,
+    Webhook = 4,
+    Dashboard = 5,
+    Escrow = 6,
+    Backup = 7,
+    Alerts = 8,
+    ConfigSync = 9,
+    Jobs = 10,
+    Analytics = 11,
+    Search = 12,
+    Payouts = 13,
+    RemotePatch = 14,
 }
 
 impl Module {
-    pub const ALL: [Self; 14] = [
-        Self::MerchantApi,
+    pub const ALL: [Self; 15] = [
+        Module::MerchantApi,
         Self::Invoice,
         Self::Watcher,
         Self::Sweeper,
         Self::Webhook,
         Self::Dashboard,
-        Self::Escrow,
+        Module::Escrow,
         Self::Backup,
         Self::Alerts,
         Self::ConfigSync,
         Self::Jobs,
         Self::Analytics,
+        Module::Search,
         Self::Payouts,
         Self::RemotePatch,
     ];
@@ -79,6 +82,7 @@ impl Module {
             Self::ConfigSync => "config-sync",
             Self::Jobs => "jobs",
             Self::Analytics => "analytics",
+            Module::Search => "search",
             Self::Payouts => "payouts",
             Self::RemotePatch => "remote-patch",
         }
@@ -108,6 +112,7 @@ impl Module {
             Self::ConfigSync => cfg!(feature = "config-sync"),
             Self::Jobs => cfg!(feature = "jobs"),
             Self::Analytics => cfg!(feature = "analytics"),
+            Module::Search => cfg!(feature = "search"),
             Self::Payouts => cfg!(feature = "payouts"),
             Self::RemotePatch => cfg!(feature = "remote-patch"),
         }
@@ -146,9 +151,9 @@ impl Module {
                 "/api/platform-collector/veto",
                 "/api/platform-collector/audit",
             ],
-            // Worker only: jobs mounts no HTTP routes.
             Self::Jobs => &[],
             Self::Analytics => &["/api/analytics/funnel"],
+            Module::Search => &["/api/search"],
             Self::Payouts => &[
                 "/api/payouts",
                 "/api/payouts/{id}",
@@ -204,29 +209,14 @@ impl Module {
     }
 
     const fn index(self) -> usize {
-        match self {
-            Self::MerchantApi => 0,
-            Self::Invoice => 1,
-            Self::Watcher => 2,
-            Self::Sweeper => 3,
-            Self::Webhook => 4,
-            Self::Dashboard => 5,
-            Self::Escrow => 6,
-            Self::Backup => 7,
-            Self::Alerts => 8,
-            Self::ConfigSync => 9,
-            Self::Jobs => 10,
-            Self::Analytics => 11,
-            Self::Payouts => 12,
-            Self::RemotePatch => 13,
-        }
+        self as usize
     }
 }
 
 /// The set of modules enabled for one running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModuleSet {
-    enabled: [bool; 14],
+    enabled: [bool; 15],
 }
 
 impl ModuleSet {
@@ -234,7 +224,7 @@ impl ModuleSet {
     #[must_use]
     pub fn all_compiled() -> Self {
         let mut set = Self {
-            enabled: [false; 14],
+            enabled: [false; 15],
         };
         for module in Module::ALL {
             set.enabled[module.index()] = module.compiled_in();
@@ -247,7 +237,7 @@ impl ModuleSet {
     #[must_use]
     pub const fn minimal() -> Self {
         Self {
-            enabled: [false; 14],
+            enabled: [false; 15],
         }
     }
 
@@ -360,7 +350,7 @@ mod tests {
             );
         }
         let minimal = ModuleSet::resolve(
-            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,jobs",
+            "merchant-api,invoice,watcher,sweeper,webhook,dashboard,escrow,backup,alerts,config-sync,jobs,analytics,search,payouts,remote-patch",
             "",
         )
         .expect("minimal set");

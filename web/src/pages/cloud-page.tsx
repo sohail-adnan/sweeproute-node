@@ -1,14 +1,8 @@
+import { StatusBadge, Button, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
 import { useState, type FormEvent } from 'react';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { FormField, Input } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
-import { fill, text } from '../config/text';
+import { text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
-import { ApiError } from '../lib/api/client';
 import { useCloudStatus, useCollectorAudit, useVetoCollector } from '../lib/api/hooks';
 import type { CollectorAuditEntry } from '../lib/api/types';
 
@@ -51,15 +45,8 @@ export function CloudPage() {
   return (
     <SettingsPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {cloudQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : cloudQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {cloudQ.error instanceof ApiError && cloudQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: cloudQ.error.message })}
-          </p>
-        ) : c ? (
+        <OptionalFeatureQueryContent query={cloudQ} loadingMessage={t.loading}>
+          {c ? (
           <div>
             <LedgerRow
               label={t.connection}
@@ -71,6 +58,7 @@ export function CloudPage() {
             <LedgerRow label={t.activeAddress} sub={c.activeEndpoint || t.noneNow} />
           </div>
         ) : null}
+        </OptionalFeatureQueryContent>
       </Panel>
 
       <Panel title={t.auditTitle} sub={t.auditSub}>

@@ -105,6 +105,9 @@
 // issued secret material renders exactly once on the page, then
 // revokes the active fixture key through the confirm dialog
 // against an intercepted DELETE answer.
+// Story U3 proves the shared merchant-data search control in the
+// invoices, transactions, merchants, projects, deliveries, RBAC
+// audit, and fiat invoice list cells.
 // Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build` and
@@ -142,6 +145,24 @@ const MIME = {
 // 10.00 USDC split (8.70 / 0.20 / 1.10).
 const FIXTURES = {
   '/health': { status: 'ok', postgres: true, chains: [84532, 97] },
+  '/api/rbac/me': {
+    role: 'operator_admin',
+    permissions: [
+      { resource: 'invoice', action: 'read' },
+      { resource: 'merchant', action: 'create' },
+      { resource: 'project', action: 'read' },
+      { resource: 'api_key', action: 'read' },
+      { resource: 'fiat', action: 'read' },
+      { resource: 'policy', action: 'read' },
+    ],
+  },
+  '/api/search': {
+    results: [
+      { docId: 'p1', merchantDomain: 'acme.example', kind: 'project', title: 'Acme Store', body: '', score: 1 },
+      { docId: 'pay-1', merchantDomain: 'acme.example', kind: 'payment', title: 'inv-1001', body: '', score: 1 },
+      { docId: 'd1', merchantDomain: 'acme.example', kind: 'delivery', title: 'invoice.paid', body: '', score: 1 },
+    ],
+  },
   '/api/overview': {
     user: { email: 'operator@sweeproute.test', role: 'operator_admin' },
     tenant: { name: 'Acme Payments', mode: 'hybrid', operatorCollector: '0x1111111111111111111111111111111111111111' },
@@ -1299,6 +1320,7 @@ const PAGES = [
     name: 'invoices',
     path: '/invoices',
     waitFor: 'Order inv-1001',
+    search: true,
     flow: async (page) => {
       await page.getByRole('button', { name: 'Create invoice' }).click();
       await page.waitForSelector('text=Create invoice and QR code', { timeout: 15000 });
@@ -1348,6 +1370,7 @@ const PAGES = [
     name: 'transactions',
     path: '/transactions',
     waitFor: 'Paid totals: merchant 8.70, operator 0.20, platform 1.10 USDC.',
+    search: true,
   },
   {
     // Sweeps (F2): the flow submits the trigger form; the trigger
@@ -1415,6 +1438,7 @@ const PAGES = [
     name: 'merchants',
     path: '/merchants',
     waitFor: 'Operator commission so far: 0.20.',
+    search: true,
     routes: async (page) => {
       await page.route('**/api/projects/p1/disable', (route) =>
         fulfillJson(route, 200, {
@@ -1531,6 +1555,7 @@ const PAGES = [
     name: 'projects',
     path: '/projects',
     waitFor: 'Wallet 0x4444444444444444444444444444444444444444. Webhook: https://merchant.example/webhook.',
+    search: true,
     routes: async (page) => {
       await page.route('**/api/projects/p1', (route) => {
         if (route.request().method() !== 'GET') return route.continue();
@@ -1659,6 +1684,7 @@ const PAGES = [
     name: 'webhooks',
     path: '/webhooks',
     waitFor: 'Sending to https://merchant.example/webhook',
+    search: true,
     routes: async (page) => {
       await page.route('**/api/projects/p1/webhook', (route) => {
         if (route.request().method() !== 'PUT') return route.continue();
@@ -1688,6 +1714,7 @@ const PAGES = [
     name: 'deliveries',
     path: '/deliveries',
     waitFor: 'Tries: 3. Last reply code 500. Last problem: connection refused',
+    search: true,
     routes: async (page, state) => {
       await page.route('**/api/webhooks/deliveries/d1/retry', (route) => {
         state.retried = true;
@@ -2018,11 +2045,13 @@ const PAGES = [
     name: 'fiat-rails',
     path: '/fiat-rails',
     waitFor: 'Held in fee_owed: the payment arrived, but the platform fee pull could not be collected yet',
+    search: true,
     routes: async (page) => {
       await page.route('**/api/rbac/me', (route) =>
         fulfillJson(route, 200, {
           role: 'operator_admin',
           permissions: [
+            { resource: 'fiat', action: 'read' },
             { resource: 'project', action: 'read' },
             { resource: 'project', action: 'create' },
           ],
@@ -2528,6 +2557,9 @@ for (const pageDef of PAGES) {
     }
     await page.goto(base + pageDef.path, { waitUntil: 'networkidle' });
     await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
+    if (pageDef.search) {
+      await page.getByLabel('Search merchant data').waitFor({ timeout: 15000 });
+    }
     // No element may overflow the viewport horizontally (the standing
     // no-overflow rule), on any cell.
     const overflow = await page.evaluate(() => {
@@ -2615,7 +2647,7 @@ const JOURNEY_STOPS = [
   { id: 'overview', label: 'Overview', bottomLabel: 'Overview', path: '/', waitFor: 'Get set up' },
   { id: 'merchants', label: 'All merchants', bottomLabel: 'Merchants', path: '/merchants', waitFor: 'Operator commission so far: 0.20.' },
   { id: 'secret-manager', label: 'Secrets', path: '/secret-manager', waitFor: 'proof-exchange-key' },
-  { id: 'permissions', label: 'Permissions', path: '/permissions', waitFor: 'Enforced Casbin policy' },
+  { id: 'permissions', label: 'Permissions', path: '/permissions', waitFor: 'Enforced Casbin policy', search: true },
   { id: 'users', label: 'Users', path: '/users', waitFor: 'Root owner. Two-factor is on.' },
   { id: 'settings', label: 'Settings', path: '/settings', waitFor: 'Testnet. No real money moves on this dashboard.' },
   { id: 'catalogue', label: 'Component catalogue', path: '/catalogue', waitFor: 'Component catalogue' },

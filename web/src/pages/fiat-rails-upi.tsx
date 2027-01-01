@@ -1,6 +1,11 @@
 import { Button } from '../components/ui/button';
 import { FormField, Input, Select } from '../components/ui/form-field';
+import {
+  MerchantSearchField,
+  merchantSearchEmptyMessage,
+} from '../components/ui/merchant-search-field';
 import { Panel } from '../components/ui/panel';
+import { pageById } from '../config/nav';
 import { ReadState } from '../components/ui/read-state';
 import { fill, text } from '../config/text';
 import { useState, type ReactNode } from 'react';
@@ -11,8 +16,10 @@ import {
   useFiatInvoices,
   useFiatRailAccounts,
   useFiatUpiAction,
+  filterBySearch,
+  useMerchantSearch,
 } from '../lib/api/hooks';
-import type { FiatInvoice, FiatRailAccount } from '../lib/api/types';
+import type { FiatInvoice, FiatRailAccount, SearchKind } from '../lib/api/types';
 import { RowShell, readStatus } from './fiat-rails-shared';
 import { ProjectPickerGate, useActiveProjects } from './form-shared';
 import { SectionState } from './wallet-registry-shared';
@@ -97,6 +104,8 @@ type RowListSectionProps<T extends { id: string }> = Omit<
 > & {
   query: { isLoading: boolean; isError: boolean; error: { message: string } | null };
   items: T[];
+  search?: ReturnType<typeof useMerchantSearch>;
+  searchKind?: SearchKind;
   label: (item: T) => string;
   right: (item: T) => string;
   children: (item: T) => ReactNode;
@@ -111,20 +120,29 @@ type RowListSectionProps<T extends { id: string }> = Omit<
  *  caller's per-item content under the row. */
 function RowListSection<T extends { id: string }>({
   items,
+  search,
+  searchKind,
   label,
   right,
   children,
   query,
   ...list
 }: RowListSectionProps<T>) {
+  const visibleItems =
+    search && searchKind ? filterBySearch(items, search, searchKind) : items;
+  const emptyMessage = search
+    ? merchantSearchEmptyMessage(search, list.emptyMessage)
+    : list.emptyMessage;
   return (
     <ListSection
       {...list}
       status={readStatus(query)}
       errorMessage={query.error?.message}
-      isEmpty={items.length === 0}
+      isEmpty={visibleItems.length === 0}
+      emptyMessage={emptyMessage}
     >
-      {items.map((item) => (
+      {search ? <MerchantSearchField search={search} /> : null}
+      {visibleItems.map((item) => (
         <RowShell key={item.id} label={label(item)} right={right(item)}>
           {children(item)}
         </RowShell>
@@ -170,6 +188,7 @@ export function UpiSection() {
   const projectId = selectedProject || undefined;
   const accountsQ = useFiatRailAccounts(projectId);
   const invoicesQ = useFiatInvoices(projectId);
+  const invoiceSearch = useMerchantSearch(pageById('fiat-rails').permission, projectId);
   const action = useFiatUpiAction();
   const [msg, setMsg] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState('');
@@ -262,6 +281,8 @@ export function UpiSection() {
         query={invoicesQ}
         emptyMessage={t.invoices.empty}
         items={invoices}
+        search={invoiceSearch}
+        searchKind="payment"
         label={invoiceRowLabel}
         right={(invoice) => invoice.txnRef}
       >

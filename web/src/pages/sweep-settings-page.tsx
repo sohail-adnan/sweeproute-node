@@ -1,16 +1,10 @@
+import { OptionalFeatureError, StatusBadge, Button, EmptyState, FormField, Input, Select, LedgerRow, Panel } from '../components/ui';
 import { useState, type FormEvent } from 'react';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { renderPageQueryState } from '../components/ui/page-query-state';
 import { CHAIN_META, CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
-import { ApiError } from '../lib/api/client';
 import { useProjects, useSaveSweepSettings, useSweepSettings } from '../lib/api/hooks';
 import { dollarsToUnits, formatTokenUnits } from '../lib/utils';
 
@@ -44,26 +38,12 @@ export function SweepSettingsPage() {
   const selectedProject = projectId || projects[0]?.id || '';
   const settingsQ = useSweepSettings(selectedProject || undefined);
 
-  if (projectsQ.isLoading) {
-    return (
-      <SettingsPage title={page.title} sub={page.sub}>
-        <p className="text-muted">{text.common.loading}</p>
-      </SettingsPage>
-    );
-  }
-
-  if (projectsQ.isError) {
-    return (
-      <SettingsPage title={page.title} sub={page.sub}>
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
-          onRetry={() => {
-            void projectsQ.refetch();
-          }}
-        />
-      </SettingsPage>
+  if (projectsQ.isLoading || projectsQ.isError) {
+    return renderPageQueryState(
+      page,
+      'settings',
+      projectsQ.isLoading,
+      () => void projectsQ.refetch(),
     );
   }
 
@@ -132,11 +112,7 @@ export function SweepSettingsPage() {
         ) : settingsQ.isLoading ? (
           <p className="text-muted">{t.loadingSettings}</p>
         ) : settingsQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {settingsQ.error instanceof ApiError && settingsQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: settingsQ.error.message })}
-          </p>
+          <OptionalFeatureError error={settingsQ.error} />
         ) : settings.length === 0 ? (
           <EmptyState message={t.noSettings} />
         ) : (

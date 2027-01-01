@@ -227,6 +227,14 @@ const riskOperationsCollectorTitle = 'Platform collector Safe proposal';
 const riskOperationsCollectorSubmit = 'Build Safe proposal';
 const riskOperationsCollectorChainLine = 'Chain: {chainId}';
 const riskOperationsOfframpProjectPermission = 'The node’s Casbin permissions do not allow reading a project’s conversion job.';
+
+const merchantSearchText = {
+  label: 'Search merchant data',
+  placeholder: 'Search projects, payments, and deliveries',
+  loading: 'Searching merchant data.',
+  error: 'Merchant data search is unavailable. The existing list is still shown.',
+  noResults: 'No merchant records match this search.',
+};
 const riskOperationsConnectionLabel = 'Connection identifier';
 const riskOperationsConnectionPlaceholder = 'Connection identifier';
 
@@ -255,6 +263,7 @@ const payoutStepCopy = <T extends Record<string, unknown>>(
 ) => ({ title, action, pending, success, failed, noPermission, ...extra }) as const;
 
 export const text = {
+  merchantSearch: merchantSearchText,
   brand: {
     name: 'SweepRoute',
     sub: 'Operator node',

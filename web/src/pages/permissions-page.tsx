@@ -1,12 +1,6 @@
+import { Badge, Button, DataTable, type DataColumn, EmptyState, ErrorNote, Select, SelectField, LedgerRow, Panel, TitledQueryContent } from '../components/ui';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { DataTable, type DataColumn } from '../components/ui/data-table';
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { Select, SelectField } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
@@ -19,6 +13,7 @@ import {
   useRbacPolicies,
   useRbacRoleDetail,
   useRbacRoles,
+  useMerchantSearch,
   useRemoveProjectMembership,
   useRevokeRbacPermission,
   useUpsertProjectMembership,
@@ -50,6 +45,7 @@ export function PermissionsPage() {
   const policiesQ = useRbacPolicies(canReadPolicy);
   const assignmentsQ = useRbacAssignments(canReadUsers);
   const auditQ = useRbacAudit(canReadPolicy);
+  const auditSearch = useMerchantSearch(page.permission);
 
   const grantMut = useGrantRbacPermission();
   const revokeMut = useRevokeRbacPermission();
@@ -204,6 +200,7 @@ export function PermissionsPage() {
   const roles = rolesQ.data?.roles ?? [];
   const detail = roleDetailQ.data;
   const auditEvents = auditQ.data?.events ?? [];
+  const auditRows = auditEvents.map((event) => ({ ...event, id: String(event.id) }));
 
   return (
     <SettingsPage title={page.title} sub={page.sub}>
@@ -220,11 +217,7 @@ export function PermissionsPage() {
       ) : null}
 
       <Panel title={t.rolesTitle} sub={t.rolesSub}>
-        {rolesQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : rolesQ.isError ? (
-          <ErrorNote title="Could not load roles" body={rolesQ.error.message} />
-        ) : (
+        <TitledQueryContent query={rolesQ} loadingMessage={t.loading} errorTitle="Could not load roles">
           <div>
             {roles.map((r) => (
               <LedgerRow
@@ -247,18 +240,15 @@ export function PermissionsPage() {
               </LedgerRow>
             ))}
           </div>
-        )}
+        </TitledQueryContent>
       </Panel>
 
       <Panel
         title={fill(t.detailTitle, { role: roleLabels[selectedRole] || selectedRole })}
         sub={t.detailSub}
       >
-        {roleDetailQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : roleDetailQ.isError ? (
-          <ErrorNote title="Could not load role permissions" body={roleDetailQ.error.message} />
-        ) : detail ? (
+        <TitledQueryContent query={roleDetailQ} loadingMessage={t.loading} errorTitle="Could not load role permissions">
+          {detail ? (
           <div className="grid gap-6 md:grid-cols-2">
             <div>
               <h3 className="mb-2 text-sm font-bold text-ink">{t.grantedTitle}</h3>
@@ -307,7 +297,8 @@ export function PermissionsPage() {
               )}
             </div>
           </div>
-        ) : null}
+          ) : null}
+        </TitledQueryContent>
       </Panel>
 
       <Panel title={t.assignmentsTitle} sub={t.assignmentsSub}>
@@ -427,37 +418,31 @@ export function PermissionsPage() {
             options={policyRoleOptions}
           />
         </div>
-        {policiesQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : policiesQ.isError ? (
-          <ErrorNote title="Could not load enforced policies" body={policiesQ.error.message} />
-        ) : (
+        <TitledQueryContent query={policiesQ} loadingMessage={t.loading} errorTitle="Could not load enforced policies">
           <DataTable
             columns={policyColumns}
             rows={filteredPolicies}
             rowKey={(r) => `${r.scope}:${r.role}:${r.resource}:${r.action}`}
           />
-        )}
+        </TitledQueryContent>
       </Panel>
 
       <Panel title={t.auditTitle} sub={t.auditSub}>
-        {auditQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : auditQ.isError ? (
-          <ErrorNote title="Could not load RBAC audit log" body={auditQ.error.message} />
-        ) : auditEvents.length === 0 ? (
-          <EmptyState message={t.auditEmpty} />
-        ) : (
-          <div>
-            {auditEvents.map((ev) => (
+        <TitledQueryContent query={auditQ} loadingMessage={t.loading} errorTitle="Could not load RBAC audit log">
+          <MerchantSearchList
+            items={auditRows}
+            search={auditSearch}
+            kind="audit"
+            emptyMessage={t.auditEmpty}
+            renderItem={(ev) => (
               <LedgerRow
                 key={ev.id}
                 label={ev.action}
                 sub={`${new Date(ev.createdAt).toLocaleString()} — ${JSON.stringify(ev.details)}`}
               />
-            ))}
-          </div>
-        )}
+            )}
+          />
+        </TitledQueryContent>
       </Panel>
     </SettingsPage>
   );
