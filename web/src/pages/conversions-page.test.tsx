@@ -201,6 +201,14 @@ describe('ConversionsPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('links the page head to the wallet balance screen (packet S2)', async () => {
+    renderConversions();
+    expect(await screen.findByRole('link', { name: 'Wallet balance' })).toHaveAttribute(
+      'href',
+      '/wallet-balance',
+    );
+  });
+
   it('shows the empty note when there are no conversions yet', async () => {
     mockReads([]);
     renderConversions();

@@ -11,6 +11,7 @@ import {
 } from '../lib/api/hooks';
 import type { Payment, Project } from '../lib/api/types';
 import { formatTokenUnits } from '../lib/utils';
+import { Link } from 'react-router-dom';
 
 const DIGITS = /^\d+$/;
 
@@ -46,7 +47,10 @@ function commissionLine(project: Project, payments: Payment[]): string {
 // standard ConfirmDialog (the same words) and keeps the server's
 // message readable under the row, as the F2 sweeps status line does.
 // Same reads as the retired reloadCore(): /api/projects and
-// /api/payments.
+// /api/payments. Packet S2 adds the per-row View project link: the
+// rows are project records, so each row links to that project's
+// detail screen, its path built from the registry exactly as the
+// Projects screen builds it.
 export function MerchantsPage() {
   const page = pageById('merchants');
   const paymentSearch = usePaymentListSearch(page.permission);
@@ -103,6 +107,16 @@ export function MerchantsPage() {
                 {t.remove}
               </Button>
             )}
+            <Button asChild variant="ghost" size="sm">
+              <Link
+                to={pageById('project-detail').path.replace(
+                  ':id',
+                  encodeURIComponent(project.id),
+                )}
+              >
+                {text.merchants.projects.view}
+              </Link>
+            </Button>
           </div>
           <p className="text-sm text-muted" role="status">
             {messages[project.id] ?? ''}

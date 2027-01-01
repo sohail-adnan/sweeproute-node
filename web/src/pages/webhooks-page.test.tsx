@@ -111,4 +111,12 @@ describe('WebhooksPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(FAKE_WEBHOOK_SECRET)).toBeInTheDocument();
   });
+
+  it('links the page head to the deliveries screen (packet S2)', async () => {
+    renderWebhooks();
+    expect(await screen.findByRole('link', { name: 'See deliveries' })).toHaveAttribute(
+      'href',
+      '/deliveries',
+    );
+  });
 });
