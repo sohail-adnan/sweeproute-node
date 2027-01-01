@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { Panel } from '../components/ui/panel';
+import { FormField, Input, Panel, Select } from '../components/ui';
 import { hasNavPermission, pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { FormPage, FormPageBackLink } from '../layouts/form-page';

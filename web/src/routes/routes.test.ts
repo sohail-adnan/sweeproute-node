@@ -12,7 +12,7 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { cloudEdition, nodeEdition, type EditionConfig } from '../editions';
-import { SectionHeader } from '../layouts/dashboard-shell';
+import { SectionHeader } from '../components/shell/section-header';
 import { registrations } from './index';
 
 const PLACEHOLDER_IDS = new Set(['merchant-view']);

@@ -267,6 +267,14 @@ const payoutStepCopy = <T extends Record<string, unknown>>(
   extra: T,
 ) => ({ title, action, pending, success, failed, noPermission, ...extra }) as const;
 
+/** The back-link and section-trail wording the S1 stitch added:
+ *  each string lives in exactly one home here and is referenced
+ *  (never re-typed) by the sections below that carry it. */
+const backToInvoicesText = 'Back to invoices';
+const backToMerchantsText = 'Back to merchants';
+const backToProjectsText = 'Back to projects';
+const sectionTrailText = 'Section trail';
+
 export const text = {
   merchantSearch: merchantSearchText,
   brand: {
@@ -303,7 +311,7 @@ export const text = {
     operatorMenu: 'Operator menu',
     mainMenu: 'Main menu',
     allMenuItems: 'All menu items',
-    sectionTrail: 'Section trail',
+    sectionTrail: sectionTrailText,
   },
   common: {
     loading: 'Loading',
@@ -462,7 +470,7 @@ export const text = {
         'Check the amount. Use a number like 10 or 10.50, and check the exact smallest-units amount matches.',
       created: 'Invoice created. Deposit address: {address}',
       openCheckout: 'Open checkout and QR',
-      backToInvoices: 'Back to invoices',
+      backToInvoices: backToInvoicesText,
       submitAction: actionLabels('Creating invoice…', 'Invoice created'),
     },
     transactions: {
@@ -844,8 +852,8 @@ export const text = {
         'The merchant keeps their own wallet. You never hold their money. After saving, give the merchant their API key once, in a safe way.',
       createProjectSub:
         'Fee status is shown on the merchant list before you rely on it. The API key and webhook secret are shown once.',
-      backToMerchants: 'Back to merchants',
-      backToProjects: 'Back to projects',
+      backToMerchants: backToMerchantsText,
+      backToProjects: backToProjectsText,
       createAction: actionLabels('Creating project…', 'Project created'),
       addAction: actionLabels('Adding merchant…', 'Merchant added'),
     },
