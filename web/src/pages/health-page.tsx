@@ -1,8 +1,8 @@
-import { StatusBadge, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
+import { StatusLedgerRows } from '../components/ui';
 import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
+import { QueryPanelPage } from '../layouts/query-panel-page';
 import { useHealth } from '../lib/api/hooks';
 
 // Health (packet F4): the retired pageHealth() — three ledger rows
@@ -17,29 +17,24 @@ export function HealthPage() {
   const t = text.overviewPages.health;
   const healthQ = useHealth();
   const h = healthQ.data;
+  const networksSub =
+    h?.chains && h.chains.length ? h.chains.map((id) => chainName(id)).join(', ') : t.noNetworks;
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={healthQ} loadingMessage={t.loading}>
-          {h ? (
-          <div>
-            <LedgerRow label={t.database} sub={h.postgres ? t.databaseOk : t.databaseBad}>
-              <StatusBadge status={h.postgres ? 'live' : 'failed'} />
-            </LedgerRow>
-            <LedgerRow label={t.custody} sub={t.custodySub} />
-            <LedgerRow
-              label={t.networks}
-              sub={
-                h.chains && h.chains.length
-                  ? h.chains.map((id) => chainName(id)).join(', ')
-                  : t.noNetworks
-              }
-            />
-          </div>
-        ) : null}
-        </OptionalFeatureQueryContent>
-      </Panel>
-    </ListPage>
+    <QueryPanelPage page={page} panel={t} query={healthQ}>
+      {h ? (
+        <StatusLedgerRows
+          rows={[
+            {
+              label: t.database,
+              sub: h.postgres ? t.databaseOk : t.databaseBad,
+              status: h.postgres ? 'live' : 'failed',
+            },
+            { label: t.custody, sub: t.custodySub },
+            { label: t.networks, sub: networksSub },
+          ]}
+        />
+      ) : null}
+    </QueryPanelPage>
   );
 }

@@ -1,7 +1,7 @@
-import { StatusBadge, EmptyState, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
+import { StatusBadge, EmptyState, LedgerRow } from '../components/ui';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
+import { QueryPanelPage } from '../layouts/query-panel-page';
 import { useAlerts } from '../lib/api/hooks';
 
 // Alerts (packet F4): the retired pageAlerts() — one ledger row per
@@ -15,9 +15,7 @@ export function AlertsPage() {
   const alerts = alertsQ.data?.alerts ?? [];
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={alertsQ} loadingMessage={t.loading}>
+    <QueryPanelPage page={page} panel={t} query={alertsQ}>
           {alerts.length === 0 ? (
           <EmptyState message={t.empty} />
         ) : (
@@ -33,8 +31,6 @@ export function AlertsPage() {
             ))}
           </div>
           )}
-        </OptionalFeatureQueryContent>
-      </Panel>
-    </ListPage>
+    </QueryPanelPage>
   );
 }

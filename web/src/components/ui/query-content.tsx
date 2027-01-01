@@ -1,4 +1,5 @@
 import { ErrorNote } from './error-note';
+import { Panel } from './panel';
 import type { ReactNode } from 'react';
 import { OptionalFeatureError } from './optional-feature-error';
 import { SkeletonHandoff } from './skeleton';
@@ -67,5 +68,38 @@ export function TitledQueryContent({
     <SkeletonHandoff loading={query.isLoading} loadingLabel={loadingMessage}>
       {children}
     </SkeletonHandoff>
+  );
+}
+
+// The shared dashboard panel skeleton (cleanup: dashboard pages
+// dedup): one panel whose body is the optional-feature query
+// content for a single read — the Panel -> OptionalFeatureQueryContent
+// shape the Alerts, Backup, Cloud, Deliveries, Health and Watcher
+// pages all repeated. The panel's three strings arrive as the
+// page's own central-text object, so each page keeps its wording in
+// the text module and only the structure lives here, once.
+export interface PanelText {
+  panelTitle: string;
+  panelSub: string;
+  loading: string;
+}
+
+export interface QueryPanelProps {
+  panel: PanelText;
+  query: QueryResult;
+  children: ReactNode;
+  /** Content rendered inside the panel after the query content
+   *  (for example a page's status line under its list). */
+  after?: ReactNode;
+}
+
+export function QueryPanel({ panel, query, children, after }: QueryPanelProps) {
+  return (
+    <Panel title={panel.panelTitle} sub={panel.panelSub}>
+      <OptionalFeatureQueryContent query={query} loadingMessage={panel.loading}>
+        {children}
+      </OptionalFeatureQueryContent>
+      {after}
+    </Panel>
   );
 }

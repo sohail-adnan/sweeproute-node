@@ -14,10 +14,11 @@ import {
   useRecordOfframpTransfer,
   useSaveOfframpConnection,
 } from '../lib/api/hooks';
-import type { OfframpBalance, OfframpJob, OfframpTransfer } from '../lib/api/types';
+import type { OfframpBalance, OfframpConnectionResponse, OfframpJob, OfframpTransfer } from '../lib/api/types';
 import type { EthereumProvider } from '../lib/escrow';
 import { offrampEstimateNote, signTransferWithWallet } from '../lib/offramp';
 import { formatTokenUnits, toMinorUnits } from '../lib/utils';
+import { mutationMessageCallbacks } from '../components/ui/form-message';
 
 // Wallet balance (packet F5): the retired pageWalletBalance() — the
 // convert-to-bank notice, the merchant picker (active merchants
@@ -409,10 +410,9 @@ function ConnectionForm({ projectId }: { projectId: string }) {
           dailyCapMinor: null,
         },
       },
-      {
-        onSuccess: (res) => setMsg(res.connection.pendingChange ? t.savedPending : t.saved),
-        onError: (err) => setMsg(err.message),
-      },
+      mutationMessageCallbacks(setMsg, (res: OfframpConnectionResponse) =>
+        res.connection.pendingChange ? t.savedPending : t.saved,
+      ),
     );
   };
 

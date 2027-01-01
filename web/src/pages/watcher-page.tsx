@@ -1,8 +1,8 @@
-import { StatusBadge, EmptyState, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
+import { StatusBadge, EmptyState, LedgerRow } from '../components/ui';
 import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
+import { QueryPanelPage } from '../layouts/query-panel-page';
 import { useWatcherStatus } from '../lib/api/hooks';
 import type { WatcherChain } from '../lib/api/types';
 
@@ -32,9 +32,7 @@ export function WatcherPage() {
   const chains = watcherQ.data?.chains ?? [];
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={watcherQ} loadingMessage={t.loading}>
+    <QueryPanelPage page={page} panel={t} query={watcherQ}>
           {chains.length === 0 ? (
           <EmptyState message={t.empty} />
         ) : (
@@ -49,8 +47,6 @@ export function WatcherPage() {
             })}
           </div>
           )}
-        </OptionalFeatureQueryContent>
-      </Panel>
-    </ListPage>
+    </QueryPanelPage>
   );
 }

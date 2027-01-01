@@ -1,4 +1,4 @@
-import { StatusBadge, MutationButton, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent, ReadState } from '../components/ui';
+import { EmptyState, FormField, Input, LedgerRow, MutationButton, Panel, QueryPanel, ReadState, StatusLedgerRows, mutationMessageCallbacks } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
@@ -62,6 +62,18 @@ export function CloudPage() {
   const [msg, setMsg] = useState('');
 
   const c = cloudQ.data;
+  const connectionSub = c?.healthy
+    ? t.connected
+    : c?.mode === 'standalone'
+      ? t.standalone
+      : t.notConnected;
+  const connectionRows = c
+    ? [
+        { label: t.connection, sub: connectionSub, status: c.healthy ? 'live' : 'pending' },
+        { label: t.mode, sub: c.mode || t.modeUnavailable },
+        { label: t.activeAddress, sub: c.activeEndpoint || t.noneNow },
+      ]
+    : [];
   const entries = auditQ.data?.entries ?? [];
   const shown = entries.slice(-20).reverse();
 
@@ -69,31 +81,15 @@ export function CloudPage() {
     event.preventDefault();
     veto.mutate(
       { chainId: Number(chainId), epoch: Number(epoch) },
-      {
-        onSuccess: () => setMsg(t.vetoed),
-        onError: (err) => setMsg(err.message),
-      },
+      mutationMessageCallbacks(setMsg, t.vetoed),
     );
   };
 
   return (
     <SettingsPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={cloudQ} loadingMessage={t.loading}>
-          {c ? (
-          <div>
-            <LedgerRow
-              label={t.connection}
-              sub={c.healthy ? t.connected : c.mode === 'standalone' ? t.standalone : t.notConnected}
-            >
-              <StatusBadge status={c.healthy ? 'live' : 'pending'} />
-            </LedgerRow>
-            <LedgerRow label={t.mode} sub={c.mode || t.modeUnavailable} />
-            <LedgerRow label={t.activeAddress} sub={c.activeEndpoint || t.noneNow} />
-          </div>
-        ) : null}
-        </OptionalFeatureQueryContent>
-      </Panel>
+      <QueryPanel panel={t} query={cloudQ}>
+      {c ? <StatusLedgerRows rows={connectionRows} /> : null}
+      </QueryPanel>
 
       <Panel title={t.auditTitle} sub={t.auditSub}>
         <AuditPanelBody auditQ={auditQ} shown={shown} />

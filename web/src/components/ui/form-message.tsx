@@ -41,3 +41,18 @@ export function useFormMessage() {
   };
   return { msg, failed, reset, succeed, fail };
 }
+
+/** The mutation callbacks behind a form's message line: on success
+ *  the line is the given success wording (a fixed string, or built
+ *  from the server's answer), on failure it is the server's own
+ *  message. The forms that repeated this pair around their mutation
+ *  (the Cloud veto, the wallet connection save, …) share it here. */
+export function mutationMessageCallbacks<Result>(
+  setMsg: (message: string) => void,
+  success: string | ((result: Result) => string),
+) {
+  return {
+    onSuccess: (result: Result) => setMsg(typeof success === 'function' ? success(result) : success),
+    onError: (err: Error) => setMsg(err.message),
+  };
+}

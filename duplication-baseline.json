@@ -1198,21 +1198,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "39cda2a22da0dcda",
-   "tokens": 52,
-   "occurrences": 6,
-   "extra_copies": 5,
-   "locations": [
-    "web/src/pages/alerts-page.tsx:15",
-    "web/src/pages/backup-page.tsx:16",
-    "web/src/pages/cloud-page.tsx:43",
-    "web/src/pages/deliveries-page.tsx:51",
-    "web/src/pages/health-page.tsx:19",
-    "web/src/pages/watcher-page.tsx:32"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "3a01a53c01c2f6ab",
    "tokens": 56,
    "occurrences": 4,
@@ -3679,17 +3664,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "c536ef97f15ab8eb",
-   "tokens": 92,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/backup-page.tsx:34",
-    "web/src/pages/cloud-page.tsx:53"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "c61fb7c2cbf3dca8",
    "tokens": 59,
    "occurrences": 2,
@@ -4695,17 +4669,6 @@
     "web/src/config/text.ts:402"
    ],
    "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
-  },
-  {
-   "id": "b7a2f8e22196eaff",
-   "tokens": 51,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/api-keys-page.tsx:1",
-    "web/src/pages/deliveries-page.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: page import-head dedup (microix2 residual)"
   },
   {
    "id": "c3ec1bcb5241aeb8",

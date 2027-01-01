@@ -1,9 +1,10 @@
-import { OptionalFeatureQueryContent, Panel, StatusBadge } from '../components/ui';
+import { Button, StatusBadge } from '../components/ui';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
+import { QueryPanelPage } from '../layouts/query-panel-page';
 import { useDeliveries, useMerchantSearch, useProjects, useRetryDelivery } from '../lib/api/hooks';
 import { MutationButton } from '../components/ui/button';
 import type { Project, WebhookDelivery } from '../lib/api/types';
@@ -17,6 +18,9 @@ import type { Project, WebhookDelivery } from '../lib/api/types';
 // list, and a failure lands on the status line under the list, as
 // the retired page's did. Same reads as the retired page:
 // /api/webhooks/deliveries plus reloadCore's /api/projects.
+// Packet S2 adds the page-head link to Webhook settings: after
+// checking whether the messages arrived, the operator's next step
+// is the webhook setup itself (its page links back here).
 function deliveryTitle(d: WebhookDelivery, projects: Project[], t: typeof text.connect.deliveries): string {
   const event = String(d.eventType || 'event').replace(/_/g, ' ');
   const project = projects.find((x) => x.id === d.projectId);
@@ -45,9 +49,21 @@ export function DeliveriesPage() {
   };
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={deliveriesQ} loadingMessage={t.loading}>
+    <QueryPanelPage
+      page={page}
+      panel={t}
+      query={deliveriesQ}
+      actions={
+        <Button asChild variant="ghost">
+          <Link to={pageById('webhooks').path}>{t.webhookSettings}</Link>
+        </Button>
+      }
+      after={
+        <p className="mt-2 text-sm text-muted" role="status">
+          {msg}
+        </p>
+      }
+    >
           <MerchantSearchList
             items={deliveries}
             search={search}
@@ -77,12 +93,7 @@ export function DeliveriesPage() {
               </div>
               )}
           />
-        </OptionalFeatureQueryContent>
-        <p className="mt-2 text-sm text-muted" role="status">
-          {msg}
-        </p>
-      </Panel>
-    </ListPage>
+    </QueryPanelPage>
   );
 }
 
