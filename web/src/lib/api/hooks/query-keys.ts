@@ -11,7 +11,6 @@ export const queryKeys = {
   payments: ['payments'] as const,
   sweepSettings: (projectId: string) => ['projects', projectId, 'sweep-settings'] as const,
   cloudStatus: ['cloud-status'] as const,
-  cloudOperators: ['cloud', 'operators'] as const,
   regionSwitches: (operatorId: string) => ['cloud', 'region-switches', operatorId] as const,
   credentialHealth: ['cloud', 'credential-health'] as const,
   operatorKeys: ['cloud', 'operator-keys'] as const,
@@ -20,6 +19,7 @@ export const queryKeys = {
   deployments: ['cloud', 'deployments'] as const,
   feePolicy: (chainId: string, operatorCollector: string) =>
     ['cloud', 'fee-policy', chainId, operatorCollector] as const,
+  cloudOperators: ['cloud', 'operators'] as const,
   health: ['health'] as const,
   setupStatus: ['setup-status'] as const,
   sweeps: ['sweeps'] as const,

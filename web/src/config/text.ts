@@ -116,9 +116,6 @@ const cloudPolicyWriteText = {
   previousDaySettledVolumeUsdMicros: 'Previous-day settled volume (USD micros, optional)',
   reason: 'Reason for change',
   reasonPlaceholder: 'Explain why this policy is changing',
-const cloudOperatorCreateSub =
-  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
-
 /** Story C1 — the operator list wording and the operator record field
  *  labels, each in one home here and referenced (never re-typed) by the
  *  cloudOperators section below. */
@@ -138,6 +135,8 @@ const cloudOperatorCreateFormText = {
   collectorPlaceholder: '0x followed by the collector address',
   submit: 'Create operator',
 };
+const cloudOperatorDetailSourceNote =
+  'The Worker has no GET /admin/operators/{id} route. This record is resolved from every page of GET /admin/operators.';
 const cloudOperatorCreateOutcomeText = {
   pending: 'Creating operator…',
   successButton: 'Operator created',
@@ -146,6 +145,9 @@ const cloudOperatorCreateOutcomeText = {
   back: 'Back to operators',
   open: 'View created operator',
 };
+const cloudOperatorCreateSub =
+  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
+
 const cloudOperatorFieldText = {
   idLine: 'Operator ID: {id}',
   name: 'Name',
@@ -1330,8 +1332,7 @@ export const text = {
       title: 'Operator details',
       sub: 'The fields below are the operator record served by the cloud Worker.',
       back: 'Back to operators',
-      sourceNote:
-        'The Worker has no GET /admin/operators/{id} route. This record is resolved from every page of GET /admin/operators.',
+      sourceNote: cloudOperatorDetailSourceNote,
       notFound: 'The operator ID is not present in the cloud’s operator list.',
       loadFailed: 'Could not load this operator: {message}',
     },
