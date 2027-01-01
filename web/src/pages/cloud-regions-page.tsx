@@ -20,6 +20,7 @@ export function CloudRegionsPage() {
   const t = text.cloudRegions;
   const [operatorInput, setOperatorInput] = useState('');
   const [operatorId, setOperatorId] = useState('');
+  const [lastAction, setLastAction] = useState('');
   const { msg, failed, reset, succeed, fail } = useFormMessage();
 
   const switchesQ = useRegionSwitches(operatorId);
@@ -52,12 +53,18 @@ export function CloudRegionsPage() {
     });
   };
 
-  const runSet = (region: string, enabled: boolean) =>
+  const runSet = (region: string, enabled: boolean) => {
+    setLastAction(`${region}:${enabled ? 'on' : 'off'}`);
     run(setSwitch.mutate, { operatorId, region, enabled }, t.updated);
+  };
 
-  const runClear = (region: string) => run(clearSwitch.mutate, { operatorId, region }, t.cleared);
+  const runClear = (region: string) => {
+    setLastAction(`${region}:clear`);
+    run(clearSwitch.mutate, { operatorId, region }, t.cleared);
+  };
 
   const busy = setSwitch.isPending || clearSwitch.isPending;
+  const actionSucceeded = setSwitch.isSuccess || clearSwitch.isSuccess;
 
   const tableStatus = !operatorId ? 'prompt' : switchesQ.isLoading ? 'loading' : switchesQ.isError ? 'error' : 'ready';
 
@@ -83,7 +90,8 @@ export function CloudRegionsPage() {
           status={tableStatus}
           errorMessage={switchesQ.error?.message}
           decided={decided}
-          busy={busy}
+          pendingKey={busy ? lastAction : ''}
+          successKey={actionSucceeded ? lastAction : ''}
           onSet={runSet}
           onClear={runClear}
         />

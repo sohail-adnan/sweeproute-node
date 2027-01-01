@@ -1,4 +1,4 @@
-import { StatusBadge, Button, ConfirmDialog } from '../components/ui';
+import { StatusBadge, Button, MutationButton, ConfirmDialog } from '../components/ui';
 import { useState } from 'react';
 import { MerchantSearchPage, merchantSearchList } from '../components/ui/merchant-search-field';
 import { renderPageQueryState } from '../components/ui/page-query-state';
@@ -90,13 +90,14 @@ export function MerchantsPage() {
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {project.disabledAt ? (
-              <Button
+              <MutationButton
                 variant="ghost"
                 size="sm"
                 onClick={() => onProjectAction(project, enableProject)}
-              >
+              mutation={enableProject}
+              labels={t.enableAction}>
                 {t.makeActive}
-              </Button>
+              </MutationButton>
             ) : (
               <Button variant="danger" size="sm" onClick={() => setConfirmFor(project)}>
                 {t.remove}
@@ -127,6 +128,7 @@ export function MerchantsPage() {
     cancelLabel: t.removeCancel,
     danger: true,
     onConfirm: confirmRemoval,
+    action: { mutation: disableProject, labels: t.removeAction },
   };
 
   return (

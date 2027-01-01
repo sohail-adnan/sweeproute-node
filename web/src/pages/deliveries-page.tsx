@@ -1,10 +1,11 @@
-import { StatusBadge, Button, Panel, OptionalFeatureQueryContent } from '../components/ui';
+import { OptionalFeatureQueryContent, Panel, StatusBadge } from '../components/ui';
 import { useState } from 'react';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
 import { useDeliveries, useMerchantSearch, useProjects, useRetryDelivery } from '../lib/api/hooks';
+import { MutationButton } from '../components/ui/button';
 import type { Project, WebhookDelivery } from '../lib/api/types';
 
 // Deliveries (packet F4): the retired pageDeliveries() — one row
@@ -24,13 +25,6 @@ function deliveryTitle(d: WebhookDelivery, projects: Project[], t: typeof text.c
     : fill(t.titlePlain, { event });
 }
 
-function deliverySub(d: WebhookDelivery, t: typeof text.connect.deliveries): string {
-  return (
-    fill(t.tries, { attempts: d.attempts }) +
-    (d.lastHttpStatus ? fill(t.withReply, { code: d.lastHttpStatus }) : t.withoutReply) +
-    (d.lastError ? fill(t.lastProblem, { error: d.lastError }) : '')
-  );
-}
 
 export function DeliveriesPage() {
   const page = pageById('deliveries');
@@ -66,9 +60,14 @@ export function DeliveriesPage() {
                   <div className="text-sm text-muted wrap-anywhere">{deliverySub(d, t)}</div>
                   {d.status === 'failed' ? (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <Button variant="primary" size="sm" onClick={() => onRetry(d)}>
+                      <MutationButton
+                        variant="primary"
+                        size="sm"
+                        onClick={() => onRetry(d)}
+                      mutation={retry}
+                      labels={t.retryAction}>
                         {t.retry}
-                      </Button>
+                      </MutationButton>
                     </div>
                   ) : null}
                 </div>
@@ -84,5 +83,13 @@ export function DeliveriesPage() {
         </p>
       </Panel>
     </ListPage>
+  );
+}
+
+function deliverySub(d: WebhookDelivery, t: typeof text.connect.deliveries): string {
+  return (
+    fill(t.tries, { attempts: d.attempts }) +
+    (d.lastHttpStatus ? fill(t.withReply, { code: d.lastHttpStatus }) : t.withoutReply) +
+    (d.lastError ? fill(t.lastProblem, { error: d.lastError }) : '')
   );
 }

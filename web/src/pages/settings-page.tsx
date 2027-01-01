@@ -1,16 +1,11 @@
+import { useConfigSurface, useOverview, useUpdateConfigValue } from '../lib/api/hooks';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { ErrorNote } from '../components/ui/error-note';
-import { Input } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { text } from '../config/text';
+import { Button, ErrorNote, Input, LedgerRow, MutationButton, Panel, StatusBadge } from '../components/ui';
 import { useTheme } from '../components/shell/use-theme';
 import { pageById } from '../config/nav';
-import { text } from '../config/text';
 import { SettingsPage as SettingsLayout } from '../layouts/settings-page';
-import { useConfigSurface, useOverview, useUpdateConfigValue } from '../lib/api/hooks';
 import type { ConfigSurfaceEntry } from '../lib/api/types';
 
 // Settings (packet F4): the retired pageSettings() — one panel of
@@ -197,9 +192,12 @@ function ConfigEntryRow({ entry }: { entry: ConfigSurfaceEntry }) {
             <Button variant="ghost" onClick={() => setEditing(false)}>
               {te.cancel}
             </Button>
-            <Button onClick={save} disabled={update.isPending}>
+            <MutationButton
+              onClick={save}
+            mutation={update}
+            labels={te.saveAction}>
               {te.save}
-            </Button>
+            </MutationButton>
           </span>
           {failed ? <ErrorNote title={text.common.errorTitle} body={failed} /> : null}
         </span>

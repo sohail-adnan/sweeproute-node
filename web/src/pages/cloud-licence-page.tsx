@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '../components/ui/button';
+import { MutationButton } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
 import { FormField, Select, TextInputField } from '../components/ui/form-field';
 import { FormMessage, useFormMessage } from '../components/ui/form-message';
@@ -94,20 +94,25 @@ export function CloudLicencePage() {
             onChange={(e) => setGraceDays(e.target.value)}
           />
         ) : null}
-        <Button type="submit" variant="danger" disabled={revoke.isPending}>
+        <MutationButton
+          type="submit"
+          variant="danger"
+        mutation={revoke}
+        labels={t.revokeAction}>
           {t.revoke}
-        </Button>
+        </MutationButton>
         <FormMessage msg={msg} failed={failed} />
       </PlannedFormScreen>
       <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        onConfirm={runRevoke}
         title={t.confirm.title}
         body={t.confirm.body}
         confirmLabel={t.confirm.confirmLabel}
         cancelLabel={t.confirm.cancelLabel}
         danger
+        action={{ mutation: revoke, labels: t.revokeAction }}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={runRevoke}
       />
     </>
   );

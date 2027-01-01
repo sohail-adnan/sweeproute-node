@@ -1,8 +1,9 @@
 export { AmountDisplay, SplitRail } from './amount-display';
 export { Badge, StatusBadge, statusTone } from './badge';
-export { ActionButton, Button } from './button';
+export { ActionButton, Button, MutationButton } from './button';
 export { Checklist, type ChecklistItem } from './checklist';
 export { ConfirmDialog } from './confirm-dialog';
+export { DialogCloseButton, DialogShell } from './dialog-shell';
 export { DataTable, type DataColumn } from './data-table';
 export { EmptyState } from './empty-state';
 export { ErrorNote } from './error-note';

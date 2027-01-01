@@ -1,5 +1,5 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { Button } from './button';
+import { ActionButton, Button } from './button';
+import { DialogCloseButton, DialogShell } from './dialog-shell';
 
 // The standard confirm dialog (DESIGN rule 3), on the Radix dialog
 // primitive: focus trap, escape to close, aria wiring — the behaviour
@@ -14,6 +14,17 @@ export interface ConfirmDialogProps {
   cancelLabel: string;
   danger?: boolean;
   onConfirm: () => void;
+  // Micro-interaction 10 (button to progress): when the caller
+  // passes its write action's state, the confirm button is the
+  // shared ActionButton — its own loader while the write is
+  // pending, the drawn checkmark on success — and the dialog stays
+  // open until the caller or the user closes it, so the success
+  // state can actually be seen. Callers that pass no action keep
+  // the original confirm-and-close behaviour exactly.
+  action?: {
+    mutation: { isPending: boolean; isSuccess: boolean };
+    labels: { pending: string; success: string };
+  };
 }
 
 export function ConfirmDialog({
@@ -25,30 +36,37 @@ export function ConfirmDialog({
   cancelLabel,
   danger = false,
   onConfirm,
+  action,
 }: ConfirmDialogProps) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-ink opacity-40" />
-        <Dialog.Content className="fixed inset-x-4 top-1/2 mx-auto w-full max-w-sm -translate-y-1/2 rounded-panel border border-line bg-panel p-5 shadow-panel">
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Description className="mt-2 text-muted">{body}</Dialog.Description>
+    <DialogShell open={open} onOpenChange={onOpenChange} title={title} body={body}>
           <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Dialog.Close asChild>
+            <DialogCloseButton>
               <Button variant="ghost">{cancelLabel}</Button>
-            </Dialog.Close>
-            <Button
-              variant={danger ? 'danger' : 'primary'}
-              onClick={() => {
-                onConfirm();
-                onOpenChange(false);
-              }}
-            >
-              {confirmLabel}
-            </Button>
+            </DialogCloseButton>
+            {action ? (
+              <ActionButton
+                variant={danger ? 'danger' : 'primary'}
+                pending={action.mutation.isPending}
+                success={action.mutation.isSuccess}
+                pendingLabel={action.labels.pending}
+                successLabel={action.labels.success}
+                onClick={onConfirm}
+              >
+                {confirmLabel}
+              </ActionButton>
+            ) : (
+              <Button
+                variant={danger ? 'danger' : 'primary'}
+                onClick={() => {
+                  onConfirm();
+                  onOpenChange(false);
+                }}
+              >
+                {confirmLabel}
+              </Button>
+            )}
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </DialogShell>
   );
 }

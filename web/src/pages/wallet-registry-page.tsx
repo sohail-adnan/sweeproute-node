@@ -1,4 +1,4 @@
-import { Button, EmptyState, Panel, ProjectPicker, useProjectSelection, ReadState, FormField, Input, Select } from '../components/ui';
+import { Button, MutationButton, EmptyState, Panel, ProjectPicker, useProjectSelection, ReadState, FormField, Input, Select } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { MerchantWalletDetail, OperatorWalletDetail } from './wallet-registry-detail';
 import { FeeState, RegistryAudit } from './wallet-registry-fee';
@@ -121,6 +121,7 @@ function WalletScopeSection({ scope, projectId }: { scope: 'operator' | 'merchan
           <WalletRow
             entry={entry}
             statusPending={action.isPending}
+            statusSuccess={action.isSuccess}
             onView={() => setSelectedId(entry.id)}
             onStatus={(next) => onStatus(entry, next)}
           />
@@ -160,11 +161,13 @@ function WalletRow({
   onView,
   onStatus,
   statusPending,
+  statusSuccess,
 }: {
   entry: WalletRegistryEntry;
   onView: () => void;
   onStatus: (status: string) => void;
   statusPending: boolean;
+  statusSuccess: boolean;
 }) {
   const t = text.walletRegistry;
   const [status, setStatus] = useState(entry.statusName);
@@ -191,9 +194,13 @@ function WalletRow({
             </option>
           ))}
         </Select>
-        <Button size="sm" disabled={statusPending} onClick={() => onStatus(status)}>
+        <MutationButton
+          size="sm"
+          onClick={() => onStatus(status)}
+        mutation={{ isPending: statusPending, isSuccess: statusSuccess }}
+        labels={t.actions.statusAction}>
           {t.actions.applyStatus}
-        </Button>
+        </MutationButton>
       </div>
     </div>
   );
@@ -388,9 +395,13 @@ function RegisterWalletForm({
           ))}
         </Select>
       </FormField>
-      <Button variant="primary" type="submit" disabled={action.isPending}>
+      <MutationButton
+        variant="primary"
+        type="submit"
+      mutation={action}
+      labels={t.register.submitAction}>
         {scope === 'merchant' ? t.register.submitMerchant : t.operator.registerSubmit}
-      </Button>
+      </MutationButton>
       <p className="mt-2 text-sm text-muted" role="status">
         {msg}
       </p>

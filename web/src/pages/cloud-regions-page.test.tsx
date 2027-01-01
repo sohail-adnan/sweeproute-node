@@ -97,6 +97,11 @@ describe('CloudRegionsPage (story C3)', () => {
       }),
     );
     expect(await screen.findByText(/Decision cleared/)).toBeInTheDocument();
+    // Micro-interaction 10: the clear button itself shows the
+    // drawn-checkmark success state (its success label from the
+    // central text table), not only the page result line.
+    const clearedButton = screen.getByRole('button', { name: /Cleared/ });
+    expect(clearedButton.querySelector('.button-check-draw')).toBeInTheDocument();
   });
 
   it('shows a refused change honestly instead of a fake success', async () => {

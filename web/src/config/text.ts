@@ -37,6 +37,11 @@ const cloudWriteText = (
   storedTitle: string,
 ) => ({ submit, submitting, savedButton, saved, storedTitle });
 
+/** The pending/success label pair for a write button (micro-interaction
+ *  item 10): the button shows the pending wording with its loader while
+ *  the write runs, then the success wording with the drawn checkmark. */
+const actionLabels = (pending: string, success: string) => ({ pending, success });
+
 /** The fee-policy field labels (story C4): built by this one factory so
  *  the policies screen's label record has a single home. */
 const cloudPolicyFieldTextFrom = (
@@ -456,6 +461,7 @@ export const text = {
         'Check the amount. Use a number like 10 or 10.50, and check the exact smallest-units amount matches.',
       created: 'Invoice created. Deposit address: {address}',
       openCheckout: 'Open checkout and QR',
+      submitAction: actionLabels('Creating invoice…', 'Invoice created'),
     },
     transactions: {
       panelTitle: 'Transactions and commission',
@@ -481,6 +487,12 @@ export const text = {
       copied: 'Sweep data copied for batch {id}.',
       markSubmitted: 'Mark submitted',
       txHashLabel: 'Paste the transaction hash you sent from your wallet:',
+      actions: {
+        requeue: actionLabels('Requeuing…', 'Requeued'),
+        markConfirm: actionLabels('Marking confirmed…', 'Marked confirmed'),
+        markSubmit: actionLabels('Marking submitted…', 'Marked submitted'),
+        queue: actionLabels('Queuing sweep batch…', 'Sweep batch queued'),
+      },
       markConfirmed: 'Mark confirmed',
       requeue: 'Requeue if it failed',
       requeueReasonLabel: 'Why did it fail? This note is saved with the batch.',
@@ -523,6 +535,7 @@ export const text = {
       claimConfirmed: 'Claim confirmed. Tx: {txHash}',
       claimFailed:
         'Claim transaction failed on-chain. Funds stay in escrow; try a clean destination address. Tx: {txHash}',
+      claimAction: actionLabels('Claiming…', 'Claim confirmed'),
     },
   },
   // The off-ramp pages (migration packet F5): Wallet balance and
@@ -623,6 +636,9 @@ export const text = {
       savedPending:
         "Saved. The bank or key change is proposed, not active: it needs a second project member's approval and then a cooling period before conversions can use it.",
       saved: 'Exchange connection saved.',
+      saveAction: actionLabels('Saving connection…', 'Connection saved'),
+      signAction: actionLabels('Signing the transfer…', 'Transfer recorded'),
+      convertAction: actionLabels('Converting…', 'Conversion started'),
     },
     conversions: {
       panelTitle: 'Conversions',
@@ -712,6 +728,7 @@ export const text = {
         saved: 'Allowance approved.',
         error: 'Enter the allowance cap as a whole number of minor units.',
       },
+      statusAction: actionLabels('Applying status…', 'Status saved'),
     },
     detail: {
       panelTitle: 'Wallet detail',
@@ -740,6 +757,7 @@ export const text = {
       needProject: 'Pick a merchant first.',
       submitMerchant: 'Register for the picked merchant',
       selects: { chainLabel: 'Chain', railLabel: 'Rail' },
+      submitAction: actionLabels('Registering wallet…', 'Wallet registered'),
     },
     fee: {
       panelTitle: 'Fee state',
@@ -795,6 +813,8 @@ export const text = {
       removeBody:
         'Remove {name}? New invoices stop. Nothing is deleted. Old paid deposits still sweep to the merchant wallet.',
       removeCancel: 'Keep merchant',
+      enableAction: actionLabels('Making active again…', 'Merchant active'),
+      removeAction: actionLabels('Removing merchant…', 'Merchant removed'),
     },
     form: {
       nameLabel: 'Merchant or project name',
@@ -822,6 +842,8 @@ export const text = {
         'The merchant keeps their own wallet. You never hold their money. After saving, give the merchant their API key once, in a safe way.',
       createProjectSub:
         'Fee status is shown on the merchant list before you rely on it. The API key and webhook secret are shown once.',
+      createAction: actionLabels('Creating project…', 'Project created'),
+      addAction: actionLabels('Adding merchant…', 'Merchant added'),
     },
     projects: merchantProjectsText,
     // Project detail (story N3): the single-project read the
@@ -870,6 +892,7 @@ export const text = {
       save: 'Save sweep settings',
       needProject: 'Add a merchant first, then save sweep settings.',
       badAmount: 'Check the smallest sweep amount. Use a number like 5 or 5.50.',
+      saveAction: actionLabels('Saving sweep settings…', 'Sweep settings saved'),
       saved: 'Sweep settings saved.',
     },
   },
@@ -940,6 +963,7 @@ export const text = {
       epochLabel: 'Change number (epoch)',
       vetoSubmit: 'Veto this change',
       vetoed: 'Change vetoed. The old fee wallet stays in place.',
+      vetoAction: actionLabels('Vetoing this change…', 'Change vetoed'),
     },
   },
   // The Connect pages (migration packet F4): API keys, Webhooks and
@@ -952,6 +976,7 @@ export const text = {
   // keep-wording here.
   connect: {
     apiKeys: {
+      rotateAction: actionLabels('Rotating key…', 'Key rotated'),
       panelTitle: 'API keys',
       panelSub: 'One key per merchant project. Only a fingerprint of the key is stored on this node.',
       empty: 'No merchants yet. Add a merchant to get an API key.',
@@ -990,6 +1015,10 @@ export const text = {
       noProjectError: 'Add a merchant first.',
       saved: 'Webhook saved for {name}.',
       secretTitle: 'Save this webhook secret now. It is shown once only.',
+      actions: {
+        rotate: actionLabels('Saving and rotating secret…', 'Secret rotated'),
+        save: actionLabels('Saving webhook…', 'Webhook saved'),
+      },
     },
     deliveries: {
       panelTitle: 'Webhook deliveries',
@@ -1003,6 +1032,7 @@ export const text = {
       withoutReply: '.',
       lastProblem: ' Last problem: {error}',
       retry: 'Retry delivery',
+      retryAction: actionLabels('Retrying delivery…', 'Delivery retried'),
     },
   },
   // The Admin pages (migration packet F4): Users, Security and
@@ -1041,6 +1071,7 @@ export const text = {
         'Give the first password to the person in a safe way. They should change it under Security after signing in.',
       inviteSubmit: 'Invite user',
       invited: 'User invited. They can sign in now with the first password.',
+      inviteAction: actionLabels('Sending invite…', 'Invite sent'),
     },
     permissions: {
       loading: 'Loading permissions from Casbin.',
@@ -1089,6 +1120,7 @@ export const text = {
       auditTitle: 'RBAC audit log',
       auditSub: 'Every permission and role assignment change recorded on this node.',
       auditEmpty: 'No RBAC changes recorded yet.',
+      assignAction: actionLabels('Assigning membership…', 'Membership assigned'),
     },
     security: {
       signInTitle: 'Your sign in',
@@ -1121,6 +1153,9 @@ export const text = {
       disableCodeLabel: 'Six-digit code',
       disableSubmit: 'Turn off two-factor',
       disabled: 'Two-factor is off.',
+      disableAction: actionLabels('Turning off two-factor…', 'Two-factor off'),
+      verifyAction: actionLabels('Verifying code…', 'Two-factor on'),
+      setupAction: actionLabels('Setting up two-factor…', 'Two-factor set up'),
     },
     settings: {
       panelTitle: 'Settings',
@@ -1162,7 +1197,6 @@ export const text = {
       totpCodeLabel: 'One-time code',
       totpCodePlaceholder: '6-digit code',
       revealConfirm: 'Reveal value',
-      revealing: 'Checking code…',
       updateDialogTitle: 'Update secret: {name}',
       updateDialogBody: 'Enter the new secret value. The existing value is never displayed by this flow.',
       addDialogTitle: 'Store a new secret',
@@ -1172,7 +1206,6 @@ export const text = {
       newValueLabel: 'New secret value',
       newValuePlaceholder: 'Enter new secret value',
       updateConfirm: 'Save new value',
-      updating: 'Saving…',
       cancel: 'Cancel',
       updatedNotice: 'New value saved through the secret manager and recorded in the audit log.',
       badEntriesTitle: 'Unreadable or invalid entries',
@@ -1180,6 +1213,8 @@ export const text = {
       paginationInfo: 'Showing {start}–{end} of {total}',
       prevPage: 'Previous',
       nextPage: 'Next',
+      updateAction: actionLabels('Saving…', 'Value saved'),
+      revealAction: actionLabels('Checking code…', 'Value revealed'),
     },
   },
   standalone: {
@@ -1378,6 +1413,8 @@ export const text = {
     updated: 'Switch updated. It takes effect on the next signed config.',
     cleared: 'Decision cleared. The region is not decided until it is set again.',
     actionFailed: 'The cloud refused that change: {message}',
+    clearAction: actionLabels('Clearing decision…', 'Cleared'),
+    setAction: actionLabels('Setting switch…', 'Switch set'),
   },
   cloudSignedConfig: {
     title: 'Signed config',
@@ -1391,6 +1428,7 @@ export const text = {
       invalidJson: 'That is not a JSON document. Paste the whole signed config document and try again.',
       published: 'Config published for operator {operatorId}, epoch {epoch}.',
       publishFailed: 'The cloud refused the publish: {message}',
+      publishAction: actionLabels('Publishing signed config…', 'Signed config published'),
     },
     view: {
       title: 'Current published config',
@@ -1425,6 +1463,7 @@ export const text = {
     },
     revoked: 'Licence revoked for operator {operatorId}. It takes effect at {effectiveAt} (epoch {epoch}).',
     revokeFailed: 'The cloud refused the revocation: {message}',
+    revokeAction: actionLabels('Revoking licence…', 'Licence revoked'),
   },
   // Story C6 — secret status. Names and health state only: the
   // platform secret store is write-only, and this wording says so
@@ -1492,7 +1531,9 @@ export const text = {
       secretTitle: 'Key material — shown once',
       secretNote:
         'This is the only time this key material is shown. The cloud stored only a hash of it; if it is lost, revoke this key and issue a new one.',
+      issueAction: actionLabels('Issuing key…', 'Key issued'),
     },
+    revokeAction: actionLabels('Revoking key…', 'Key revoked'),
   },
   cloudDeployments: {
     ...cloudDeploymentIntroText,
@@ -1622,6 +1663,7 @@ export const text = {
         'Saved. It takes effect when the node restarts.',
         'That value could not be saved.',
       ],
+      saveAction: actionLabels('Saving…', 'Saved'),
     },
     configGroups: {
       groupServer: 'Server',
@@ -1825,6 +1867,7 @@ export const text = {
         senderField: { label: 'Sender address', placeholder: 'alerts@bank.example' },
         domainField: { label: 'DKIM domain' },
         addSender: 'Add sender',
+        removeAction: actionLabels('Removing sender…', 'Sender removed'),
       },
       projectLabel: 'Merchant project',
       projectPickEmpty: 'Pick a project',
@@ -2031,6 +2074,7 @@ export const text = {
       killReleaseOption: 'Release',
       killSubmit: 'Set kill switch',
       actionResult: 'Patch {id} is now {status}.',
+      killAction: actionLabels('Setting kill switch…', 'Kill switch set'),
     },
   },
   // serves them; it never works a fee out itself.
@@ -2174,6 +2218,7 @@ export const text = {
     // The rail form field labels, keyed by field name, in four
     // records the rail forms merge into the one label map they
     // read, so every field's label lives exactly once, here.
+    merchantFieldLabels: railMerchantFieldLabels,
     accountFieldLabels: {
       accountId: 'Account identifier',
       kind: 'Account kind',
@@ -2193,7 +2238,6 @@ export const text = {
       invoiceId: 'Invoice identifier',
       amountMinor: 'Amount (minor units)',
     },
-    merchantFieldLabels: railMerchantFieldLabels,
     recipientFieldLabels: {
       bankBin: 'Bank BIN (optional)',
       purpose: 'Purpose (optional)',
@@ -2219,6 +2263,7 @@ export const text = {
         title: 'Bank merchant terms',
         note: 'A Gulf rail only serves instructions for an account whose bank merchant terms are on file. Recording the terms here tells the node they are on file for the picked rail.',
         submit: 'Record bank terms on file',
+        submitAction: actionLabels('Recording bank terms…', 'Bank terms recorded'),
       },
       rails: { aani: 'Aani (UAE)', fawran: 'Fawran (Qatar)', wamd: 'WAMD (Kuwait)', sarie: "Sarie' (Saudi Arabia)" },
     },
@@ -2243,6 +2288,7 @@ export const text = {
         kindLabel: 'Statement kind',
         expectationLabel: 'Expected invoice',
         expectationAmountLabel: 'Expected amount (minor units)',
+        submitAction: actionLabels('Matching statement…', 'Statement matched'),
         addExpectation: 'Add another expected invoice',
       },
     },
@@ -2292,7 +2338,9 @@ export const text = {
         submit: 'Create invoice',
         needAccount: 'Register and attest a rail account first; the node only raises invoices on a verified account.',
         badAmount: 'Enter both amounts as whole numbers.',
+        submitAction: actionLabels('Creating invoice…', 'Invoice created'),
       },
+      registerAction: actionLabels('Registering account…', 'Account registered'),
     },
     families: {
       sepa: 'SEPA (euro area)',

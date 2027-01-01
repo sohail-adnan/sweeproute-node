@@ -80,6 +80,30 @@ export function ActionButton({
   );
 }
 
+export interface MutationButtonProps extends ButtonProps {
+  mutation: { isPending: boolean; isSuccess: boolean };
+  labels: { pending: string; success: string };
+}
+
+// The one call a page makes for a write submit (micro-interaction
+// 10): the shared ActionButton fed by the caller's mutation state
+// and the central text table's pending/success label pair for that
+// action. Every wired surface renders through this wrapper, so the
+// button-to-progress markup lives in exactly one place.
+export function MutationButton({ mutation, labels, children, ...props }: MutationButtonProps) {
+  return (
+    <ActionButton
+      {...props}
+      pending={mutation.isPending}
+      success={mutation.isSuccess}
+      pendingLabel={labels.pending}
+      successLabel={labels.success}
+    >
+      {children}
+    </ActionButton>
+  );
+}
+
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, type = 'button', ...props }, ref) => {
     const Comp = asChild ? Slot : 'button';

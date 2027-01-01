@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button } from '../components/ui/button';
+import { ActionButton, Button } from '../components/ui/button';
 import { PageHead } from '../components/ui/page-head';
 import { Panel } from '../components/ui/panel';
 
@@ -13,9 +13,25 @@ export interface FormPageProps {
   error?: string;
   onSubmit: () => void;
   children: ReactNode;
+  // Micro-interaction 10 (button to progress): when the caller
+  // passes its write mutation and the label pair from the central
+  // text table, the submit button is the shared ActionButton — its
+  // own loader while pending, the drawn checkmark on success.
+  // Callers that pass no mutation keep the plain submit button.
+  mutation?: { isPending: boolean; isSuccess: boolean };
+  labels?: { pending: string; success: string };
 }
 
-export function FormPage({ title, sub, submitLabel, error, onSubmit, children }: FormPageProps) {
+export function FormPage({
+  title,
+  sub,
+  submitLabel,
+  error,
+  onSubmit,
+  children,
+  mutation,
+  labels,
+}: FormPageProps) {
   return (
     <>
       <PageHead title={title} sub={sub} />
@@ -32,9 +48,22 @@ export function FormPage({ title, sub, submitLabel, error, onSubmit, children }:
               {error}
             </p>
           ) : null}
-          <Button variant="primary" type="submit">
-            {submitLabel}
-          </Button>
+          {mutation && labels ? (
+            <ActionButton
+              variant="primary"
+              type="submit"
+              pending={mutation.isPending}
+              success={mutation.isSuccess}
+              pendingLabel={labels.pending}
+              successLabel={labels.success}
+            >
+              {submitLabel}
+            </ActionButton>
+          ) : (
+            <Button variant="primary" type="submit">
+              {submitLabel}
+            </Button>
+          )}
         </form>
       </Panel>
     </>

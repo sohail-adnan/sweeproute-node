@@ -1,11 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
-import { Panel } from '../components/ui/panel';
 import { renderPageQueryState } from '../components/ui/page-query-state';
+import { FormField, Input, LedgerRow, MutationButton, Panel, Select, StatusBadge } from '../components/ui';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
@@ -31,6 +27,7 @@ export function WebhooksPage() {
   const projectsQ = useProjects();
   const search = useMerchantSearch(page.permission);
   const updateWebhook = useUpdateWebhook();
+  const [saveKind, setSaveKind] = useState<'save' | 'rotate'>('save');
 
   if (projectsQ.isLoading || projectsQ.isError) {
     return renderPageQueryState(
@@ -47,6 +44,7 @@ export function WebhooksPage() {
   const selectedProject = projectId || projects[0]?.id || '';
 
   const save = (rotateSecret: boolean) => {
+    setSaveKind(rotateSecret ? 'rotate' : 'save');
     if (!selectedProject) {
       setMsg(t.noProjectError);
       setSecret('');
@@ -125,12 +123,21 @@ export function WebhooksPage() {
           </FormField>
           <p className="mb-3 text-sm text-muted">{t.note}</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" type="submit">
+            <MutationButton
+            mutation={{ isPending: updateWebhook.isPending && saveKind === 'save', isSuccess: updateWebhook.isSuccess && saveKind === 'save' }}
+            labels={t.actions.save}
+              variant="primary"
+              type="submit">
               {t.save}
-            </Button>
-            <Button variant="ghost" type="button" onClick={() => save(true)}>
+            </MutationButton>
+            <MutationButton
+              variant="ghost"
+              type="button"
+              onClick={() => save(true)}
+            mutation={{ isPending: updateWebhook.isPending && saveKind === 'rotate', isSuccess: updateWebhook.isSuccess && saveKind === 'rotate' }}
+            labels={t.actions.rotate}>
               {t.rotate}
-            </Button>
+            </MutationButton>
           </div>
           <div role="status" className="mt-2">
             {msg ? <p className="text-sm">{msg}</p> : null}

@@ -107,6 +107,7 @@ export function ApiKeysPage() {
         confirmLabel={t.rotate}
         cancelLabel={t.rotateCancel}
         danger
+        action={{ mutation: rotate, labels: t.rotateAction }}
         onConfirm={() => {
           if (confirmFor) onRotate(confirmFor);
         }}

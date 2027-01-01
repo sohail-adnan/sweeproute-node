@@ -60,6 +60,7 @@ export function CloudKeysPage() {
         confirmLabel={t.confirm.confirmLabel}
         cancelLabel={t.confirm.cancelLabel}
         danger
+        action={{ mutation: revokeKey, labels: t.revokeAction }}
         onConfirm={() => {
           if (confirmFor) runRevoke(confirmFor);
         }}

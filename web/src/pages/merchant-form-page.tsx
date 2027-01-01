@@ -105,7 +105,15 @@ export function MerchantFormPage({ pageId }: { pageId: 'add-merchant' | 'create-
 
   return (
     <>
-      <FormPage title={page.title} sub={page.sub} submitLabel={page.title} error={error} onSubmit={onSubmit}>
+      <FormPage
+        title={page.title}
+        sub={page.sub}
+        submitLabel={page.title}
+        error={error}
+        onSubmit={onSubmit}
+        mutation={isMerchantProvision ? provisionMerchant : createProject}
+        labels={isMerchantProvision ? t.addAction : t.createAction}
+      >
         <p className="mb-2 text-muted">{panelSub}</p>
         <FormField label={isMerchantProvision ? t.merchantNameLabel : t.nameLabel}>
           <Input

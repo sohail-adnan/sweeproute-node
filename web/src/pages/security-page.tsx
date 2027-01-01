@@ -1,4 +1,5 @@
-import { StatusBadge, Button, FormField, Input, LedgerRow, Panel } from '../components/ui';
+import { StatusBadge, FormField, Input, LedgerRow, Panel } from '../components/ui';
+import { Button, MutationButton } from '../components/ui/button';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { pageById } from '../config/nav';
@@ -182,9 +183,13 @@ export function SecurityPage() {
               onChange={(e) => setCurrentCode(e.target.value)}
             />
           </FormField>
-          <Button variant="ghost" type="submit">
+          <MutationButton
+          labels={t.setupAction}
+          mutation={totpSetup}
+            variant="ghost"
+            type="submit">
             {t.setupSubmit}
-          </Button>
+          </MutationButton>
         </form>
         {secret ? (
           <>
@@ -206,9 +211,13 @@ export function SecurityPage() {
                   onChange={(e) => setVerifyCode(e.target.value)}
                 />
               </FormField>
-              <Button variant="primary" type="submit">
+              <MutationButton
+              mutation={totpVerify}
+              labels={t.verifyAction}
+                variant="primary"
+                type="submit">
                 {t.verifySubmit}
-              </Button>
+              </MutationButton>
             </form>
           </>
         ) : null}
@@ -240,9 +249,13 @@ export function SecurityPage() {
               onChange={(e) => setDisableCode(e.target.value)}
             />
           </FormField>
-          <Button variant="danger" type="submit">
+          <MutationButton
+            variant="danger"
+            type="submit"
+          labels={t.disableAction}
+          mutation={totpDisable}>
             {t.disableSubmit}
-          </Button>
+          </MutationButton>
         </form>
       </Panel>
     </SettingsPage>
