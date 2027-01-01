@@ -1778,6 +1778,78 @@ export const text = {
       off: 'Off',
       source: 'Decided by: {source}',
     },
+    // Packet E2: the exchange, FX and sandbox sections that sit
+    // beside the rails on this console. The exchange leg is
+    // parked and the screen says so in the node's own served
+    // words; the sandbox is a test ledger only — its wording
+    // never calls a sandbox record a settlement, and its fee
+    // line is the node's served feeMinor, never a number the
+    // screen works out.
+    lab: {
+      exchange: {
+        panelTitle: 'Exchange conversion',
+        panelSub:
+          'The exchange conversion adapter’s served status. Its environments are sandbox and test fixtures only: there is no live environment and no exchange client is configured, so a conversion attempt is refused with the node’s parked reason, shown exactly as served.',
+        status: {
+          environments: 'Environments: {environments}',
+          liveEnvironment: 'Live environment: {state}',
+          clientConfigured: 'Exchange client configured: {state}',
+          parked: 'Live sandbox: {reason}',
+        },
+        yes: 'yes',
+        no: 'no',
+        convert: {
+          title: 'Try a conversion',
+          submit: 'Try conversion',
+          note: 'This posts a conversion attempt to the node. Until a client is configured through the parked leg’s missing step, the node refuses it and the refusal below is the whole answer — nothing is converted.',
+        },
+      },
+      fx: {
+        panelTitle: 'Foreign exchange rates',
+        panelSub:
+          'The FX providers the node can fetch daily reference rates from, with each provider’s attribution served verbatim. A fetch stores the provider’s rates on the node; the stored rates below are shown exactly as the node served them, rate strings included.',
+        fetch: { title: 'Fetch rates', submit: 'Fetch and store rates' },
+        provider: { label: 'Provider' },
+        base: { label: 'Base currency', placeholder: 'e.g. EUR' },
+        served: {
+          providerLine: '{name} — {attribution}',
+          keyRequired: 'Key required: {state}',
+          yes: 'yes',
+          no: 'no',
+        },
+        empty: 'The node served no FX providers.',
+        stored: {
+          line: '{rateRef} · {provider} · {base}/{quote} · {rate} · {rateDate}',
+          empty: 'No rates were stored by that fetch.',
+        },
+      },
+      sandbox: {
+        panelTitle: 'Sandbox collections (test only)',
+        panelSub:
+          'SANDBOX — test records only. This is the node’s sandbox ledger for trying the fiat flow without moving any money: a collection starts as pending, the only way it ends is a simulated failure you record yourself, and no sandbox state is a real settlement, a confirmation or a fee collection. The fee on a quote is the sandbox ledger’s own test fee (2% inside the ledger), shown exactly as served.',
+        badge: 'Sandbox · test only · no real money',
+        id: { label: 'Collection identifier', placeholder: 'e.g. sandbox-order-1' },
+        quote: {
+          title: 'Get a sandbox quote',
+          submit: 'Get quote',
+          line: 'Sandbox quote: {amount} {currency} (minor units) · fee {fee} {currency} (minor units), as served by the sandbox ledger',
+        },
+        amountPlaceholder: 'e.g. 50000',
+        currencyPlaceholder: 'e.g. INR',
+        create: { title: 'Record a sandbox collection', submit: 'Record sandbox collection' },
+        lookupId: { label: 'Collection identifier to look up', placeholder: 'e.g. sandbox-order-1' },
+        lookup: { title: 'Look up a sandbox collection', submit: 'Look up collection' },
+        record: {
+          line: 'Sandbox collection {id} · {amount} {currency} (minor units) · sandbox: {sandbox}',
+          state: 'State: {state}',
+          pendingNote:
+            'Pending in the sandbox ledger. Nothing has been collected, confirmed or settled — a sandbox record is a test record only.',
+          failedNote:
+            'Simulated failure recorded. This is a test outcome you recorded on purpose; no real payment failed and no money moved.',
+        },
+        simulate: { submit: 'Record a simulated failure' },
+      },
+    },
     rail: {
       info: {
         feeReality: 'Fee reality: {feeReality}',

@@ -44,6 +44,8 @@ export const queryKeys = {
   fiatRailAccounts: (projectId: string) => ['fiat-rails', 'rail-accounts', projectId] as const,
   fiatInvoices: (projectId: string) => ['fiat-rails', 'invoices', projectId] as const,
   fiatInvoice: (projectId: string, invoiceId: string) => ['fiat-rails', 'invoices', projectId, invoiceId] as const,
+  fiatExchangeInfo: ['fiat-rails', 'exchange', 'info'] as const,
+  fiatFxInfo: ['fiat-rails', 'fx', 'info'] as const,
   gmailOperatorConnection: ['channels', 'gmail', 'connection'] as const,
   gmailConnections: ['channels', 'gmail', 'connections'] as const,
   gmailProjectConnection: (projectId: string) => ['channels', 'gmail', 'connection', projectId] as const,
@@ -70,4 +72,5 @@ export const queryKeys = {
   configSurface: ['settings', 'config'] as const,
   secrets: (limit: number, offset: number, q: string) => ['secrets', limit, offset, q] as const,
   secretMetadata: (name: string) => ['secrets', name, 'metadata'] as const,
+  fiatSandboxCollection: (id: string) => ['fiat-rails', 'sandbox', 'collections', id] as const,
 };

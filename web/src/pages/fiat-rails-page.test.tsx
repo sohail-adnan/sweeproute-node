@@ -123,6 +123,20 @@ function mockGets() {
     if (path === '/api/fiat/rail-accounts') return Promise.resolve(ACCOUNTS);
     if (path === '/api/fiat/invoices') return Promise.resolve({ invoices: [FEE_OWED_INVOICE, CONFIRMED_INVOICE] });
     if (path === '/api/fiat/invoices/inv-owed') return Promise.resolve(FEE_OWED_INVOICE);
+    if (path === '/api/fiat/exchange/info')
+      return Promise.resolve({
+        environments: ['sandbox', 'test-fixtures'],
+        liveEnvironment: false,
+        liveSandbox: 'parked: no exchange client is configured in this test',
+        clientConfigured: false,
+      });
+    if (path === '/api/fiat/fx/info')
+      return Promise.resolve({
+        providers: [
+          { name: 'ecb', attribution: 'Reference rates published by the European Central Bank.', keyRequired: false },
+          { name: 'frankfurter', attribution: 'Rates served by the Frankfurter API.', keyRequired: false },
+        ],
+      });
     if (path.endsWith('/info')) return Promise.resolve(INFO);
     return Promise.reject(new Error('unmocked GET ' + path));
   });
