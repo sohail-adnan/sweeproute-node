@@ -86,6 +86,14 @@ describe('DeliveriesPage', () => {
     expect(screen.getAllByRole('button', { name: 'Retry delivery' }).length).toBe(1);
   });
 
+  it('links the page head to the webhook settings screen (packet S2)', async () => {
+    renderDeliveries();
+    expect(await screen.findByRole('link', { name: 'Webhook settings' })).toHaveAttribute(
+      'href',
+      '/webhooks',
+    );
+  });
+
   it('posts the retry for the failed delivery', async () => {
     renderDeliveries();
     fireEvent.click(await screen.findByRole('button', { name: 'Retry delivery' }));

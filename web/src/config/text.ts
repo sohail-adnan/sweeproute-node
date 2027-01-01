@@ -1046,6 +1046,7 @@ export const text = {
       lastProblem: ' Last problem: {error}',
       retry: 'Retry delivery',
       retryAction: actionLabels('Retrying delivery…', 'Delivery retried'),
+      webhookSettings: 'Webhook settings',
     },
   },
   // The Admin pages (migration packet F4): Users, Security and
