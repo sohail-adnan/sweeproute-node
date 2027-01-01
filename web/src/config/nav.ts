@@ -53,6 +53,16 @@ function perm(resource: string, action: string): NavPermission {
   return { resource, action };
 }
 
+const riskOperationsPage: PageDef = {
+  id: 'risk-operations',
+  path: '/risk-operations',
+  label: 'Risk & operations',
+  title: 'Risk and operations',
+  sub: 'Blacklist monitor, payment funnel, off-ramp oversight and collector proposals.',
+  permission: perm('blacklist', 'read'),
+  status: 'active',
+};
+
 export function hasNavPermission(
   granted: readonly NavPermission[] | undefined,
   required?: NavPermission,
@@ -60,6 +70,13 @@ export function hasNavPermission(
   if (!required) return true;
   if (!granted) return false;
   return granted.some((p) => p.resource === required.resource && p.action === required.action);
+}
+
+export function projectPermissions(available: boolean, granted?: readonly NavPermission[]) {
+  return {
+    canRead: available && hasNavPermission(granted, perm('project', 'read')),
+    canCreate: available && hasNavPermission(granted, perm('project', 'create')),
+  };
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -78,6 +95,14 @@ export const NAV_GROUPS: NavGroup[] = [
       page('alerts', '/alerts', 'Alerts', 'Alerts', 'Problems that need you.', perm('collector', 'read')),
       page('backup', '/backup', 'Backup', 'Backup', 'Can this node be restored?', perm('collector', 'read')),
       page('cloud', '/cloud', 'Cloud link', 'Cloud link', 'Operator control only. No money, no merchant data.', perm('collector', 'read')),
+      // Story N8 builds the risk and operations screen (the
+      // blacklist monitor, the analytics funnel with its live
+      // events feed, the operator off-ramp oversight, the
+      // platform collector Safe proposal and unified checkout
+      // creation), so the entry is a normal active page from
+      // this story on. Its navigation permission is the
+      // blacklist read the monitor's own routes enforce.
+      riskOperationsPage,
     ],
   },
   {

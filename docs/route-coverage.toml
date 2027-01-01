@@ -42,10 +42,8 @@ surfaces = ["web/src/lib/api/hooks/alerts.ts"]
 method = "GET"
 path = "/api/analytics/funnel"
 source = "src/api/health_routes.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "POST"
@@ -135,28 +133,22 @@ surfaces = ["web/src/lib/api/hooks/backup.ts"]
 method = "POST"
 path = "/api/blacklist/pause"
 source = "src/api/blacklist.rs"
-status = "gap"
-closing_packet = "E5"
-dated = "2026-12-30"
-reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/blacklist/resume"
 source = "src/api/blacklist.rs"
-status = "gap"
-closing_packet = "E5"
-dated = "2026-12-30"
-reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/blacklist/status"
 source = "src/api/blacklist.rs"
-status = "gap"
-closing_packet = "E5"
-dated = "2026-12-30"
-reason = "Programme E blacklist monitor UI not yet built in web/src; tracked for packet E5."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "POST"
@@ -260,10 +252,8 @@ surfaces = ["web/src/lib/api/hooks/sweeps.ts"]
 method = "GET"
 path = "/api/events/ws"
 source = "src/api/websocket.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "GET"
@@ -889,19 +879,15 @@ reason = "Merchant provisioning UI wired in MT-3."
 method = "POST"
 path = "/api/offramp/connections/{connectionId}/approve-change"
 source = "src/api/offramp.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/offramp/jobs"
 source = "src/api/offramp.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "GET"
@@ -1003,10 +989,8 @@ surfaces = ["web/src/lib/api/hooks/collector.ts"]
 method = "POST"
 path = "/api/platform-collector/safe-proposal"
 source = "src/api/health_routes.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "POST"
@@ -1082,10 +1066,8 @@ surfaces = ["web/src/lib/api/hooks/webhooks.ts"]
 method = "POST"
 path = "/api/projects/{projectId}/checkout/unified"
 source = "src/api/unified_checkout.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "PUT"
@@ -1224,10 +1206,8 @@ surfaces = ["web/src/lib/api/hooks/offramp.ts"]
 method = "GET"
 path = "/api/projects/{projectId}/offramp/jobs/{jobId}"
 source = "src/api/offramp.rs"
-status = "gap"
-closing_packet = "E11"
-dated = "2026-12-30"
-reason = "Programme E remaining operator/analytics UI surface not yet wired in web/src; tracked for packet E11."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/risk.ts"]
 
 [[route]]
 method = "POST"

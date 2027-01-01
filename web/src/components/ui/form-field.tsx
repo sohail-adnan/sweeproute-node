@@ -69,7 +69,7 @@ export interface SelectFieldOption {
 
 export interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label: string;
-  options: SelectFieldOption[];
+  options: readonly SelectFieldOption[];
 }
 
 /** One labelled select over a value/label option list (Gate 6 fix

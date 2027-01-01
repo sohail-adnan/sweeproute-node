@@ -13,10 +13,11 @@ import type {
   ProjectsResponse,
 } from '../types';
 
-export function useProjects() {
+export function useProjects(enabled = true) {
   return useQuery({
     queryKey: queryKeys.projects,
     queryFn: () => api.get<ProjectsResponse>('/api/projects'),
+    enabled,
   });
 }
 // Project detail (story N3): the single-project read behind the

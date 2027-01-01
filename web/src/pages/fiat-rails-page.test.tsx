@@ -110,6 +110,14 @@ const CONFIRMED_INVOICE = {
 
 function mockGets() {
   get.mockImplementation((path: string) => {
+    if (path === '/api/rbac/me')
+      return Promise.resolve({
+        role: 'operator_admin',
+        permissions: [
+          { resource: 'project', action: 'read' },
+          { resource: 'project', action: 'create' },
+        ],
+      });
     if (path === '/api/fiat/regions') return Promise.resolve(REGIONS);
     if (path === '/api/projects') return Promise.resolve(PROJECTS);
     if (path === '/api/fiat/rail-accounts') return Promise.resolve(ACCOUNTS);
@@ -144,6 +152,37 @@ beforeEach(() => {
 });
 
 describe('Fiat rails console (story N5)', () => {
+  it('creates a unified checkout for a selected project using the served response', async () => {
+    post.mockImplementation((path: string) => {
+      if (path === '/api/projects/p1/checkout/unified') {
+        return Promise.resolve({
+          id: 'uni-1',
+          projectId: 'p1',
+          paymentId: 'pay-1',
+          fiatInvoiceId: 'fiat-1',
+          status: 'open',
+          closedVia: null,
+          closedBy: null,
+          closedAt: null,
+          checkoutLink: '/api/checkout/unified/uni-1',
+          qrPayload: '/api/checkout/unified/uni-1',
+          createdAt: '2027-01-01T00:00:00Z',
+        });
+      }
+      return Promise.resolve({});
+    });
+    renderPage();
+    const checkout = panel('Unified checkout');
+    fireEvent.change(await within(checkout).findByLabelText('Payment identifier'), { target: { value: 'pay-1' } });
+    fireEvent.change(within(checkout).getByLabelText('Fiat invoice identifier'), { target: { value: 'fiat-1' } });
+    fireEvent.click(within(checkout).getByRole('button', { name: 'Create unified checkout' }));
+    expect(await within(checkout).findByText(/Checkout uni-1 · open/)).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith('/api/projects/p1/checkout/unified', {
+      paymentId: 'pay-1',
+      fiatInvoiceId: 'fiat-1',
+    });
+  });
+
   it('shows the region switches read-only, exactly as the signed-config read serves them', async () => {
     renderPage();
     const regions = panel('Region switches');

@@ -26,6 +26,7 @@ export * from './types/overview';
 export * from './types/payments';
 export * from './types/projects';
 export * from './types/rbac';
+export * from './types/risk';
 export * from './types/secrets';
 export * from './types/session';
 export * from './types/settings';

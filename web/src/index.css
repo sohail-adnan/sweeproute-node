@@ -44,6 +44,17 @@
 }
 
 @layer utilities {
+  @keyframes skeleton-crossfade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .skeleton-crossfade {
+    animation: skeleton-crossfade 200ms ease-out both;
+  }
   /* Tabular numbers for every amount, as the retired stylesheet set on
      .num, .amount, td and .stat-num. */
   .num {

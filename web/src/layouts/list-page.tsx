@@ -19,3 +19,17 @@ export function ListPage({ title, sub, actions, children }: ListPageProps) {
     </>
   );
 }
+
+export function RegisteredListPage({
+  page,
+  children,
+}: {
+  page: Pick<ListPageProps, 'title' | 'sub'>;
+  children: ReactNode;
+}) {
+  return (
+    <ListPage title={page.title} sub={page.sub}>
+      {children}
+    </ListPage>
+  );
+}

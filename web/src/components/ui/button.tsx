@@ -32,6 +32,41 @@ export interface ButtonProps
   asChild?: boolean;
 }
 
+export interface ActionButtonProps extends ButtonProps {
+  pending: boolean;
+  success?: boolean;
+  pendingLabel: string;
+  successLabel: string;
+}
+
+export function ActionButton({
+  pending,
+  success = false,
+  pendingLabel,
+  successLabel,
+  children,
+  disabled,
+  ...props
+}: ActionButtonProps) {
+  return (
+    <Button {...props} disabled={disabled || pending} aria-live="polite">
+      {pending ? (
+        <>
+          <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
+          {pendingLabel}
+        </>
+      ) : success ? (
+        <>
+          <span aria-hidden="true">✓</span>
+          {successLabel}
+        </>
+      ) : (
+        children
+      )}
+    </Button>
+  );
+}
+
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, type = 'button', ...props }, ref) => {
     const Comp = asChild ? Slot : 'button';
