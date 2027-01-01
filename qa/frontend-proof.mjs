@@ -88,6 +88,13 @@
 // control plane's real shape (rows carry a fingerprint, which the
 // screen must never render); the desktop-light flow proves the
 // fingerprint string appears nowhere in the page text.
+// Story C2 adds the Scoped keys screen to the cloud cells: four
+// cells against the operator-keys fixture in the deployed Worker's
+// real shape (metadata only on the list); the desktop-light flow
+// issues a key against an intercepted 201 answer and proves the
+// issued secret material renders exactly once on the page, then
+// revokes the active fixture key through the confirm dialog
+// against an intercepted DELETE answer.
 // Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build` and
@@ -1065,6 +1072,20 @@ const CLOUD_FIXTURES = {
       { region: 'sepa', enabled: false },
     ],
     effectiveOn: 'next_signed_config',
+  },
+  // The deployed Worker's key list shape (story C2, d1_store
+  // KeyListItem): metadata only — no hash, no secret on the read.
+  '/admin/operators/keys': {
+    keys: [
+      { id: 'proof-node-key', operatorId: 'op-proof', operatorName: 'Proof Operator', scopes: ['config-read'], revoked: 0 },
+      {
+        id: 'proof-old-key',
+        operatorId: 'op-proof',
+        operatorName: 'Proof Operator',
+        scopes: ['config-read', 'heartbeat-write'],
+        revoked: 1,
+      },
+    ],
   },
 };
 
@@ -2624,14 +2645,19 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
-// Cloud edition cells (story C3, extended by C6): the three C3
-// screens and the C6 secret status screen in the
+// Cloud edition cells (story C3, extended by C6 and C2): the three C3
+// screens, the C6 secret status screen and the C2 scoped keys screen in the
 // cloud edition's own build, four cells each. A cell signs in
 // through the real cloud login form from the deep link, proves the
 // hard-refresh behaviour (the in-memory session ends; the login
 // returns the visitor to the same screen), then checks overflow
 // and screenshots. The desktop-light cell also runs the screen's
 // action flow against intercepted answers in the Worker's shapes.
+// Story C2's issued-key fixture: a 64-char hex string in the
+// Worker's secretHex shape, built at runtime so no key-shaped
+// literal sits in the source (the secret scan reads one as a
+// generic API key otherwise). Fixture only — never a real key.
+const PROOF_ISSUED_SECRET_HEX = 'ab12'.repeat(16);
 const CLOUD_PAGES = [
   {
     name: 'cloud-regions',
@@ -2750,6 +2776,50 @@ const CLOUD_PAGES = [
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Revoke licence' }).click();
       await page.waitForSelector('text=Licence revoked for operator op-proof.', { timeout: 15000 });
+    },
+  },
+  {
+    // Scoped keys (C2): the flow issues a key into the intercepted
+    // 201 answer and proves the secret material appears exactly
+    // once on the page (the shown-once treatment), then revokes
+    // the active fixture key through the confirm dialog into the
+    // intercepted DELETE answer and sees the revoked line.
+    name: 'cloud-keys',
+    path: '/keys',
+    waitFor: 'proof-node-key',
+    routes: async (page) => {
+      await page.route('**/admin/operators/keys', (route) => {
+        const method = route.request().method();
+        if (method === 'POST') {
+          const body = route.request().postDataJSON() ?? {};
+          return fulfillJson(route, 201, {
+            keyId: body.keyId,
+            operatorId: body.operatorId,
+            scopes: body.scopes,
+            secretHex: PROOF_ISSUED_SECRET_HEX,
+          });
+        }
+        if (method === 'DELETE') {
+          const body = route.request().postDataJSON() ?? {};
+          return fulfillJson(route, 200, { status: 'revoked', keyId: body.keyId });
+        }
+        return route.continue();
+      });
+    },
+    flow: async (page) => {
+      const secret = PROOF_ISSUED_SECRET_HEX;
+      await page.getByLabel('Key ID').fill('proof-new-key');
+      await page.getByLabel('Operator ID').fill('op-proof');
+      await page.getByRole('button', { name: 'Issue key' }).click();
+      await page.waitForSelector('text=' + secret, { timeout: 15000 });
+      const bodyText = await page.evaluate(() => document.body.innerText);
+      if (bodyText.split(secret).length - 1 !== 1) {
+        throw new Error('cloud-keys: the issued secret material was not rendered exactly once');
+      }
+      await page.getByRole('button', { name: 'Revoke key' }).first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Revoke key' }).click();
+      await page.waitForSelector('text=Key proof-node-key revoked.', { timeout: 15000 });
     },
   },
   {

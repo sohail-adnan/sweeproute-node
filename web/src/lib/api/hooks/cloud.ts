@@ -2,7 +2,7 @@
 // one file per screen area; pages import hooks from the
 // lib/api/hooks barrel, never from this file directly.
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
 import { useGetQuery } from './get-query';
 import { usePostMutation } from './post-mutation';
@@ -17,6 +17,11 @@ import type {
   SetRegionSwitchResponse,
 } from '../types';
 import type {
+  IssueOperatorKeyRequest,
+  IssueOperatorKeyResponse,
+  OperatorKeysResponse,
+  RevokeOperatorKeyRequest,
+  RevokeOperatorKeyResponse,
   RevokeLicenceRequest,
   RevokeLicenceResponse,
   SignedConfigPublishRequest,
@@ -51,28 +56,32 @@ export function useRegionSwitches(operatorId: string) {
   });
 }
 
-/** One region-switch write (Gate 6 fix round for story C3): the set
- *  and the clear differ only in the write itself; both re-read the
- *  operator's switches once the cloud answers. */
-function useRegionSwitchWrite<Req extends { operatorId: string }, Res>(write: (body: Req) => Promise<Res>) {
+/** One cloud write (Gate 6 fix round for story C3, generalised by
+ *  story C2): every cloud write hook differs only in the write
+ *  itself and in the read it invalidates once the cloud answers —
+ *  the region switches re-read that operator's switches, the
+ *  scoped-key writes re-read the key list. */
+function useCloudWrite<Req, Res>(write: (body: Req) => Promise<Res>, invalidatedKey: (vars: Req) => QueryKey) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: write,
     onSuccess: (_res, vars) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.regionSwitches(vars.operatorId) });
+      void queryClient.invalidateQueries({ queryKey: invalidatedKey(vars) });
     },
   });
 }
 
 export function useSetRegionSwitch() {
-  return useRegionSwitchWrite((body: SetRegionSwitchRequest) =>
-    api.put<SetRegionSwitchResponse>('/admin/region-switches', body),
+  return useCloudWrite(
+    (body: SetRegionSwitchRequest) => api.put<SetRegionSwitchResponse>('/admin/region-switches', body),
+    (vars) => queryKeys.regionSwitches(vars.operatorId),
   );
 }
 
 export function useClearRegionSwitch() {
-  return useRegionSwitchWrite((body: ClearRegionSwitchRequest) =>
-    api.delete<ClearRegionSwitchResponse>('/admin/region-switches', body),
+  return useCloudWrite(
+    (body: ClearRegionSwitchRequest) => api.delete<ClearRegionSwitchResponse>('/admin/region-switches', body),
+    (vars) => queryKeys.regionSwitches(vars.operatorId),
   );
 }
 
@@ -82,6 +91,33 @@ export function usePublishSignedConfig() {
 
 export function useRevokeLicence() {
   return usePostMutation<RevokeLicenceRequest, RevokeLicenceResponse>('/admin/licence/revoke');
+}
+
+// Story C2 — scoped keys. The list read and the two writes bind
+// the deployed cloud Worker's operator-key routes directly, the
+// same way the C3 hooks above bind theirs: GET lists key metadata
+// only (the Worker serves no hash and no secret on the read), POST
+// issues and returns the secret material exactly once, and DELETE
+// revokes by key id with the body the Worker reads. Both writes
+// re-read the key list once the cloud answers, through the one
+// shared write factory the region switches use.
+
+export function useOperatorKeys() {
+  return useGetQuery<OperatorKeysResponse>(queryKeys.operatorKeys, '/admin/operators/keys');
+}
+
+export function useIssueOperatorKey() {
+  return useCloudWrite(
+    (body: IssueOperatorKeyRequest) => api.post<IssueOperatorKeyResponse>('/admin/operators/keys', body),
+    () => queryKeys.operatorKeys,
+  );
+}
+
+export function useRevokeOperatorKey() {
+  return useCloudWrite(
+    (body: RevokeOperatorKeyRequest) => api.delete<RevokeOperatorKeyResponse>('/admin/operators/keys', body),
+    () => queryKeys.operatorKeys,
+  );
 }
 
 // Story C6 — secret status. One read of the cloud's credential

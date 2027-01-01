@@ -165,17 +165,22 @@ describe('cloud edition', () => {
     expect(cloudEdition.apiBasePath).toBe('/api');
   });
 
-  it('has exactly six active routes: its console home, the C3 screens, the C6 screen and the U1 login', () => {
+  it('has exactly seven active routes: its console home, the C2 screen, the C3 screens, the C6 screen and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
-    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'regions', 'signed-config', 'licence', 'secrets', 'login']);
+    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'keys', 'regions', 'signed-config', 'licence', 'secrets', 'login']);
     expect(active[0].path).toBe('/');
     expect(active[0].story).toBe('U0');
+    // Story C2: scoped keys is an active shell route — its
+    // operator-key routes exist on the deployed Worker (MCP-C2).
+    expect(active[1].path).toBe('/keys');
+    expect(active[1].story).toBe('C2');
+    expect(active[1].layout).toBe('shell');
     // Story C3: region switches, signed config and licence are
     // active shell routes — their Worker routes exist (MCP-C2).
     for (const [index, path] of [
-      [1, '/regions'],
-      [2, '/signed-config'],
-      [3, '/licence'],
+      [2, '/regions'],
+      [3, '/signed-config'],
+      [4, '/licence'],
     ] as const) {
       expect(active[index].path).toBe(path);
       expect(active[index].story).toBe('C3');
@@ -185,12 +190,12 @@ describe('cloud edition', () => {
     // credential-health route exists on the deployed Worker
     // (ported by cloud PR 224, migration 0014; the route the
     // cloud login proves the admin token against).
-    expect(active[4].path).toBe('/secrets');
-    expect(active[4].story).toBe('C6');
-    expect(active[4].layout).toBe('shell');
-    expect(active[5].path).toBe('/login');
-    expect(active[5].story).toBe('U1');
-    expect(active[5].layout).toBe('standalone');
+    expect(active[5].path).toBe('/secrets');
+    expect(active[5].story).toBe('C6');
+    expect(active[5].layout).toBe('shell');
+    expect(active[6].path).toBe('/login');
+    expect(active[6].story).toBe('U1');
+    expect(active[6].layout).toBe('standalone');
   });
 
   it('registers the C-story screens as planned, each with its story id', () => {
@@ -199,7 +204,6 @@ describe('cloud edition', () => {
     );
     expect(planned).toEqual({
       operators: 'C1',
-      keys: 'C2',
       deployments: 'C4',
       policies: 'C4',
       audit: 'C5',
@@ -234,15 +238,16 @@ describe('cloud edition', () => {
     expect(pages.find((p) => p.id === 'cloud-overview')?.status).toBe('active');
     expect(pages.filter((p) => p.status === 'planned').map((p) => p.id)).toEqual([
       'operators',
-      'keys',
       'deployments',
       'policies',
       'audit',
     ]);
-    // Story C3: the three C3 screens are active nav entries, and
-    // story C6 adds secret status as an active nav entry.
+    // Story C3: the three C3 screens are active nav entries, story
+    // C6 adds secret status as an active nav entry, and story C2
+    // adds scoped keys as an active nav entry.
     expect(pages.filter((p) => p.status === 'active').map((p) => p.id)).toEqual([
       'cloud-overview',
+      'keys',
       'regions',
       'signed-config',
       'licence',

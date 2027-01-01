@@ -169,6 +169,68 @@ export interface CredentialHealthResponse {
   credentialHealth: CredentialHealthEntry[];
 }
 
+// Story C2 — scoped keys. The deployed cloud Worker's operator-key
+// routes (sweeproute-cloud, adapters/cloudflare-worker/src/
+// admin_control.rs, ported by MCP-C2; Casbin policy rows for
+// admin-legacy on /admin/operators/keys GET/POST/DELETE in
+// crates/policy). Every shape below is copied from that file's
+// handlers and from d1_store.rs's KeyListItem (camelCase on the
+// wire); a route with no handler there is never described here.
+
+/** The scopes a scoped operator key can carry: sweeproute-core's
+ *  policy Scope vocabulary, kebab-case on the wire
+ *  (crates/policy/src/lib.rs, serde rename_all = "kebab-case"). */
+export const OPERATOR_KEY_SCOPES = ['config-read', 'heartbeat-write', 'catchup-write'] as const;
+
+export type OperatorKeyScope = (typeof OPERATOR_KEY_SCOPES)[number];
+
+/** One row of GET /admin/operators/keys: key metadata only. The
+ *  Worker stores a SHA-256 hash of each key and serves no hash, no
+ *  secret and no fingerprint here — the list can never show key
+ *  material. `revoked` is the stored 0/1 flag. */
+export interface OperatorKeyEntry {
+  id: string;
+  operatorId: string;
+  operatorName: string;
+  scopes: OperatorKeyScope[];
+  revoked: number;
+}
+
+/** GET /admin/operators/keys */
+export interface OperatorKeysResponse {
+  keys: OperatorKeyEntry[];
+}
+
+/** POST /admin/operators/keys — issue a scoped key. The Worker
+ *  refuses an empty keyId or operatorId, an empty scope list, an
+ *  unknown operator and a key id that already exists. */
+export interface IssueOperatorKeyRequest {
+  keyId: string;
+  operatorId: string;
+  scopes: OperatorKeyScope[];
+}
+
+/** The issue answer (201): the key's identity plus the secret
+ *  material itself, served exactly once — the Worker keeps only
+ *  the hash, so no later read can return it. */
+export interface IssueOperatorKeyResponse {
+  keyId: string;
+  operatorId: string;
+  scopes: OperatorKeyScope[];
+  secretHex: string;
+}
+
+/** DELETE /admin/operators/keys — revoke one key by id. The Worker
+ *  reads the body. */
+export interface RevokeOperatorKeyRequest {
+  keyId: string;
+}
+
+export interface RevokeOperatorKeyResponse {
+  status: string;
+  keyId: string;
+}
+
 /** POST /admin/licence/revoke — the only licence route the Worker
  *  exposes; there is no licence read route (see the licence page). */
 export interface RevokeLicenceRequest {
