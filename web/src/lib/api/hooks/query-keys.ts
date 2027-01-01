@@ -14,6 +14,8 @@ export const queryKeys = {
   regionSwitches: (operatorId: string) => ['cloud', 'region-switches', operatorId] as const,
   credentialHealth: ['cloud', 'credential-health'] as const,
   operatorKeys: ['cloud', 'operator-keys'] as const,
+  auditLog: (cursor: string | null) => ['cloud', 'audit-log', cursor] as const,
+  auditSearch: (query: string) => ['cloud', 'audit-search', query] as const,
   health: ['health'] as const,
   setupStatus: ['setup-status'] as const,
   sweeps: ['sweeps'] as const,

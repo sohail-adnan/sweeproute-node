@@ -2096,4 +2096,52 @@ export const text = {
       gulf: 'Gulf rails',
     },
   },
+  // Story C5 — audit log. The wording names exactly what the
+  // Worker's audit route serves (the fee-policy changes, newest
+  // first, in pages) and what the search port serves, including
+  // the honest state while the search route is not yet deployed.
+  cloudAudit: {
+    title: 'Audit log',
+    sub: 'Every fee policy change the cloud has recorded, newest first. Each entry names the actor, the collector and recipient it changed, and the fee terms before and after.',
+    loading: 'Loading the audit log…',
+    pageLimit: 100,
+    loadFailed: 'Could not load the audit log: {message}',
+    empty: 'No fee policy change has been recorded yet. When a policy changes, the change appears here.',
+    chainLine: 'Chain {chainId}',
+    flatLine: 'Flat fee',
+    detail: {
+      collector: 'Operator collector',
+      recipient: 'Recipient',
+      flat: 'Flat fee (USD)',
+      flatDecimals: 6,
+      platformBps: 'Platform share (basis points)',
+      operatorBps: 'Operator share (basis points)',
+      reason: 'Reason',
+      noReason: 'No reason recorded',
+      noPrior: 'Not set before',
+      changeLine: '{before} → {after}',
+      bpsValue: '{value} bps',
+    },
+    search: {
+      title: 'Search the audit log',
+      sub: 'Search runs on the cloud over the recorded detail text of every audit entry. It never filters only the page on screen.',
+      label: 'Search words',
+      maxQueryChars: 128,
+      placeholder: 'Words from an audit entry detail',
+      button: 'Search',
+      clear: 'Clear search',
+      loading: 'Searching the audit log…',
+      loadFailed: 'The cloud could not run that search: {message}',
+      empty: 'No audit entry matches that search.',
+      notDeployed:
+        'Search is served by the cloud search route from the U3 port. Until that route is deployed on this cloud, a search answers with the cloud’s own error above and shows no results — the list below still works in full.',
+      hitLine: 'Entry {seq}',
+    },
+    paging: {
+      previous: 'Previous page',
+      next: 'Next page',
+    },
+    showDetails: 'Show details',
+    hideDetails: 'Hide details',
+  },
 } as const;

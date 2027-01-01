@@ -250,3 +250,58 @@ export interface RevokeLicenceResponse {
   epoch: number;
   scope: string;
 }
+
+// Story C5 — audit log. The deployed cloud Worker's
+// GET /admin/audit-log (sweeproute-cloud,
+// adapters/cloudflare-worker/src/admin.rs list_audit_log, authorised
+// by the distinct admin token) serves the fee-policy audit log,
+// newest first, cursor-paged: `limit` is clamped by the Worker
+// (default 100, maximum 500) and `cursor` is the last id of the
+// previous page, answered back as `nextCursor` (null on the last
+// page). The route supports no other filter and no detail route:
+// every field below is on the list row itself. Old values are null
+// for the first recorded change of a policy.
+export interface AuditLogEntry {
+  id: number;
+  chainId: number;
+  operatorCollector: string;
+  recipient: string;
+  oldFlatUsdMicros: number | null;
+  newFlatUsdMicros: number;
+  oldPlatformBps: number | null;
+  newPlatformBps: number;
+  oldOperatorBps: number | null;
+  newOperatorBps: number;
+  actor: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+/** GET /admin/audit-log?limit=…&cursor=… */
+export interface AuditLogResponse {
+  auditLogs: AuditLogEntry[];
+  nextCursor: string | null;
+}
+
+// Story C5 search — the U3 cloud search port's shape. The shadow
+// search design (sweeproute-cloud, shadow/src/search.rs) serves
+// GET /admin/search?q=… from the shadow Worker: the query becomes
+// one quoted FTS5 phrase over the audit detail text (128 characters
+// at most; an empty or overlong query is a 400), and each hit is the
+// typed AuditSearchHit below, answered as { results: [...] }, at
+// most 50 hits, newest first. That route is NOT yet in the deployed
+// Worker surface (adapters/cloudflare-worker registers no
+// /admin/search today), so a search can honestly fail with the
+// Worker's own refusal — the screen surfaces that error and never
+// substitutes client-side filtering for the search path.
+export interface AuditSearchHit {
+  seq: number;
+  actor: string;
+  action: string;
+  detail: string;
+}
+
+/** GET /admin/search?q=… (shadow search port shape, story U3) */
+export interface AuditSearchResponse {
+  results: AuditSearchHit[];
+}
