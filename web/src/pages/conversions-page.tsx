@@ -5,7 +5,8 @@ import { ProjectPicker, useProjectSelection } from '../components/ui/project-pic
 import { fill, text } from '../config/text';
 import { ErrorNote } from '../components/ui/error-note';
 import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { Button, Panel } from '../components/ui';
+import { Link } from 'react-router-dom';
 import { hasNavPermission, pageById, projectPermissions } from '../config/nav';
 import {
   OFFRAMP_STAGE_KEYS,
@@ -32,6 +33,11 @@ import { OfframpSection } from './risk-operations-sections';
 // with its own timer. Story N4 re-homes this page (registry story
 // tag) and moves its merchant pick into the shared ProjectPicker
 // component, which the Wallet registry screen also uses.
+// Packet S2 adds the page-head link to Wallet balance: a
+// conversion starts from a wallet balance, and that screen's
+// back button already lands here — this link makes the pairing
+// two-way. Its label is the Wallet balance screen's own panel
+// title, the one home of that wording in the text table.
 import { LoadingSkeleton } from '../components/ui/skeleton';
 export function ConversionsPage() {
   const page = pageById('conversions');
@@ -47,7 +53,14 @@ export function ConversionsPage() {
   const { canRead: canReadProjects } = projectPermissions(meQ.isSuccess, meQ.data?.permissions);
 
   return (
-    <RegisteredListPage page={page}>
+    <RegisteredListPage
+      page={page}
+      actions={
+        <Button asChild variant="ghost">
+          <Link to={pageById('wallet-balance').path}>{text.offramp.wallet.panelTitle}</Link>
+        </Button>
+      }
+    >
       <Panel title={t.panelTitle} sub={t.panelSub}>
         {projectsQ.isLoading ? (
           <LoadingSkeleton label={text.common.loading} rows={2} />

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { renderPageQueryState } from '../components/ui/page-query-state';
-import { FormField, Input, LedgerRow, MutationButton, Panel, Select, StatusBadge } from '../components/ui';
+import { Button, FormField, Input, LedgerRow, MutationButton, Panel, Select, StatusBadge } from '../components/ui';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
@@ -15,7 +16,9 @@ import { useMerchantSearch, useProjects, useUpdateWebhook } from '../lib/api/hoo
 // { webhookUrl, rotateSecret } to the same PUT route; a rotated
 // secret is shown once, under the form, exactly where the retired
 // page showed it, and a save re-read the project list — the hook's
-// invalidation does the same.
+// invalidation does the same. Packet S2 adds the page-head link to
+// Deliveries: after setting a webhook, the operator's next step is
+// checking whether the messages arrived.
 export function WebhooksPage() {
   const page = pageById('webhooks');
   const t = text.connect.webhooks;
@@ -73,8 +76,14 @@ export function WebhooksPage() {
     save(false);
   };
 
+  const deliveriesAction = (
+    <Button asChild variant="ghost">
+      <Link to={pageById('deliveries').path}>{t.seeDeliveries}</Link>
+    </Button>
+  );
+
   return (
-    <SettingsPage title={page.title} sub={page.sub}>
+    <SettingsPage title={page.title} sub={page.sub} actions={deliveriesAction}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
         <MerchantSearchList
           items={projects}

@@ -22,13 +22,15 @@ export function ListPage({ title, sub, actions, children }: ListPageProps) {
 
 export function RegisteredListPage({
   page,
+  actions,
   children,
 }: {
   page: Pick<ListPageProps, 'title' | 'sub'>;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <ListPage title={page.title} sub={page.sub}>
+    <ListPage title={page.title} sub={page.sub} actions={actions}>
       {children}
     </ListPage>
   );

@@ -1031,6 +1031,7 @@ export const text = {
         rotate: actionLabels('Saving and rotating secret…', 'Secret rotated'),
         save: actionLabels('Saving webhook…', 'Webhook saved'),
       },
+      seeDeliveries: 'See deliveries',
     },
     deliveries: {
       panelTitle: 'Webhook deliveries',

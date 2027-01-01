@@ -85,6 +85,16 @@ describe('MerchantsPage', () => {
     expect(screen.getByRole('button', { name: 'Add merchant' })).toBeInTheDocument();
   });
 
+  it('links each row to that row\u2019s project detail screen (packet S2)', async () => {
+    renderMerchants();
+    expect(await screen.findByText('Acme Store')).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'View project' });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/projects/p1',
+      '/projects/p2',
+    ]);
+  });
+
   it('asks before removing, and does nothing when the operator keeps the merchant', async () => {
     renderMerchants();
     fireEvent.click(await screen.findByRole('button', { name: 'Remove merchant' }));
