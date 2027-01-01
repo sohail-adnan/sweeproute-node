@@ -218,9 +218,31 @@ fn uiux_every_built_route_is_wired() {
         "editions registry must carry planned and excluded as route statuses"
     );
     let cloud_edition = read("web/src/editions/cloud.ts");
+    // Story C1 form: the operators screens are built, so the planned
+    // operators entry is gone and the pin follows the new
+    // construction at the same strength — the list, create and
+    // detail routes are registered active under story C1 in the one
+    // editions registry, with their titles read from the text module.
     assert!(
-        cloud_edition
-            .contains("entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1')"),
+        cloud_edition.contains(
+            "const operatorsRoute = entry(\n  'operators',\n  '/operators',\n  text.cloudOperators.list.title,"
+        ) && cloud_edition.contains(
+            "const operatorCreateRoute = entry(\n  'operator-create',\n  '/operators/new',\n  text.cloudOperators.create.form.title,"
+        ) && cloud_edition.contains(
+            "const operatorDetailRoute = entry(\n  'operator-detail',\n  '/operators/:id',\n  text.cloudOperators.detail.title,"
+        ) && cloud_edition.contains("'active',\n  'C1',"),
+        "built cloud operator screens must be registered as active in the editions registry"
+    );
+    // The planned-entry mechanism the operators pin used to prove is
+    // still pinned, on the cloud screens that are still unbuilt:
+    // deployments and policies stay registered as planned (story C4)
+    // in the same registry, in the same single-line entry form.
+    assert!(
+        cloud_edition.contains(
+            "entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4')"
+        ) && cloud_edition.contains(
+            "entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4')"
+        ),
         "unbuilt cloud screens must be registered as planned in the editions registry"
     );
     assert!(
