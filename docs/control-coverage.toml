@@ -1,0 +1,1225 @@
+# Control Coverage Map (sweeproute-node, GATE-5-NODE)
+#
+# Generated and verified by `scripts/check_control_coverage.py`.
+# Every operator control extracted from code must appear here:
+#
+# - runtime controls: `ENV_KEYS` (src/config.rs), `FILE_ONLY_KEYS`
+#   and the `EXCLUDED_GROUPS` keys (src/config/surface.rs).
+# - build-time controls: the root Cargo.toml [features] table.
+#
+# Status values:
+# - "covered":   the control carries its required coverage; the
+#                entry's evidence file must contain the evidence
+#                needle (verified on every run).
+# - "uncovered": a named, dated baseline entry, not a silent pass:
+#                the entry names the reason and the closing packet,
+#                and the gate prints the uncovered count every run.
+# - "no-need":   no coverage is required; the entry must say why.
+#
+# Enforcement: the gate fails when a control exists in code with no
+# map entry, when a map entry names no control in code, when a
+# covered entry's evidence is gone, or when a classification
+# disagrees with the code (a runtime key the config surface serves
+# cannot be recorded uncovered, and one it excludes cannot be
+# recorded covered).
+
+[[control]]
+name = "alerts"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/health_routes.rs"
+evidence_needle = "feature = \"alerts\""
+
+[[control]]
+name = "analytics"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/health_routes.rs"
+evidence_needle = "feature = \"analytics\""
+
+[[control]]
+name = "backup"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/health_routes.rs"
+evidence_needle = "feature = \"backup\""
+
+[[control]]
+name = "blacklist-monitor"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/merchant.rs"
+evidence_needle = "feature = \"blacklist-monitor\""
+
+[[control]]
+name = "cache"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"cache\""
+
+[[control]]
+name = "card-onramp"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/route_mount_tests/tests.rs"
+evidence_needle = "feature = \"card-onramp\""
+
+[[control]]
+name = "chains-alloy"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"chains-alloy\""
+
+[[control]]
+name = "chains-bitcoin"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"chains-bitcoin\""
+
+[[control]]
+name = "chains-solana"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"chains-solana\""
+
+[[control]]
+name = "chains-tron"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"chains-tron\""
+
+[[control]]
+name = "checkout"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"checkout\""
+
+[[control]]
+name = "checkout-hosted"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"checkout-hosted\""
+
+[[control]]
+name = "checkout-partial"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"checkout-partial\""
+
+[[control]]
+name = "checkout-popup"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"checkout-popup\""
+
+[[control]]
+name = "config-sync"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/health_routes.rs"
+evidence_needle = "feature = \"config-sync\""
+
+[[control]]
+name = "dashboard"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/dashboard.rs"
+evidence_needle = "feature = \"dashboard\""
+
+[[control]]
+name = "default"
+kind = "build-time"
+status = "no-need"
+reason = "Bundle alias: `default` gates no code of its own; each member feature is controlled individually below."
+
+[[control]]
+name = "email-outbox"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/jobs.rs"
+evidence_needle = "feature = \"email-outbox\""
+
+[[control]]
+name = "encrypted-file-secrets"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/secrets/backup.rs"
+evidence_needle = "feature = \"encrypted-file-secrets\""
+
+[[control]]
+name = "escrow"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/dashboard.rs"
+evidence_needle = "feature = \"escrow\""
+
+[[control]]
+name = "export"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"export\""
+
+[[control]]
+name = "fiat"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/fiat/upi_rails.rs"
+evidence_needle = "feature = \"fiat\""
+
+[[control]]
+name = "fiat-gmail"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/fiat/mod.rs"
+evidence_needle = "feature = \"fiat-gmail\""
+
+[[control]]
+name = "fiat-whop"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/mounts/mod.rs"
+evidence_needle = "feature = \"fiat-whop\""
+
+[[control]]
+name = "invoice"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/merchant.rs"
+evidence_needle = "feature = \"invoice\""
+
+[[control]]
+name = "jobs"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/db.rs"
+evidence_needle = "feature = \"jobs\""
+
+[[control]]
+name = "log-rotation"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"log-rotation\""
+
+[[control]]
+name = "mcp"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/mcp_route.rs"
+evidence_needle = "feature = \"mcp\""
+
+[[control]]
+name = "merchant-api"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/merchant.rs"
+evidence_needle = "feature = \"merchant-api\""
+
+[[control]]
+name = "observability"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/config/accessors.rs"
+evidence_needle = "feature = \"observability\""
+
+[[control]]
+name = "offramp"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api.rs"
+evidence_needle = "feature = \"offramp\""
+
+[[control]]
+name = "onboarding"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"onboarding\""
+
+[[control]]
+name = "onboarding-referral"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"onboarding-referral\""
+
+[[control]]
+name = "onramp-embed"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/state.rs"
+evidence_needle = "feature = \"onramp-embed\""
+
+[[control]]
+name = "payouts"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api.rs"
+evidence_needle = "feature = \"payouts\""
+
+[[control]]
+name = "ratelimit"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api.rs"
+evidence_needle = "feature = \"ratelimit\""
+
+[[control]]
+name = "remote-patch"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/state.rs"
+evidence_needle = "feature = \"remote-patch\""
+
+[[control]]
+name = "search"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/health_routes.rs"
+evidence_needle = "feature = \"search\""
+
+[[control]]
+name = "secret-backup-age"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"secret-backup-age\""
+
+[[control]]
+name = "secret-openbao"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/config/accessors.rs"
+evidence_needle = "feature = \"secret-openbao\""
+
+[[control]]
+name = "sentry"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/observability/mod.rs"
+evidence_needle = "feature = \"sentry\""
+
+[[control]]
+name = "shopify"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/feature_off_tests/tests.rs"
+evidence_needle = "feature = \"shopify\""
+
+[[control]]
+name = "smart-bridge"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/route_mount_tests/tests.rs"
+evidence_needle = "feature = \"smart-bridge\""
+
+[[control]]
+name = "sweeper"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/alerts.rs"
+evidence_needle = "feature = \"sweeper\""
+
+[[control]]
+name = "telemetry-export"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/metrics_routes.rs"
+evidence_needle = "feature = \"telemetry-export\""
+
+[[control]]
+name = "tls-acme"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"tls-acme\""
+
+[[control]]
+name = "validation"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/merchant.rs"
+evidence_needle = "feature = \"validation\""
+
+[[control]]
+name = "wallet-registry"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/fiat/upi_rails.rs"
+evidence_needle = "feature = \"wallet-registry\""
+
+[[control]]
+name = "watcher"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/merchant.rs"
+evidence_needle = "feature = \"watcher\""
+
+[[control]]
+name = "webhook"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api/search_routes.rs"
+evidence_needle = "feature = \"webhook\""
+
+[[control]]
+name = "websocket"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/api.rs"
+evidence_needle = "feature = \"websocket\""
+
+[[control]]
+name = "x402"
+kind = "build-time"
+status = "covered"
+evidence_file = "src/main.rs"
+evidence_needle = "feature = \"x402\""
+
+[[control]]
+name = "ALERT_CHECK_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ALLOWED_ORIGIN"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ALLOW_DEV_DEFAULTS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ALLOW_INSECURE_HTTP_WEBHOOKS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BACKUP_CHECK_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BACKUP_DIR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BACKUP_MAX_AGE_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BAO_ADDR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_CONFIRMATIONS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_FACTORY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_MAINNET_TOKEN"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_RPC_URL"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'chain-rpc-endpoints': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "BASE_SEPOLIA_CONFIRMATIONS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_SEPOLIA_FACTORY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BASE_SEPOLIA_RPC_URL"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'chain-rpc-endpoints': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "BLACKLIST_AUTO_PAUSE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BLACKLIST_CHECK_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_CONFIRMATIONS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_FACTORY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_MAINNET_TOKEN"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_RPC_URL"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'chain-rpc-endpoints': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "BSC_TESTNET_CONFIRMATIONS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_TESTNET_FACTORY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "BSC_TESTNET_RPC_URL"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'chain-rpc-endpoints': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "BSC_TESTNET_USDT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "CHAIN_PROOF_REFRESH_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "CLOUD_CONFIG_KEY_ID"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "CLOUD_CONFIG_PUBLIC_KEY_HEX"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "CLOUD_CONTROL_PLANE_URLS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "COOKIE_SECURE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "CREATION_WAIT_GLOBAL_CAP"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'limiter-parameters': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "CREATION_WAIT_MAX_SECS"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'limiter-parameters': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "CREATION_WAIT_PER_KEY_CAP"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'limiter-parameters': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "DATA_DIR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "EMAIL_PROVIDER_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FEE_SWEEP_ENABLED"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FEE_SWEEP_INTERVAL_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_DUITNOW"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_EGYPT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_EUROPE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_GULF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_KHQR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_PAYNOW"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_PROMPTPAY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_QRIS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_QRPH"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_SEPA"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_SPEI"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_UPI"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_REGION_VIETQR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "FIAT_WEBHOOK_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "GMAIL_API_BASE_URL"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "GMAIL_OAUTH_CLIENT_ID"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "GMAIL_OAUTH_CLIENT_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "GMAIL_OAUTH_REDIRECT_URI"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "GMAIL_POLL_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "INIT_CODE_HASH"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "MAINNET_ENABLED"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OFFRAMP_CHANGE_COOLING_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OFFRAMP_DAILY_CAP_MINOR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_API_BASE_URL"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_API_KEY_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_FEE_BEARER"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_PROVIDER"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_REFERRER_DOMAIN"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "ONRAMP_WEBHOOK_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPENBAO_ADDR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPENBAO_MOUNT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPENBAO_SKIP_VERIFY"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_COLLECTOR_MIN_NOTICE_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_COLLECTOR_VETO"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_ID"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_KEY_ID"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_KEY_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_MAX_PLATFORM_BPS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OPERATOR_MAX_PLATFORM_FLAT_MICROS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "OTLP_ENDPOINT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_COLLECTOR_56"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_COLLECTOR_8453"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_COLLECTOR_84532"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_COLLECTOR_97"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_SAFE_COLLECTOR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PLATFORM_TREASURY_SAFE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "PORT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "RELAYER_ADDRESS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "RELAYER_MIN_GAS_WEI"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "RELAYER_URL"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_BACKUP_AGE_IDENTITY_FILE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_BACKUP_AGE_RECIPIENT"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_BACKUP_PASSPHRASE_FILE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_DIR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_PROVIDER"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SECRET_ROTATION_MAX_AGE_DAYS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SENTRY_DSN"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SETUP_TOKEN_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SHOPIFY_API_BASE_URL"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SHOPIFY_CLIENT_ID"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SHOPIFY_CLIENT_SECRET_REF"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SHOPIFY_REDIRECT_URI"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SHOPIFY_SCOPES"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SIGNED_CONFIG_CACHE_PATH"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SIGNED_CONFIG_SYNC_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "STUCK_SWEEP_ALERT_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEPER_INTERVAL_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEPROUTE_DISABLED_MODULES"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'module-switches': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "SWEEPROUTE_ENABLED_MODULES"
+kind = "runtime"
+status = "uncovered"
+reason = "Excluded from the central config surface in group 'module-switches': awaiting the owner's decision on the proposed screens (control map: proposed extensions of story N9). Recorded 2027-01-01; closing packet: N9 control-map extensions (owner decision pending)."
+
+[[control]]
+name = "SWEEPROUTE_REMOTE_PATCH_PUBKEY_HEX"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEP_RECONCILE"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEP_RECONCILE_AFTER_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEP_RECONCILE_LOOKBACK_BLOCKS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "SWEEP_STUCK_ALERT_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "TELEMETRY_ENABLED"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "VAULT_ADDR"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_INITIAL_LOOKBACK_BLOCKS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_POLL_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_START_BLOCK_56"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_START_BLOCK_8453"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_START_BLOCK_84532"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WATCHER_START_BLOCK_97"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WEBHOOK_POLL_SECS"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "WHOP_API_BASE_URL"
+kind = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
