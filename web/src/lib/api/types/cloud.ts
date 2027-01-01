@@ -9,6 +9,29 @@ export interface CloudStatusResponse {
   endpoints?: string[];
 }
 
+// Story C1 — the deployed cloud Worker's operator list and create
+// routes (sweeproute-cloud, adapters/cloudflare-worker/src/admin.rs).
+export interface OperatorRecord {
+  id: string;
+  name: string;
+  operatorCollector: string;
+  status: string;
+  policyEpoch: number;
+  createdAt: string;
+}
+
+/** GET /admin/operators?limit=…&cursor=… */
+export interface OperatorListResponse {
+  operators: OperatorRecord[];
+  nextCursor: string | null;
+}
+
+/** POST /admin/operators */
+export interface CreateOperatorRequest {
+  name: string;
+  operatorCollector: string;
+}
+
 // Story C3 — the deployed cloud Worker's operator-control routes
 // (sweeproute-cloud, adapters/cloudflare-worker/src/admin_control.rs,
 // ported by MCP-C2 / cloud PR 218). Every shape below is copied from

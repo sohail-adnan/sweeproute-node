@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ActionButton,
   EmptyState,
-  LedgerRow,
+  LedgerRows,
   Panel,
   ProjectPicker,
   QueryHandoff,
@@ -118,22 +118,24 @@ function PayoutRecordRows({ payout }: { payout: Payout }) {
   const formattedAmount = formatTokenUnits(payout.amount, payout.tokenDecimals);
   return (
     <div>
-      <LedgerRow label={f.id}>{payout.id}</LedgerRow>
-      <LedgerRow label={f.status}>
-        <StatusBadge status={payout.status} />
-      </LedgerRow>
-      <LedgerRow label={f.chain}>{chainName(payout.chainId)}</LedgerRow>
-      <LedgerRow label={f.amount}>{`${formattedAmount} ${payout.tokenSymbol}`}</LedgerRow>
-      <LedgerRow label={f.tokenAddress}>{payout.tokenAddress}</LedgerRow>
-      <LedgerRow label={f.tokenDecimals}>{String(payout.tokenDecimals)}</LedgerRow>
-      <LedgerRow label={f.recipientChecksum}>{payout.recipientChecksum}</LedgerRow>
-      <LedgerRow label={f.makerUserId}>{payout.makerUserId}</LedgerRow>
-      <LedgerRow label={f.approverUserId}>{payout.approverUserId ?? text.common.unavailable}</LedgerRow>
-      <LedgerRow label={f.idempotencyKey}>{payout.idempotencyKey}</LedgerRow>
-      <LedgerRow label={f.txHash}>{payout.txHash ?? text.common.unavailable}</LedgerRow>
-      <LedgerRow label={f.createdAt}>{formatTimestamp(payout.createdAt)}</LedgerRow>
-      <LedgerRow label={f.approvedAt}>{formatTimestamp(payout.approvedAt)}</LedgerRow>
-      <LedgerRow label={f.updatedAt}>{formatTimestamp(payout.updatedAt)}</LedgerRow>
+      <LedgerRows
+        rows={[
+          { label: f.id, value: payout.id },
+          { label: f.status, value: <StatusBadge status={payout.status} /> },
+          { label: f.chain, value: chainName(payout.chainId) },
+          { label: f.amount, value: `${formattedAmount} ${payout.tokenSymbol}` },
+          { label: f.tokenAddress, value: payout.tokenAddress },
+          { label: f.tokenDecimals, value: String(payout.tokenDecimals) },
+          { label: f.recipientChecksum, value: payout.recipientChecksum },
+          { label: f.makerUserId, value: payout.makerUserId },
+          { label: f.approverUserId, value: payout.approverUserId ?? text.common.unavailable },
+          { label: f.idempotencyKey, value: payout.idempotencyKey },
+          { label: f.txHash, value: payout.txHash ?? text.common.unavailable },
+          { label: f.createdAt, value: formatTimestamp(payout.createdAt) },
+          { label: f.approvedAt, value: formatTimestamp(payout.approvedAt) },
+          { label: f.updatedAt, value: formatTimestamp(payout.updatedAt) },
+        ]}
+      />
     </div>
   );
 }

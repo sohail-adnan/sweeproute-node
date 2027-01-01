@@ -118,6 +118,56 @@ const cloudPolicyWriteText = {
   reasonPlaceholder: 'Explain why this policy is changing',
 };
 
+/** Story C1 — the cloud operator screens' wording. Each string and
+ *  field group lives in exactly one home here and is referenced
+ *  (never re-typed) by the cloudOperators section below; the long
+ *  sentences are named string consts, in the same style as the
+ *  shared operatorFieldText pair above. */
+const cloudOperatorListSub =
+  'Every operator registered with the cloud, including its collector, status, policy epoch and creation time.';
+const cloudOperatorListLoadFailed = 'Could not load operators: {message}';
+const cloudOperatorListText = {
+  title: 'Operators',
+  sub: cloudOperatorListSub,
+  loading: 'Loading operators…',
+  loadFailed: cloudOperatorListLoadFailed,
+  empty: 'No operators have been created yet.',
+};
+const cloudOperatorCreateSub =
+  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
+const cloudOperatorBackText = 'Back to operators';
+const cloudOperatorCreateFormText = {
+  title: 'Create operator',
+  sub: cloudOperatorCreateSub,
+  nameLabel: 'Operator name',
+  namePlaceholder: 'Name shown for this operator',
+  collectorLabel: 'Operator collector address',
+  collectorPlaceholder: '0x followed by the collector address',
+  submit: 'Create operator',
+};
+const cloudOperatorDetailSourceNote =
+  'The Worker has no GET /admin/operators/{id} route. This record is resolved from every page of GET /admin/operators.';
+const cloudOperatorCreateOutcomeText = {
+  pending: 'Creating operator…',
+  successButton: 'Operator created',
+  created: 'Operator created with ID {id}.',
+  failed: 'The cloud refused operator creation: {message}',
+  back: cloudOperatorBackText,
+  open: 'View created operator',
+};
+const cloudOperatorDetailLoadFailed = 'Could not load this operator: {message}';
+const cloudOperatorDetailNotFound =
+  'The operator ID is not present in the cloud’s operator list.';
+const cloudOperatorFieldText = {
+  idLine: 'Operator ID: {id}',
+  name: 'Name',
+  collector: 'Operator collector',
+  status: 'Status',
+  policyEpoch: 'Policy epoch',
+  createdAt: 'Created at',
+  view: 'View operator',
+};
+
 const nodeRequestText = {
   loadFailed: 'This could not be loaded. The node said: {message}',
   actionFailed: 'The node refused that action: {message}',
@@ -1275,7 +1325,27 @@ export const text = {
     plannedTitle: 'Screens still to come',
     plannedSub:
       'Each screen below arrives with its own story. Until then it is listed here and in the menu as planned, and no cloud screen borrows a node page.',
+    activeTitle: 'Available cloud screens',
+    activeSub: 'Open an active screen in this cloud console.',
     storyLine: 'Story {story}',
+  },
+  // Story C1 — wording for the cloud operator list, create and detail
+  // screens. Values and validation messages come from the Worker.
+  cloudOperators: {
+    list: cloudOperatorListText,
+    fields: cloudOperatorFieldText,
+    create: {
+      form: cloudOperatorCreateFormText,
+      outcome: cloudOperatorCreateOutcomeText,
+    },
+    detail: {
+      title: 'Operator details',
+      sub: 'The fields below are the operator record served by the cloud Worker.',
+      back: cloudOperatorBackText,
+      sourceNote: cloudOperatorDetailSourceNote,
+      notFound: cloudOperatorDetailNotFound,
+      loadFailed: cloudOperatorDetailLoadFailed,
+    },
   },
   // Story C3 — the cloud edition's operator-control screens. The
   // wording lives here like every other screen's; the pages carry

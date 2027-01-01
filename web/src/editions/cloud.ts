@@ -1,7 +1,7 @@
 // The CLOUD edition (story U0). The cloud console's route set:
 // the screens that exist in framework form are active — the console
-// home (U0), the login (U1) and the story C3 screens (region
-// switches and licence, whose Worker routes the MCP-C2 shadow port
+// home (U0), the login (U1), story C1 operator screens, the C3
+// screens (region switches and licence, whose Worker routes the MCP-C2 shadow port
 // landed, plus the signed-config publish screen) and the story C6
 // secret status screen, which binds the deployed Worker's
 // credential-health route (ported by cloud PR 224, migration
@@ -13,9 +13,10 @@
 // shape, not yet deployed, and says so on the screen), and the
 // story C4 deployments and policies screens, which bind the
 // deployed Worker's factory-deployment and fee-policy routes.
-// The remaining C-story screen (operators) is registered as a
-// planned entry with
-// their story ids; they are not routed and never point at a node
+// Every C-story screen is now built and registered active; no
+// C-story screen remains registered as planned. A future screen
+// would be registered as a planned entry with its story id;
+// planned entries are not routed and never point at a node
 // screen. Inside the C3 screens, the two surfaces the Worker still
 // has no admin read route for — the current published config and
 // the licence state — stay planned on the screens themselves,
@@ -57,10 +58,41 @@ const keysRoute = entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform
 // GET /admin/search shape, which is not yet in the deployed Worker
 // surface and degrades to the Worker's own error on the screen.
 const auditRoute = entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'active', 'C5');
+// Story C1's screens: the operator list, create and detail routes,
+// bound to the deployed Worker's operator routes.
+const operatorsRoute = entry(
+  'operators',
+  '/operators',
+  text.cloudOperators.list.title,
+  text.cloudOperators.list.title,
+  'Platform',
+  'active',
+  'C1',
+);
+const operatorCreateRoute = entry(
+  'operator-create',
+  '/operators/new',
+  text.cloudOperators.create.form.title,
+  text.cloudOperators.create.form.title,
+  'Screen',
+  'active',
+  'C1',
+);
+const operatorDetailRoute = entry(
+  'operator-detail',
+  '/operators/:id',
+  text.cloudOperators.detail.title,
+  text.cloudOperators.detail.title,
+  'Screen',
+  'active',
+  'C1',
+);
 
 const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
-  entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1'),
+  operatorsRoute,
+  operatorCreateRoute,
+  operatorDetailRoute,
   keysRoute,
   regionsRoute,
   signedConfigRoute,
@@ -124,5 +156,8 @@ export const cloudEdition: EditionConfig = {
   routes,
   navGroups,
   bottomNavIds: ['cloud-overview'],
-  pageById: (id) => allPages.find((p) => p.id === id) ?? allPages[0],
+  pageById: (id) => {
+    const route = routes.find((r) => r.id === id);
+    return route ? toPage(route) : allPages[0];
+  },
 };

@@ -1102,17 +1102,6 @@
    "cleanup_packet": "cleanup: modules crate dedup"
   },
   {
-   "id": "315d4f9b8ab8298e",
-   "tokens": 53,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/config/text.ts:127",
-    "web/src/config/text.ts:893"
-   ],
-   "cleanup_packet": "cleanup: web config text dedup"
-  },
-  {
    "id": "318786bca02c6eee",
    "tokens": 57,
    "occurrences": 2,
@@ -3241,17 +3230,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "9994de5250db6b75",
-   "tokens": 58,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/components/ui/ledger-row.tsx:1",
-    "web/src/components/ui/page-head.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: web frontend dedup"
-  },
-  {
    "id": "99bab5a40642338f",
    "tokens": 55,
    "occurrences": 2,
@@ -3342,17 +3320,6 @@
     "src/chains_bitcoin.rs:104"
    ],
    "cleanup_packet": "cleanup: chain adapters dedup"
-  },
-  {
-   "id": "9e34e6a208d1bce4",
-   "tokens": 56,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/lib/api/hooks.ts:305",
-    "web/src/lib/api/hooks.ts:531"
-   ],
-   "cleanup_packet": "cleanup: web lib dedup"
   },
   {
    "id": "9f4f109020c6c7f3",
@@ -4078,17 +4045,6 @@
     "src/exchange_conversion/offramp.rs:88"
    ],
    "cleanup_packet": "cleanup: on/off-ramp dedup"
-  },
-  {
-   "id": "c87d835d0d8bf9cf",
-   "tokens": 67,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/lib/api/hooks/session.ts:8",
-    "web/src/lib/api/hooks/users.ts:8"
-   ],
-   "cleanup_packet": "cleanup: hooks shared query/mutation helpers"
   },
   {
    "id": "c8b19da858313254",

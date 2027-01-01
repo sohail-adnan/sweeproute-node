@@ -21,11 +21,13 @@ import { clearCloudSession, cloudAdminToken } from './cloud-session';
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly fieldErrors: Record<string, string>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, fieldErrors: Record<string, string> = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -62,7 +64,16 @@ async function request<T>(path: string, options: RequestOptions = {}, retried = 
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
-  const data = (await resp.json().catch(() => ({}))) as { error?: string };
+  const data = (await resp.json().catch(() => ({}))) as {
+    error?: string;
+    fieldErrors?: unknown;
+  };
+  const fieldErrors: Record<string, string> = {};
+  if (data.fieldErrors && typeof data.fieldErrors === 'object' && !Array.isArray(data.fieldErrors)) {
+    for (const [field, message] of Object.entries(data.fieldErrors)) {
+      if (typeof message === 'string') fieldErrors[field] = message;
+    }
+  }
   if (resp.status === 401 && token) {
     // Cloud edition: the admin token was refused — the session is
     // over. Drop the token and return to the login screen, keeping
@@ -71,7 +82,7 @@ async function request<T>(path: string, options: RequestOptions = {}, retried = 
     if (!path.startsWith('/admin/credential-health')) {
       sessionExpiredRedirect();
     }
-    throw new ApiError(data.error || 'Request failed with code ' + resp.status, resp.status);
+    throw new ApiError(data.error || 'Request failed with code ' + resp.status, resp.status, fieldErrors);
   }
   if (resp.status === 401 && !retried && !path.startsWith('/api/auth/')) {
     const refreshed = await fetch('/api/auth/refresh', {
@@ -91,7 +102,7 @@ async function request<T>(path: string, options: RequestOptions = {}, retried = 
     }
   }
   if (!resp.ok) {
-    throw new ApiError(data.error || 'Request failed with code ' + resp.status, resp.status);
+    throw new ApiError(data.error || 'Request failed with code ' + resp.status, resp.status, fieldErrors);
   }
   return data as T;
 }

@@ -2,7 +2,7 @@ export { Badge } from './badge';
 export { ActionButton, Button } from './button';
 export { ConfirmDialog } from './confirm-dialog';
 export { EmptyState } from './empty-state';
-export { LedgerRow } from './ledger-row';
+export { LedgerRow, LedgerRows } from './ledger-row';
 export { Panel } from './panel';
 export { PageHead } from './page-head';
 export { OperatorIdField } from './operator-id-field';

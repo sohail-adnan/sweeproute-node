@@ -33,7 +33,9 @@
 // (NAV-CLOSE packet): a real sign-in, then movement between
 // screens by clicking the rail, the bottom nav and the menu sheet
 // — never by address — ending in a sign-out through the shell.
-// Story C3 adds the cloud edition's cells: a second fixture server
+// Story C1 adds the cloud edition's operator list, create and detail
+// screens using the deployed Worker's operator response shapes. Story
+// C3 adds the cloud edition's cells: a second fixture server
 // serves the built cloud edition (web/dist-cloud) with the cloud
 // Worker's documented admin shapes, and the Region switches,
 // Signed config and Licence screens are proven in four cells each
@@ -1037,16 +1039,29 @@ const server = createServer(async (req, res) => {
 await new Promise((resolve) => server.listen(0, resolve));
 const base = 'http://localhost:' + server.address().port;
 
-// Cloud edition fixture server (story C3): serves the built cloud
+// Cloud edition fixture server (stories C1, C3 and C6): serves the built cloud
 // edition (web/dist-cloud) with the same SPA fallback, plus fixture
 // answers for the deployed cloud Worker's admin routes in the
-// shapes admin_control.rs returns. The cloud admin token is proven
+// shapes admin.rs and admin_control.rs return. The cloud admin token is proven
 // against GET /admin/credential-health (the cloud login's own
 // check); the region-switches read answers for the proof operator
 // with upi decided on and sepa decided off — every other region is
 // undecided, which the screen must show as its own state.
 const CLOUD_DIST = join(root, 'web', 'dist-cloud');
 const CLOUD_FIXTURES = {
+  '/admin/operators': {
+    operators: [
+      {
+        id: '0x1111111111111111111111111111111111111111',
+        name: 'Proof Operator',
+        operatorCollector: '0x1111111111111111111111111111111111111111',
+        status: 'active',
+        policyEpoch: 4,
+        createdAt: '2026-12-31T12:00:00.000Z',
+      },
+    ],
+    nextCursor: null,
+  },
   // The shadow control plane's list_secret_health shape (story C6):
   // the latest report per operator and secret name, fingerprints
   // and metadata only. The fingerprint below is a fixture string;
@@ -2805,11 +2820,12 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
-// Cloud edition cells (story C3, extended by C6, C2, C5 and C4): the
-// three C3 screens, the C6 secret status screen, the C2 scoped keys
-// screen, the C5 audit log screen and the C4 deployments and policies
-// screens in the cloud edition's own build, four cells each. A cell
-// signs in
+// Cloud edition cells (story C1, extended by C3, C6, C2, C5 and
+// C4): the C1 operator list, create and detail screens; the three
+// C3 screens; the C6 secret status screen; the C2 scoped keys
+// screen; the C5 audit log screen and the C4 deployments and
+// policies screens in the cloud edition's own build, four cells
+// each. A cell signs in
 // through the real cloud login form from the deep link, proves the
 // hard-refresh behaviour (the in-memory session ends; the login
 // returns the visitor to the same screen), then checks overflow
@@ -2821,6 +2837,63 @@ for (const cell of CELLS) {
 // generic API key otherwise). Fixture only — never a real key.
 const PROOF_ISSUED_SECRET_HEX = 'ab12'.repeat(16);
 const CLOUD_PAGES = [
+  {
+    // The Worker has no direct GET-by-id route; the detail screen
+    // resolves its id against the complete paginated operator list.
+    name: 'cloud-operators',
+    path: '/operators',
+    waitFor: 'Proof Operator',
+    flow: async (page) => {
+      await page.getByRole('link', { name: 'View operator' }).click();
+      await page.waitForURL('**/operators/0x1111111111111111111111111111111111111111', {
+        timeout: 15000,
+      });
+      await page.waitForSelector('text=Operator ID: 0x1111111111111111111111111111111111111111', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    name: 'cloud-operator-create',
+    path: '/operators/new',
+    waitFor: 'Create operator',
+    routes: async (page) => {
+      await page.route('**/admin/operators*', async (route) => {
+        if (route.request().method() !== 'POST') {
+          return route.continue();
+        }
+        const body = route.request().postDataJSON() ?? {};
+        return fulfillJson(route, 201, {
+          id: '0x1111111111111111111111111111111111111111',
+          name: body.name,
+          operatorCollector: body.operatorCollector,
+          status: 'active',
+          policyEpoch: 0,
+          createdAt: '2026-12-31T12:00:00.000Z',
+        });
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Operator name').fill('Proof Operator');
+      await page.getByLabel('Operator collector address').fill('0x1111111111111111111111111111111111111111');
+      await page.getByRole('button', { name: 'Create operator' }).click();
+      await page.waitForSelector('text=Operator created with ID 0x1111111111111111111111111111111111111111.', {
+        timeout: 15000,
+      });
+      await page.getByRole('link', { name: 'View created operator' }).click();
+      await page.waitForURL('**/operators/0x1111111111111111111111111111111111111111', {
+        timeout: 15000,
+      });
+      await page.waitForSelector('text=Operator ID: 0x1111111111111111111111111111111111111111', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    name: 'cloud-operator-detail',
+    path: '/operators/0x1111111111111111111111111111111111111111',
+    waitFor: 'Operator ID: 0x1111111111111111111111111111111111111111',
+  },
   {
     name: 'cloud-regions',
     path: '/regions',
@@ -3247,8 +3320,12 @@ if (failures > 0) {
 }
 console.log(
   'frontend-proof: ' +
+    (PAGES.length + CLOUD_PAGES.length) * CELLS.length +
+    ' page cells (' +
     PAGES.length * CELLS.length +
-    ' cells plus the ' +
+    ' node + ' +
+    CLOUD_PAGES.length * CELLS.length +
+    ' cloud) plus the ' +
     CELLS.length +
     '-cell navigation journey, zero page errors, no horizontal overflow, focus visible, reduced motion honoured',
 );

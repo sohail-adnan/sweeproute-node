@@ -2,21 +2,22 @@
 // one file per screen area; pages import hooks from the
 // lib/api/hooks barrel, never from this file directly.
 
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
-import { useGetQuery } from './get-query';
-import { usePostMutation } from './post-mutation';
+import { useGetQuery, useQueryRequest } from './get-query';
+import { usePostMutation, useRoutedPost } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   ClearRegionSwitchRequest,
   ClearRegionSwitchResponse,
   CloudStatusResponse,
   CredentialHealthResponse,
+  CreateOperatorRequest,
+  OperatorListResponse,
+  OperatorRecord,
   RegionSwitchesResponse,
   SetRegionSwitchRequest,
   SetRegionSwitchResponse,
-} from '../types';
-import type {
   AuditLogResponse,
   AuditSearchResponse,
   IssueOperatorKeyRequest,
@@ -31,11 +32,29 @@ import type {
 } from '../types';
 
 export function useCloudStatus() {
-  return useQuery({
-    queryKey: queryKeys.cloudStatus,
-    queryFn: () => api.get<CloudStatusResponse>('/api/cloud/status'),
-    retry: false,
+  return useGetQuery<CloudStatusResponse>(queryKeys.cloudStatus, '/api/cloud/status');
+}
+
+// Story C1 — the deployed Worker exposes a paginated collection and
+// create route, but no GET-by-id route. Read every collection page so
+// both the list and the detail screen use only served operator data.
+export function useOperators() {
+  return useQueryRequest(queryKeys.cloudOperators, async () => {
+      const operators: OperatorRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({ limit: '500' });
+        if (cursor) params.set('cursor', cursor);
+        const page = await api.get<OperatorListResponse>(`/admin/operators?${params.toString()}`);
+        operators.push(...page.operators);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return { operators };
   });
+}
+
+export function useCreateOperator() {
+  return useRoutedPost<OperatorRecord, CreateOperatorRequest>(queryKeys.cloudOperators);
 }
 
 // Story C3 — the cloud edition's operator-control hooks. These call
@@ -47,15 +66,14 @@ export function useCloudStatus() {
 // register.
 
 export function useRegionSwitches(operatorId: string) {
-  return useQuery({
-    queryKey: queryKeys.regionSwitches(operatorId),
-    queryFn: () =>
+  return useQueryRequest(
+    queryKeys.regionSwitches(operatorId),
+    () =>
       api.get<RegionSwitchesResponse>(
         '/admin/region-switches?operatorId=' + encodeURIComponent(operatorId),
       ),
-    enabled: operatorId.trim().length > 0,
-    retry: false,
-  });
+    operatorId.trim().length > 0,
+  );
 }
 
 /** One cloud write (Gate 6 fix round for story C3, generalised by

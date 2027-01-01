@@ -9,11 +9,15 @@
 import { useQuery, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
 
-export function useGetQuery<Res>(queryKey: QueryKey, path: string, enabled = true) {
+export function useQueryRequest<Res>(queryKey: QueryKey, queryFn: () => Promise<Res>, enabled = true) {
   return useQuery({
     queryKey,
-    queryFn: () => api.get<Res>(path),
+    queryFn,
     retry: false,
     enabled,
   });
+}
+
+export function useGetQuery<Res>(queryKey: QueryKey, path: string, enabled = true) {
+  return useQueryRequest(queryKey, () => api.get<Res>(path), enabled);
 }

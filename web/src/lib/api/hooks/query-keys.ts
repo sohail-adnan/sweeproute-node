@@ -19,6 +19,7 @@ export const queryKeys = {
   deployments: ['cloud', 'deployments'] as const,
   feePolicy: (chainId: string, operatorCollector: string) =>
     ['cloud', 'fee-policy', chainId, operatorCollector] as const,
+  cloudOperators: ['cloud', 'operators'] as const,
   health: ['health'] as const,
   setupStatus: ['setup-status'] as const,
   sweeps: ['sweeps'] as const,

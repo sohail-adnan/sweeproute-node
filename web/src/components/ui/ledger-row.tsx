@@ -9,6 +9,26 @@ export interface LedgerRowProps {
   children?: ReactNode;
 }
 
+/** One record's fields as ledger rows: the shared shape every
+ *  detail record (operator, payout, …) renders through, so the
+ *  row sequence lives here once instead of being re-typed per page. */
+export interface LedgerRowData {
+  label: string;
+  value: ReactNode;
+}
+
+export function LedgerRows({ rows }: { rows: LedgerRowData[] }) {
+  return (
+    <>
+      {rows.map((row) => (
+        <LedgerRow key={row.label} label={row.label}>
+          {row.value}
+        </LedgerRow>
+      ))}
+    </>
+  );
+}
+
 export function LedgerRow({ label, sub, children }: LedgerRowProps) {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-line py-3 last:border-b-0">
