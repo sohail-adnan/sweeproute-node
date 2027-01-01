@@ -25,6 +25,7 @@ pub(super) fn test_db_url() -> String {
 }
 
 pub(super) struct Fixture {
+    pub(super) db: NodeDb,
     pub(super) base: String,
     pub(super) server: tokio::task::JoinHandle<()>,
     pub(super) secrets_dir: std::path::PathBuf,
@@ -34,6 +35,11 @@ pub(super) struct Fixture {
     /// local-fallback override stands in for the `FIAT_REGION_*`
     /// central-config keys in region-switch tests.
     pub(super) region_gate: Arc<crate::signed_config::SignedConfigGate>,
+    /// Family B fee-gate test seam: the server's fiat route
+    /// state, so a test can store FX rates directly (the
+    /// production road is the operator's FX fetch; a test
+    /// must not call a live provider).
+    pub(super) fiat_state: Arc<std::sync::Mutex<crate::fiat::FiatRouteState>>,
 }
 
 impl Fixture {
@@ -112,14 +118,17 @@ pub(super) async fn fixture_with_gate(
     let state_mut = Arc::get_mut(&mut state).expect("unique test state");
     state_mut.db = db.clone();
     state_mut.signed_config = Arc::clone(&region_gate);
+    let fiat_state = Arc::clone(&state.fiat);
     let (base, server) = start_test_server(Arc::clone(&state)).await;
     Fixture {
+        db,
         base,
         server,
         secrets_dir,
         token,
         tenant_id: tenant.id,
         region_gate,
+        fiat_state,
     }
 }
 

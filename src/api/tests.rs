@@ -21,6 +21,9 @@ mod egypt_api_tests;
 #[cfg(feature = "fiat")]
 #[path = "fiat_tests/europe/tests.rs"]
 mod europe_api_tests;
+#[cfg(all(feature = "fiat", feature = "wallet-registry"))]
+#[path = "fiat_tests/fee_gate/tests.rs"]
+mod familyb_fee_gate_tests;
 #[path = "feature_off_tests/tests.rs"]
 mod feature_off_tests;
 #[cfg(feature = "fiat")]

@@ -140,6 +140,19 @@ impl KhqrCurrency {
         }
     }
 
+    /// Fraction digits of the currency: the riel has no
+    /// minor unit (amounts are whole riels, as
+    /// `format_amount_minor` renders them); the dollar uses
+    /// cents. The fee gate's USD valuation reads the scale
+    /// from here, never from a second table.
+    #[must_use]
+    pub fn fraction_digits(self) -> u8 {
+        match self {
+            Self::Khr => 0,
+            Self::Usd => 2,
+        }
+    }
+
     /// ISO 4217 numeric code (EMVCo field 53).
     fn numeric(self) -> &'static str {
         match self {

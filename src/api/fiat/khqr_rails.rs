@@ -287,24 +287,21 @@ async fn khqr_confirm(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .khqr_payment_mut(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "khqr payment not found"))?;
-    if record.account_scope.merchant_id().is_some() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "merchant-scope payment: the merchant confirms, not the operator",
-        ));
-    }
-    record
-        .state
-        .confirm_by_operator()
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .khqr_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "khqr payment not found"))?;
-    Ok(Json(khqr_payment_json(&invoice_id, record)))
+    // The shared fee gate runs inside `confirm_gated` (see
+    // `rail_fee_gate`): without a recorded fee pull the
+    // payment parks in `fee_owed` and the answer is 503,
+    // never a confirmation.
+    super::rail_fee_gate::confirm_gated!(
+        &state,
+        &claims,
+        &invoice_id,
+        "khqr payment not found",
+        khqr_payment_json,
+        khqr_payment_mut,
+        khqr_payment,
+        super::rail_fee_gate::operator_only
+    )
+    .await
 }
 
 // ── KHQR merchant scope ─────────────────────────────────────────────
@@ -383,22 +380,23 @@ async fn merchant_khqr_confirm(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
     let merchant_id = claims.tenant_id.to_string();
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .khqr_payment_mut(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "khqr payment not found"))?;
-    if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "not the merchant's own rail payment",
-        ));
-    }
-    record
-        .state
-        .confirm_by_account_owner(Some(merchant_id))
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .khqr_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "khqr payment not found"))?;
-    Ok(Json(khqr_payment_json(&invoice_id, record)))
+    super::rail_fee_gate::confirm_gated!(
+        &state,
+        &claims,
+        &invoice_id,
+        "khqr payment not found",
+        khqr_payment_json,
+        khqr_payment_mut,
+        khqr_payment,
+        |record| {
+            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "not the merchant's own rail payment",
+                ));
+            }
+            Ok(Some(merchant_id.clone()))
+        }
+    )
+    .await
 }

@@ -47,6 +47,7 @@ mod europe_rails;
 mod gmail_rails;
 mod gulf_rails;
 mod khqr_rails;
+mod rail_fee_gate;
 mod rails;
 mod spei_rails;
 mod upi_rails;
@@ -664,7 +665,7 @@ pub(super) async fn sepa_statement_match(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Create).await?;
     let kind = parse_statement_kind(&body.kind)?;
-    run_sepa_match(&body, kind, None)
+    run_sepa_match(&state, &claims, &body, kind, None).await
 }
 
 /// Parse the camt kind wire name shared by both scopes.
@@ -686,7 +687,17 @@ fn parse_statement_kind(
 /// overrides every expectation's merchant id with the
 /// caller's tenant id, so a merchant can only confirm his own
 /// invoices.
-fn run_sepa_match(
+///
+/// Every matched entry passes the shared fee gate before it
+/// may be reported as confirmed (see `rail_fee_gate`): a
+/// match whose fee pull cannot be recorded is NOT confirmed
+/// — it is reported in `feeOwed` and in the review queue,
+/// and re-importing the statement after the fee wallet is
+/// funded confirms it then, with exactly one pull (the
+/// ledger dedupes by invoice id).
+pub(super) async fn run_sepa_match(
+    state: &NodeState,
+    claims: &SessionClaims,
     body: &SepaMatchBody,
     kind: crate::sepa_rail::StatementKind,
     forced_merchant_id: Option<String>,
@@ -708,9 +719,11 @@ fn run_sepa_match(
         });
     }
     let outcomes = crate::sepa_rail::match_entries(&entries, &expectations);
-    let confirmed: Vec<Value> = outcomes
-        .iter()
-        .filter_map(|outcome| match outcome {
+    let mut confirmed: Vec<Value> = Vec::new();
+    let mut fee_owed: Vec<Value> = Vec::new();
+    let mut review: Vec<Value> = Vec::new();
+    for outcome in &outcomes {
+        match outcome {
             crate::sepa_rail::MatchOutcome::Confirmed {
                 invoice_id,
                 merchant_id,
@@ -718,25 +731,68 @@ fn run_sepa_match(
                 currency,
                 fx_rate_ref,
                 confirmation_source,
-            } => Some(json!({
-                "invoiceId": invoice_id,
-                "merchantId": merchant_id,
-                "amountMinor": amount_minor,
-                "currency": currency,
-                "fxRateRef": fx_rate_ref,
-                "confirmationSource": confirmation_source,
-            })),
-            crate::sepa_rail::MatchOutcome::Review { .. } => None,
-        })
-        .collect();
-    let review: Vec<Value> = outcomes
-        .iter()
-        .filter_map(|outcome| match outcome {
-            crate::sepa_rail::MatchOutcome::Review { reason } => Some(json!({ "reason": reason })),
-            crate::sepa_rail::MatchOutcome::Confirmed { .. } => None,
-        })
-        .collect();
-    Ok(Json(
-        json!({ "confirmed": confirmed, "reviewQueue": review }),
-    ))
+            } => {
+                let snapshot = {
+                    let mut guard = route_state(state)?;
+                    let fx_rate = fx_rate_ref
+                        .as_deref()
+                        .and_then(|rate_ref| guard.fx_store().get(rate_ref).cloned());
+                    rail_fee_gate::RailPaymentSnapshot {
+                        rail: "sepa".to_string(),
+                        invoice_id: invoice_id.clone(),
+                        merchant_id: merchant_id.clone(),
+                        amount_minor: Some(*amount_minor),
+                        currency: currency.to_string(),
+                        fraction_digits: 2,
+                        fx_rate,
+                    }
+                };
+                match rail_fee_gate::gate(state, claims.tenant_id, &claims.email, &snapshot).await {
+                    Ok(pull) => confirmed.push(json!({
+                        "invoiceId": invoice_id,
+                        "merchantId": merchant_id,
+                        "amountMinor": amount_minor,
+                        "currency": currency,
+                        "fxRateRef": fx_rate_ref,
+                        "confirmationSource": confirmation_source,
+                        "feePull": pull,
+                    })),
+                    Err(reason) => {
+                        // The statement match has no parked
+                        // record of its own, so the refused
+                        // confirmation audits here, once per
+                        // refused match.
+                        rail_fee_gate::audit_fee_owed(
+                            state,
+                            claims.tenant_id,
+                            &claims.email,
+                            &snapshot,
+                            &reason,
+                        )
+                        .await;
+                        fee_owed.push(json!({
+                            "invoiceId": invoice_id,
+                            "merchantId": merchant_id,
+                            "amountMinor": amount_minor,
+                            "currency": currency,
+                            "reason": reason,
+                        }));
+                        review.push(json!({
+                            "reason": format!(
+                                "fee_owed: the statement matched invoice {invoice_id}, but its platform fee pull could not be recorded ({reason}); the payment is not confirmed until the pull succeeds"
+                            ),
+                        }));
+                    }
+                }
+            }
+            crate::sepa_rail::MatchOutcome::Review { reason } => {
+                review.push(json!({ "reason": reason }));
+            }
+        }
+    }
+    Ok(Json(json!({
+        "confirmed": confirmed,
+        "reviewQueue": review,
+        "feeOwed": fee_owed,
+    })))
 }

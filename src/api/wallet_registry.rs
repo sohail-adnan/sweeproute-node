@@ -583,6 +583,37 @@ pub(crate) fn record_fee_pull_on_confirm(
     let Some(fee_minor) = fiat_fee_minor(invoice) else {
         return json!({ "recorded": false, "error": "fee amount overflow" });
     };
+    record_fee_pull(
+        state,
+        actor,
+        Some(invoice.tenant_id),
+        invoice.project_id.map(|project| project.to_string()),
+        &invoice.id.to_string(),
+        fee_minor,
+        Some(stored_fx_for(invoice)),
+    )
+}
+
+/// The one fee-pull recorder both rail families share: pull
+/// `fee_minor` (USD micros — the registry's 6-decimal
+/// stablecoin minor units) from an OPERATOR main wallet,
+/// naming the merchant and the invoice, at the stored FX
+/// rate the caller valued the payment with. The outcome is
+/// reported only after the pull is durable
+/// ([`persist_registry_blocking`]); a pull that cannot be
+/// recorded or persisted is reported in the outcome, never
+/// silently dropped. Callers gate on this: no recorded pull,
+/// no confirmation.
+#[allow(clippy::too_many_arguments)]
+fn record_fee_pull(
+    state: &NodeState,
+    actor: &str,
+    tenant_id: Option<Uuid>,
+    merchant_id: Option<String>,
+    invoice_id: &str,
+    fee_minor: u64,
+    fx: Option<StoredFxRate>,
+) -> Value {
     // The pull itself happens under the registry lock; the
     // lock is dropped before the write-through below, and the
     // outcome is reported only after the pull is durable.
@@ -597,19 +628,18 @@ pub(crate) fn record_fee_pull_on_confirm(
         if candidates.is_empty() {
             return json!({ "recorded": false, "error": "no operator main wallet registered" });
         }
-        let merchant_id = invoice.project_id.map(|project| project.to_string());
         let mut last_error = String::new();
         let mut recorded = None;
         for wallet_id in &candidates {
             match guard.pull_fee_in_tenant(
-                Some(invoice.tenant_id),
+                tenant_id,
                 actor,
                 wallet_id,
                 fee_minor,
                 "operator",
                 merchant_id.clone(),
-                Some(invoice.id.to_string()),
-                Some(stored_fx_for(invoice)),
+                Some(invoice_id.to_string()),
+                fx.clone(),
                 now_unix(),
             ) {
                 Ok(record) => {
@@ -670,43 +700,52 @@ pub(crate) fn fee_pull_recorded(state: &NodeState, invoice_id: Uuid) -> bool {
 /// confirming. This is the one gate implementation; the
 /// manual confirm handlers, the Gmail poller and the Whop
 /// webhook all consume it from here.
-pub(crate) fn ensure_fee_pulled(
+/// The pull already recorded for one invoice, as the JSON
+/// outcome the gates return: the dedupe every fee-gate
+/// caller shares, keyed by the invoice id string (a DB
+/// invoice's UUID for Family A, the rail invoice id for
+/// Family B — one ledger, one rule: a pull is recorded at
+/// most once per invoice, however often a confirmation is
+/// attempted or replayed).
+fn existing_fee_pull(state: &NodeState, invoice_id: &str) -> Option<Value> {
+    let locked = state.wallet_registry.lock();
+    match locked {
+        Ok(guard) => guard
+            .fee_pulls()
+            .iter()
+            .find(|pull| pull.invoice_id.as_deref() == Some(invoice_id))
+            .map(|pull| {
+                json!({
+                    "recorded": true,
+                    "seq": pull.seq,
+                    "walletId": pull.wallet_id,
+                    "amountMinor": pull.amount_minor,
+                    "merchantId": pull.merchant_id,
+                    "invoiceId": pull.invoice_id,
+                    "fx": pull.fx,
+                })
+            }),
+        Err(_) => None,
+    }
+}
+
+/// Dedupe, record and make durable — the enforcement both
+/// gate entries share. An existing pull is re-persisted
+/// before it is returned (covers a pull whose first
+/// write-through failed after it was recorded; after a
+/// restart the ledger was loaded from the database, so the
+/// write is an idempotent no-op in effect). A fresh pull
+/// must record, or its reason is the error.
+fn ensure_pull_recorded(
     state: &NodeState,
-    actor: &str,
-    invoice: &FiatInvoiceRecord,
+    invoice_id: &str,
+    record: impl FnOnce() -> Value,
 ) -> Result<Value, String> {
-    let existing = {
-        let locked = state.wallet_registry.lock();
-        match locked {
-            Ok(guard) => guard
-                .fee_pulls()
-                .iter()
-                .find(|pull| pull.invoice_id.as_deref() == Some(invoice.id.to_string().as_str()))
-                .map(|pull| {
-                    json!({
-                        "recorded": true,
-                        "seq": pull.seq,
-                        "walletId": pull.wallet_id,
-                        "amountMinor": pull.amount_minor,
-                        "merchantId": pull.merchant_id,
-                        "invoiceId": pull.invoice_id,
-                        "fx": pull.fx,
-                    })
-                }),
-            Err(_) => None,
-        }
-    };
-    if let Some(outcome) = existing {
-        // The pull stands in the ledger; before any caller
-        // confirms on it, make sure it is durable. Within
-        // one lifetime this covers a pull whose first
-        // write-through failed after it was recorded; after
-        // a restart the ledger was loaded from the database,
-        // so the write is an idempotent no-op in effect.
+    if let Some(outcome) = existing_fee_pull(state, invoice_id) {
         persist_registry_blocking(state)?;
         return Ok(outcome);
     }
-    let outcome = record_fee_pull_on_confirm(state, actor, invoice);
+    let outcome = record();
     if outcome.get("recorded").and_then(Value::as_bool) == Some(true) {
         return Ok(outcome);
     }
@@ -715,4 +754,47 @@ pub(crate) fn ensure_fee_pulled(
         .and_then(Value::as_str)
         .unwrap_or("fee pull could not be recorded")
         .to_string())
+}
+
+pub(crate) fn ensure_fee_pulled(
+    state: &NodeState,
+    actor: &str,
+    invoice: &FiatInvoiceRecord,
+) -> Result<Value, String> {
+    ensure_pull_recorded(state, &invoice.id.to_string(), || {
+        record_fee_pull_on_confirm(state, actor, invoice)
+    })
+}
+
+/// The Family B side of the shared fee gate (Sohail's
+/// decision of 2027-01-01: valuation first, then the gate):
+/// the SAME discipline as [`ensure_fee_pulled`], for a
+/// native-rail payment that is not a DB invoice. The caller
+/// (the rail fee gate in `crate::api::fiat::rail_fee_gate`)
+/// has already valued the payment in USD micros and
+/// computed the fee in shared core; this function only
+/// enforces the pull: dedupe by invoice id, record through
+/// the one recorder, durable before it returns. `Err`
+/// carries the reason; the caller parks the payment in
+/// `fee_owed` instead of confirming.
+pub(crate) fn ensure_rail_fee_pulled(
+    state: &NodeState,
+    actor: &str,
+    tenant_id: Uuid,
+    merchant_id: Option<String>,
+    invoice_id: &str,
+    fee_minor: u64,
+    fx: Option<StoredFxRate>,
+) -> Result<Value, String> {
+    ensure_pull_recorded(state, invoice_id, || {
+        record_fee_pull(
+            state,
+            actor,
+            Some(tenant_id),
+            merchant_id,
+            invoice_id,
+            fee_minor,
+            fx,
+        )
+    })
 }

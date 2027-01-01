@@ -249,24 +249,17 @@ async fn egypt_confirm(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .egypt_payment_mut(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "egypt payment not found"))?;
-    if record.account_scope.merchant_id().is_some() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "merchant-scope payment: the merchant confirms, not the operator",
-        ));
-    }
-    record
-        .state
-        .confirm_by_operator()
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .egypt_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "egypt payment not found"))?;
-    Ok(Json(payment_json(&invoice_id, record)))
+    super::rail_fee_gate::confirm_gated!(
+        &state,
+        &claims,
+        &invoice_id,
+        "egypt payment not found",
+        payment_json,
+        egypt_payment_mut,
+        egypt_payment,
+        super::rail_fee_gate::operator_only
+    )
+    .await
 }
 
 // ── Egypt merchant scope ────────────────────────────────────────────
@@ -332,22 +325,23 @@ async fn merchant_egypt_confirm(
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
     let merchant_id = claims.tenant_id.to_string();
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .egypt_payment_mut(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "egypt payment not found"))?;
-    if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "not the merchant's own rail payment",
-        ));
-    }
-    record
-        .state
-        .confirm_by_account_owner(Some(merchant_id))
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .egypt_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "egypt payment not found"))?;
-    Ok(Json(payment_json(&invoice_id, record)))
+    super::rail_fee_gate::confirm_gated!(
+        &state,
+        &claims,
+        &invoice_id,
+        "egypt payment not found",
+        payment_json,
+        egypt_payment_mut,
+        egypt_payment,
+        |record| {
+            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "not the merchant's own rail payment",
+                ));
+            }
+            Ok(Some(merchant_id.clone()))
+        }
+    )
+    .await
 }
