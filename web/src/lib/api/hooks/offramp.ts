@@ -5,8 +5,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import { isOfframpJobActive } from '../../offramp';
+import { useProjectActionMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
-import type { CreateOfframpJobRequest, CreateOfframpJobResponse, OfframpBalancesResponse, OfframpConnectionResponse, OfframpJobsResponse, RecordOfframpTransferResponse, SaveOfframpConnectionRequest } from '../types';
+import type { OfframpConnectionResponse, SaveOfframpConnectionRequest } from '../types';
+import type { CreateOfframpJobRequest, CreateOfframpJobResponse, OfframpBalancesResponse, OfframpJobsResponse, RecordOfframpTransferResponse } from '../types';
 
 // Off-ramp hooks (packet F5): the exchange connection read and
 // save, the pending-change approval pair, the contract-wallet
@@ -69,17 +71,11 @@ export function useSaveOfframpConnection() {
   });
 }
 function useOfframpChangeAction(actionPath: '/approve-change' | '/cancel-change') {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (projectId: string) =>
-      api.post<OfframpConnectionResponse>(
-        '/api/projects/' + encodeURIComponent(projectId) + '/offramp/connection' + actionPath,
-      ),
-    onSuccess: (_res, projectId) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.offrampConnection(projectId) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.offrampBalances(projectId) });
-    },
-  });
+  return useProjectActionMutation<OfframpConnectionResponse>(
+    (projectId) =>
+      '/api/projects/' + encodeURIComponent(projectId) + '/offramp/connection' + actionPath,
+    (projectId) => [queryKeys.offrampConnection(projectId), queryKeys.offrampBalances(projectId)],
+  );
 }
 export function useApproveOfframpChange() {
   return useOfframpChangeAction('/approve-change');

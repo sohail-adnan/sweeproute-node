@@ -5,7 +5,7 @@
 // files name only their route and types. Hooks that invalidate
 // queries on success keep their own useMutation in their area file.
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
 
 export function usePostMutation<Req, Res>(path: string) {
@@ -41,4 +41,26 @@ export function useRoutedPost<Res, Req = Record<string, unknown>>(invalidatePref
 
 export function useRoutedPut<Res, Req = Record<string, unknown>>(invalidatePrefix: readonly string[]) {
   return useRoutedWrite<Res, Req>('put', invalidatePrefix);
+}
+
+// Project action factory (MT-3 Gate 6 extraction): the per-project
+// POST action — no body, the project id builds the route, and on
+// success the reads the caller names for that project are
+// invalidated in the order named. The Projects enable/disable
+// actions and the Off-ramp connection approve/cancel actions are
+// this one shape; each area file names only its route, its
+// response type and its keys.
+export function useProjectActionMutation<Res>(
+  pathFor: (projectId: string) => string,
+  invalidateKeys: (projectId: string) => readonly QueryKey[],
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => api.post<Res>(pathFor(projectId)),
+    onSuccess: (_res, projectId) => {
+      for (const queryKey of invalidateKeys(projectId)) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+  });
 }

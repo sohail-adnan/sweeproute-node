@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { useProjectActionMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   CreateProjectRequest,
@@ -58,16 +59,10 @@ export function useProvisionMerchant() {
   return useProjectWriteMutation<ProvisionMerchantRequest, ProvisionMerchantResponse>('/api/merchants');
 }
 function useProjectAction(action: 'enable' | 'disable') {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (projectId: string) =>
-      api.post<ProjectActionResponse>('/api/projects/' + encodeURIComponent(projectId) + '/' + action),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.payments });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
-  });
+  return useProjectActionMutation<ProjectActionResponse>(
+    (projectId) => '/api/projects/' + encodeURIComponent(projectId) + '/' + action,
+    () => [queryKeys.projects, queryKeys.payments, queryKeys.overview],
+  );
 }
 export function useEnableProject() {
   return useProjectAction('enable');
