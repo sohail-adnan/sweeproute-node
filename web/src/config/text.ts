@@ -1826,7 +1826,7 @@ export const text = {
       sandbox: {
         panelTitle: 'Sandbox collections (test only)',
         panelSub:
-          'SANDBOX — test records only. This is the node’s sandbox ledger for trying the fiat flow without moving any money: a collection starts as pending, the only way it ends is a simulated failure you record yourself, and no sandbox state is a real settlement, a confirmation or a fee collection. The fee on a quote is the platform fee the node’s sandbox ledger itself worked out (USD 1.00 plus 1% inside the ledger), shown exactly as served.',
+          'SANDBOX — test records only. This is the node’s sandbox ledger for trying the fiat flow without moving any money: a collection starts as pending, the only way it ends is a simulated failure you record yourself, and no sandbox state is a real settlement, a confirmation or a fee collection. The fee on a quote is the sandbox ledger’s own test fee (2% inside the ledger), shown exactly as served.',
         badge: 'Sandbox · test only · no real money',
         id: { label: 'Collection identifier', placeholder: 'e.g. sandbox-order-1' },
         quote: {
