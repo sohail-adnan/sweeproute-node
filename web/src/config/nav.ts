@@ -146,6 +146,12 @@ export const NAV_GROUPS: NavGroup[] = [
       // reads, the smart bridge and remote patch), so the entry
       // is a normal active page from this story on.
       page('integrations', '/integrations', 'Integrations', 'Integrations', 'Whop, Shopify, the card on-ramp, the smart bridge and remote patch.', perm('whop', 'read')),
+      // Story N7 builds the channels screen (the per-merchant
+      // Gmail panel and the email outbox viewer; the outbox
+      // read API is built first in the same story because no
+      // route existed), so the entry is a normal active page
+      // from this story on.
+      page('channels', '/channels', 'Channels', 'Channels', 'Per-merchant Gmail bank alerts and the email outbox.', perm('fiat', 'read')),
     ],
   },
   {

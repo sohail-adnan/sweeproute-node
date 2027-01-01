@@ -24,6 +24,25 @@ pub struct EmailOutboxRecord {
     pub created_at: OffsetDateTime,
 }
 
+/// One queued email as the outbox viewer reads it (story N7):
+/// the delivery state of the row, never its `params`. The
+/// params of a `password_reset` row carry the raw reset token,
+/// so the viewer query does not select that column at all —
+/// there is no code path by which a token can reach the
+/// viewer response. The row mapping is sqlx's `FromRow`
+/// derive: the field names are the selected column names.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct EmailOutboxViewRecord {
+    pub id: Uuid,
+    pub template: String,
+    pub recipient: String,
+    pub status: String,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+    pub created_at: OffsetDateTime,
+    pub sent_at: Option<OffsetDateTime>,
+}
+
 const OUTBOX_COLUMNS: &str = "id, template, recipient, params, attempts, created_at";
 
 fn outbox_record(row: &sqlx::postgres::PgRow) -> EmailOutboxRecord {
@@ -70,6 +89,27 @@ impl NodeDb {
         .execute(&mut **tx)
         .await?;
         Ok(id)
+    }
+
+    /// Read the newest outbox rows for the operator viewer
+    /// (story N7), newest first. The rows carry no tenant
+    /// column — the outbox is one queue for the whole node —
+    /// so tenancy is enforced at the HTTP layer: only a
+    /// session whose Casbin policy grants the operator
+    /// settings read in its tenant domain may call this.
+    pub async fn list_email_outbox(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<EmailOutboxViewRecord>, sqlx::Error> {
+        let capped = limit.clamp(1, 200);
+        let rows = sqlx::query_as::<_, EmailOutboxViewRecord>(
+            "SELECT id, template, recipient, status, attempts, last_error, created_at, sent_at
+             FROM email_outbox ORDER BY created_at DESC LIMIT $1",
+        )
+        .bind(capped)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
     }
 
     /// Claim up to `limit` pending rows for one drain run, in

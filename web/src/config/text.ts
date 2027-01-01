@@ -1335,6 +1335,69 @@ export const text = {
   // the node serves it; no screen works out a fee, and no fee
   // state is ever shown as settled before the node serves it
   // settled.
+  channels: {
+    head: {
+      intro:
+        'Two delivery channels of this node: the Gmail bank-alert channel, where each merchant connects his own mailbox inside his own project, and the email outbox, the queue every email this node sends waits in. Both render exactly what the node serves.',
+      loadFailed: 'This could not be loaded. The node said: {message}',
+      actionFailed: 'The node refused that action: {message}',
+    },
+    outbox: {
+      title: 'Email outbox',
+      sub: 'Every email this node queues, newest first, with its delivery state as the outbox job records it. The viewer is read-only: sending and retrying stay with the job. A row’s parameters are never shown — a password reset row’s parameters carry the raw reset token.',
+      empty: 'The node served no queued emails.',
+      headers: {
+        recipient: 'Recipient',
+        template: 'Template',
+        status: 'Status',
+        attempts: 'Attempts',
+        queued: 'Queued',
+        outcome: 'Outcome',
+      },
+      lastError: 'Last error: {error}',
+      sentAt: 'Sent: {at}',
+    },
+    gmail: {
+      operatorTitle: 'Gmail — your mailbox',
+      operatorSub:
+        'Your own Gmail connection in the operator scope, and read-only oversight of every connection in this tenant below it. Oversight shows health fields only: never a token, never an alert’s contents.',
+      merchantTitle: 'Gmail — merchant mailbox',
+      merchantSub:
+        'The merchant of the picked project connects his own mailbox inside his own project scope only. Bank alerts are matched against the allowlist he sets here; a sender that is not on it is never trusted.',
+      connection: {
+        listTitle: 'All Gmail connections (operator view)',
+        listEmpty: 'The node served no Gmail connections in this tenant.',
+        headers: { email: 'Mailbox', scope: 'Scope', status: 'Status', connectedAt: 'Connected' },
+        notConnected: 'No Gmail mailbox is connected in this scope yet.',
+        state: {
+          email: 'Mailbox: {email}',
+          status: 'Status: {status}',
+          lastPolled: 'Last polled: {at}',
+          lastError: 'Last error: {error}',
+        },
+      },
+      actions: {
+        connect: 'Connect Gmail',
+        disconnect: 'Disconnect Gmail',
+        disconnected: 'Disconnected: {state}',
+      },
+      allowlist: {
+        title: 'Bank sender allowlist',
+        empty: 'No bank senders are on this connection’s allowlist yet.',
+        line: '{sender} · {domain}',
+        removeSender: 'Remove this sender',
+        addTitle: 'Add a bank sender',
+        addNote:
+          'The sender address and the bank’s DKIM domain, exactly as the bank’s alerts carry them. The node lowercases both before it stores them and refuses more than twenty entries.',
+        senderField: { label: 'Sender address', placeholder: 'alerts@bank.example' },
+        domainField: { label: 'DKIM domain' },
+        addSender: 'Add sender',
+      },
+      projectLabel: 'Merchant project',
+      projectPickEmpty: 'Pick a project',
+      noProject: 'Pick a merchant project above to work in that project’s scope.',
+    },
+  },
   integrations: {
     whop: {
       panelTitle: 'Whop',

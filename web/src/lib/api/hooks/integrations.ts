@@ -3,9 +3,9 @@
 // hooks from the lib/api/hooks barrel, never from this file
 // directly.
 
-import { api } from '../client';
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { type QueryKey } from '@tanstack/react-query';
 import { useGetQuery } from './get-query';
+import { useRoutedPost } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   BridgePolicy,
@@ -192,13 +192,9 @@ export function useOnrampProjectSession(projectId: string | undefined, sessionId
 /** One integration write: the call names its route (built by
  *  the path builders above) and carries that route's body shape.
  *  On success every integrations read is invalidated, so lists
- *  and statuses re-read the state the node now holds. */
+ *  and statuses re-read the state the node now holds. The
+ *  mutation itself is the shared routed-post factory
+ *  (post-mutation.ts) bound to this area's prefix. */
 export function useIntegrationPost<Res, Req = Record<string, unknown>>() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (call: { path: string; body?: Req }) => api.post<Res>(call.path, call.body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['integrations'] });
-    },
-  });
+  return useRoutedPost<Res, Req>(['integrations']);
 }

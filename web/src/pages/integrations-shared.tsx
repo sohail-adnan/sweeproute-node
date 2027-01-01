@@ -33,15 +33,20 @@ export {
 } from './form-shared';
 
 /** The read state of one integrations section: the shared
- *  section state with this console's load-failure line. */
+ *  section state with this console's load-failure line. A
+ *  later console reusing the shape (Channels, story N7)
+ *  passes its own load-failure line; the integrations console
+ *  keeps its own by default. */
 export function QuerySectionState({
   query,
   isEmpty,
   emptyMessage,
+  loadFailedText = text.integrations.loadFailed,
 }: {
   query: { isLoading: boolean; isError: boolean; error: { message: string } | null };
   isEmpty: boolean;
   emptyMessage: string;
+  loadFailedText?: string;
 }) {
   return (
     <SectionState
@@ -49,7 +54,7 @@ export function QuerySectionState({
       errorMessage={query.error?.message}
       isEmpty={isEmpty}
       emptyMessage={emptyMessage}
-      loadFailedText={text.integrations.loadFailed}
+      loadFailedText={loadFailedText}
     />
   );
 }
