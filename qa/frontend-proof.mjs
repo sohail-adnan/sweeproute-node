@@ -2805,10 +2805,11 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
-// Cloud edition cells (story C3, extended by C6, C2 and C5): the three C3
-// screens, the C6 secret status screen, the C2 scoped keys screen and the
-// C5 audit log screen in the
-// cloud edition's own build, four cells each. A cell signs in
+// Cloud edition cells (story C3, extended by C6, C2, C5 and C4): the
+// three C3 screens, the C6 secret status screen, the C2 scoped keys
+// screen, the C5 audit log screen and the C4 deployments and policies
+// screens in the cloud edition's own build, four cells each. A cell
+// signs in
 // through the real cloud login form from the deep link, proves the
 // hard-refresh behaviour (the in-memory session ends; the login
 // returns the visitor to the same screen), then checks overflow
@@ -3035,6 +3036,118 @@ const CLOUD_PAGES = [
     },
   },
   {
+    name: 'cloud-deployments',
+    path: '/deployments',
+    waitFor: 'Factory deployments',
+    routes: async (page, state) => {
+      await page.route('**/admin/deployments', async (route) => {
+        if (route.request().method() === 'PUT') {
+          const body = route.request().postDataJSON() ?? {};
+          await new Promise((resolve) => {
+            state.releaseWrite = resolve;
+          });
+          return fulfillJson(route, 200, {
+            status: 'updated',
+            deployment: {
+              ...body,
+              factoryAddress: '0x1234567890abcdef1234567890abcdef12345678',
+              initCodeHash: '0x' + 'ab'.repeat(32),
+              deployedAt: '2026-12-31 12:00:00',
+            },
+          });
+        }
+        await new Promise((resolve) => {
+          state.releaseRead = resolve;
+        });
+        return fulfillJson(route, 200, {
+          deployments: [
+            {
+              chainId: 84532,
+              factoryAddress: '0x1234567890abcdef1234567890abcdef12345678',
+              initCodeHash: '0x' + 'ab'.repeat(32),
+              feePolicySigner: '0x234567890abcdef1234567890abcdef123456789',
+              platformCollector: '0x34567890abcdef1234567890abcdef1234567890',
+              deployedAt: '2026-12-31 12:00:00',
+            },
+          ],
+        });
+      });
+    },
+    loading: async (page, state, cell) => {
+      await page.getByRole('status', { name: 'Loading deployments…' }).waitFor();
+      if (cell.name === 'desktop-light') {
+        await page.screenshot({ path: join(OUT, 'cloud-deployments-loading-' + cell.name + '.png'), fullPage: true });
+      }
+      state.releaseRead();
+    },
+    flow: async (page, state) => {
+      await page.getByLabel('Chain ID').fill('84532');
+      await page.getByLabel('Factory address').fill('0x1234567890abcdef1234567890abcdef12345678');
+      await page.getByLabel('Init code hash').fill('0x' + 'ab'.repeat(32));
+      await page.getByLabel('Fee policy signer').fill('0x234567890abcdef1234567890abcdef123456789');
+      await page.getByLabel('Platform collector').fill('0x34567890abcdef1234567890abcdef1234567890');
+      await page.getByRole('button', { name: 'Save deployment' }).click();
+      await page.getByRole('button', { name: 'Saving deployment…' }).waitFor();
+      await page.screenshot({ path: join(OUT, 'cloud-deployments-saving-desktop-light.png'), fullPage: true });
+      state.releaseWrite();
+      await page.waitForSelector('text=Deployment stored for chain 84532.', { timeout: 15000 });
+    },
+  },
+  {
+    name: 'cloud-policies',
+    path: '/policies',
+    waitFor: 'Look up a fee policy',
+    routes: async (page, state) => {
+      await page.route('**/admin/policies*', async (route) => {
+        if (route.request().method() === 'PUT') {
+          const body = route.request().postDataJSON() ?? {};
+          await new Promise((resolve) => {
+            state.releaseWrite = resolve;
+          });
+          return fulfillJson(route, 200, {
+            status: 'updated',
+            policy: { ...body.policy, epoch: 9 },
+          });
+        }
+        await new Promise((resolve) => {
+          state.releaseRead = resolve;
+        });
+        return fulfillJson(route, 200, {
+          policy: {
+            chainId: 84532,
+            operatorCollector: '0x1234567890abcdef1234567890abcdef12345678',
+            recipient: '0x234567890abcdef1234567890abcdef123456789',
+            flatFeeUsdMicros: 12345678,
+            platformFeeBps: 321,
+            operatorFeeBps: 654,
+            epoch: 8,
+          },
+        });
+      });
+    },
+    arrive: async (page) => {
+      await page.getByLabel('Chain ID').fill('84532');
+      await page.getByLabel('Operator collector').fill('0x1234567890abcdef1234567890abcdef12345678');
+      await page.getByRole('button', { name: 'Load policy' }).click();
+    },
+    loading: async (page, state, cell) => {
+      await page.getByRole('status', { name: 'Loading fee policy…' }).waitFor();
+      if (cell.name === 'desktop-light') {
+        await page.screenshot({ path: join(OUT, 'cloud-policies-loading-' + cell.name + '.png'), fullPage: true });
+      }
+      state.releaseRead();
+    },
+    flow: async (page, state) => {
+      await page.waitForSelector('text=12345678', { timeout: 15000 });
+      await page.getByLabel('Reason for change').fill('Policy reviewed');
+      await page.getByRole('button', { name: 'Save policy' }).click();
+      await page.getByRole('button', { name: 'Saving policy…' }).waitFor();
+      await page.screenshot({ path: join(OUT, 'cloud-policies-saving-desktop-light.png'), fullPage: true });
+      state.releaseWrite();
+      await page.waitForSelector('text=Policy saved for chain 84532, epoch 9.', { timeout: 15000 });
+    },
+  },
+  {
     // Secret status (C6): names and health states only. The flow
     // proves the write-only statement is on the screen and that the
     // fixture rows' fingerprint strings appear nowhere in the page
@@ -3085,6 +3198,9 @@ for (const pageDef of CLOUD_PAGES) {
     if (pageDef.arrive) {
       await pageDef.arrive(page);
     }
+    if (pageDef.loading) {
+      await pageDef.loading(page, state, cell);
+    }
     await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
     // Hard refresh: the in-memory cloud session ends by design, so
     // the same deep link lands on the login again and signing in
@@ -3093,6 +3209,9 @@ for (const pageDef of CLOUD_PAGES) {
     await cloudSignIn(page, pageDef.path);
     if (pageDef.arrive) {
       await pageDef.arrive(page);
+    }
+    if (pageDef.loading) {
+      await pageDef.loading(page, state, cell);
     }
     await page.waitForSelector('text=' + pageDef.waitFor, { timeout: 15000 });
     const overflow = await page.evaluate(() => {
@@ -3109,7 +3228,7 @@ for (const pageDef of CLOUD_PAGES) {
     console.log(file, '| page errors:', errors.length, '| horizontal overflow px:', Math.max(0, Math.round(overflow)));
     if (errors.length > 0 || overflow > 1) failures += 1;
     if (cell.name === 'desktop-light' && pageDef.flow) {
-      await pageDef.flow(page);
+      await pageDef.flow(page, state);
       const flowErrors = errors.length;
       const flowFile = pageDef.name + '-after-flow-' + cell.name + '.png';
       await page.screenshot({ path: join(OUT, flowFile), fullPage: true });

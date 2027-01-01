@@ -15,11 +15,18 @@ describe('CloudHomePage', () => {
 
   it('lists every planned C-story screen with its story id and a planned badge', () => {
     render(<CloudHomePage />);
-    for (const title of ['Operators', 'Deployments', 'Policies']) {
+    for (const title of ['Operators']) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }
     expect(screen.getByText('Story C1')).toBeInTheDocument();
-    expect(screen.getAllByText('Planned')).toHaveLength(3);
+    expect(screen.getAllByText('Planned')).toHaveLength(1);
+  });
+
+  it('does not list the active C4 screens as planned', () => {
+    render(<CloudHomePage />);
+    expect(screen.queryByText('Deployments')).not.toBeInTheDocument();
+    expect(screen.queryByText('Policies')).not.toBeInTheDocument();
+    expect(screen.queryByText('Story C4')).not.toBeInTheDocument();
   });
 
   it('does not list the active C2 screen as planned', () => {
