@@ -21,6 +21,7 @@ export * from './hooks/integrations';
 export * from './hooks/offramp';
 export * from './hooks/overview';
 export * from './hooks/payments';
+export * from './hooks/payouts';
 export * from './hooks/post-mutation';
 export * from './hooks/projects';
 export * from './hooks/query-keys';
