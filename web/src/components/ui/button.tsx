@@ -57,7 +57,20 @@ export function ActionButton({
         </>
       ) : success ? (
         <>
-          <span aria-hidden="true">✓</span>
+          {/* Micro-interaction 10 (button to progress): the button
+              turns into its own loader above, then draws a checkmark
+              on success — an SVG stroke drawn in by the
+              .button-check-draw animation, never a printed tick. */}
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+            <path
+              d="M4 12.5 L9.5 18 L20 6.5"
+              className="button-check-draw"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
           {successLabel}
         </>
       ) : (

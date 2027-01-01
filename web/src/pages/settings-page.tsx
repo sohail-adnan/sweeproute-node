@@ -30,6 +30,7 @@ import type { ConfigSurfaceEntry } from '../lib/api/types';
 // set state and never a value; the three proposed-extension
 // groups the API names as excluded are listed with their reason
 // instead of controls.
+import { LoadingSkeleton as PageLoadingSkeleton } from '../components/ui/skeleton';
 export function SettingsPage() {
   const page = pageById('settings');
   const t = text.admin.settings;
@@ -110,7 +111,7 @@ function ConfigPanel() {
 
   return (
     <Panel title={t.configPanelTitle} sub={t.configPanelSub}>
-      {configQ.isLoading ? <p>{t.configLoading}</p> : null}
+      {configQ.isLoading ? <PageLoadingSkeleton label={t.configLoading} rows={2} /> : null}
       {configQ.isError ? (
         <ErrorNote title={text.common.errorTitle} body={t.configLoadFailed} />
       ) : null}

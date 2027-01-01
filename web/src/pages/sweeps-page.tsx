@@ -29,6 +29,7 @@ import type { SweepBatch } from '../lib/api/types';
 // action the retired page re-rendered itself (fresh list, empty
 // status line); the mutations invalidate the sweeps query and the
 // page clears its status line the same way.
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function SweepsPage() {
   const page = pageById('sweeps');
   const t = text.money.sweeps;
@@ -203,7 +204,7 @@ export function SweepsPage() {
 
       <Panel title={t.batchesTitle}>
         {sweepsQ.isLoading ? (
-          <p className="text-muted">{t.loadingBatches}</p>
+          <LoadingSkeleton label={t.loadingBatches} rows={2} />
         ) : sweepsQ.isError ? (
           <OptionalFeatureError error={sweepsQ.error} />
         ) : (sweepsQ.data?.batches.length ?? 0) === 0 ? (

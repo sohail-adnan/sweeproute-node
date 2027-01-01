@@ -19,6 +19,7 @@ const FEE_STATUSES = ['planned', 'pending', 'live'] as const;
 // save sends the retired body verbatim: the dollar amount converted
 // at the network's decimals, a zero address-activation balance, the
 // wait clamped to at least a minute, and the fixed contract rate.
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function SweepSettingsPage() {
   const page = pageById('sweep-settings');
   const projectsQ = useProjects();
@@ -110,7 +111,7 @@ export function SweepSettingsPage() {
         {!selectedProject ? (
           <EmptyState message={t.pickProject} />
         ) : settingsQ.isLoading ? (
-          <p className="text-muted">{t.loadingSettings}</p>
+          <LoadingSkeleton label={t.loadingSettings} rows={2} />
         ) : settingsQ.isError ? (
           <OptionalFeatureError error={settingsQ.error} />
         ) : settings.length === 0 ? (

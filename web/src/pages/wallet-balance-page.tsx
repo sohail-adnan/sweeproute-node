@@ -64,6 +64,7 @@ function BackToConversions({
   );
 }
 
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function WalletBalancePage() {
   const page = pageById('wallet-balance');
   const t = text.offramp.wallet;
@@ -71,26 +72,28 @@ export function WalletBalancePage() {
   const projectsQ = useProjects();
   const [projectId, setProjectId] = useState('');
 
+  const onRetryProjects = () => {
+    void projectsQ.refetch();
+  };
+
+  const backShell = (children: ReactNode) => (
+    <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
+      {children}
+    </BackToConversions>
+  );
+
   if (projectsQ.isLoading) {
-    return (
-      <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
-        <p className="text-muted">{text.common.loading}</p>
-      </BackToConversions>
-    );
+    return backShell(<LoadingSkeleton label={text.common.loading} rows={2} />);
   }
 
   if (projectsQ.isError) {
-    return (
-      <BackToConversions title={page.title} sub={page.sub} onBack={() => navigate(pageById('conversions').path)}>
+    return backShell(
         <ErrorNote
           title={text.common.errorTitle}
           body={text.common.errorBody}
           retryLabel={text.common.retry}
-          onRetry={() => {
-            void projectsQ.refetch();
-          }}
+          onRetry={onRetryProjects}
         />
-      </BackToConversions>
     );
   }
 
@@ -151,7 +154,7 @@ function ConnectionStatus({ projectId }: { projectId: string }) {
   const [msg, setMsg] = useState('');
 
   if (connectionQ.isLoading) {
-    return <p className="text-sm text-muted">{text.common.loading}</p>;
+    return <LoadingSkeleton label={text.common.loading} rows={2} />;
   }
   const connection = connectionQ.isError ? null : (connectionQ.data?.connection ?? null);
   if (!connection) {
@@ -220,7 +223,7 @@ function BalanceList({ projectId }: { projectId: string }) {
   const t = text.offramp.wallet;
   const balancesQ = useOfframpBalances(projectId);
   if (balancesQ.isLoading) {
-    return <p className="text-muted">{text.common.loading}</p>;
+    return <LoadingSkeleton label={text.common.loading} rows={2} />;
   }
   if (balancesQ.isError) {
     return (

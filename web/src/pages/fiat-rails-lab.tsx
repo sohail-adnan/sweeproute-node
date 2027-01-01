@@ -31,7 +31,7 @@ import { ActionRefusal, SpecForm, collectBody, fieldSpec, specsFrom, useFieldVal
 // the same page, through the same machinery: the shared field
 // forms (form-shared), the shared mutation factory and bare GET
 // (fiat-rails hooks), the shared skeleton handoff (micro-
-// interaction 1: skeleton in the shape of the content, 200ms
+// interaction 1: skeleton in the shape of the content, crossfade over the handoff duration token
 // crossfade) for every read, and every string from the central
 // text record. Three honesty rules are pinned here:
 // - The exchange leg is parked: the section renders the node's
@@ -83,6 +83,7 @@ function LabPostForm<Res, Req>({
       specs={specs}
       fields={fields}
       submitLabel={submitLabel}
+      mutation={post}
       onSubmit={(event) => {
         event.preventDefault();
         const call = makeCall(fields.values);

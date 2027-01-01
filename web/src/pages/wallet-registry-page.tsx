@@ -26,6 +26,7 @@ import type { RegisterWalletRegistryRequest, WalletRegistryEntry } from '../lib/
 // attempts view have no serving route yet (attempts: foundation
 // defect G-6), so the screen names the backend packet owed instead
 // of inventing rows.
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function WalletRegistryPage() {
   const page = pageById('wallet-registry');
   const t = text.walletRegistry;
@@ -39,7 +40,7 @@ export function WalletRegistryPage() {
       <WalletScopeSection scope="operator" />
       <Panel title={t.merchant.panelTitle} sub={t.merchant.panelSub}>
         {projectsQ.isLoading ? (
-          <p className="text-muted">{text.common.loading}</p>
+          <LoadingSkeleton label={text.common.loading} rows={2} />
         ) : projectsQ.isError ? (
           <ReadState
             status="error"

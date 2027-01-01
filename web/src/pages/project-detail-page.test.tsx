@@ -56,7 +56,7 @@ describe('ProjectDetailPage', () => {
     // line, and none of the record yet.
     get.mockImplementation(() => new Promise(() => {}));
     renderDetail();
-    expect(screen.getByText('Loading')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByText('Acme Store')).not.toBeInTheDocument();
   });
 
