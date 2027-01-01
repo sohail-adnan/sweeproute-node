@@ -1372,6 +1372,11 @@ export const text = {
       },
     },
   },
+  notFound: {
+    title: 'Page not found',
+    body: 'This page does not exist. The address may be typed wrong, or the page may have moved. Check the address and try again, or go back to the home page.',
+    actions: { home: 'Back to the home page' },
+  },
   // The cloud edition's console home (story U0): the one cloud
   // screen that exists in framework form tonight. It lists the
   // C-story screens from the cloud route registry — the wording

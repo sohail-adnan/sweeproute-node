@@ -108,6 +108,10 @@
 // Story U3 proves the shared merchant-data search control in the
 // invoices, transactions, merchants, projects, deliveries, RBAC
 // audit, and fiat invoice list cells.
+// Defect WA-1 adds one not-found cell per edition after the cloud
+// cells: a deliberately unknown path under each edition's mount
+// must render the designed NotFound screen, never React Router's
+// raw default error page.
 // Exits non-zero on any page error.
 //
 // Run from the repo root after `cd web && npm run build` and
@@ -3400,6 +3404,48 @@ for (const pageDef of CLOUD_PAGES) {
     }
     await context.close();
   }
+}
+// Defect WA-1 regression cells: one not-found cell per edition.
+// Each navigates to a deliberately unknown path under that edition's
+// mount (the node origin root, the cloud Worker's /admin mount) and
+// asserts the designed NotFound screen — its central-text title and
+// its return link, whose href carries the edition's basename — and
+// that none of React Router's raw default error text appears. Before
+// WA-1 both editions rendered that raw developer error page here.
+const NOT_FOUND_CELLS = [
+  { edition: 'node', url: base + '/definitely-not-a-page-wa1', homeHref: '/' },
+  { edition: 'cloud', url: cloudBase + '/admin/definitely-not-a-page-wa1', homeHref: '/admin' },
+];
+for (const notFoundCell of NOT_FOUND_CELLS) {
+  const cell = CELLS[0];
+  const context = await browser.newContext({ viewport: cell.viewport });
+  await context.addCookies([
+    { name: 'sr-theme', value: cell.theme, url: notFoundCell.edition === 'cloud' ? cloudBase : base },
+  ]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  await page.goto(notFoundCell.url, { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=Page not found', { timeout: 15000 });
+  const bodyText = await page.evaluate(() => document.body.innerText);
+  const homeHref = await page
+    .getByRole('link', { name: 'Back to the home page' })
+    .getAttribute('href');
+  const rawErrorShown =
+    bodyText.includes('Unexpected Application Error') || bodyText.includes('Hey developer');
+  const file = 'not-found-' + notFoundCell.edition + '-' + cell.name + '.png';
+  await page.screenshot({ path: join(OUT, file), fullPage: true });
+  console.log(
+    file,
+    '| designed page shown, return href:',
+    homeHref,
+    '| raw router error shown:',
+    rawErrorShown,
+    '| page errors:',
+    errors.length,
+  );
+  if (errors.length > 0 || rawErrorShown || homeHref !== notFoundCell.homeHref) failures += 1;
+  await context.close();
 }
 await browser.close();
 server.close();

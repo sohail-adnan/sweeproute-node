@@ -95,6 +95,22 @@ const standaloneRoutes: RouteObject[] = edition.routes
     element: <CheckoutPage>{STANDALONE_PAGES[r.id]}</CheckoutPage>,
   }));
 
+// Defect WA-1: React Router's catch-all route (path '*') for any
+// unmatched path — a bare /checkout with no payment id, /signup on
+// the node edition, or any mistyped address — rendering the designed
+// NotFound screen instead of the router's raw default error page.
+// It is appended to the standalone routes, so it sits at the top
+// level of the route table alongside them (never inside the shell
+// layout, whose session gate would swallow it) and is spread into
+// the pinned createBrowserRouter call below unchanged: that call's
+// exact text is pinned by tests/uiux_operator_gate.rs, so the
+// catch-all joins through this array rather than by editing the
+// call's array literal.
+standaloneRoutes.push({
+  path: '*',
+  element: <CheckoutPage>{screenElement('not-found')}</CheckoutPage>,
+});
+
 // The edition's basename is the mount the build is served under
 // (defect C-1): '/' on the node edition — React Router's default,
 // so the node router behaves exactly as before — and '/admin' on
