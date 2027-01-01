@@ -1,20 +1,14 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useState, type FormEvent } from 'react';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Input } from '../components/ui/form-field';
-import { Panel } from '../components/ui/panel';
-import { pageById } from '../config/nav';
-import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
 import {
   useRevealSecret,
   useSecretMetadata,
   useSecrets,
   useUpdateSecret,
 } from '../lib/api/hooks';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Badge, Button, DialogCloseButton, DialogShell, EmptyState, ErrorNote, FormField, Input, MutationButton, Panel } from '../components/ui';
+import { pageById } from '../config/nav';
+import { fill, text } from '../config/text';
+import { ListPage } from '../layouts/list-page';
 import type { SecretEntrySummary } from '../lib/api/types';
 
 const PAGE_LIMIT = 25;
@@ -38,6 +32,49 @@ function formatUnix(unix?: number | null): string {
 // Updating writes a new value through the secret manager without ever
 // displaying the old value.
 import { LoadingSkeleton } from '../components/ui/skeleton';
+
+// The one dialog shell both secret-manager dialogs share: the
+// Radix root, overlay and content frame, the title and body, and
+// the form with its cancel/submit action row. Each dialog passes
+// its own fields as children and its own submit button (the
+// shared MutationButton for its write) as the submit prop.
+function SecretDialog({
+  open,
+  onOpenChange,
+  title,
+  body,
+  onSubmit,
+  submit,
+  note,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  body: string;
+  onSubmit: (event: FormEvent) => void;
+  submit: ReactNode;
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  const t = text.admin.secrets;
+  return (
+    <DialogShell open={open} onOpenChange={onOpenChange} title={title} body={body}>
+          {note}
+          <form onSubmit={onSubmit} className="mt-4 space-y-3">
+            {children}
+            <div className="flex flex-wrap justify-end gap-2">
+              <DialogCloseButton>
+                <Button type="button" variant="ghost">
+                  {t.cancel}
+                </Button>
+              </DialogCloseButton>
+              {submit}
+            </div>
+          </form>
+    </DialogShell>
+  );
+}
 export function SecretsPage() {
   const page = pageById('secret-manager');
   const t = text.admin.secrets;
@@ -306,7 +343,7 @@ export function SecretsPage() {
         </Panel>
       ) : null}
 
-      <Dialog.Root
+      <SecretDialog
         open={Boolean(revealTarget)}
         onOpenChange={(open) => {
           if (!open) {
@@ -315,99 +352,72 @@ export function SecretsPage() {
             setRevealError('');
           }
         }}
+        title={fill(t.revealDialogTitle, { name: revealTarget?.name ?? '' })}
+        body={t.revealDialogBody}
+        note={
+          metadataQ.data ? (
+            <p className="mt-2 text-sm text-muted wrap-anywhere">
+              {metadataQ.data.path} · {t.createdLabel}: {formatUnix(metadataQ.data.createdUnix)}
+            </p>
+          ) : null
+        }
+        onSubmit={onConfirmReveal}
+        submit={
+          <MutationButton type="submit" variant="primary" mutation={revealMutation} labels={t.revealAction}>
+            {t.revealConfirm}
+          </MutationButton>
+        }
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-ink opacity-40" />
-          <Dialog.Content className="fixed inset-x-4 top-1/2 mx-auto w-full max-w-sm -translate-y-1/2 rounded-panel border border-line bg-panel p-5 shadow-panel">
-            <Dialog.Title>
-              {fill(t.revealDialogTitle, { name: revealTarget?.name ?? '' })}
-            </Dialog.Title>
-            <Dialog.Description className="mt-2 text-muted">
-              {t.revealDialogBody}
-            </Dialog.Description>
-            {metadataQ.data ? (
-              <p className="mt-2 text-sm text-muted wrap-anywhere">
-                {metadataQ.data.path} · {t.createdLabel}: {formatUnix(metadataQ.data.createdUnix)}
-              </p>
-            ) : null}
-            <form onSubmit={onConfirmReveal} className="mt-4 space-y-3">
-              <FormField label={t.totpCodeLabel} error={revealError || undefined}>
-                <Input
-                  id="reveal-totp-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={totpCode}
-                  placeholder={t.totpCodePlaceholder}
-                  onChange={(e) => setTotpCode(e.target.value)}
-                  required
-                />
-              </FormField>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Dialog.Close asChild>
-                  <Button type="button" variant="ghost">
-                    {t.cancel}
-                  </Button>
-                </Dialog.Close>
-                <Button type="submit" variant="primary" disabled={revealMutation.isPending}>
-                  {revealMutation.isPending ? t.revealing : t.revealConfirm}
-                </Button>
-              </div>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+        <FormField label={t.totpCodeLabel} error={revealError || undefined}>
+          <Input
+            id="reveal-totp-code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={totpCode}
+            placeholder={t.totpCodePlaceholder}
+            onChange={(e) => setTotpCode(e.target.value)}
+            required
+          />
+        </FormField>
+      </SecretDialog>
 
-      <Dialog.Root open={Boolean(updateTarget) || isAdding} onOpenChange={closeUpdateDialog}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-ink opacity-40" />
-          <Dialog.Content className="fixed inset-x-4 top-1/2 mx-auto w-full max-w-sm -translate-y-1/2 rounded-panel border border-line bg-panel p-5 shadow-panel">
-            <Dialog.Title>
-              {updateTarget
-                ? fill(t.updateDialogTitle, { name: updateTarget.name })
-                : t.addDialogTitle}
-            </Dialog.Title>
-            <Dialog.Description className="mt-2 text-muted">
-              {updateTarget ? t.updateDialogBody : t.addDialogBody}
-            </Dialog.Description>
-            <form onSubmit={onConfirmUpdate} className="mt-4 space-y-3">
-              {!updateTarget ? (
-                <FormField label={t.secretNameLabel}>
-                  <Input
-                    id="secret-entry-name"
-                    type="text"
-                    value={newName}
-                    placeholder={t.secretNamePlaceholder}
-                    onChange={(e) => setNewName(e.target.value)}
-                    required
-                  />
-                </FormField>
-              ) : null}
-              <FormField label={t.newValueLabel} error={updateError || undefined}>
-                <Input
-                  id="secret-new-value"
-                  type="password"
-                  autoComplete="new-password"
-                  value={newValue}
-                  placeholder={t.newValuePlaceholder}
-                  onChange={(e) => setNewValue(e.target.value)}
-                  required
-                />
-              </FormField>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Dialog.Close asChild>
-                  <Button type="button" variant="ghost">
-                    {t.cancel}
-                  </Button>
-                </Dialog.Close>
-                <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
-                  {updateMutation.isPending ? t.updating : t.updateConfirm}
-                </Button>
-              </div>
-            </form>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <SecretDialog
+        open={Boolean(updateTarget) || isAdding}
+        onOpenChange={closeUpdateDialog}
+        title={updateTarget ? fill(t.updateDialogTitle, { name: updateTarget.name }) : t.addDialogTitle}
+        body={updateTarget ? t.updateDialogBody : t.addDialogBody}
+        onSubmit={onConfirmUpdate}
+        submit={
+          <MutationButton type="submit" variant="primary" mutation={updateMutation} labels={t.updateAction}>
+            {t.updateConfirm}
+          </MutationButton>
+        }
+      >
+        {!updateTarget ? (
+          <FormField label={t.secretNameLabel}>
+            <Input
+              id="secret-entry-name"
+              type="text"
+              value={newName}
+              placeholder={t.secretNamePlaceholder}
+              onChange={(e) => setNewName(e.target.value)}
+              required
+            />
+          </FormField>
+        ) : null}
+        <FormField label={t.newValueLabel} error={updateError || undefined}>
+          <Input
+            id="secret-new-value"
+            type="password"
+            autoComplete="new-password"
+            value={newValue}
+            placeholder={t.newValuePlaceholder}
+            onChange={(e) => setNewValue(e.target.value)}
+            required
+          />
+        </FormField>
+      </SecretDialog>
     </ListPage>
   );
 }

@@ -22,7 +22,7 @@ import { ActionRefusal, MutedLine, ProjectPickerGate, SpecForm, TextLine, specsF
 import { ResultLine } from './integrations-shared';
 import { ChannelsReadTable, ChannelsSectionState, RowShell } from './channels-shared';
 import { type DataColumn } from '../components/ui/data-table';
-import { Button } from '../components/ui/button';
+import { Button, MutationButton } from '../components/ui/button';
 import { Panel } from '../components/ui/panel';
 import { fill, text } from '../config/text';
 
@@ -82,6 +82,7 @@ function GmailConnectionPanel({
   const saveAllowlist = useChannelsPut();
   const fields = useFieldValues();
   const [actionLine, setActionLine] = useState('');
+  const [removingIndex, setRemovingIndex] = useState(-1);
 
   const connection: GmailConnection | undefined = connectionQ.data?.connection;
   const noConnection =
@@ -165,18 +166,24 @@ function GmailConnectionPanel({
               label={fill(t.allowlist.line, { sender: entry.sender, domain: entry.dkimDomain })}
               right=""
             >
-              <Button
-                onClick={() =>
+              <MutationButton
+                mutation={{
+                  isPending: saveAllowlist.isPending && removingIndex === index,
+                  isSuccess: saveAllowlist.isSuccess && removingIndex === index,
+                }}
+                labels={t.allowlist.removeAction}
+                onClick={() => {
+                  setRemovingIndex(index);
                   saveAllowlist.mutate({
                     path: paths.allowlist,
                     body: {
                       allowlist: connection.allowlist.filter((_, i) => i !== index),
                     },
-                  })
-                }
+                  });
+                }}
               >
                 {t.allowlist.removeSender}
-              </Button>
+              </MutationButton>
             </RowShell>
           ))}
           <SpecForm

@@ -425,17 +425,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "0f754a1fb1050371",
-   "tokens": 54,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/security-page.tsx:202",
-    "web/src/pages/security-page.tsx:236"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "10100b8ec28db424",
    "tokens": 56,
    "occurrences": 3,
@@ -584,17 +573,6 @@
    "cleanup_packet": "cleanup: db layer dedup"
   },
   {
-   "id": "173d07094bd55935",
-   "tokens": 52,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/overview-page.tsx:1",
-    "web/src/pages/transactions-page.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "17dd4bc0a3d10b51",
    "tokens": 62,
    "occurrences": 3,
@@ -697,17 +675,6 @@
     "src/config/plan.rs:66"
    ],
    "cleanup_packet": "cleanup: config accessors dedup"
-  },
-  {
-   "id": "1f0a793b41701be7",
-   "tokens": 137,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/secrets-page.tsx:337",
-    "web/src/pages/secrets-page.tsx:388"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "1f17206a5ed0793f",
@@ -1196,21 +1163,6 @@
    "cleanup_packet": "cleanup: age backup dedup"
   },
   {
-   "id": "3630aa321dea82ba",
-   "tokens": 61,
-   "occurrences": 6,
-   "extra_copies": 5,
-   "locations": [
-    "web/src/config/text.ts:1194",
-    "web/src/config/text.ts:1219",
-    "web/src/config/text.ts:1244",
-    "web/src/config/text.ts:394",
-    "web/src/config/text.ts:485",
-    "web/src/config/text.ts:990"
-   ],
-   "cleanup_packet": "cleanup: web config text dedup"
-  },
-  {
    "id": "37d4579cdcdf9e18",
    "tokens": 54,
    "occurrences": 3,
@@ -1244,17 +1196,6 @@
     "src/api/whop_gateway/payout.rs:105"
    ],
    "cleanup_packet": "cleanup: api handlers dedup"
-  },
-  {
-   "id": "394c9d24b9ea5381",
-   "tokens": 53,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/config/text.ts:1172",
-    "web/src/config/text.ts:931"
-   ],
-   "cleanup_packet": "cleanup: web config text dedup"
   },
   {
    "id": "39cda2a22da0dcda",
@@ -1918,18 +1859,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "624f5984f3acaf0e",
-   "tokens": 53,
-   "occurrences": 3,
-   "extra_copies": 2,
-   "locations": [
-    "web/src/pages/cloud-page.tsx:111",
-    "web/src/pages/sweep-settings-page.tsx:174",
-    "web/src/pages/users-page.tsx:113"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "627894b8c544ed7b",
    "tokens": 50,
    "occurrences": 4,
@@ -2063,28 +1992,6 @@
     "src/api/wallet_registry.rs:279"
    ],
    "cleanup_packet": "cleanup: fiat rails dedup"
-  },
-  {
-   "id": "680983a71cdbf735",
-   "tokens": 51,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/api-keys-page.tsx:1",
-    "web/src/pages/deliveries-page.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
-   "id": "69dec42d65586115",
-   "tokens": 52,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/secrets-page.tsx:2",
-    "web/src/pages/webhooks-page.tsx:5"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "6a4481830b07a8f8",
@@ -2304,17 +2211,6 @@
    "cleanup_packet": "cleanup: web frontend dedup"
   },
   {
-   "id": "791a4ede9e9ff296",
-   "tokens": 59,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/config/text.ts:2179",
-    "web/src/config/text.ts:883"
-   ],
-   "cleanup_packet": "cleanup: web config text dedup"
-  },
-  {
    "id": "79284a2f2315a271",
    "tokens": 66,
    "occurrences": 2,
@@ -2390,17 +2286,6 @@
     "src/rbac/adapter.rs:183"
    ],
    "cleanup_packet": "cleanup: adapter dedup"
-  },
-  {
-   "id": "7f364ea7f7b00bf0",
-   "tokens": 50,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/create-invoice-page.tsx:110",
-    "web/src/pages/merchant-form-page.tsx:103"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "7fd3abb5aedd45a6",
@@ -2603,17 +2488,6 @@
     "src/whop_gateway.rs:112"
    ],
    "cleanup_packet": "cleanup: fiat rails dedup"
-  },
-  {
-   "id": "845fb557680307cd",
-   "tokens": 54,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/layouts/dashboard-shell.tsx:2",
-    "web/src/pages/settings-page.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: web frontend dedup"
   },
   {
    "id": "8496d05bbfa9f220",
@@ -2893,17 +2767,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "8e4488bd0878a77c",
-   "tokens": 54,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/sweeps-page.tsx:1",
-    "web/src/pages/wallet-balance-page.tsx:2"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "8f41a33d41ab1f0f",
    "tokens": 55,
    "occurrences": 3,
@@ -3172,17 +3035,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "9a6f4a88f550bb0d",
-   "tokens": 103,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/sweeps-page.tsx:156",
-    "web/src/pages/sweeps-page.tsx:166"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "9ba8bfae313de449",
    "tokens": 128,
    "occurrences": 3,
@@ -3251,17 +3103,6 @@
     "src/api/fiat/spei_rails.rs:69"
    ],
    "cleanup_packet": "cleanup: fiat rails dedup"
-  },
-  {
-   "id": "9f6673dd4b47b19f",
-   "tokens": 66,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/wallet-balance-page.tsx:476",
-    "web/src/pages/webhooks-page.tsx:120"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "a1a98c598f81ac6c",
@@ -4830,6 +4671,63 @@
     "src/chains_tron.rs:74"
    ],
    "cleanup_packet": "cleanup: chain adapters dedup"
+  },
+  {
+   "id": "84ba5f10e8e0e59b",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/config/text.ts:1258",
+    "web/src/config/text.ts:1281",
+    "web/src/config/text.ts:499"
+   ],
+   "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
+  },
+  {
+   "id": "a674ffa5dfc11981",
+   "tokens": 50,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "web/src/config/text.ts:1022",
+    "web/src/config/text.ts:1232",
+    "web/src/config/text.ts:402"
+   ],
+   "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
+  },
+  {
+   "id": "b7a2f8e22196eaff",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/api-keys-page.tsx:1",
+    "web/src/pages/deliveries-page.tsx:1"
+   ],
+   "cleanup_packet": "cleanup: page import-head dedup (microix2 residual)"
+  },
+  {
+   "id": "c3ec1bcb5241aeb8",
+   "tokens": 51,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/config/text.ts:2226",
+    "web/src/config/text.ts:908"
+   ],
+   "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
+  },
+  {
+   "id": "fbc78811f2f2e67d",
+   "tokens": 58,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "web/src/pages/overview-page.tsx:1",
+    "web/src/pages/transactions-page.tsx:1"
+   ],
+   "cleanup_packet": "cleanup: page import-head dedup (microix2 residual)"
   }
  ]
 }

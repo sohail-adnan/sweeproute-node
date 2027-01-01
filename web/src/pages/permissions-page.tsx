@@ -1,4 +1,4 @@
-import { Badge, Button, DataTable, type DataColumn, EmptyState, ErrorNote, Select, SelectField, LedgerRow, Panel, TitledQueryContent } from '../components/ui';
+import { MutationButton, Badge, Button, DataTable, type DataColumn, EmptyState, ErrorNote, Select, SelectField, LedgerRow, Panel, TitledQueryContent } from '../components/ui';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
@@ -401,9 +401,12 @@ export function PermissionsPage() {
                   onChange={(e) => setMemberRole(e.target.value)}
                   options={memberRoleOptions}
                 />
-                <Button type="submit" disabled={upsertMembershipMut.isPending}>
+                <MutationButton
+                  type="submit"
+                mutation={upsertMembershipMut}
+                labels={t.assignAction}>
                   {t.assignMembership}
-                </Button>
+                </MutationButton>
               </form>
             ) : null}
           </div>

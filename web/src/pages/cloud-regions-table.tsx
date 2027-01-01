@@ -1,5 +1,5 @@
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
+import { MutationButton } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { ReadState } from '../components/ui/read-state';
@@ -20,12 +20,13 @@ export interface CloudRegionsTableProps {
   status: 'prompt' | 'loading' | 'error' | 'ready';
   errorMessage?: string;
   decided: Map<string, boolean>;
-  busy: boolean;
+  pendingKey: string;
+  successKey: string;
   onSet: (region: string, enabled: boolean) => void;
   onClear: (region: string) => void;
 }
 
-export function CloudRegionsTable({ t, status, errorMessage, decided, busy, onSet, onClear }: CloudRegionsTableProps) {
+export function CloudRegionsTable({ t, status, errorMessage, decided, pendingKey, successKey, onSet, onClear }: CloudRegionsTableProps) {
   if (status === 'prompt') {
     return <EmptyState message={t.prompt} />;
   }
@@ -44,19 +45,31 @@ export function CloudRegionsTable({ t, status, errorMessage, decided, busy, onSe
               <Badge tone={value ? 'ok' : 'err'}>{value ? t.state.on : t.state.off}</Badge>
             )}
             {value !== true ? (
-              <Button disabled={busy} onClick={() => onSet(region, true)}>
+              <MutationButton
+                mutation={{ isPending: pendingKey === `${region}:on`, isSuccess: successKey === `${region}:on` }}
+                labels={t.setAction}
+                onClick={() => onSet(region, true)}
+              >
                 {t.turnOn}
-              </Button>
+              </MutationButton>
             ) : null}
             {value !== false ? (
-              <Button disabled={busy} onClick={() => onSet(region, false)}>
+              <MutationButton
+                mutation={{ isPending: pendingKey === `${region}:off`, isSuccess: successKey === `${region}:off` }}
+                labels={t.setAction}
+                onClick={() => onSet(region, false)}
+              >
                 {t.turnOff}
-              </Button>
+              </MutationButton>
             ) : null}
             {value !== undefined ? (
-              <Button disabled={busy} onClick={() => onClear(region)}>
+              <MutationButton
+                mutation={{ isPending: pendingKey === `${region}:clear`, isSuccess: successKey === `${region}:clear` }}
+                labels={t.clearAction}
+                onClick={() => onClear(region)}
+              >
                 {t.clear}
-              </Button>
+              </MutationButton>
             ) : null}
           </LedgerRow>
         );

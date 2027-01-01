@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button } from '../components/ui/button';
+import { MutationButton } from '../components/ui/button';
 import { FormField, Textarea } from '../components/ui/form-field';
 import { FormMessage, useFormMessage } from '../components/ui/form-message';
 import { PlannedFormScreen } from '../components/ui/planned-form-screen';
@@ -69,9 +69,13 @@ export function CloudSignedConfigPage() {
           onChange={(e) => setDocument(e.target.value)}
         />
       </FormField>
-      <Button type="submit" variant="primary" disabled={publish.isPending}>
+      <MutationButton
+        type="submit"
+        variant="primary"
+      mutation={publish}
+      labels={t.publish.publishAction}>
         {t.publish.button}
-      </Button>
+      </MutationButton>
       <FormMessage msg={msg} failed={failed} />
     </PlannedFormScreen>
   );

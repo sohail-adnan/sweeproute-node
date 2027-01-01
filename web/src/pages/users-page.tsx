@@ -1,4 +1,4 @@
-import { StatusBadge, Button, FormField, Input, Select, LedgerRow, Panel, QueryContent } from '../components/ui';
+import { StatusBadge, MutationButton, FormField, Input, Select, LedgerRow, Panel, QueryContent } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
@@ -111,9 +111,13 @@ export function UsersPage() {
             </Select>
           </FormField>
           <p className="mb-3 text-sm text-muted">{t.inviteNote}</p>
-          <Button variant="primary" type="submit">
+          <MutationButton
+          labels={t.inviteAction}
+          mutation={invite}
+            variant="primary"
+            type="submit">
             {t.inviteSubmit}
-          </Button>
+          </MutationButton>
           <p className="mt-2 text-sm text-muted" role="status">
             {msg}
           </p>

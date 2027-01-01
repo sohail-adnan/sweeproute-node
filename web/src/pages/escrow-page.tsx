@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '../components/ui/button';
+import { MutationButton } from '../components/ui/button';
 import { FormField, Input } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
 import { ReadState } from '../components/ui/read-state';
@@ -44,10 +44,11 @@ function amountText(row: EscrowApiRow): string {
 interface EscrowRowViewProps {
   row: EscrowApiRow;
   claiming: boolean;
+  claimed: boolean;
   onClaim: (row: EscrowApiRow, destination: string) => void;
 }
 
-function EscrowRowView({ row, claiming, onClaim }: EscrowRowViewProps) {
+function EscrowRowView({ row, claiming, claimed, onClaim }: EscrowRowViewProps) {
   const t = text.money.escrow;
   const [destination, setDestination] = useState(row.beneficiary);
   // The retired row gated its button once, at render, on the
@@ -88,15 +89,16 @@ function EscrowRowView({ row, claiming, onClaim }: EscrowRowViewProps) {
         </FormField>
       </div>
       <div className="flex-none">
-        <Button
+        <MutationButton
           variant="primary"
           size="sm"
-          disabled={!gate.ok || claiming}
+          disabled={!gate.ok}
           title={!gate.ok ? gate.reason : undefined}
           onClick={() => onClaim(row, destination)}
-        >
+        mutation={{ isPending: claiming, isSuccess: claimed }}
+        labels={t.claimAction}>
           {t.claim}
-        </Button>
+        </MutationButton>
       </div>
     </div>
   );
@@ -109,6 +111,7 @@ export function EscrowPage() {
   const escrowQ = useEscrow();
   const [msg, setMsg] = useState('');
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
+  const [claimedKey, setClaimedKey] = useState<string | null>(null);
 
   const runClaim = async (row: EscrowApiRow, destination: string) => {
     const key = row.chainId + ':' + row.beneficiary;
@@ -132,6 +135,7 @@ export function EscrowPage() {
       if (!receipt) {
         setMsg(fill(t.claimPending, { txHash }));
       } else if (receipt.status === '0x1') {
+        setClaimedKey(key);
         setMsg(fill(t.claimConfirmed, { txHash }));
         void escrowQ.refetch();
       } else {
@@ -169,6 +173,7 @@ export function EscrowPage() {
                 key={row.chainId + ':' + row.beneficiary}
                 row={row}
                 claiming={claimingKey === row.chainId + ':' + row.beneficiary}
+                claimed={claimedKey === row.chainId + ':' + row.beneficiary}
                 onClaim={(r, dest) => void runClaim(r, dest)}
               />
             ))}

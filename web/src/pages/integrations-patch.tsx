@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '../components/ui/button';
+import { Button, MutationButton } from '../components/ui/button';
 import { FormField, Input } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
 import { fill, text } from '../config/text';
@@ -151,7 +151,12 @@ export function RemotePatchSection() {
         }}
       >
         <OptionSelect label={t.killStateLabel} value={killEngaged} onChange={setKillEngaged} options={killOptions} />
-        <Button type="submit">{t.killSubmit}</Button>
+        <MutationButton
+          type="submit"
+        mutation={kill}
+        labels={t.killAction}>
+          {t.killSubmit}
+        </MutationButton>
       </form>
       <MutationResult isError={kill.isError} errorMessage={kill.error?.message} hasData={Boolean(kill.data)}>
         {kill.data ? (

@@ -1,4 +1,4 @@
-import { StatusBadge, Button, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent, ReadState } from '../components/ui';
+import { StatusBadge, MutationButton, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent, ReadState } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
@@ -120,9 +120,13 @@ export function CloudPage() {
               onChange={(e) => setEpoch(e.target.value)}
             />
           </FormField>
-          <Button variant="danger" type="submit">
+          <MutationButton
+          mutation={veto}
+          labels={t.vetoAction}
+            variant="danger"
+            type="submit">
             {t.vetoSubmit}
-          </Button>
+          </MutationButton>
           <p className="mt-2 text-sm text-muted" role="status">
             {msg}
           </p>

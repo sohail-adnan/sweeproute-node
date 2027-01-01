@@ -1,14 +1,3 @@
-import { useState, type FormEvent } from 'react';
-import { OptionalFeatureError } from '../components/ui/optional-feature-error';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { Panel } from '../components/ui/panel';
-import { CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
-import { pageById } from '../config/nav';
-import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
 import {
   useMarkSweepConfirmed,
   useMarkSweepSubmitted,
@@ -16,6 +5,17 @@ import {
   useSweeps,
   useTriggerSweep,
 } from '../lib/api/hooks';
+import { useState, type FormEvent } from 'react';
+import { OptionalFeatureError } from '../components/ui/optional-feature-error';
+import { StatusBadge } from '../components/ui/badge';
+import { EmptyState } from '../components/ui/empty-state';
+import { Button, MutationButton } from '../components/ui/button';
+import { FormField, Input, Select } from '../components/ui/form-field';
+import { Panel } from '../components/ui/panel';
+import { CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
+import { pageById } from '../config/nav';
+import { fill, text } from '../config/text';
+import { ListPage } from '../layouts/list-page';
 import type { SweepBatch } from '../lib/api/types';
 
 // Sweeps (packet F2): the retired pageSweeps() — the trigger form
@@ -30,9 +30,43 @@ import type { SweepBatch } from '../lib/api/types';
 // status line); the mutations invalidate the sweeps query and the
 // page clears its status line the same way.
 import { LoadingSkeleton } from '../components/ui/skeleton';
+// One batch lifecycle inline form: the labelled input and the
+// submit MutationButton the mark-submitted and requeue forms
+// share; each call site keeps only its own field and mutation.
+function BatchActionForm({
+  fieldLabel,
+  inputName,
+  value,
+  onChange,
+  onSubmit,
+  mutation,
+  labels,
+  submitLabel,
+}: {
+  fieldLabel: string;
+  inputName: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: (event: FormEvent) => void;
+  mutation: { isPending: boolean; isSuccess: boolean };
+  labels: { pending: string; success: string };
+  submitLabel: string;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="mt-2">
+      <FormField label={fieldLabel}>
+        <Input name={inputName} value={value} onChange={(e) => onChange(e.target.value)} />
+      </FormField>
+      <MutationButton variant="primary" size="sm" type="submit" mutation={mutation} labels={labels}>
+        {submitLabel}
+      </MutationButton>
+    </form>
+  );
+}
+
 export function SweepsPage() {
-  const page = pageById('sweeps');
   const t = text.money.sweeps;
+  const page = pageById('sweeps');
   const sweepsQ = useSweeps();
   const trigger = useTriggerSweep();
   const markSubmitted = useMarkSweepSubmitted();
@@ -137,9 +171,14 @@ export function SweepsPage() {
           </Button>
         ) : null}
         {batch.status === 'submitted' && batch.txHash ? (
-          <Button variant="primary" size="sm" onClick={() => onMarkConfirmed(batch)}>
+          <MutationButton
+            variant="primary"
+            size="sm"
+            onClick={() => onMarkConfirmed(batch)}
+          mutation={markConfirmed}
+          labels={t.actions.markConfirm}>
             {t.markConfirmed}
-          </Button>
+          </MutationButton>
         ) : null}
         {['queued', 'pending_submission', 'submitted', 'failed'].includes(batch.status) ? (
           <Button
@@ -155,24 +194,28 @@ export function SweepsPage() {
         ) : null}
       </div>
       {submitFor === batch.id ? (
-        <form onSubmit={(e) => onMarkSubmitted(e, batch)} className="mt-2">
-          <FormField label={t.txHashLabel}>
-            <Input name="txHash" value={txHash} onChange={(e) => setTxHash(e.target.value)} />
-          </FormField>
-          <Button variant="primary" size="sm" type="submit">
-            {t.markSubmitted}
-          </Button>
-        </form>
+        <BatchActionForm
+          fieldLabel={t.txHashLabel}
+          inputName="txHash"
+          value={txHash}
+          onChange={setTxHash}
+          onSubmit={(e) => onMarkSubmitted(e, batch)}
+          mutation={markSubmitted}
+          labels={t.actions.markSubmit}
+          submitLabel={t.markSubmitted}
+        />
       ) : null}
       {requeueFor === batch.id ? (
-        <form onSubmit={(e) => onRequeue(e, batch)} className="mt-2">
-          <FormField label={t.requeueReasonLabel}>
-            <Input name="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </FormField>
-          <Button variant="primary" size="sm" type="submit">
-            {t.requeue}
-          </Button>
-        </form>
+        <BatchActionForm
+          submitLabel={t.requeue}
+          labels={t.actions.requeue}
+          mutation={requeue}
+          onSubmit={(e) => onRequeue(e, batch)}
+          onChange={setReason}
+          value={reason}
+          inputName="reason"
+          fieldLabel={t.requeueReasonLabel}
+        />
       ) : null}
     </>
   );
@@ -193,9 +236,13 @@ export function SweepsPage() {
               </option>
             ))}
           </Select>
-          <Button variant="primary" type="submit">
+          <MutationButton
+            variant="primary"
+            type="submit"
+          mutation={trigger}
+          labels={t.actions.queue}>
             {t.queueSubmit}
-          </Button>
+          </MutationButton>
         </form>
         <p className="mt-2 text-sm text-muted" role="status">
           {msg}

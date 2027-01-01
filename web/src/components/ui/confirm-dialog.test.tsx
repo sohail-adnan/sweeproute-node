@@ -22,6 +22,50 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
+  // Micro-interaction 10 (button to progress): with an action
+  // state passed, the confirm button is the shared ActionButton —
+  // its own loader while pending, the drawn checkmark on success —
+  // and the dialog stays open so the success state can be seen.
+  it('shows the action progress on the confirm button and stays open', () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Rotate this key?"
+        body="The old key stops working at once."
+        confirmLabel="Rotate key"
+        cancelLabel="Keep current key"
+        action={{ mutation: { isPending: true, isSuccess: false }, labels: { pending: 'Rotating key…', success: 'Key rotated' } }}
+        onConfirm={onConfirm}
+      />,
+    );
+    const pendingButton = screen.getByRole('button', { name: /Rotating key/ });
+    expect(pendingButton).toBeDisabled();
+    // The dialog renders in a portal, so the spinner is queried on
+    // the document, not on the render container.
+    expect(document.querySelector('.animate-spin')).toBeInTheDocument();
+
+    rerender(
+      <ConfirmDialog
+        open
+        onOpenChange={onOpenChange}
+        title="Rotate this key?"
+        body="The old key stops working at once."
+        confirmLabel="Rotate key"
+        cancelLabel="Keep current key"
+        action={{ mutation: { isPending: false, isSuccess: true }, labels: { pending: 'Rotating key…', success: 'Key rotated' } }}
+        onConfirm={onConfirm}
+      />,
+    );
+    const successButton = screen.getByRole('button', { name: /Key rotated/ });
+    expect(successButton.querySelector('.button-check-draw')).toBeInTheDocument();
+    fireEvent.click(successButton);
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
   it('renders nothing when closed', () => {
     render(
       <ConfirmDialog

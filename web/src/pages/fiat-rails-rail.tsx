@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button } from '../components/ui/button';
+import { Button, MutationButton } from '../components/ui/button';
 import { FormField, Input, Select } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
 import { ReadState } from '../components/ui/read-state';
@@ -499,7 +499,12 @@ function SepaMatch({ scope }: { scope: FiatScope }) {
         >
           {t.sepa.match.addExpectation}
         </Button>{' '}
-        <Button type="submit">{t.sepa.match.submit}</Button>
+        <MutationButton
+          type="submit"
+        mutation={post}
+        labels={t.sepa.match.submitAction}>
+          {t.sepa.match.submit}
+        </MutationButton>
       </SubForm>
       {post.isError ? (
         <p role="alert" className="font-bold text-danger">
@@ -547,7 +552,12 @@ function GulfBankTerms({ scope, rail }: { scope: FiatScope; rail: string }) {
   return (
     <>
       <SubForm title={t.gulf.bankTerms.title} note={t.gulf.bankTerms.note} onSubmit={onSubmit}>
-        <Button type="submit">{t.gulf.bankTerms.submit}</Button>
+        <MutationButton
+          type="submit"
+        mutation={post}
+        labels={t.gulf.bankTerms.submitAction}>
+          {t.gulf.bankTerms.submit}
+        </MutationButton>
       </SubForm>
       <ActionResult isError={post.isError} errorMessage={post.error?.message} data={post.data} />
     </>

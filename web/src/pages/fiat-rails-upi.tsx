@@ -1,4 +1,4 @@
-import { Button } from '../components/ui/button';
+import { Button, MutationButton } from '../components/ui/button';
 import { FormField, Input, Select } from '../components/ui/form-field';
 import {
   MerchantSearchField,
@@ -191,6 +191,7 @@ export function UpiSection() {
   const invoiceSearch = useMerchantSearch(pageById('fiat-rails').permission, projectId);
   const action = useFiatUpiAction();
   const [msg, setMsg] = useState('');
+  const [lastKind, setLastKind] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState('');
   const detailQ = useFiatInvoice(projectId, selectedInvoice || undefined);
 
@@ -207,11 +208,13 @@ export function UpiSection() {
   const invoices = invoicesQ.data?.invoices ?? [];
   const verifiedAccounts = accounts.filter((account) => account.verificationStatus === 'verified');
 
-  const run = (call: Parameters<typeof action.mutate>[0]) =>
+  const run = (call: Parameters<typeof action.mutate>[0]) => {
+    setLastKind(call.kind);
     action.mutate(call, {
       onSuccess: () => setMsg(text.fiatRails.saved),
       onError: (err) => setMsg(err.message),
     });
+  };
 
   const onRegister = (event: SubmitEvent) => {
     event.preventDefault();
@@ -273,7 +276,12 @@ export function UpiSection() {
         ].map((cell) => (
           <TextField key={cell.field.label} field={cell.field} value={cell.value} onChange={cell.onChange} />
         ))}
-        <Button type="submit">{t.registerSubmit}</Button>
+        <MutationButton
+          type="submit"
+        mutation={{ isPending: action.isPending && lastKind === 'create-account', isSuccess: action.isSuccess && lastKind === 'create-account' }}
+        labels={t.registerAction}>
+          {t.registerSubmit}
+        </MutationButton>
       </form>
 
       <RowListSection
@@ -352,7 +360,12 @@ export function UpiSection() {
             value={invoiceForm.amountUsd}
             onChange={(value) => setInvoiceValue('amountUsd', value)}
           />
-          <Button type="submit">{t.create.submit}</Button>
+          <MutationButton
+            type="submit"
+          mutation={{ isPending: action.isPending && lastKind === 'create-invoice', isSuccess: action.isSuccess && lastKind === 'create-invoice' }}
+          labels={t.create.submitAction}>
+            {t.create.submit}
+          </MutationButton>
         </form>
       )}
       {msg ? <p className="text-sm">{msg}</p> : null}

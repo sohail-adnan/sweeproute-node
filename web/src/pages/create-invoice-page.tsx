@@ -112,7 +112,7 @@ export function CreateInvoicePage() {
 
   return (
     <>
-      <FormPage title={page.title} sub={page.sub} submitLabel={t.submit} error={error} onSubmit={onSubmit}>
+      <FormPage title={page.title} sub={page.sub} submitLabel={t.submit} error={error} onSubmit={onSubmit} mutation={createPayment} labels={t.submitAction}>
         <p className="mb-2 text-muted">{t.panelSub}</p>
         <FormField label={t.projectLabel}>
           <Select

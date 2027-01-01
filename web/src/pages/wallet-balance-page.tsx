@@ -1,11 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { OptionalFeatureError } from '../components/ui/optional-feature-error';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { Panel } from '../components/ui/panel';
+import { Button, EmptyState, ErrorNote, FormField, Input, MutationButton, OptionalFeatureError, Panel, Select } from '../components/ui';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { DetailPage } from '../layouts/detail-page';
@@ -340,9 +335,14 @@ function BalanceRow({ balance, projectId }: { balance: OfframpBalance; projectId
           <option value="50">50%</option>
           <option value="100">100%</option>
         </Select>
-        <Button variant="primary" size="sm" disabled={createJob.isPending} onClick={onConvert}>
+        <MutationButton
+          variant="primary"
+          size="sm"
+          onClick={onConvert}
+        mutation={createJob}
+        labels={t.convertAction}>
           {t.convert}
-        </Button>
+        </MutationButton>
       </div>
       <div role="status">
         {error ? (
@@ -355,9 +355,14 @@ function BalanceRow({ balance, projectId }: { balance: OfframpBalance; projectId
             <p className="mt-2 text-sm text-muted">{offrampEstimateNote(created.job)}</p>
             <p className="mt-2 text-sm text-muted">{t.signGuidance}</p>
             <div className="mt-2">
-              <Button variant="primary" size="sm" disabled={signing} onClick={() => void onSign()}>
+              <MutationButton
+                variant="primary"
+                size="sm"
+                onClick={() => void onSign()}
+              mutation={{ isPending: signing || recordTransfer.isPending, isSuccess: recordTransfer.isSuccess }}
+              labels={t.signAction}>
                 {t.sign}
-              </Button>
+              </MutationButton>
             </div>
           </>
         ) : null}
@@ -482,12 +487,16 @@ function ConnectionForm({ projectId }: { projectId: string }) {
             onChange={(e) => setFloor(e.target.value)}
           />
         </FormField>
-        <p className="text-sm text-muted">{t.formNote}</p>
         <div className="mt-3">
-          <Button variant="primary" type="submit" disabled={saveConnection.isPending}>
+          <MutationButton
+          mutation={saveConnection}
+          labels={t.saveAction}
+            variant="primary"
+            type="submit">
             {t.saveConnection}
-          </Button>
+          </MutationButton>
         </div>
+        <p className="mt-2 text-sm text-muted">{t.formNote}</p>
         <p className="mt-2 text-sm text-muted" role="status">
           {msg}
         </p>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, FieldSet, FormMessage, OperatorIdField, Panel, TextInputField, useFormMessage } from '../components/ui';
+import { MutationButton, FieldSet, FormMessage, OperatorIdField, Panel, TextInputField, useFormMessage } from '../components/ui';
 import { fill, text } from '../config/text';
 import { useIssueOperatorKey } from '../lib/api/hooks';
 import { OPERATOR_KEY_SCOPES, type OperatorKeyScope } from '../lib/api/types';
@@ -66,9 +66,13 @@ export function CloudKeysIssueForm() {
             </label>
           ))}
         </FieldSet>
-        <Button type="submit" variant="primary" disabled={issue.isPending}>
+        <MutationButton
+          type="submit"
+          variant="primary"
+        mutation={issue}
+        labels={t.issueAction}>
           {t.button}
-        </Button>
+        </MutationButton>
         <FormMessage msg={msg} failed={failed} />
       </form>
       {issuedSecret !== null ? (

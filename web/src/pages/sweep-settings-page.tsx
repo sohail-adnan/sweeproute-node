@@ -1,4 +1,4 @@
-import { OptionalFeatureError, StatusBadge, Button, EmptyState, FormField, Input, Select, LedgerRow, Panel } from '../components/ui';
+import { OptionalFeatureError, StatusBadge, MutationButton, EmptyState, FormField, Input, Select, LedgerRow, Panel } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { renderPageQueryState } from '../components/ui/page-query-state';
 import { CHAIN_META, CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
@@ -173,9 +173,13 @@ export function SweepSettingsPage() {
               ))}
             </Select>
           </FormField>
-          <Button variant="primary" type="submit">
+          <MutationButton
+            variant="primary"
+            type="submit"
+          mutation={saveSettings}
+          labels={t.saveAction}>
             {t.save}
-          </Button>
+          </MutationButton>
           <p className="mt-2 text-sm text-muted" role="status">
             {msg}
           </p>
