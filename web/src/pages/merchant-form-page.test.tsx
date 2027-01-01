@@ -14,6 +14,7 @@ vi.mock('../lib/api/client', async (importOriginal) => {
   return { ...actual, api: { get: vi.fn(), post: vi.fn(), put: vi.fn() } };
 });
 
+const get = api.get as unknown as Mock;
 const post = api.post as unknown as Mock;
 
 // Synthetic one-time secrets for the create-answer fixtures —
@@ -38,30 +39,37 @@ function renderForm(pageId: 'add-merchant' | 'create-project') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  get.mockImplementation((path: string) => {
+    if (path === '/api/rbac/me') {
+      return Promise.resolve({
+        role: 'operator_admin',
+        permissions: [
+          { resource: 'merchant', action: 'create' },
+          { resource: 'project', action: 'create' },
+        ],
+      });
+    }
+    return Promise.reject(new Error('unexpected ' + path));
+  });
 });
 
 describe('MerchantFormPage', () => {
-  it('renders the retired Add merchant form, field for field', async () => {
+  it('renders the Add merchant provisioning form, field for field', async () => {
     renderForm('add-merchant');
-    const name = await screen.findByLabelText('Merchant or project name');
-    expect(name).toHaveAttribute('placeholder', 'Online store');
+    const name = await screen.findByLabelText('Merchant name');
+    expect(name).toHaveAttribute('placeholder', 'Acme Corp');
+    expect(screen.getByLabelText('Owner email')).toHaveAttribute(
+      'placeholder',
+      'owner@merchant.example',
+    );
+    expect(screen.getByLabelText('First project name')).toHaveAttribute(
+      'placeholder',
+      'Acme Storefront',
+    );
     expect(screen.getByLabelText('Merchant wallet address')).toHaveAttribute(
       'placeholder',
       '0x wallet address',
     );
-    expect(screen.getByLabelText('Webhook address, optional')).toHaveAttribute(
-      'placeholder',
-      'https://example.com/webhooks/sweeproute',
-    );
-    const fee = screen.getByLabelText('Who pays the fee') as HTMLSelectElement;
-    expect(Array.from(fee.options).map((o) => o.textContent)).toEqual([
-      'Merchant absorbs the fee',
-      'Customer pays the fee on top',
-    ]);
-    expect(fee.value).toBe('merchant_absorbs');
-    const markup = screen.getByLabelText('Your operator markup in percent, 0 to 15') as HTMLInputElement;
-    expect(markup.value).toBe('0');
-    expect(screen.getByRole('button', { name: 'Add merchant' })).toBeInTheDocument();
     expect(
       screen.getByText(/The merchant keeps their own wallet\. You never hold their money\./),
     ).toBeInTheDocument();
@@ -81,7 +89,7 @@ describe('MerchantFormPage', () => {
       apiKey: FAKE_API_KEY,
       webhookSecret: FAKE_WEBHOOK_SECRET,
     });
-    const { container } = renderForm('add-merchant');
+    const { container } = renderForm('create-project');
     fireEvent.change(await screen.findByLabelText('Merchant or project name'), {
       target: { value: 'New Store' },
     });
@@ -115,7 +123,7 @@ describe('MerchantFormPage', () => {
       apiKey: FAKE_API_KEY,
       webhookSecret: FAKE_WEBHOOK_SECRET,
     });
-    const { container } = renderForm('add-merchant');
+    const { container } = renderForm('create-project');
     fireEvent.change(await screen.findByLabelText('Merchant or project name'), {
       target: { value: 'New Store' },
     });
@@ -141,7 +149,7 @@ describe('MerchantFormPage', () => {
 
   it('shows the server message when creation fails', async () => {
     post.mockRejectedValue(new ApiError('recipientAddress cannot be zero', 400));
-    const { container } = renderForm('add-merchant');
+    const { container } = renderForm('create-project');
     fireEvent.change(await screen.findByLabelText('Merchant or project name'), {
       target: { value: 'New Store' },
     });

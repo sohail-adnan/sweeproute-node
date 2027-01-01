@@ -23,6 +23,45 @@ const nodeRequestText = {
   actionFailed: 'The node refused that action: {message}',
 };
 
+/** The Overview latest-payment-split wording (MT-3 Gate 6
+ *  extraction): defined once here and referenced by the overview
+ *  section below, in the same style as operatorFieldText above. */
+const overviewLatestSplitText = {
+  title: 'Latest payment split',
+  sub: 'Every payment splits three ways. The merchant share, your operator share and the platform share add up to the amount paid.',
+  empty: 'No payments yet. Create your first invoice to see the split here.',
+  createInvoice: 'Create invoice',
+  seeAll: 'See all transactions',
+  orderLine: 'Order {orderId} on {chain}.',
+};
+
+/** The Merchants page project-list wording (MT-3 Gate 6
+ *  extraction): defined once here and referenced by the merchants
+ *  section below, in the same style as operatorFieldText above. */
+const merchantProjectsText = {
+  panelTitle: 'All projects',
+  panelSub: 'A project is one merchant store with its own wallet, key and webhook.',
+  empty: 'No projects yet. Create your first project.',
+  walletWebhook: 'Wallet {address}. Webhook: {webhook}.',
+  webhookNotSet: 'not set',
+  create: 'Create project',
+  sweepSettings: 'Sweep settings',
+  view: 'View project',
+};
+
+/** The public checkout action labels (MT-3 Gate 6 extraction):
+ *  defined once here and referenced by the checkout section below,
+ *  in the same style as operatorFieldText above. */
+const checkoutActionsText = {
+  payWithWallet: 'Pay with browser wallet',
+  paymentClosed: 'Payment closed',
+  copyAddress: 'Copy address',
+  goToDashboard: 'Go to dashboard',
+  copyUpi: 'Copy UPI link',
+  openCardWidget: 'Open card payment page',
+  openWhopCheckout: 'Continue to Whop card checkout',
+};
+
 const riskOperationsBlacklistTitle = 'Blacklist monitor';
 const riskOperationsBlacklistSub =
   'The stored blacklist state of every target on this node, and the active pauses of new invoices. A pause refuses new invoices only; it moves no funds and touches no existing deposit. Pausing and resuming are operator actions the node gates on the blacklist permission.';
@@ -40,6 +79,18 @@ const riskOperationsCollectorChainLine = 'Chain: {chainId}';
 const riskOperationsOfframpProjectPermission = 'The node’s Casbin permissions do not allow reading a project’s conversion job.';
 const riskOperationsConnectionLabel = 'Connection identifier';
 const riskOperationsConnectionPlaceholder = 'Connection identifier';
+
+/** The fiat-rail merchant field labels (MT-3 Gate 6 extraction):
+ *  defined once here and referenced by the rail field-label records
+ *  below, in the same style as operatorFieldText above. */
+const railMerchantFieldLabels = {
+  amountText: 'Amount (for example 12.34)',
+  merchantName: 'Merchant name',
+  merchantCity: 'Merchant city',
+  reference: 'Payment reference',
+  payerReference: 'Payer reference',
+  fxRateRef: 'Stored rate reference (optional)',
+};
 
 export const text = {
   brand: {
@@ -162,14 +213,7 @@ export const text = {
       operatorCommission: 'Operator commission',
       platformCommission: 'Platform commission',
     },
-    latestSplit: {
-      title: 'Latest payment split',
-      sub: 'Every payment splits three ways. The merchant share, your operator share and the platform share add up to the amount paid.',
-      empty: 'No payments yet. Create your first invoice to see the split here.',
-      createInvoice: 'Create invoice',
-      seeAll: 'See all transactions',
-      orderLine: 'Order {orderId} on {chain}.',
-    },
+    latestSplit: overviewLatestSplitText,
     split: {
       paid: 'Paid {amount} {symbol}',
       merchant: 'Merchant {amount}',
@@ -582,6 +626,12 @@ export const text = {
     form: {
       nameLabel: 'Merchant or project name',
       namePlaceholder: 'Online store',
+      merchantNameLabel: 'Merchant name',
+      merchantNamePlaceholder: 'Acme Corp',
+      ownerEmailLabel: 'Owner email',
+      ownerEmailPlaceholder: 'owner@merchant.example',
+      projectNameLabel: 'First project name',
+      projectNamePlaceholder: 'Acme Storefront',
       walletLabel: 'Merchant wallet address',
       walletPlaceholder: '0x wallet address',
       webhookLabel: 'Webhook address, optional',
@@ -590,6 +640,8 @@ export const text = {
       feeMerchantAbsorbs: 'Merchant absorbs the fee',
       feeCustomerPays: 'Customer pays the fee on top',
       markupLabel: 'Your operator markup in percent, 0 to 15',
+      noPermission: 'Your current Casbin permissions do not allow creating merchants or projects.',
+      permissionUnavailable: 'Casbin permissions could not be read; creation is unavailable.',
       secretTitle: 'Save these now. They are shown once only.',
       apiKeyLine: 'API key: {key}',
       webhookSecretLine: 'Webhook secret: {secret}',
@@ -598,16 +650,7 @@ export const text = {
       createProjectSub:
         'Fee status is shown on the merchant list before you rely on it. The API key and webhook secret are shown once.',
     },
-    projects: {
-      panelTitle: 'All projects',
-      panelSub: 'A project is one merchant store with its own wallet, key and webhook.',
-      empty: 'No projects yet. Create your first project.',
-      walletWebhook: 'Wallet {address}. Webhook: {webhook}.',
-      webhookNotSet: 'not set',
-      create: 'Create project',
-      sweepSettings: 'Sweep settings',
-      view: 'View project',
-    },
+    projects: merchantProjectsText,
     // Project detail (story N3): the single-project read the
     // Projects list opens. The backend route existed since F3
     // (GET /api/projects/{id}, tenant-scoped, project read) but no
@@ -1066,15 +1109,7 @@ export const text = {
         closedVia: 'Paid through',
       },
       depositLabel: 'Deposit address for this invoice only',
-      actions: {
-        payWithWallet: 'Pay with browser wallet',
-        paymentClosed: 'Payment closed',
-        copyAddress: 'Copy address',
-        goToDashboard: 'Go to dashboard',
-        copyUpi: 'Copy UPI link',
-        openCardWidget: 'Open card payment page',
-        openWhopCheckout: 'Continue to Whop card checkout',
-      },
+      actions: checkoutActionsText,
       closedReasons: {
         cancelled: 'This invoice was cancelled. Do not send funds.',
         expired: 'Invoice expired. Do not send funds.',
@@ -1907,14 +1942,7 @@ export const text = {
       invoiceId: 'Invoice identifier',
       amountMinor: 'Amount (minor units)',
     },
-    merchantFieldLabels: {
-      amountText: 'Amount (for example 12.34)',
-      merchantName: 'Merchant name',
-      merchantCity: 'Merchant city',
-      reference: 'Payment reference',
-      payerReference: 'Payer reference',
-      fxRateRef: 'Stored rate reference (optional)',
-    },
+    merchantFieldLabels: railMerchantFieldLabels,
     recipientFieldLabels: {
       bankBin: 'Bank BIN (optional)',
       purpose: 'Purpose (optional)',

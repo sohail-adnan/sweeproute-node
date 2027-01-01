@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import { useProjectActionMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
   CreateProjectRequest,
@@ -11,6 +12,8 @@ import type {
   ProjectActionResponse,
   ProjectDetailResponse,
   ProjectsResponse,
+  ProvisionMerchantRequest,
+  ProvisionMerchantResponse,
 } from '../types';
 
 export function useProjects(enabled = true) {
@@ -38,27 +41,28 @@ export function useProject(projectId: string) {
 // invalidate the same keys, so the visible result is the same fresh
 // data. The sweep-settings save re-reads that project's settings,
 // exactly as the retired form re-ran its load() after saving.
-export function useCreateProject() {
+function useProjectWriteMutation<TReq, TRes>(path: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateProjectRequest) => api.post<CreateProjectResponse>('/api/projects', body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
+    mutationFn: (body: TReq) => api.post<TRes>(path, body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.overview }),
+      ]),
   });
 }
+export function useCreateProject() {
+  return useProjectWriteMutation<CreateProjectRequest, CreateProjectResponse>('/api/projects');
+}
+export function useProvisionMerchant() {
+  return useProjectWriteMutation<ProvisionMerchantRequest, ProvisionMerchantResponse>('/api/merchants');
+}
 function useProjectAction(action: 'enable' | 'disable') {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (projectId: string) =>
-      api.post<ProjectActionResponse>('/api/projects/' + encodeURIComponent(projectId) + '/' + action),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.payments });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
-  });
+  return useProjectActionMutation<ProjectActionResponse>(
+    (projectId) => '/api/projects/' + encodeURIComponent(projectId) + '/' + action,
+    () => [queryKeys.projects, queryKeys.payments, queryKeys.overview],
+  );
 }
 export function useEnableProject() {
   return useProjectAction('enable');

@@ -854,10 +854,8 @@ reason = "Inbound fiat provider webhook callback (x-fiat-signature); machine-to-
 method = "POST"
 path = "/api/merchants"
 source = "src/api/merchant.rs"
-status = "gap"
-closing_packet = "MT-3"
-dated = "2026-12-31"
-reason = "Merchant provisioning UI wired in MT-3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/projects.ts"]
 
 [[route]]
 method = "POST"

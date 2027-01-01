@@ -1380,28 +1380,44 @@ const PAGES = [
     },
   },
   {
-    // Add merchant (F3): the flow fills the shared form; the create
-    // POST is intercepted with the one-time secrets, and the
-    // shown-once block must appear.
+    // Add merchant (MT-3 -> POST /api/merchants): the flow fills the
+    // merchant provisioning form; POST /api/merchants is intercepted
+    // with the provisioned tenant, owner, project, and one-time API key.
     name: 'add-merchant',
     path: '/add-merchant',
-    waitFor: 'Your operator markup in percent, 0 to 15',
+    waitFor: 'The merchant keeps their own wallet. You never hold their money.',
     routes: async (page) => {
-      await page.route('**/api/projects', (route) => {
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'merchant', action: 'create' },
+            { resource: 'project', action: 'create' },
+            { resource: 'project', action: 'read' },
+          ],
+        }),
+      );
+      await page.route('**/api/merchants', (route) => {
         if (route.request().method() !== 'POST') return route.continue();
         return fulfillJson(route, 201, {
-          project: { id: 'p9', name: 'New Store' },
+          tenant: { id: 't9', name: 'Acme Corp', mode: 'merchant' },
+          owner: { id: 'u9', email: 'owner@acme.example', role: 'root' },
+          project: { id: 'p9', name: 'Acme Store' },
           apiKey: 'sr_live_proofkey',
-          webhookSecret: 'whsec_proofsecret',
+          message: 'Merchant provisioned. Save the API key now; it is shown once.',
         });
       });
     },
     flow: async (page) => {
-      await page.getByLabel('Merchant or project name').fill('New Store');
+      await page.getByLabel('Merchant name').fill('Acme Corp');
+      await page.getByLabel('Owner email').fill('owner@acme.example');
+      await page.getByLabel('First project name').fill('Acme Store');
       await page.getByLabel('Merchant wallet address').fill('0x6666666666666666666666666666666666666666');
       await page.getByRole('button', { name: 'Add merchant' }).click();
       await page.waitForSelector('text=API key: sr_live_proofkey', { timeout: 15000 });
-      await page.waitForSelector('text=Webhook secret: whsec_proofsecret', { timeout: 15000 });
+      await page.waitForSelector('text=Merchant provisioned. Save the API key now; it is shown once.', {
+        timeout: 15000,
+      });
     },
   },
   {
@@ -1414,6 +1430,16 @@ const PAGES = [
     path: '/create-project',
     waitFor: 'Fee status is shown on the merchant list before you rely on it.',
     routes: async (page) => {
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'merchant', action: 'create' },
+            { resource: 'project', action: 'create' },
+            { resource: 'project', action: 'read' },
+          ],
+        }),
+      );
       await page.route('**/api/projects', (route) => {
         if (route.request().method() !== 'POST') return route.continue();
         return fulfillJson(route, 201, {
