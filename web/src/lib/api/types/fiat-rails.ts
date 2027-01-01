@@ -186,6 +186,97 @@ export interface FiatSepaMatchRequest {
   expectations: { invoiceId: string; amountMinor: number }[];
 }
 
+/** Exchange conversion status, exactly as GET
+ *  /api/fiat/exchange/info serves it (packet E2): the adapter's
+ *  environments are sandbox and test fixtures only, no live
+ *  environment exists, no exchange client is configured, and
+ *  `liveSandbox` carries the node's parked reason verbatim. A
+ *  convert attempt is refused with that same reason (503), so no
+ *  type here describes a conversion result. */
+export interface FiatExchangeInfo {
+  environments: string[];
+  liveEnvironment: boolean;
+  liveSandbox: string;
+  clientConfigured: boolean;
+}
+
+/** One FX provider entry of GET /api/fiat/fx/info (packet E2):
+ *  its wire name, its attribution line served verbatim, and
+ *  whether it needs a key. */
+export interface FiatFxProvider {
+  name: string;
+  attribution: string;
+  keyRequired: boolean;
+}
+
+export interface FiatFxInfo {
+  providers: FiatFxProvider[];
+}
+
+/** The fx/fetch body: one provider wire name and one base
+ *  currency code, as the handler declares them. */
+export interface FiatFxFetchRequest {
+  provider: string;
+  base: string;
+}
+
+/** One stored FX rate of the fx/fetch answer: the rate is the
+ *  node's decimal string, rendered exactly as served — the
+ *  screen never parses or recomputes it. */
+export interface FiatFxRate {
+  rateRef: string;
+  provider: string;
+  base: string;
+  quote: string;
+  rate: string;
+  rateDate: string;
+  fetchedAt: number;
+}
+
+export interface FiatFxFetchResponse {
+  stored: FiatFxRate[];
+}
+
+/** The sandbox money body shared by the sandbox quote and the
+ *  sandbox collection create (packet E2): a minor-unit amount
+ *  and its currency, as the handlers declare them. */
+export interface FiatSandboxMoneyRequest {
+  amountMinor: number;
+  currency: string;
+}
+
+/** The sandbox quote answer: the amount echoed back, the fee
+ *  the node's own sandbox ledger worked out (feeMinor, served —
+ *  never computed on the screen), and the sandbox flag. The
+ *  quote is a sandbox price only: it confirms nothing and moves
+ *  no money, so it carries no fee_owed or confirmation state. */
+export interface FiatSandboxQuote {
+  amountMinor: number;
+  currency: string;
+  feeMinor: number;
+  sandbox: boolean;
+}
+
+/** The sandbox collection create body: the caller's own id plus
+ *  the money fields. */
+export interface FiatSandboxCollectionRequest extends FiatSandboxMoneyRequest {
+  id: string;
+}
+
+/** One sandbox collection, exactly as transaction_json serves
+ *  it. Its status is the sandbox ledger's own vocabulary —
+ *  `pending`, or the only terminal outcome `simulated_failure`;
+ *  there is no completed or settled sandbox state, and the
+ *  `sandbox: true` flag marks it as a test record, never real
+ *  money movement. */
+export interface FiatSandboxCollection {
+  id: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  sandbox: boolean;
+}
+
 /** The free-form body of one rail write. Each rail's handler
  *  declares its own body with deny_unknown_fields, so the console
  *  builds exactly the fields of the picked rail's form — the body

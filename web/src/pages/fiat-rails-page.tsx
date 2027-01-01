@@ -5,6 +5,7 @@ import { text } from '../config/text';
 import { RegisteredListPage } from '../layouts/list-page';
 import { useFiatRegions, useRbacMe, type FiatRailId, type FiatScope } from '../lib/api/hooks';
 import { useState } from 'react';
+import { ExchangeSection, FxSection, SandboxSection } from './fiat-rails-lab';
 import { RailPanel } from './fiat-rails-rail';
 import { RegionSwitchList } from './fiat-rails-shared';
 import { UpiSection } from './fiat-rails-upi';
@@ -21,6 +22,11 @@ import { UnifiedCheckoutSection } from './risk-operations-sections';
 // confirm behaviour. The switches are display only here — they
 // are edited in the cloud edition (story C3), and this console
 // offers no edit control and no local override for them.
+// Packet E2 adds the sibling sections beside the rails: the
+// exchange conversion status (parked, rendered verbatim), the
+// FX providers and rate fetch, and the operator sandbox ledger
+// (quote, collections, simulate-failure) — a test-only surface
+// that never presents itself as live money movement.
 
 const RAILS: FiatRailId[] = ['sepa', 'emvco', 'khqr', 'europe', 'spei', 'egypt', 'gulf'];
 
@@ -60,6 +66,9 @@ export function FiatRailsPage() {
         <p className="text-sm text-muted">{t.scope.note}</p>
       </Panel>
 
+      <ExchangeSection />
+      <FxSection />
+      <SandboxSection />
       <UpiSection />
       {RAILS.map((rail) => (
         <RailPanel key={rail + ':' + scope} rail={rail} scope={scope} />

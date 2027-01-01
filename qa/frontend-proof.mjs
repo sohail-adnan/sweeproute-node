@@ -605,6 +605,34 @@ const FIXTURES = {
     confirmationSource: 'operator confirmation',
     automaticConfirmation: false,
   },
+  // Packet E2 fixtures: the exchange status exactly as
+  // exchange_info serves it (sandbox and test-fixture
+  // environments only, no live environment, no client
+  // configured, the parked reason verbatim) and the FX provider
+  // list with the handlers' attribution strings.
+  '/api/fiat/exchange/info': {
+    environments: ['sandbox', 'test-fixtures'],
+    liveEnvironment: false,
+    liveSandbox:
+      'parked: no global exchange offers a sandbox/test API without account signup and KYC, which are out of scope; the missing step is an operator-owned KYC-completed exchange account with a trade-only API key issued inside it',
+    clientConfigured: false,
+  },
+  '/api/fiat/fx/info': {
+    providers: [
+      {
+        name: 'ecb',
+        attribution:
+          'Reference rates published by the European Central Bank (euro foreign exchange reference rates, daily feed). The ECB reference rates are for information purposes; they are not transaction rates.',
+        keyRequired: false,
+      },
+      {
+        name: 'frankfurter',
+        attribution:
+          'Rates served by the Frankfurter API (frankfurter.app), which republishes European Central Bank reference data.',
+        keyRequired: false,
+      },
+    ],
+  },
   '/api/fiat/rail-accounts': {
     railAccounts: [
       {
@@ -1949,6 +1977,38 @@ const PAGES = [
           confirmationSource: 'operator confirmation',
         }),
       );
+      // Packet E2 routes on this page: the exchange conversion
+      // attempt is refused with the parked reason (503, exactly
+      // as exchange_convert serves it), and the sandbox ledger
+      // answers its quote (feeMinor as the ledger serves it), a
+      // pending collection and its simulated failure.
+      await page.route('**/api/fiat/exchange/convert', (route) =>
+        fulfillJson(route, 503, {
+          error:
+            'parked: no global exchange offers a sandbox/test API without account signup and KYC, which are out of scope; the missing step is an operator-owned KYC-completed exchange account with a trade-only API key issued inside it',
+        }),
+      );
+      await page.route('**/api/fiat/sandbox/quote', (route) =>
+        fulfillJson(route, 200, { amountMinor: 50000, currency: 'INR', feeMinor: 1500, sandbox: true }),
+      );
+      await page.route('**/api/fiat/sandbox/collections/sandbox-order-1/simulate-failure', (route) =>
+        fulfillJson(route, 200, {
+          id: 'sandbox-order-1',
+          amountMinor: 50000,
+          currency: 'INR',
+          status: 'simulated_failure',
+          sandbox: true,
+        }),
+      );
+      await page.route('**/api/fiat/sandbox/collections', (route) =>
+        fulfillJson(route, 201, {
+          id: 'sandbox-order-1',
+          amountMinor: 50000,
+          currency: 'INR',
+          status: 'pending',
+          sandbox: true,
+        }),
+      );
     },
     flow: async (page) => {
       const khqr = page.locator('section', { has: page.getByRole('heading', { name: 'KHQR (Cambodia)' }) });
@@ -1964,6 +2024,31 @@ const PAGES = [
       await checkout.getByLabel('Fiat invoice identifier').fill('fiat-1');
       await checkout.getByRole('button', { name: 'Create unified checkout' }).click();
       await page.waitForSelector('text=Checkout uni-1', { timeout: 15000 });
+      // Packet E2: the exchange attempt lands on the node's
+      // parked refusal, and the sandbox flow runs quote (served
+      // fee) → pending collection → simulated failure, on the
+      // test-only surface.
+      const exchange = page.locator('section', { has: page.getByRole('heading', { name: 'Exchange conversion' }) });
+      await exchange.getByRole('button', { name: 'Try conversion' }).click();
+      await page.waitForSelector('text=The node refused that action: parked: no global exchange offers', {
+        timeout: 15000,
+      });
+      const sandbox = page.locator('section', {
+        has: page.getByRole('heading', { name: 'Sandbox collections (test only)' }),
+      });
+      await sandbox.getByLabel('Amount (minor units)').first().fill('50000');
+      await sandbox.getByLabel('Currency').first().fill('INR');
+      await sandbox.getByRole('button', { name: 'Get quote' }).click();
+      await page.waitForSelector('text=fee 1500 INR (minor units), as served by the sandbox ledger', {
+        timeout: 15000,
+      });
+      await sandbox.getByLabel('Collection identifier', { exact: true }).fill('sandbox-order-1');
+      await sandbox.getByLabel('Amount (minor units)').nth(1).fill('50000');
+      await sandbox.getByLabel('Currency').nth(1).fill('INR');
+      await sandbox.getByRole('button', { name: 'Record sandbox collection' }).click();
+      await page.waitForSelector('text=State: pending', { timeout: 15000 });
+      await sandbox.getByRole('button', { name: 'Record a simulated failure' }).click();
+      await page.waitForSelector('text=State: simulated_failure', { timeout: 15000 });
     },
   },
   {
