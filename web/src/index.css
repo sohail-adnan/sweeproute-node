@@ -61,4 +61,11 @@
   .wrap-anywhere {
     overflow-wrap: anywhere;
   }
+  /* A table inside a .wrap-anywhere scope wraps its header cells
+     anywhere too: long header words otherwise hold the table at
+     their minimum width on a phone (the Channels outbox table
+     keeps six columns at their headers' width without this). */
+  .wrap-anywhere th {
+    overflow-wrap: anywhere;
+  }
 }

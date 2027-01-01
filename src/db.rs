@@ -36,7 +36,7 @@ mod wallet_registry;
 mod whop;
 #[cfg(feature = "blacklist-monitor")]
 pub use blacklist::{BlacklistPauseRecord, BlacklistStateRecord, BlacklistTargetRecord};
-pub use email_outbox::EmailOutboxRecord;
+pub use email_outbox::{EmailOutboxRecord, EmailOutboxViewRecord};
 #[cfg(feature = "fiat")]
 pub use fiat::{FiatInvoiceRecord, FiatRailAccountRecord};
 #[cfg(feature = "fiat-gmail")]

@@ -244,6 +244,13 @@ surfaces = ["web/src/lib/api/hooks/cloud.ts"]
 
 [[route]]
 method = "GET"
+path = "/api/email/outbox"
+source = "src/api/email_outbox.rs"
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
+
+[[route]]
+method = "GET"
 path = "/api/escrow"
 source = "src/api.rs"
 status = "covered"
@@ -424,10 +431,8 @@ reason = "Programme E fiat-rails UI page (/fiat-rails is PlaceholderPage in web/
 method = "PUT"
 path = "/api/fiat/gmail/allowlist"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "GET"
@@ -440,37 +445,29 @@ reason = "Google OAuth redirect callback for Gmail bank-alert connection."
 method = "POST"
 path = "/api/fiat/gmail/connect"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/gmail/connection"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/gmail/connections"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/gmail/disconnect"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "POST"
@@ -1094,37 +1091,29 @@ reason = "Programme E remaining operator/analytics UI surface not yet wired in w
 method = "PUT"
 path = "/api/projects/{projectId}/fiat/gmail/allowlist"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/gmail/connect"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/projects/{projectId}/fiat/gmail/connection"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/projects/{projectId}/fiat/gmail/disconnect"
 source = "src/api/fiat/gmail_rails.rs"
-status = "gap"
-closing_packet = "E3"
-dated = "2026-12-30"
-reason = "Programme E per-merchant Gmail bank-alert panel not yet built in web/src; tracked for packet E3."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/channels.ts"]
 
 [[route]]
 method = "GET"

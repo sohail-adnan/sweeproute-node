@@ -73,6 +73,10 @@
 // fee-sweep attempts view stay planned on that screen — no route
 // serves them yet (attempts: foundation defect G-6) — and the
 // proof asserts nothing about rows that do not exist.
+// Story N7 adds the Channels screen: four cells against the
+// Gmail and outbox fixtures, and its desktop-light cell picks
+// the Acme project in the merchant Gmail section and lands on
+// that merchant's served connection.
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -733,6 +737,94 @@ const FIXTURES = {
         walletId: 'op-main-base',
         at: 1767000000,
         detail: 'registered stablecoin wallet on base',
+      },
+    ],
+  },
+  // Channels fixtures (story N7): the Gmail connection shapes
+  // gmail_rails.rs serves (health fields only, no token
+  // material) and the outbox viewer's delivery-state rows (no
+  // params field exists in the served shape).
+  '/api/fiat/gmail/connection': {
+    connection: {
+      id: 'gmail-op',
+      projectId: null,
+      accountScope: 'operator',
+      emailAddress: 'operator-alerts@example.test',
+      status: 'connected',
+      connected: true,
+      allowlist: [{ sender: 'alerts@bank.example', dkimDomain: 'bank.example' }],
+      tokenExpiresAt: 1767225600,
+      lastPolledAt: '2026-12-31 09:55:00 UTC',
+      lastError: null,
+      createdAt: '2026-12-30 08:00:00 UTC',
+    },
+  },
+  '/api/fiat/gmail/connections': {
+    connections: [
+      {
+        id: 'gmail-op',
+        projectId: null,
+        accountScope: 'operator',
+        emailAddress: 'operator-alerts@example.test',
+        status: 'connected',
+        connected: true,
+        allowlist: [{ sender: 'alerts@bank.example', dkimDomain: 'bank.example' }],
+        tokenExpiresAt: 1767225600,
+        lastPolledAt: '2026-12-31 09:55:00 UTC',
+        lastError: null,
+        createdAt: '2026-12-30 08:00:00 UTC',
+      },
+      {
+        id: 'gmail-merchant',
+        projectId: 'p1',
+        accountScope: 'merchant',
+        emailAddress: 'merchant-alerts@example.test',
+        status: 'connected',
+        connected: true,
+        allowlist: [],
+        tokenExpiresAt: 1767225600,
+        lastPolledAt: null,
+        lastError: null,
+        createdAt: '2026-12-30 09:00:00 UTC',
+      },
+    ],
+  },
+  '/api/projects/p1/fiat/gmail/connection': {
+    connection: {
+      id: 'gmail-merchant',
+      projectId: 'p1',
+      accountScope: 'merchant',
+      emailAddress: 'merchant-alerts@example.test',
+      status: 'connected',
+      connected: true,
+      allowlist: [],
+      tokenExpiresAt: 1767225600,
+      lastPolledAt: null,
+      lastError: null,
+      createdAt: '2026-12-30 09:00:00 UTC',
+    },
+  },
+  '/api/email/outbox': {
+    emails: [
+      {
+        id: 'mail-1',
+        template: 'password_reset',
+        recipient: 'merchant@example.test',
+        status: 'pending',
+        attempts: 2,
+        lastError: 'provider_unreachable',
+        createdAt: '2026-12-31 10:00:00 UTC',
+        sentAt: null,
+      },
+      {
+        id: 'mail-2',
+        template: 'payment_received',
+        recipient: 'operator@example.test',
+        status: 'sent',
+        attempts: 1,
+        lastError: null,
+        createdAt: '2026-12-31 09:00:00 UTC',
+        sentAt: '2026-12-31 09:00:05 UTC',
       },
     ],
   },
@@ -1701,6 +1793,24 @@ const PAGES = [
       const whop = page.locator('section', { has: page.getByRole('heading', { name: 'Whop', exact: true }) });
       await whop.getByLabel('Merchant project').selectOption('p1');
       await page.waitForSelector('text=Wallet address: 0x5555555555555555555555555555555555555555', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
+    // Channels (story N7): the per-merchant Gmail panel and the
+    // email outbox viewer. The flow picks the Acme project in
+    // the merchant Gmail section and lands on that merchant's
+    // served connection.
+    name: 'channels',
+    path: '/channels',
+    waitFor: 'Mailbox: operator-alerts@example.test',
+    flow: async (page) => {
+      const merchant = page.locator('section', {
+        has: page.getByRole('heading', { name: 'Gmail — merchant mailbox' }),
+      });
+      await merchant.getByLabel('Merchant project').selectOption('p1');
+      await page.waitForSelector('text=Mailbox: merchant-alerts@example.test', {
         timeout: 15000,
       });
     },

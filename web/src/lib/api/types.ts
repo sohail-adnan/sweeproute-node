@@ -14,6 +14,7 @@ export * from './types/alerts';
 export * from './types/api-keys';
 export * from './types/backup';
 export * from './types/card-onramp';
+export * from './types/channels';
 export * from './types/checkout';
 export * from './types/cloud';
 export * from './types/collector';

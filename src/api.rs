@@ -39,6 +39,7 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 mod account;
 mod dashboard;
+mod email_outbox;
 mod health_routes;
 mod mcp_route;
 mod merchant;
@@ -110,6 +111,7 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/refresh", post(refresh_session));
     router = account::mount_account_routes(health_routes::mount_analytics_routes(router, modules));
+    router = email_outbox::mount_email_outbox_routes(router);
     router = merchant::mount_project_routes(metrics_routes::mount_metrics_routes(router));
     let mut router = state::mount_state_feature_routes(mcp_route::mount_mcp_routes(router, &state));
     #[cfg(feature = "payouts")]

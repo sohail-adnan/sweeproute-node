@@ -10,6 +10,7 @@ export * from './hooks/alerts';
 export * from './hooks/api-keys';
 export * from './hooks/backup';
 export * from './hooks/card-onramp';
+export * from './hooks/channels';
 export * from './hooks/checkout';
 export * from './hooks/cloud';
 export * from './hooks/collector';

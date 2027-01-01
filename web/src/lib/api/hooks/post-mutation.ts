@@ -5,11 +5,40 @@
 // files name only their route and types. Hooks that invalidate
 // queries on success keep their own useMutation in their area file.
 
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 
 export function usePostMutation<Req, Res>(path: string) {
   return useMutation({
     mutationFn: (body: Req) => api.post<Res>(path, body),
   });
+}
+
+// Routed write factories (story N7): the call names its route
+// (built by the calling area's path builders) and carries that
+// route's body shape; on success every read under the named
+// area prefix is invalidated, so lists and statuses re-read
+// the state the node now holds. The Integrations console's
+// useIntegrationPost is this same shape bound to its own
+// prefix; these factories are the shared home for the areas
+// that follow it. One factory serves both verbs — the verb is
+// a call argument, never a second copy of the mutation.
+
+function useRoutedWrite<Res, Req>(method: 'post' | 'put', invalidatePrefix: readonly string[]) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (call: { path: string; body?: Req }) =>
+      method === 'post' ? api.post<Res>(call.path, call.body) : api.put<Res>(call.path, call.body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [...invalidatePrefix] });
+    },
+  });
+}
+
+export function useRoutedPost<Res, Req = Record<string, unknown>>(invalidatePrefix: readonly string[]) {
+  return useRoutedWrite<Res, Req>('post', invalidatePrefix);
+}
+
+export function useRoutedPut<Res, Req = Record<string, unknown>>(invalidatePrefix: readonly string[]) {
+  return useRoutedWrite<Res, Req>('put', invalidatePrefix);
 }
