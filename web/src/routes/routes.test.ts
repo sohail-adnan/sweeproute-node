@@ -79,6 +79,14 @@ describe('section header', () => {
     );
   }
 
+  it('renders a single trail segment on the home whose label is the section label', () => {
+    renderTrail('/');
+    const trail = screen.getByRole('navigation', { name: 'Section trail' });
+    expect(within(trail).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(trail).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(trail).getByText('Overview')).toHaveAttribute('aria-current', 'page');
+  });
+
   it('renders the section and page trail for a normal page', () => {
     renderTrail('/invoices');
     const trail = screen.getByRole('navigation', { name: 'Section trail' });

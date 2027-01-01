@@ -34,6 +34,14 @@ export function NavLinks({ onNavigate }: NavLinksProps) {
         const homePage = visiblePages.find(
           (page) => page.id === section?.homeId && page.status !== 'planned',
         );
+        // When the home page's own label is the section label, the
+        // section link above already is that page's link (same label,
+        // same target), so the home page's own row is not rendered —
+        // one link per page, never two identical adjacent links.
+        const homeIsSectionLink = Boolean(homePage && homePage.label === group.label);
+        const listedPages = homeIsSectionLink
+          ? visiblePages.filter((page) => page.id !== homePage?.id)
+          : visiblePages;
         const sectionIsActive = Boolean(
           section && currentRoute && section.pages.some((page) => page.id === currentRoute.id),
         );
@@ -59,7 +67,7 @@ export function NavLinks({ onNavigate }: NavLinksProps) {
                 {group.label}
               </p>
             )}
-            {visiblePages.map((p) =>
+            {listedPages.map((p) =>
               p.status === 'planned' ? (
                 <span
                   key={p.id}

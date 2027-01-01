@@ -19,9 +19,19 @@ export function SectionHeader() {
   const homePage = edition.pageById(section.homeId);
   const parentPage = currentRoute.parentId ? edition.pageById(currentRoute.parentId) : undefined;
 
+  // On the section home itself, when the page's label is the section
+  // label, the two trail segments would be identical — render one
+  // segment, the section name as the current page, not a link.
+  const isHomeWithSectionLabel =
+    currentRoute.id === section.homeId && currentRoute.label === section.label;
+
   return (
     <nav aria-label={text.shell.sectionTrail} className="mb-4 border-b border-line pb-3">
       <ol className="flex flex-wrap items-center gap-2 text-sm">
+        {isHomeWithSectionLabel ? (
+          <li aria-current="page" className="text-ink">{section.label}</li>
+        ) : (
+          <>
         <li>
           <Link className="font-bold text-accent-ink hover:underline" to={homePage.path}>
             {section.label}
@@ -39,6 +49,8 @@ export function SectionHeader() {
         ) : null}
         <li aria-hidden="true" className="text-muted">›</li>
         <li aria-current="page" className="text-ink">{currentRoute.title}</li>
+          </>
+        )}
       </ol>
     </nav>
   );

@@ -73,7 +73,7 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
     expect(screen.getByRole('link', { name: 'Sweeps' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sweep settings' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add merchant' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Overview' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Overview' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'All projects' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Invoices' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wallet balance' })).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
       ],
     });
     renderNav();
-    expect(await screen.findAllByRole('link', { name: 'Overview' })).toHaveLength(2);
+    expect(await screen.findAllByRole('link', { name: 'Overview' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'All projects' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Invoices' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wallet balance' })).toBeInTheDocument();
@@ -114,6 +114,29 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
     expect(screen.queryByRole('link', { name: 'Alerts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Backup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Cloud link' })).not.toBeInTheDocument();
+  });
+
+  it('renders exactly one Overview link while other sections keep section link and home row', async () => {
+    get.mockResolvedValue({
+      role: 'root',
+      permissions: [
+        { resource: 'dashboard', action: 'read' },
+        { resource: 'merchant', action: 'create' },
+        { resource: 'invoice', action: 'read' },
+      ],
+    });
+    renderNav();
+    // The Overview section label and its home page share label and
+    // target, so the rail carries a single link for that page.
+    const overviewLinks = await screen.findAllByRole('link', { name: 'Overview' });
+    expect(overviewLinks).toHaveLength(1);
+    expect(overviewLinks[0]).toHaveAttribute('href', '/');
+    // Sections whose home label differs from the section label keep
+    // both the section link and the home page's own row.
+    expect(screen.getByRole('link', { name: 'Merchants' })).toHaveAttribute('href', '/merchants');
+    expect(screen.getByRole('link', { name: 'All merchants' })).toHaveAttribute('href', '/merchants');
+    expect(screen.getByRole('link', { name: 'Money' })).toHaveAttribute('href', '/invoices');
+    expect(screen.getByRole('link', { name: 'Invoices' })).toHaveAttribute('href', '/invoices');
   });
 
   it('marks the active section when a non-home page is open', async () => {
