@@ -6,8 +6,9 @@
 // secret status screen, which binds the deployed Worker's
 // credential-health route (ported by cloud PR 224, migration
 // 0014) — the route the cloud login already proves the admin
-// token against. The remaining
-// C-story screens (operators, scoped keys, deployments, policies,
+// token against, and the story C2 scoped keys screen, which binds
+// the deployed Worker's operator-key routes (MCP-C2 port). The remaining
+// C-story screens (operators, deployments, policies,
 // audit) are registered as planned entries with
 // their story ids; they are not routed and never point at a node
 // screen. Inside the C3 screens, the two surfaces the Worker still
@@ -43,11 +44,14 @@ const signedConfigRoute = entry('signed-config', '/signed-config', 'Signed confi
 const licenceRoute = entry('licence', '/licence', 'Licence', 'Licence', 'Platform', 'active', 'C3');
 // Story C6's screen: secret status by name and health state only.
 const secretsRoute = entry('secrets', '/secrets', 'Secret status', 'Secret status', 'Platform', 'active', 'C6');
+// Story C2's screen: scoped keys — list, issue (secret shown once)
+// and revoke, bound to the deployed Worker's operator-key routes.
+const keysRoute = entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'active', 'C2');
 
 const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
   entry('operators', '/operators', 'Operators', 'Operators', 'Platform', 'planned', 'C1'),
-  entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'planned', 'C2'),
+  keysRoute,
   regionsRoute,
   signedConfigRoute,
   licenceRoute,

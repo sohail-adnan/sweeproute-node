@@ -1223,6 +1223,49 @@ export const text = {
     rotationPlanned:
       'The cloud records no rotation time for these secrets: it serves the health state, the expiry and the last report time above, and nothing more. A secret is rotated on the operator node or in the platform store, never from this screen.',
   },
+  // Story C2 — scoped keys. The list serves key metadata only; the
+  // one secret a key ever has is shown exactly once, in the issue
+  // panel, at the moment the cloud issues it, and this wording
+  // says so plainly instead of implying it could be shown again.
+  cloudKeys: {
+    title: 'Scoped keys',
+    sub: 'The scoped keys the cloud has issued to operator nodes. A key carries only the scopes it was issued with, and a revoked key stops working at once.',
+    state: {
+      active: 'Active',
+      revoked: 'Revoked',
+    },
+    revoke: 'Revoke key',
+    confirm: {
+      title: 'Revoke this key?',
+      body: 'The operator node using key {keyId} will no longer be able to read its signed config or report with it. This cannot be undone; a new key can be issued instead.',
+      confirmLabel: 'Revoke key',
+      cancelLabel: 'Cancel',
+    },
+    loading: 'Loading the scoped keys…',
+    loadFailed: 'Could not load the scoped keys: {message}',
+    actionFailed: 'The cloud refused that change: {message}',
+    revoked: 'Key {keyId} revoked.',
+    empty: 'No scoped keys have been issued yet. Issue the first one below.',
+    operatorLine: 'Operator {operatorName}',
+    issue: {
+      title: 'Issue a scoped key',
+      sub: 'The cloud generates the key material and shows it exactly once, below, when the key is issued. The cloud keeps only a hash of it, so it can never be shown again — copy it into the operator node before you leave this screen.',
+      keyIdLabel: 'Key ID',
+      keyIdPlaceholder: 'A unique name for this key',
+      ...operatorFieldText,
+      scopesLegend: 'Scopes this key may use',
+      scope: {
+        'config-read': 'Read signed config',
+        'heartbeat-write': 'Report heartbeats and secret health',
+        'catchup-write': 'Write catch-up reports',
+      },
+      button: 'Issue key',
+      issued: 'Key {keyId} issued for operator {operatorId}.',
+      secretTitle: 'Key material — shown once',
+      secretNote:
+        'This is the only time this key material is shown. The cloud stored only a hash of it; if it is lost, revoke this key and issue a new one.',
+    },
+  },
   placeholder: {
     badge: 'Planned',
     note: 'This page is part of the framework migration. It is being ported from the current dashboard without behaviour change, in the order set by the migration plan.',
