@@ -61,6 +61,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   deliveries: 'N3',
   integrations: 'N6',
   channels: 'N7',
+  'risk-operations': 'N8',
   users: 'F4',
   permissions: 'U4',
   security: 'F4',

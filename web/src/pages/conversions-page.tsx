@@ -5,7 +5,7 @@ import { fill, text } from '../config/text';
 import { ErrorNote } from '../components/ui/error-note';
 import { LedgerRow } from '../components/ui/ledger-row';
 import { Panel } from '../components/ui/panel';
-import { pageById } from '../config/nav';
+import { hasNavPermission, pageById, projectPermissions } from '../config/nav';
 import {
   OFFRAMP_STAGE_KEYS,
   fiatMinor,
@@ -14,11 +14,12 @@ import {
   offrampMoneyLocation,
   offrampStageLabel,
 } from '../lib/offramp';
-import { ListPage } from '../layouts/list-page';
+import { RegisteredListPage } from '../layouts/list-page';
 import { ApiError } from '../lib/api/client';
-import { useOfframpJobs } from '../lib/api/hooks';
+import { useOfframpJobs, useRbacMe } from '../lib/api/hooks';
 import type { OfframpJob } from '../lib/api/types';
 import { formatTokenUnits } from '../lib/utils';
+import { OfframpSection } from './risk-operations-sections';
 
 // Conversions (packet F5): the retired pageConversions() — the
 // merchant picker (active merchants only, as the retired
@@ -39,9 +40,13 @@ export function ConversionsPage() {
   // screen makes, from the one component.
   const { projectsQ, projects, selectedProject, setProjectId } = useProjectSelection();
   const jobsQ = useOfframpJobs(selectedProject || undefined);
+  const meQ = useRbacMe();
+  const canRead = meQ.isSuccess && hasNavPermission(meQ.data.permissions, { resource: 'fiat', action: 'read' });
+  const canUpdate = meQ.isSuccess && hasNavPermission(meQ.data.permissions, { resource: 'fiat', action: 'update' });
+  const { canRead: canReadProjects } = projectPermissions(meQ.isSuccess, meQ.data?.permissions);
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
+    <RegisteredListPage page={page}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
         {projectsQ.isLoading ? (
           <p className="text-muted">{text.common.loading}</p>
@@ -59,41 +64,47 @@ export function ConversionsPage() {
             <ProjectPicker
               label={t.projectLabel}
               noProjectOption={t.noProjectOption}
+              noProjectMessage={t.noProject}
               projects={projects}
               value={selectedProject}
               onChange={setProjectId}
             />
-            {!selectedProject ? (
-              <EmptyState message={t.noProject} />
-            ) : jobsQ.isLoading ? (
-              <p className="text-muted">{text.common.loading}</p>
-            ) : jobsQ.isError ? (
+            {jobsQ.isLoading ? <p className="text-muted">{text.common.loading}</p> : null}
+            {jobsQ.isError ? (
               <p role="alert" className="font-bold text-danger">
                 {jobsQ.error instanceof ApiError && jobsQ.error.status === 404
                   ? text.money.loadError.switchedOff
                   : fill(text.money.loadError.failed, { message: jobsQ.error.message })}
               </p>
-            ) : (jobsQ.data?.jobs ?? []).length === 0 ? (
-              <EmptyState message={t.noJobs} />
-            ) : (
-              (jobsQ.data?.jobs ?? []).map((job) => (
-                <div key={job.id} className="mb-4 last:mb-0">
-                  <h3>
-                    {fill(t.jobTitle, {
-                      amount: formatTokenUnits(String(job.amountMinor), job.decimals || 6),
-                      asset: job.asset,
-                      currency: job.fiatCurrency,
-                      stage: offrampStageLabel(job.failedStage || job.stage),
-                    })}
-                  </h3>
-                  <OfframpJobPanel job={job} />
-                </div>
-              ))
-            )}
+            ) : null}
+            {jobsQ.data && jobsQ.data.jobs.length === 0 ? <EmptyState message={t.noJobs} /> : null}
+            {jobsQ.data?.jobs.map((job) => (
+              <div key={job.id} className="mb-4 last:mb-0">
+                <h3>
+                  {fill(t.jobTitle, {
+                    amount: formatTokenUnits(String(job.amountMinor), job.decimals || 6),
+                    asset: job.asset,
+                    currency: job.fiatCurrency,
+                    stage: offrampStageLabel(job.failedStage || job.stage),
+                  })}
+                </h3>
+                <OfframpJobPanel job={job} />
+              </div>
+            ))}
           </>
         )}
       </Panel>
-    </ListPage>
+      {meQ.isError ? (
+        <p role="alert">{fill(text.riskOperations.head.loadFailed, { message: meQ.error.message })}</p>
+      ) : null}
+      <OfframpSection
+        canRead={canRead}
+        canUpdate={canUpdate}
+        canReadProjects={canReadProjects}
+        permissionPending={meQ.isLoading}
+        permissionError={meQ.isError}
+      />
+    </RegisteredListPage>
   );
 }
 

@@ -77,6 +77,12 @@
 // Gmail and outbox fixtures, and its desktop-light cell picks
 // the Acme project in the merchant Gmail section and lands on
 // that merchant's served connection.
+// Story N8 adds the Risk and operations screen: four cells
+// against the blacklist, funnel and off-ramp fixtures (the
+// N8-family screens — Health, Alerts, Backup and Cloud link —
+// keep their F4 cells above), and its desktop-light cell runs
+// the pause, approve-change, job-detail, Safe-proposal and
+// unified-checkout flows against intercepted answers.
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -827,6 +833,128 @@ const FIXTURES = {
         sentAt: '2026-12-31 09:00:05 UTC',
       },
     ],
+  },
+  // Risk and operations fixtures (story N8): the real API
+  // shapes for the blacklist status, the analytics funnel, the
+  // operator off-ramp jobs list and one job's detail read.
+  '/api/blacklist/status': {
+    states: [
+      {
+        chainId: 84532,
+        tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+        address: '0x9999999999999999999999999999999999999999',
+        targetKind: 'platform',
+        tenantId: null,
+        projectId: null,
+        blacklisted: true,
+        firstDetectedBlock: 100,
+        firstDetectedTx: '0xabc',
+        lastCheckedBlock: 120,
+      },
+    ],
+    pauses: [
+      {
+        chainId: 84532,
+        scopeKind: 'platform',
+        scopeId: '00000000-0000-0000-0000-000000000000',
+        source: 'operator',
+        reason: 'manual review',
+      },
+    ],
+  },
+  '/api/analytics/funnel': {
+    funnel: [
+      {
+        projectId: 'p1',
+        projectName: 'Acme Store',
+        chainId: 84532,
+        tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+        tokenSymbol: 'USDC',
+        funnel: {
+          totalCreated: 10,
+          totalPaid: 8,
+          totalSwept: 7,
+          createdToPaidRate: 0.8,
+          paidToSweptRate: 0.875,
+          overallConversionRate: 0.7,
+          periodStart: '2026-12-02T00:00:00Z',
+          periodEnd: '2027-01-01T00:00:00Z',
+        },
+      },
+    ],
+    periodStart: '2026-12-02T00:00:00Z',
+    periodEnd: '2027-01-01T00:00:00Z',
+    days: 30,
+  },
+  '/api/offramp/jobs': {
+    jobs: [
+      {
+        id: 'job-1',
+        projectId: 'p1',
+        walletEntryId: 'w1',
+        walletAddress: '0x7777777777777777777777777777777777777777',
+        chainId: 84532,
+        asset: 'USDC',
+        network: 'base',
+        decimals: 6,
+        amountMinor: 10000000,
+        fiatCurrency: 'AED',
+        stage: 'completed',
+        failedStage: null,
+        failureReason: null,
+        depositAddress: '0x8888888888888888888888888888888888888888',
+        depositMemo: null,
+        estimateRate: null,
+        estimateFiatMinor: null,
+        estimateFeeMinor: null,
+        transferTxHash: null,
+        exchangeDepositId: null,
+        creditedAmountMinor: null,
+        sellOrderId: null,
+        grossFiatMinor: null,
+        tradingFeeFiatMinor: null,
+        netFiatMinor: null,
+        withdrawalId: null,
+        withdrawalFeeFiatMinor: null,
+        finalFiatMinor: null,
+        createdAt: 1767000000,
+        updatedAt: 1767000100,
+      },
+    ],
+  },
+  '/api/projects/p1/offramp/jobs/job-1': {
+    job: {
+      id: 'job-1',
+      projectId: 'p1',
+      walletEntryId: 'w1',
+      walletAddress: '0x7777777777777777777777777777777777777777',
+      chainId: 84532,
+      asset: 'USDC',
+      network: 'base',
+      decimals: 6,
+      amountMinor: 10000000,
+      fiatCurrency: 'AED',
+      stage: 'completed',
+      failedStage: null,
+      failureReason: null,
+      depositAddress: '0x8888888888888888888888888888888888888888',
+      depositMemo: null,
+      estimateRate: null,
+      estimateFiatMinor: null,
+      estimateFeeMinor: null,
+      transferTxHash: null,
+      exchangeDepositId: null,
+      creditedAmountMinor: null,
+      sellOrderId: null,
+      grossFiatMinor: null,
+      tradingFeeFiatMinor: null,
+      netFiatMinor: null,
+      withdrawalId: null,
+      withdrawalFeeFiatMinor: null,
+      finalFiatMinor: null,
+      createdAt: 1767000000,
+      updatedAt: 1767000100,
+    },
   },
   // The boot probe for the signed-in cells: a live session, so the
   // shell renders. The Login and Setup pages override this per page
@@ -1667,10 +1795,39 @@ const PAGES = [
   },
   {
     // Conversions (F5): the fixture jobs render one running panel
-    // (estimate note) and one completed panel (final note).
+    // (estimate note) and one completed panel (final note). N8
+    // adds operator oversight and approval in this same off-ramp
+    // surface, plus a project-scoped job detail read.
     name: 'conversions',
     path: '/conversions',
     waitFor: '25.50 USDC → AED · Credited at your exchange',
+    routes: async (page) => {
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'fiat', action: 'read' },
+            { resource: 'fiat', action: 'update' },
+            { resource: 'project', action: 'read' },
+          ],
+        }),
+      );
+      await page.route('**/api/offramp/connections/c1/approve-change', (route) =>
+        fulfillJson(route, 200, { connection: { id: 'c1', status: 'active' } }),
+      );
+    },
+    flow: async (page) => {
+      const offramp = page.locator('section', {
+        has: page.getByRole('heading', { name: 'Off-ramp oversight (operator)' }),
+      });
+      await page.waitForSelector('text=USDC to AED · completed', { timeout: 15000 });
+      await offramp.getByLabel('Connection identifier').fill('c1');
+      await offramp.getByRole('button', { name: 'Approve connection change' }).click();
+      await page.waitForSelector('text=Connection c1 is now active.', { timeout: 15000 });
+      await offramp.getByLabel('Job identifier').fill('job-1');
+      await offramp.getByRole('button', { name: 'Read job' }).click();
+      await page.waitForSelector('text=Stage: completed', { timeout: 15000 });
+    },
   },
   {
     // Wallet registry (story N4): the registry's twelve routes as
@@ -1736,11 +1893,36 @@ const PAGES = [
     // one panel per rail family. The flow drives the KHQR panel:
     // a payer claim is recorded (state claimed, never confirmed),
     // then the operator confirm lands with the served confirmed
-    // state and its confirmation source.
+    // state and its confirmation source. N8 adds unified checkout
+    // creation on this existing checkout surface.
     name: 'fiat-rails',
     path: '/fiat-rails',
     waitFor: 'Held in fee_owed: the payment arrived, but the platform fee pull could not be collected yet',
     routes: async (page) => {
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'project', action: 'read' },
+            { resource: 'project', action: 'create' },
+          ],
+        }),
+      );
+      await page.route('**/api/projects/p1/checkout/unified', (route) =>
+        fulfillJson(route, 201, {
+          id: 'uni-1',
+          projectId: 'p1',
+          paymentId: 'pay-1',
+          fiatInvoiceId: 'fiat-1',
+          status: 'open',
+          closedVia: null,
+          closedBy: null,
+          closedAt: null,
+          checkoutLink: '/api/checkout/unified/uni-1',
+          qrPayload: '/api/checkout/unified/uni-1',
+          createdAt: '2027-01-01T00:00:00Z',
+        }),
+      );
       await page.route('**/api/fiat/khqr/payments/inv-9/claim', (route) =>
         fulfillJson(route, 200, {
           invoiceId: 'inv-9',
@@ -1777,6 +1959,11 @@ const PAGES = [
       await khqr.getByLabel('Invoice identifier').last().fill('inv-9');
       await khqr.getByRole('button', { name: 'Confirm payment' }).click();
       await page.waitForSelector('text=State: confirmed', { timeout: 15000 });
+      const checkout = page.locator('section', { has: page.getByRole('heading', { name: 'Unified checkout' }) });
+      await checkout.getByLabel('Payment identifier').fill('pay-1');
+      await checkout.getByLabel('Fiat invoice identifier').fill('fiat-1');
+      await checkout.getByRole('button', { name: 'Create unified checkout' }).click();
+      await page.waitForSelector('text=Checkout uni-1', { timeout: 15000 });
     },
   },
   {
@@ -1813,6 +2000,68 @@ const PAGES = [
       await page.waitForSelector('text=Mailbox: merchant-alerts@example.test', {
         timeout: 15000,
       });
+    },
+  },
+  {
+    // Risk and operations (story N8): the blacklist monitor,
+    // analytics funnel, live events feed and platform collector
+    // proposal. Off-ramp oversight and unified checkout creation
+    // are proven in their existing Conversions and Fiat rails
+    // surfaces above.
+    name: 'risk-operations',
+    path: '/risk-operations',
+    waitFor: 'manual review',
+    routes: async (page) => {
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'blacklist', action: 'read' },
+            { resource: 'blacklist', action: 'update' },
+            { resource: 'collector', action: 'read' },
+            { resource: 'fiat', action: 'read' },
+            { resource: 'fiat', action: 'update' },
+            { resource: 'project', action: 'read' },
+            { resource: 'project', action: 'create' },
+          ],
+        }),
+      );
+      await page.routeWebSocket('**/api/events/ws', (socket) => {
+        socket.send(JSON.stringify({ type: 'event', topic: 'invoice', payload: 'paid' }));
+      });
+      await page.route('**/api/blacklist/pause', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return fulfillJson(route, 200, {
+          chainId: 84532,
+          scopeKind: 'platform',
+          scopeId: '00000000-0000-0000-0000-000000000000',
+          paused: true,
+        });
+      });
+      await page.route('**/api/platform-collector/safe-proposal', (route) =>
+        fulfillJson(route, 200, {
+          chainId: 84532,
+          safe: '0x1111111111111111111111111111111111111111',
+          proposal: { version: '1.0' },
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.waitForSelector('text=invoice', { timeout: 15000 });
+      const blacklist = page.locator('section', {
+        has: page.getByRole('heading', { name: 'Blacklist monitor' }),
+      });
+      await blacklist.getByLabel('Chain identifier').fill('84532');
+      await blacklist.getByRole('button', { name: 'Pause new invoices' }).click();
+      await blacklist.getByRole('button', { name: 'Loading' }).waitFor({ timeout: 15000 });
+      await page.screenshot({ path: join(OUT, 'risk-operations-during-pause-desktop-light.png'), fullPage: true });
+      await page.waitForSelector('text=Paused: chain 84532, scope platform.', { timeout: 15000 });
+      const collector = page.locator('section', {
+        has: page.getByRole('heading', { name: 'Platform collector Safe proposal' }),
+      });
+      await collector.getByLabel('Chain identifier').fill('84532');
+      await collector.getByRole('button', { name: 'Build Safe proposal' }).click();
+      await page.waitForSelector('text=Safe: 0x1111111111111111111111111111111111111111', { timeout: 15000 });
     },
   },
   {
@@ -2036,6 +2285,8 @@ for (const pageDef of PAGES) {
 const JOURNEY_PERMISSIONS = [
   ['dashboard', 'read'],
   ['collector', 'read'],
+  ['blacklist', 'read'],
+  ['blacklist', 'update'],
   ['merchant', 'create'],
   ['project', 'read'],
   ['project', 'create'],
@@ -2045,6 +2296,7 @@ const JOURNEY_PERMISSIONS = [
   ['wallet', 'read'],
   ['payout', 'read'],
   ['fiat', 'read'],
+  ['fiat', 'update'],
   ['api_key', 'read'],
   ['user', 'read'],
   ['policy', 'read'],

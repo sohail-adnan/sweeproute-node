@@ -1,13 +1,14 @@
 import { SelectField } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
-import { pageById } from '../config/nav';
+import { pageById, projectPermissions } from '../config/nav';
 import { text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
-import { useFiatRegions, type FiatRailId, type FiatScope } from '../lib/api/hooks';
+import { RegisteredListPage } from '../layouts/list-page';
+import { useFiatRegions, useRbacMe, type FiatRailId, type FiatScope } from '../lib/api/hooks';
 import { useState } from 'react';
 import { RailPanel } from './fiat-rails-rail';
 import { RegionSwitchList } from './fiat-rails-shared';
 import { UpiSection } from './fiat-rails-upi';
+import { UnifiedCheckoutSection } from './risk-operations-sections';
 
 // Fiat rails console (story N5): the rail routes of src/api/fiat/
 // as one rails section — the region switch states read from the
@@ -28,9 +29,14 @@ export function FiatRailsPage() {
   const t = text.fiatRails;
   const [scope, setScope] = useState<FiatScope>('operator');
   const regionsQ = useFiatRegions();
+  const meQ = useRbacMe();
+  const { canRead: canReadProjects, canCreate: canCreateProject } = projectPermissions(
+    meQ.isSuccess,
+    meQ.data?.permissions,
+  );
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
+    <RegisteredListPage page={page}>
       <Panel>
         <p className="text-sm text-muted">{t.feeRule}</p>
         <p className="text-sm text-muted">{t.familyB}</p>
@@ -58,6 +64,12 @@ export function FiatRailsPage() {
       {RAILS.map((rail) => (
         <RailPanel key={rail + ':' + scope} rail={rail} scope={scope} />
       ))}
-    </ListPage>
+      <UnifiedCheckoutSection
+        canReadProjects={canReadProjects}
+        canCreateProject={canCreateProject}
+        permissionPending={meQ.isLoading}
+        permissionError={meQ.isError}
+      />
+    </RegisteredListPage>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { EmptyState } from './empty-state';
 import { FormField, Select } from './form-field';
 import { useProjects } from '../../lib/api/hooks';
 import type { Project } from '../../lib/api/types';
@@ -12,8 +13,8 @@ import type { Project } from '../../lib/api/types';
 // and select live once here; each screen supplies its own wording
 // from the central text module and renders its own states around
 // the picker.
-export function useProjectSelection() {
-  const projectsQ = useProjects();
+export function useProjectSelection(enabled = true) {
+  const projectsQ = useProjects(enabled);
   const [projectId, setProjectId] = useState('');
   const projects = (projectsQ.data?.projects ?? []).filter((p) => !p.disabledAt);
   const selectedProject = projectId || projects[0]?.id || '';
@@ -26,22 +27,26 @@ export interface ProjectPickerProps {
   projects: readonly Project[];
   value: string;
   onChange: (projectId: string) => void;
+  noProjectMessage?: string;
 }
 
-export function ProjectPicker({ label, noProjectOption, projects, value, onChange }: ProjectPickerProps) {
+export function ProjectPicker({ label, noProjectOption, projects, value, onChange, noProjectMessage }: ProjectPickerProps) {
   return (
-    <FormField label={label}>
-      <Select name="projectId" required value={value} onChange={(e) => onChange(e.target.value)}>
-        {projects.length === 0 ? (
-          <option value="">{noProjectOption}</option>
-        ) : (
-          projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))
-        )}
-      </Select>
-    </FormField>
+    <>
+      <FormField label={label}>
+        <Select name="projectId" required value={value} onChange={(e) => onChange(e.target.value)}>
+          {projects.length === 0 ? (
+            <option value="">{noProjectOption}</option>
+          ) : (
+            projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))
+          )}
+        </Select>
+      </FormField>
+      {projects.length === 0 && noProjectMessage ? <EmptyState message={noProjectMessage} /> : null}
+    </>
   );
 }

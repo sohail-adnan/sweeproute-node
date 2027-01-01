@@ -18,6 +18,29 @@ const operatorFieldText = {
   operatorPlaceholder: 'Operator ID from the operators list',
 };
 
+const nodeRequestText = {
+  loadFailed: 'This could not be loaded. The node said: {message}',
+  actionFailed: 'The node refused that action: {message}',
+};
+
+const riskOperationsBlacklistTitle = 'Blacklist monitor';
+const riskOperationsBlacklistSub =
+  'The stored blacklist state of every target on this node, and the active pauses of new invoices. A pause refuses new invoices only; it moves no funds and touches no existing deposit. Pausing and resuming are operator actions the node gates on the blacklist permission.';
+const riskOperationsBlacklistStatesTitle = 'Blacklist states';
+const riskOperationsBlacklistNoRead = 'The node’s Casbin permissions do not allow reading the blacklist monitor.';
+const riskOperationsBlacklistPausesTitle = 'Active pauses';
+const riskOperationsBlacklistPausesEmpty = 'No new-invoice pause is active.';
+const riskOperationsFunnelPeriodLabel = 'Period in days';
+const riskOperationsFunnelEmpty = 'The node served no funnel rows for this period.';
+const riskOperationsLiveEventsOpen = 'Feed: open';
+const riskOperationsOfframpTitle = 'Off-ramp oversight (operator)';
+const riskOperationsCollectorTitle = 'Platform collector Safe proposal';
+const riskOperationsCollectorSubmit = 'Build Safe proposal';
+const riskOperationsCollectorChainLine = 'Chain: {chainId}';
+const riskOperationsOfframpProjectPermission = 'The node’s Casbin permissions do not allow reading a project’s conversion job.';
+const riskOperationsConnectionLabel = 'Connection identifier';
+const riskOperationsConnectionPlaceholder = 'Connection identifier';
+
 export const text = {
   brand: {
     name: 'SweepRoute',
@@ -1335,12 +1358,136 @@ export const text = {
   // the node serves it; no screen works out a fee, and no fee
   // state is ever shown as settled before the node serves it
   // settled.
+  // Risk and operations (story N8): the blacklist monitor, the
+  // analytics funnel with its live events feed, the operator
+  // off-ramp oversight (jobs, one job's detail and the second
+  // approval of a pending connection change), the platform
+  // collector Safe proposal, and unified checkout creation.
+  // Every state on the screen is rendered exactly as the node
+  // serves it; a pause refuses new invoices only and moves no
+  // funds, and the operator off-ramp views never create or run
+  // a conversion.
+  riskOperations: {
+    head: {
+      intro:
+        'The risk and operations surfaces of this node: the blacklist monitor, the payment funnel with its live events feed, the operator off-ramp oversight, the platform collector Safe proposal, and unified checkout creation. Every panel renders exactly what the node serves.',
+      ...nodeRequestText,
+      done: 'Done. The node answered with the state shown below.',
+      permissionUnavailable: 'The node’s Casbin permissions could not be read, so this action is unavailable.',
+    },
+    blacklist: {
+      title: riskOperationsBlacklistTitle,
+      sub: riskOperationsBlacklistSub,
+      statesTitle: riskOperationsBlacklistStatesTitle,
+      statesEmpty: 'The node served no blacklist states.',
+      noReadPermission: riskOperationsBlacklistNoRead,
+      pausesTitle: riskOperationsBlacklistPausesTitle,
+      pausesEmpty: riskOperationsBlacklistPausesEmpty,
+      addressHeading: 'Target address',
+      statusHeading: 'Blacklist status',
+      detailHeading: 'Scope and reason',
+      checkedHeading: 'Last checked block',
+      unchecked: 'Not checked',
+      blacklisted: 'Blacklisted',
+      clear: 'Not blacklisted',
+      pauseLine: 'Chain {chainId} · {scopeKind} · {reason}',
+      noReason: 'No reason recorded',
+      actionTitle: 'Pause or resume new invoices',
+      noUpdatePermission: 'The node’s Casbin permissions do not allow pausing or resuming new invoices.',
+      actionNote:
+        'Name the chain and the scope. A platform pause names no scope identifier; a tenant pause always names your own tenant; a project pause names one of your own projects.',
+      chainField: { label: 'Chain identifier', placeholder: '84532' },
+      scopeField: {
+        label: 'Scope kind',
+        options: [
+          { value: 'platform', label: 'Platform' },
+          { value: 'tenant', label: 'Tenant' },
+          { value: 'project', label: 'Project' },
+        ],
+      },
+      scopeIdField: { label: 'Scope identifier (project or tenant, when the scope needs one)', placeholder: 'Scope identifier' },
+      reasonField: { label: 'Reason (optional)', placeholder: 'Operator pause' },
+      pauseSubmit: 'Pause new invoices',
+      resumeSubmit: 'Resume new invoices',
+      pausedResult: 'Paused: chain {chainId}, scope {scopeKind}.',
+      resumedResult: 'Resumed: chain {chainId}, scope {scopeKind}. Pauses lifted: {lifted}.',
+    },
+    funnel: {
+      title: 'Analytics funnel',
+      sub: 'Payments created, paid and swept per project, chain and token over the chosen period, for your tenant only. Rates are the node’s own figures, shown as served.',
+      daysField: { label: riskOperationsFunnelPeriodLabel },
+      empty: riskOperationsFunnelEmpty,
+      projectHeading: 'Project, chain and token',
+      countsHeading: 'Payment counts',
+      ratesHeading: 'Conversion rates',
+      line: '{project} · chain {chainId} · {symbol}',
+      counts: 'Created: {created} · Paid: {paid} · Swept: {swept}',
+      rates: 'Created to paid: {toPaid} · Paid to swept: {toSwept} · Overall: {overall}',
+      period: 'Period: {start} to {end} ({days} days)',
+    },
+    liveEvents: {
+      title: 'Live events',
+      sub: 'The live events feed of this node. The feed opens when this screen opens; a heartbeat answers the screen’s ping, and events other operators publish appear here as they arrive.',
+      connecting: 'Feed: connecting',
+      open: riskOperationsLiveEventsOpen,
+      closed: 'Feed: closed',
+      empty: 'No live events have arrived yet.',
+    },
+    offramp: {
+      title: riskOperationsOfframpTitle,
+      sub: 'Every conversion job in your tenant, read-only: an operator can watch a merchant’s conversions, never create or run one. The one operator write is the second approval of a pending exchange-connection change, for a project whose single member cannot approve his own change.',
+      jobsEmpty: 'The node served no conversion jobs in this tenant.',
+      jobsHeading: 'Conversion jobs',
+      noReadPermission: 'The node’s Casbin permissions do not allow operator off-ramp oversight.',
+      noUpdatePermission: 'The node’s Casbin permissions do not allow approving connection changes.',
+      noProjectReadPermission: riskOperationsOfframpProjectPermission,
+      jobLine: '{amount} {asset} to {currency} · {stage}',
+      jobProject: 'Project: {projectId}',
+      approveTitle: 'Approve a pending connection change',
+      approveNote:
+        'Approving applies the cooled pending change on that connection. Name the connection identifier exactly as the merchant’s connection serves it.',
+      connectionField: { label: riskOperationsConnectionLabel, placeholder: riskOperationsConnectionPlaceholder },
+      approveSubmit: 'Approve connection change',
+      approvedResult: 'Connection {id} is now {status}.',
+      detailTitle: 'One conversion job',
+      detailNote: 'Pick a merchant project, then name one of its conversion jobs to read that job in full.',
+      projectLabel: 'Merchant project',
+      projectPickEmpty: 'Pick a project',
+      noProject: 'Pick a merchant project above to read one of its jobs.',
+      jobField: { label: 'Job identifier', placeholder: 'Job identifier' },
+      detailSubmit: 'Read job',
+      detailStage: 'Stage: {stage}',
+      detailWallet: 'Wallet: {address}',
+      detailDeposit: 'Deposit address: {address}',
+    },
+    collector: {
+      title: riskOperationsCollectorTitle,
+      sub: 'The Safe Transaction Builder bundle for the pending platform collector change on one chain. The node builds the bundle from its signed config and the configured Safe address; it never talks to a Safe API and holds no Safe key.',
+      noReadPermission: 'The node’s Casbin permissions do not allow reading platform collector proposals.',
+      chainField: { label: 'Chain identifier', placeholder: '84532' },
+      submit: riskOperationsCollectorSubmit,
+      safeLine: 'Safe: {safe}',
+      chainLine: riskOperationsCollectorChainLine,
+    },
+    unifiedCheckout: {
+      title: 'Unified checkout',
+      sub: 'Create the one payment link over one of the picked project’s crypto payments and one of its fiat invoices. Either rail closing completes the same unified checkout.',
+      noProjectReadPermission: 'The node’s Casbin permissions do not allow listing projects for checkout creation.',
+      noCreatePermission: 'The node’s Casbin permissions do not allow creating a checkout for this project.',
+      projectLabel: 'Merchant project',
+      projectPickEmpty: 'Pick a project',
+      noProject: 'Pick a merchant project above to create a unified checkout in its scope.',
+      paymentField: { label: 'Payment identifier', placeholder: 'Payment identifier' },
+      fiatField: { label: 'Fiat invoice identifier', placeholder: 'Fiat invoice identifier' },
+      submit: 'Create unified checkout',
+      createdLine: 'Checkout {id} · {status} · {link}',
+    },
+  },
   channels: {
     head: {
       intro:
         'Two delivery channels of this node: the Gmail bank-alert channel, where each merchant connects his own mailbox inside his own project, and the email outbox, the queue every email this node sends waits in. Both render exactly what the node serves.',
-      loadFailed: 'This could not be loaded. The node said: {message}',
-      actionFailed: 'The node refused that action: {message}',
+      ...nodeRequestText,
     },
     outbox: {
       title: 'Email outbox',

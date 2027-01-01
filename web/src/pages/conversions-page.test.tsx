@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { api } from '../lib/api/client';
@@ -15,6 +15,7 @@ vi.mock('../lib/api/client', async (importOriginal) => {
 });
 
 const get = api.get as unknown as Mock;
+const post = api.post as unknown as Mock;
 
 const PROJECTS = [
   {
@@ -121,8 +122,19 @@ function renderConversions() {
 
 function mockReads(jobs: unknown[]) {
   get.mockImplementation((path: string) => {
+    if (path === '/api/rbac/me')
+      return Promise.resolve({
+        role: 'operator_admin',
+        permissions: [
+          { resource: 'fiat', action: 'read' },
+          { resource: 'fiat', action: 'update' },
+          { resource: 'project', action: 'read' },
+        ],
+      });
     if (path === '/api/projects') return Promise.resolve({ projects: PROJECTS });
     if (path === '/api/projects/p1/offramp/jobs') return Promise.resolve({ jobs });
+    if (path === '/api/offramp/jobs') return Promise.resolve({ jobs: [COMPLETED_JOB] });
+    if (path === '/api/projects/p1/offramp/jobs/j2') return Promise.resolve({ job: COMPLETED_JOB });
     return Promise.reject(new Error('unexpected ' + path));
   });
 }
@@ -130,6 +142,7 @@ function mockReads(jobs: unknown[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockReads([RUNNING_JOB, COMPLETED_JOB, FAILED_JOB]);
+  post.mockResolvedValue({ connection: { id: 'c1', status: 'active' } });
 });
 
 describe('ConversionsPage', () => {
@@ -194,5 +207,19 @@ describe('ConversionsPage', () => {
     expect(
       await screen.findByText('No conversions yet. Start one from Wallet balance.'),
     ).toBeInTheDocument();
+  });
+
+  it('keeps operator job oversight, project detail and second approval with Conversions', async () => {
+    renderConversions();
+    const section = (await screen.findByText('Off-ramp oversight (operator)')).closest('section') as HTMLElement;
+    expect(await within(section).findByText(/USDC to AED · completed/)).toBeInTheDocument();
+    fireEvent.change(within(section).getByLabelText('Connection identifier'), { target: { value: 'c1' } });
+    fireEvent.click(within(section).getByRole('button', { name: 'Approve connection change' }));
+    expect(await within(section).findByText(/Connection c1 is now active/)).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith('/api/offramp/connections/c1/approve-change');
+    fireEvent.change(within(section).getByLabelText('Job identifier'), { target: { value: 'j2' } });
+    fireEvent.click(within(section).getByRole('button', { name: 'Read job' }));
+    expect(await within(section).findByText(/Stage: completed/)).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith('/api/projects/p1/offramp/jobs/j2');
   });
 });

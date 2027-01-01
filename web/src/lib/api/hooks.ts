@@ -25,6 +25,7 @@ export * from './hooks/post-mutation';
 export * from './hooks/projects';
 export * from './hooks/query-keys';
 export * from './hooks/rbac';
+export * from './hooks/risk';
 export * from './hooks/secrets';
 export * from './hooks/session';
 export * from './hooks/settings';
