@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import * as queryHooks from './get-query';
-import { usePostMutation } from './post-mutation';
+import { useInvalidatingPost, usePostMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type { ChangePasswordRequest, LoginRequest, LoginResponse, MessageResponse, PasswordResetCompleteRequest, PasswordResetRequest, SetupRequest, SetupResponse, SetupStatusResponse, TotpDisableRequest, TotpSetupRequest, TotpSetupResponse, TotpVerifyRequest } from '../types';
 
@@ -28,14 +28,10 @@ export function useRefreshSession() {
   });
 }
 export function useLogin() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
-  });
+  return useInvalidatingPost<LoginRequest, LoginResponse>('/api/auth/login', [
+    queryKeys.setupStatus,
+    queryKeys.overview,
+  ]);
 }
 export function usePasswordResetRequest() {
   return usePostMutation<PasswordResetRequest, MessageResponse>('/api/auth/password-reset/request');
@@ -44,14 +40,10 @@ export function usePasswordResetComplete() {
   return usePostMutation<PasswordResetCompleteRequest, MessageResponse>('/api/auth/password-reset/complete');
 }
 export function useSetup() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: SetupRequest) => api.post<SetupResponse>('/api/auth/setup', body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.setupStatus });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.overview });
-    },
-  });
+  return useInvalidatingPost<SetupRequest, SetupResponse>('/api/auth/setup', [
+    queryKeys.setupStatus,
+    queryKeys.overview,
+  ]);
 }
 export function useChangePassword() {
   return usePostMutation<ChangePasswordRequest, MessageResponse>('/api/auth/change-password');

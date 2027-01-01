@@ -1943,19 +1943,6 @@
    "cleanup_packet": "cleanup: db layer dedup"
   },
   {
-   "id": "6391a44e76f6a492",
-   "tokens": 59,
-   "occurrences": 4,
-   "extra_copies": 3,
-   "locations": [
-    "web/src/lib/api/hooks/checkout.ts:15",
-    "web/src/lib/api/hooks/collector.ts:17",
-    "web/src/lib/api/hooks/session.ts:30",
-    "web/src/lib/api/hooks/session.ts:46"
-   ],
-   "cleanup_packet": "cleanup: hooks shared query/mutation helpers"
-  },
-  {
    "id": "655be6d4d8a736ec",
    "tokens": 64,
    "occurrences": 2,

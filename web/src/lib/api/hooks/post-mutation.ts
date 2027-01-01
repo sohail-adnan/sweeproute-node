@@ -2,8 +2,8 @@
 // out of the per-area hook files: the bare POST mutation — one
 // request body in, one typed answer out, no cache work — is the
 // shape most write hooks share, so it lives once here and the area
-// files name only their route and types. Hooks that invalidate
-// queries on success keep their own useMutation in their area file.
+// files name only their route and types. The invalidating variant
+// of the same shape lives here too (useInvalidatingPost below).
 
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '../client';
@@ -11,6 +11,24 @@ import { api } from '../client';
 export function usePostMutation<Req, Res>(path: string) {
   return useMutation({
     mutationFn: (body: Req) => api.post<Res>(path, body),
+  });
+}
+
+// Invalidating POST factory (hook-file cleanup): the one shape
+// the invalidating write hooks share — one request body in, one
+// typed answer out, and on success every named query key is
+// invalidated in the order named. Invoice creation (payments)
+// is this shape; an area file names only its route, its types
+// and its keys.
+export function useInvalidatingPost<Req, Res>(path: string, invalidateKeys: readonly QueryKey[]) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Req) => api.post<Res>(path, body),
+    onSuccess: () => {
+      for (const queryKey of invalidateKeys) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
   });
 }
 

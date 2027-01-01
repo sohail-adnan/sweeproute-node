@@ -393,28 +393,28 @@ method = "POST"
 path = "/api/fiat/exchange/convert"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/exchange/info"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/fx/fetch"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/fx/info"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "PUT"
@@ -757,28 +757,28 @@ method = "POST"
 path = "/api/fiat/sandbox/collections"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/fiat/sandbox/collections/{id}"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/sandbox/collections/{id}/simulate-failure"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/fiat/sandbox/quote"
 source = "src/api/fiat/mod.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/fiat-rails.ts"]
+surfaces = ["web/src/lib/api/hooks/fiat-lab.ts"]
 
 [[route]]
 method = "POST"
@@ -904,14 +904,14 @@ method = "GET"
 path = "/api/payments"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/api/hooks/payments.ts"]
+surfaces = ["web/src/lib/api/hooks/payments.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payments"
 source = "src/api.rs"
 status = "covered"
-surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/api/hooks/payments.ts"]
+surfaces = ["web/src/lib/api/hooks/payments.ts"]
 
 [[route]]
 method = "GET"

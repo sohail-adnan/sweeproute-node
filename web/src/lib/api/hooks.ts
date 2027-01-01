@@ -15,6 +15,7 @@ export * from './hooks/checkout';
 export * from './hooks/cloud';
 export * from './hooks/collector';
 export * from './hooks/deployments';
+export * from './hooks/fiat-lab';
 export * from './hooks/fiat-rails';
 export * from './hooks/get-query';
 export * from './hooks/health';
