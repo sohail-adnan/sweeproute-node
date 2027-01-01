@@ -9,6 +9,7 @@
 //! pre-signed fixture configs against a fixed test public key.
 
 mod collector;
+mod credential_health;
 mod region_gate;
 pub(crate) mod safe_proposal;
 mod sync;
@@ -604,6 +605,19 @@ pub async fn run_sync_loop(
                         state = gate.state_name(now),
                         epoch = ?gate.epoch(),
                         "signed config sync failed; cached policy unchanged"
+                    );
+                }
+                // Credential-health reporting rides the same tick
+                // and the same central-config endpoints: the one
+                // reporting path, to the deployed cloud Worker's
+                // ingest (see credential_health.rs, C47).
+                if let Err(e) = gate
+                    .report_credential_health_once(&endpoints, &http, now)
+                    .await
+                {
+                    warn!(
+                        error = %e,
+                        "credential-health reporting failed; will retry on the next sync tick"
                     );
                 }
             }

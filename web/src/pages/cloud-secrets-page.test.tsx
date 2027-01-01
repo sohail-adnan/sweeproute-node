@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   get.mockImplementation((path: string) => {
     if (path === '/admin/credential-health') {
-      // The wire shape from the shadow control plane's
+      // The wire shape from the deployed cloud Worker's
       // list_secret_health: rows carry a fingerprint field, which
       // the screen must never render.
       return Promise.resolve({
