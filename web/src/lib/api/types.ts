@@ -19,6 +19,7 @@ export * from './types/cloud';
 export * from './types/collector';
 export * from './types/fiat-rails';
 export * from './types/health';
+export * from './types/integrations';
 export * from './types/offramp';
 export * from './types/overview';
 export * from './types/payments';

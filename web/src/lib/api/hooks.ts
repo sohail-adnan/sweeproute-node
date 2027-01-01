@@ -16,6 +16,7 @@ export * from './hooks/collector';
 export * from './hooks/fiat-rails';
 export * from './hooks/get-query';
 export * from './hooks/health';
+export * from './hooks/integrations';
 export * from './hooks/offramp';
 export * from './hooks/overview';
 export * from './hooks/payments';

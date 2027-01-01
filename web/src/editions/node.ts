@@ -59,6 +59,7 @@ const STORY_BY_PAGE: Record<string, string> = {
   'api-keys': 'N3',
   webhooks: 'N3',
   deliveries: 'N3',
+  integrations: 'N6',
   users: 'F4',
   permissions: 'U4',
   security: 'F4',
