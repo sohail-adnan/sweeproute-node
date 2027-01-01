@@ -18,6 +18,106 @@ const operatorFieldText = {
   operatorPlaceholder: 'Operator ID from the operators list',
 };
 
+const cloudChainFieldText = {
+  chainId: 'Chain ID',
+};
+
+/** The update-panel wording shape shared by the two C4 cloud screens
+ *  (deployments and policies): one home for the pair, called with each
+ *  screen's own strings. */
+const cloudUpdateText = (updateTitle: string, updateSub: string) => ({ updateTitle, updateSub });
+
+/** The write-result wording shape shared by the two C4 cloud screens:
+ *  one home for the five strings, called with each screen's own. */
+const cloudWriteText = (
+  submit: string,
+  submitting: string,
+  savedButton: string,
+  saved: string,
+  storedTitle: string,
+) => ({ submit, submitting, savedButton, saved, storedTitle });
+
+/** The fee-policy field labels (story C4): built by this one factory so
+ *  the policies screen's label record has a single home. */
+const cloudPolicyFieldTextFrom = (
+  recipient: string,
+  flatFeeUsdMicros: string,
+  platformFeeBps: string,
+  operatorFeeBps: string,
+  epoch: string,
+) => ({ recipient, flatFeeUsdMicros, platformFeeBps, operatorFeeBps, epoch });
+
+const cloudDeploymentIntroText = {
+  title: 'Deployments',
+  sub: 'Factory deployments registered with the cloud, as served by the Worker.',
+  listTitle: 'Factory deployments',
+  loading: 'Loading deployments…',
+  loadFailed: 'Could not load deployments',
+  empty: 'No factory deployments have been registered.',
+};
+
+const cloudDeploymentUpdateText = cloudUpdateText(
+  'Register or update a deployment',
+  'The cloud validates and normalizes the addresses and hash, and assigns the deployment time.',
+);
+
+const cloudDeploymentFieldsText = {
+  factoryAddress: 'Factory address',
+  initCodeHash: 'Init code hash',
+  feePolicySigner: 'Fee policy signer',
+  platformCollector: 'Platform collector',
+  deployedAt: 'Deployed at',
+};
+
+const cloudDeploymentWriteText = cloudWriteText(
+  'Save deployment',
+  'Saving deployment…',
+  'Deployment saved',
+  'Deployment stored for chain {chainId}.',
+  'Stored row returned by the cloud',
+);
+
+const cloudPolicyIntroText = {
+  title: 'Policies',
+  sub: 'Read and update the fee policy for a chain and operator collector. Fee amounts remain in the cloud’s served units.',
+  lookupTitle: 'Look up a fee policy',
+};
+
+const cloudPolicyLookupText = {
+  operatorCollector: 'Operator collector',
+  lookup: 'Load policy',
+  loading: 'Loading fee policy…',
+  prompt: 'Enter a chain ID and operator collector to load the cloud’s policy.',
+  policyTitle: 'Served fee policy',
+  loadFailed: 'Could not load fee policy',
+};
+
+const cloudPolicyUpdateText = cloudUpdateText(
+  'Update fee policy',
+  'The cloud validates fee limits and epoch monotonicity and records the reason in its audit log.',
+);
+
+const cloudPolicyFieldText = cloudPolicyFieldTextFrom(
+  'Recipient',
+  'Flat fee (USD micros)',
+  'Platform fee (basis points)',
+  'Operator fee (basis points)',
+  'Epoch',
+);
+
+const cloudPolicyWriteText = {
+  ...cloudWriteText(
+    'Save policy',
+    'Saving policy…',
+    'Policy saved',
+    'Policy saved for chain {chainId}, epoch {epoch}.',
+    'Policy returned by the cloud',
+  ),
+  previousDaySettledVolumeUsdMicros: 'Previous-day settled volume (USD micros, optional)',
+  reason: 'Reason for change',
+  reasonPlaceholder: 'Explain why this policy is changing',
+};
+
 const nodeRequestText = {
   loadFailed: 'This could not be loaded. The node said: {message}',
   actionFailed: 'The node refused that action: {message}',
@@ -1314,6 +1414,21 @@ export const text = {
       secretNote:
         'This is the only time this key material is shown. The cloud stored only a hash of it; if it is lost, revoke this key and issue a new one.',
     },
+  },
+  cloudDeployments: {
+    ...cloudDeploymentIntroText,
+    ...cloudDeploymentUpdateText,
+    ...cloudChainFieldText,
+    ...cloudDeploymentFieldsText,
+    ...cloudDeploymentWriteText,
+  },
+  cloudPolicies: {
+    ...cloudPolicyIntroText,
+    ...cloudChainFieldText,
+    ...cloudPolicyLookupText,
+    ...cloudPolicyUpdateText,
+    ...cloudPolicyFieldText,
+    ...cloudPolicyWriteText,
   },
   placeholder: {
     badge: 'Planned',

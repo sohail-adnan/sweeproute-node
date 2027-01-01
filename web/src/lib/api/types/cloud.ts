@@ -231,6 +231,60 @@ export interface RevokeOperatorKeyResponse {
   keyId: string;
 }
 
+// Story C4 — deployed factory registrations and fee policies from the
+// cloud Worker (admin.rs and lib.rs). Values are kept in the wire units
+// and returned form; the console does not normalize addresses or fees.
+export interface FactoryDeploymentRecord {
+  chainId: number;
+  factoryAddress: string;
+  initCodeHash: string;
+  feePolicySigner: string;
+  platformCollector: string;
+  deployedAt: string | null;
+}
+
+export interface DeploymentsResponse {
+  deployments: FactoryDeploymentRecord[];
+}
+
+export interface UpsertDeploymentRequest {
+  chainId: number;
+  factoryAddress: string;
+  initCodeHash: string;
+  feePolicySigner: string;
+  platformCollector: string;
+}
+
+export interface UpsertDeploymentResponse {
+  status: string;
+  deployment: FactoryDeploymentRecord;
+}
+
+export type FeePolicy = {
+  chainId: number;
+  operatorCollector: string;
+  recipient: string;
+  flatFeeUsdMicros: number;
+  platformFeeBps: number;
+  operatorFeeBps: number;
+  epoch: number;
+};
+
+export interface FeePolicyResponse {
+  policy: FeePolicy;
+}
+
+export interface UpsertFeePolicyRequest {
+  policy: FeePolicy;
+  previousDaySettledVolumeUsdMicros: number | null;
+  reason: string;
+}
+
+export interface UpsertFeePolicyResponse {
+  status: string;
+  policy: FeePolicy;
+}
+
 /** POST /admin/licence/revoke — the only licence route the Worker
  *  exposes; there is no licence read route (see the licence page). */
 export interface RevokeLicenceRequest {

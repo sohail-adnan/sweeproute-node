@@ -7,12 +7,14 @@
 // credential-health route (ported by cloud PR 224, migration
 // 0014) — the route the cloud login already proves the admin
 // token against, the story C2 scoped keys screen, which binds
-// the deployed Worker's operator-key routes (MCP-C2 port), and
-// the story C5 audit log screen, which binds the deployed
-// Worker's audit-log route (its search box binds the U3 search
-// port's shape, not yet deployed, and says so on the screen).
-// The remaining C-story screens (operators, deployments,
-// policies) are registered as planned entries with
+// the deployed Worker's operator-key routes (MCP-C2 port), the
+// story C5 audit log screen, which binds the deployed Worker's
+// audit-log route (its search box binds the U3 search port's
+// shape, not yet deployed, and says so on the screen), and the
+// story C4 deployments and policies screens, which bind the
+// deployed Worker's factory-deployment and fee-policy routes.
+// The remaining C-story screen (operators) is registered as a
+// planned entry with
 // their story ids; they are not routed and never point at a node
 // screen. Inside the C3 screens, the two surfaces the Worker still
 // has no admin read route for — the current published config and
@@ -63,8 +65,8 @@ const routes: RouteEntry[] = [
   regionsRoute,
   signedConfigRoute,
   licenceRoute,
-  entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4'),
-  entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
+  entry('deployments', '/deployments', text.cloudDeployments.title, text.cloudDeployments.title, 'Platform', 'active', 'C4'),
+  entry('policies', '/policies', text.cloudPolicies.title, text.cloudPolicies.title, 'Platform', 'active', 'C4'),
   auditRoute,
   secretsRoute,
   entry('login', '/login', text.standalone.login.title, text.standalone.login.title, 'Standalone', 'active', 'U1', 'standalone'),
