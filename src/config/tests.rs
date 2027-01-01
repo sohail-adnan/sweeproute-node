@@ -143,7 +143,7 @@ fn accessor_defaults_match_legacy_call_sites() {
     assert_eq!(cfg.backup_check_secs(), 3600);
     assert_eq!(cfg.gmail_poll_secs(), 60);
     assert_eq!(cfg.watcher_poll_secs(), 10);
-    assert_eq!(cfg.creation_wait_max_secs(), 5);
+    assert_eq!(cfg.creation_wait_max_secs(), 20);
     assert_eq!(cfg.creation_wait_per_key_cap(), 100);
     assert_eq!(cfg.creation_wait_global_cap(), 1000);
     assert_eq!(cfg.watcher_initial_lookback_blocks(), 2000);
@@ -683,7 +683,7 @@ fn creation_wait_accessors_read_central_config_with_clamps() {
     assert_eq!(cfg.creation_wait_max_secs(), 0);
     // An unparsable value falls back to the default.
     cfg.creation_wait_max_secs = Some("soon".to_string());
-    assert_eq!(cfg.creation_wait_max_secs(), 5);
+    assert_eq!(cfg.creation_wait_max_secs(), 20);
 }
 
 /// C46: the fee auto-sweep switch and interval come from

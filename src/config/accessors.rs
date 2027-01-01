@@ -122,13 +122,14 @@ impl Config {
         }
     }
 
-    /// `CREATION_WAIT_MAX_SECS`: default 5, clamped to 0..=60.
+    /// `CREATION_WAIT_MAX_SECS`: default 20, clamped to 0..=60.
     /// How long an API-key invoice creation may wait for the next
     /// creation-limiter window slot before it is refused with a
-    /// `Retry-After` header (clause C43). Zero disables waiting:
+    /// `Retry-After` header (clause C43; the 20-second cap was
+    /// approved on 2027-01-01). Zero disables waiting:
     /// creations then refuse at once, as before this packet.
     pub fn creation_wait_max_secs(&self) -> u64 {
-        env_number_or_value(self.creation_wait_max_secs.clone(), 5).clamp(0, 60)
+        env_number_or_value(self.creation_wait_max_secs.clone(), 20).clamp(0, 60)
     }
 
     /// `CREATION_WAIT_PER_KEY_CAP`: default 100, clamped to
