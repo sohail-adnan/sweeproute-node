@@ -141,6 +141,14 @@ fn uiux_every_built_route_is_wired() {
     // and the createBrowserRouter call), so the gate keeps its
     // original strength: one registry, every active entry routed,
     // no planned entry routed.
+    //
+    // C-1 fix form (PR 399): the gate follows the architecture
+    // again, as it did for U0. The C-1 fix added the edition-derived
+    // basename to the createBrowserRouter call as its second
+    // argument — '/' on the node edition and '/admin' on the cloud
+    // edition, whose Worker serves the console under that prefix —
+    // so the pin below now covers the full multi-line call,
+    // basename included, at the same exact-line strength as before.
     let router = read("web/src/router.tsx");
     assert!(
         router.contains("import { edition, type RouteEntry } from './editions';"),
@@ -159,8 +167,10 @@ fn uiux_every_built_route_is_wired() {
         "router must build its standalone routes from the active routes of the one editions registry"
     );
     assert!(
-        router.contains("createBrowserRouter([shellRoute, ...standaloneRoutes])"),
-        "router must be created from the edition-derived shell and standalone routes"
+        router.contains(
+            "createBrowserRouter([shellRoute, ...standaloneRoutes], {\n  basename: edition.basename,\n})"
+        ),
+        "router must be created from the edition-derived shell and standalone routes with the edition basename"
     );
     // The one registry the router consumes: editions/index.ts
     // selects exactly one edition config, by build configuration.
