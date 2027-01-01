@@ -53,7 +53,7 @@ function renderEscrow() {
       <MemoryRouter initialEntries={['/escrow']}>
         <Routes>
           <Route path="/escrow" element={<EscrowPage />} />
-          <Route path="/" element={<p>Overview screen</p>} />
+          <Route path="/invoices" element={<p>Invoices screen</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -85,6 +85,12 @@ describe('EscrowPage', () => {
     expect(
       screen.getByText('Money held back because a payout wallet was blocked. It stays claimable by the old wallet.'),
     ).toBeInTheDocument();
+  });
+
+  it('returns to the Money section home', async () => {
+    renderEscrow();
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to invoices' }));
+    expect(await screen.findByText('Invoices screen')).toBeInTheDocument();
   });
 
   it('renders a row: chain and label, beneficiary, factory, formatted amount', async () => {

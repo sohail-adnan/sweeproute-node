@@ -1,7 +1,18 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ActionButton, Button } from '../components/ui/button';
 import { PageHead } from '../components/ui/page-head';
 import { Panel } from '../components/ui/panel';
+
+export function FormPageBackLink({ to, label }: { to: string; label: string }) {
+  return (
+    <div className="mb-3">
+      <Button asChild size="sm" variant="ghost">
+        <Link to={to}>{label}</Link>
+      </Button>
+    </div>
+  );
+}
 
 // Layout 4 of 6 (DESIGN rule 2): the form page — page head, one panel
 // holding the field set, a form-level error line, and the submit row.

@@ -30,9 +30,13 @@ export interface PageDef {
   hidden?: boolean;
   /** Why a planned entry remains unimplemented (DESIGN §2 D6). */
   plannedReason?: string;
+  /** The parent list for a routed child page. */
+  parentId?: string;
 }
 
 export interface NavGroup {
+  id: string;
+  homeId: string;
   label: string;
   pages: PageDef[];
 }
@@ -44,7 +48,7 @@ function page(
   title: string,
   sub: string,
   permission?: NavPermission,
-  extra?: Pick<PageDef, 'status' | 'plannedReason' | 'hidden'>,
+  extra?: Pick<PageDef, 'status' | 'plannedReason' | 'hidden' | 'parentId'>,
 ): PageDef {
   return { id, path, label, title, sub, ...(permission ? { permission } : {}), ...extra };
 }
@@ -81,6 +85,8 @@ export function projectPermissions(available: boolean, granted?: readonly NavPer
 
 export const NAV_GROUPS: NavGroup[] = [
   {
+    id: 'overview',
+    homeId: 'overview',
     label: 'Overview',
     pages: [
       page('overview', '/', 'Overview', 'Overview', 'Merchants, projects, invoices, sweeps and commission. This node does not hold customer money.', perm('dashboard', 'read')),
@@ -106,6 +112,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'merchants',
+    homeId: 'merchants',
     label: 'Merchants',
     pages: [
       page('merchants', '/merchants', 'All merchants', 'Merchants', 'Add, check and safely remove merchants.', perm('merchant', 'create')),
@@ -126,6 +134,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'projects',
+    homeId: 'projects',
     label: 'Projects',
     pages: [
       page('projects', '/projects', 'All projects', 'Projects', 'One project per merchant store.', perm('project', 'read')),
@@ -134,6 +144,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'money',
+    homeId: 'invoices',
     label: 'Money',
     pages: [
       page('invoices', '/invoices', 'Invoices', 'Invoices', 'Deposit address and QR code for each order.', perm('invoice', 'read')),
@@ -168,6 +180,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'connect',
+    homeId: 'api-keys',
     label: 'Connect',
     pages: [
       page('api-keys', '/api-keys', 'API keys', 'API keys', 'Shown once, stored as a fingerprint only.', perm('api_key', 'read')),
@@ -188,6 +202,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'admin',
+    homeId: 'users',
     label: 'Admin',
     pages: [
       page('users', '/users', 'Users', 'Users', 'Who can sign in, and with what role.', perm('user', 'read')),
@@ -203,6 +219,8 @@ export const NAV_GROUPS: NavGroup[] = [
     // address. The NAV-CLOSE packet joins it to the navigation
     // under the group its edition registry entry already names
     // ('Library' in editions/node.ts).
+    id: 'library',
+    homeId: 'catalogue',
     label: 'Library',
     pages: [
       page(
@@ -234,7 +252,7 @@ export const NON_NAV_PAGES: PageDef[] = [
     'Project detail',
     'One merchant store, exactly as this node holds it.',
     perm('project', 'read'),
-    { hidden: true },
+    { hidden: true, parentId: 'projects' },
   ),
   page(
     'payout-detail',
@@ -243,7 +261,7 @@ export const NON_NAV_PAGES: PageDef[] = [
     'Payout detail',
     'Served payout record and maker-checker lifecycle.',
     perm('payout', 'read'),
-    { hidden: true },
+    { hidden: true, parentId: 'payouts' },
   ),
 ];
 

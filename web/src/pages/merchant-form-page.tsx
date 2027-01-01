@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { Panel } from '../components/ui/panel';
+import { FormField, Input, Panel, Select } from '../components/ui';
 import { hasNavPermission, pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { FormPage } from '../layouts/form-page';
+import { FormPage, FormPageBackLink } from '../layouts/form-page';
 import { useCreateProject, useProvisionMerchant, useRbacMe } from '../lib/api/hooks';
 import type {
   CreateProjectRequest,
@@ -44,12 +43,17 @@ export function MerchantFormPage({ pageId }: { pageId: 'add-merchant' | 'create-
       : !canCreate
         ? t.noPermission
         : null;
+  const backTo = pageById(isMerchantProvision ? 'merchants' : 'projects');
+  const backLabel = isMerchantProvision ? t.backToMerchants : t.backToProjects;
 
   if (guardMessage !== null) {
     return (
-      <Panel title={page.title} sub={page.sub}>
-        <p className="text-muted">{guardMessage}</p>
-      </Panel>
+      <>
+        <FormPageBackLink to={backTo.path} label={backLabel} />
+        <Panel title={page.title} sub={page.sub}>
+          <p className="text-muted">{guardMessage}</p>
+        </Panel>
+      </>
     );
   }
 
@@ -105,6 +109,7 @@ export function MerchantFormPage({ pageId }: { pageId: 'add-merchant' | 'create-
 
   return (
     <>
+      <FormPageBackLink to={backTo.path} label={backLabel} />
       <FormPage
         title={page.title}
         sub={page.sub}

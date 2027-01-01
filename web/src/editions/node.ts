@@ -30,7 +30,7 @@
 
 import { ALL_PAGES, BOTTOM_NAV_IDS, NAV_GROUPS, pageById } from '../config/nav';
 import { text } from '../config/text';
-import type { EditionConfig, RouteEntry } from './types';
+import type { EditionConfigBase, RouteEntry } from './types';
 
 const STORY_BY_PAGE: Record<string, string> = {
   overview: 'F0',
@@ -75,11 +75,9 @@ const GROUP_BY_PAGE = new Map<string, string>();
 for (const group of NAV_GROUPS) {
   for (const p of group.pages) GROUP_BY_PAGE.set(p.id, group.label);
 }
-// The one non-nav page (project detail, in NON_NAV_PAGES) belongs
-// to no nav group; its registry group is the Projects group whose
-// list screen it is reached from.
-GROUP_BY_PAGE.set('project-detail', 'Projects');
-GROUP_BY_PAGE.set('payout-detail', 'Money');
+for (const p of ALL_PAGES) {
+  if (p.parentId) GROUP_BY_PAGE.set(p.id, GROUP_BY_PAGE.get(p.parentId) ?? '');
+}
 
 const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   id: p.id,
@@ -95,6 +93,7 @@ const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   status: p.status === 'planned' ? 'planned' : 'active',
   story: STORY_BY_PAGE[p.id] ?? 'F0',
   layout: 'shell',
+  ...(p.parentId ? { parentId: p.parentId } : {}),
   ...(p.permission ? { permission: p.permission } : {}),
 }));
 
@@ -159,7 +158,7 @@ const standaloneRoutes: RouteEntry[] = [
   },
 ];
 
-export const nodeEdition: EditionConfig = {
+export const nodeEditionConfig: EditionConfigBase = {
   name: 'node',
   title: 'SweepRoute operator node',
   environmentLabel: text.brand.sub,

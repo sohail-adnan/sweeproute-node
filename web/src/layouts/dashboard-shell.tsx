@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { BottomNav } from '../components/shell/bottom-nav';
 import { NavLinks } from '../components/shell/nav-links';
+import { SectionHeader } from '../components/shell/section-header';
 import { TopBar } from '../components/shell/top-bar';
 import { Button } from '../components/ui/button';
 import { text } from '../config/text';
@@ -63,6 +64,7 @@ export function DashboardShell() {
           </div>
         </aside>
         <main className="min-w-0 flex-1 px-4 pb-24 pt-5 rail:pb-10">
+          <SectionHeader />
           <Outlet />
         </main>
       </div>

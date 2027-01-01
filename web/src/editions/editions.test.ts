@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_PAGES, NAV_GROUPS } from '../config/nav';
-import { cloudEdition } from './cloud';
-import { edition } from './index';
-import { nodeEdition } from './node';
+import { cloudEdition, edition, nodeEdition, routeForPath } from './index';
 
 // Story U0: one codebase, two editions. These tests pin the edition
 // contract — the node edition registers exactly the routes that
@@ -17,6 +15,15 @@ describe('node edition', () => {
     expect(nodeEdition.environmentLabel).toBe('Operator node');
     expect(nodeEdition.apiBasePath).toBe('/api');
     expect(nodeEdition.navGroups).toBe(NAV_GROUPS);
+    expect(NAV_GROUPS.map(({ id, homeId }) => [id, homeId])).toEqual([
+      ['overview', 'overview'],
+      ['merchants', 'merchants'],
+      ['projects', 'projects'],
+      ['money', 'invoices'],
+      ['connect', 'api-keys'],
+      ['admin', 'users'],
+      ['library', 'catalogue'],
+    ]);
   });
 
   it('registers every dashboard page as a shell route with the registry status', () => {
@@ -305,10 +312,51 @@ describe('cloud edition', () => {
     expect(pages.some((p) => p.id === 'operator-create')).toBe(false);
     expect(pages.some((p) => p.id === 'operator-detail')).toBe(false);
     expect(cloudEdition.pageById('operator-detail').path).toBe('/operators/:id');
+    expect(cloudEdition.navGroups.map(({ id, homeId }) => [id, homeId])).toEqual([
+      ['console', 'cloud-overview'],
+      ['platform', 'operators'],
+    ]);
+    expect(cloudEdition.routes.find((route) => route.id === 'operator-create')?.parentId).toBe(
+      'operators',
+    );
+    expect(cloudEdition.routes.find((route) => route.id === 'operator-detail')?.parentId).toBe(
+      'operators',
+    );
+    expect(cloudEdition.routes.some((route) => route.group === 'Screen')).toBe(false);
   });
 });
 
 describe('edition selection', () => {
+  it('resolves every active shell route into one section with a routed active home', () => {
+    for (const ed of [nodeEdition, cloudEdition]) {
+      for (const route of ed.routes) {
+        if (route.status !== 'active' || route.layout !== 'shell') continue;
+        expect(routeForPath(ed, route.path)?.id, `${ed.name} path ${route.path}`).toBe(route.id);
+        const sections = ed.sections.filter((section) =>
+          section.pages.some((page) => page.id === route.id),
+        );
+        expect(sections, `${ed.name} route ${route.id}`).toHaveLength(1);
+        const home = ed.routes.find((candidate) => candidate.id === sections[0].homeId);
+        expect(home, `${ed.name} home ${sections[0].homeId}`).toBeDefined();
+        expect(home?.status).toBe('active');
+        expect(home?.layout).toBe('shell');
+      }
+
+      for (const route of ed.routes.filter((candidate) => candidate.parentId)) {
+        const parent = ed.routes.find((candidate) => candidate.id === route.parentId);
+        expect(parent, `${ed.name} parent of ${route.id}`).toBeDefined();
+        expect(parent?.status).toBe('active');
+        expect(parent?.layout).toBe('shell');
+      }
+
+      for (const section of ed.sections) {
+        const home = ed.routes.find((route) => route.id === section.homeId);
+        expect(home?.status, `${ed.name} section ${section.id}`).not.toBe('planned');
+        expect(home?.status, `${ed.name} section ${section.id}`).not.toBe('excluded');
+      }
+    }
+  });
+
   it('defaults to the node edition when VITE_EDITION is unset', () => {
     expect(edition.name).toBe('node');
     expect(edition).toBe(nodeEdition);

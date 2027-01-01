@@ -1,7 +1,7 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { hasNavPermission } from '../../config/nav';
 import { text } from '../../config/text';
-import { edition } from '../../editions';
+import { edition, routeForPath } from '../../editions';
 import { useRbacMe } from '../../lib/api/hooks';
 import { cn } from '../../lib/utils';
 
@@ -19,6 +19,8 @@ export interface NavLinksProps {
 }
 
 export function NavLinks({ onNavigate }: NavLinksProps) {
+  const { pathname } = useLocation();
+  const currentRoute = routeForPath(edition, pathname);
   const needsPermissions = edition.navGroups.some((g) => g.pages.some((p) => Boolean(p.permission)));
   const meQ = useRbacMe();
   const granted = needsPermissions ? meQ.data?.permissions : undefined;
@@ -28,12 +30,44 @@ export function NavLinks({ onNavigate }: NavLinksProps) {
       {edition.navGroups.map((group) => {
         const visiblePages = group.pages.filter((p) => hasNavPermission(granted, p.permission));
         if (visiblePages.length === 0) return null;
+        const section = edition.sections.find((candidate) => candidate.id === group.id);
+        const homePage = visiblePages.find(
+          (page) => page.id === section?.homeId && page.status !== 'planned',
+        );
+        // When the home page's own label is the section label, the
+        // section link above already is that page's link (same label,
+        // same target), so the home page's own row is not rendered —
+        // one link per page, never two identical adjacent links.
+        const homeIsSectionLink = Boolean(homePage && homePage.label === group.label);
+        const listedPages = homeIsSectionLink
+          ? visiblePages.filter((page) => page.id !== homePage?.id)
+          : visiblePages;
+        const sectionIsActive = Boolean(
+          section && currentRoute && section.pages.some((page) => page.id === currentRoute.id),
+        );
+        const sectionClassName = cn(
+          'mb-1 mt-5 block w-full rounded-sm border-l-2 px-3 py-2 text-left text-xs font-extrabold first:mt-0',
+          sectionIsActive
+            ? 'border-accent bg-pill text-accent-ink'
+            : 'border-transparent text-muted',
+        );
         return (
-          <div key={group.label}>
-            <p className="mb-1 mt-5 text-xs font-extrabold text-muted first:mt-0">
-              {group.label}
-            </p>
-            {visiblePages.map((p) =>
+          <div key={group.id}>
+            {homePage ? (
+              <NavLink
+                to={homePage.path}
+                end
+                onClick={onNavigate}
+                className={cn(sectionClassName, 'hover:bg-pill hover:text-ink')}
+              >
+                {group.label}
+              </NavLink>
+            ) : (
+              <p className={sectionClassName} aria-current={sectionIsActive ? 'location' : undefined}>
+                {group.label}
+              </p>
+            )}
+            {listedPages.map((p) =>
               p.status === 'planned' ? (
                 <span
                   key={p.id}

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import * as ui from '../components/ui';
 import { text } from '../config/text';
-import { cloudEdition } from '../editions/cloud';
+import { cloudEdition } from '../editions';
 import { useOperators } from '../lib/api/hooks';
 import { ListPage } from '../layouts/list-page';
 import { CloudOperatorRecord, CloudOperatorsReadState } from './cloud-operator-record';
