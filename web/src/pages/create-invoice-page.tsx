@@ -5,7 +5,7 @@ import { PageQueryError } from '../components/ui/page-query-state';
 import { CHAIN_META, CHAIN_ORDER, chainOptionLabel } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { FormPage } from '../layouts/form-page';
+import { FormPage, FormPageBackLink } from '../layouts/form-page';
 import { useCreatePayment, useProjects } from '../lib/api/hooks';
 import type { CreatePaymentResponse } from '../lib/api/types';
 import { dollarsToUnits, formatTokenUnits } from '../lib/utils';
@@ -38,6 +38,7 @@ export function CreateInvoicePage() {
   if (projectsQ.isLoading) {
     return (
       <>
+        <FormPageBackLink to={pageById('invoices').path} label={t.backToInvoices} />
         <PageHeadLoading page={page} label={text.common.loading} />
       </>
     );
@@ -46,6 +47,7 @@ export function CreateInvoicePage() {
   if (projectsQ.isError) {
     return (
       <>
+        <FormPageBackLink to={pageById('invoices').path} label={t.backToInvoices} />
         <PageHead title={page.title} sub={page.sub} />
         <PageQueryError onRetry={() => void projectsQ.refetch()} />
       </>
@@ -112,6 +114,7 @@ export function CreateInvoicePage() {
 
   return (
     <>
+      <FormPageBackLink to={pageById('invoices').path} label={t.backToInvoices} />
       <FormPage title={page.title} sub={page.sub} submitLabel={t.submit} error={error} onSubmit={onSubmit} mutation={createPayment} labels={t.submitAction}>
         <p className="mb-2 text-muted">{t.panelSub}</p>
         <FormField label={t.projectLabel}>

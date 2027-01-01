@@ -38,6 +38,16 @@ export interface RouteEntry {
   permission?: NavPermission;
   /** Why the screen is absent; required when status is 'excluded'. */
   exclusion?: string;
+  /** The parent list for a routed child page. */
+  parentId?: string;
+}
+
+/** A section is derived from one edition's navigation groups and child routes. */
+export interface SectionDef {
+  id: string;
+  label: string;
+  homeId: string;
+  pages: PageDef[];
 }
 
 export interface EditionConfig {
@@ -55,8 +65,13 @@ export interface EditionConfig {
   routes: RouteEntry[];
   /** The navigation groups the shared shell renders for this edition. */
   navGroups: NavGroup[];
+  /** The sections derived from this edition's navigation registry. */
+  sections: SectionDef[];
   /** The fixed entries of the mobile bottom nav, by page id. */
   bottomNavIds: readonly string[];
   /** Look a page up by id within this edition's own registry. */
   pageById: (id: string) => PageDef;
 }
+
+/** An edition registry before its shared section derivation is applied. */
+export type EditionConfigBase = Omit<EditionConfig, 'sections'>;

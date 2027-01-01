@@ -7,8 +7,12 @@
 // screen with no registration (the two planned placeholders are the
 // only active routes allowed to have none — they render the honest
 // placeholder, exactly as before the split).
+import { createElement } from 'react';
+import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { cloudEdition, nodeEdition, type EditionConfig } from '../editions';
+import { SectionHeader } from '../layouts/dashboard-shell';
 import { registrations } from './index';
 
 const PLACEHOLDER_IDS = new Set(['merchant-view']);
@@ -61,5 +65,38 @@ describe('screen registrations', () => {
         expect(reg, `${ed.name} route ${entry.id} has no registration`).toBeDefined();
       }
     }
+  });
+});
+
+describe('section header', () => {
+  function renderTrail(path: string) {
+    return render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: [path] },
+        createElement(SectionHeader),
+      ),
+    );
+  }
+
+  it('renders the section and page trail for a normal page', () => {
+    renderTrail('/invoices');
+    const trail = screen.getByRole('navigation', { name: 'Section trail' });
+    expect(within(trail).getByRole('link', { name: 'Money' })).toHaveAttribute('href', '/invoices');
+    expect(within(trail).getByText('Invoices')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('renders the section, parent and child trail for a detail page', () => {
+    renderTrail('/projects/project-1');
+    const trail = screen.getByRole('navigation', { name: 'Section trail' });
+    expect(within(trail).getByRole('link', { name: 'Projects' })).toHaveAttribute(
+      'href',
+      '/projects',
+    );
+    expect(within(trail).getByRole('link', { name: 'All projects' })).toHaveAttribute(
+      'href',
+      '/projects',
+    );
+    expect(within(trail).getByText('Project detail')).toHaveAttribute('aria-current', 'page');
   });
 });

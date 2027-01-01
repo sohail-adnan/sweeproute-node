@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ALL_PAGES, pageById } from '../../config/nav';
@@ -13,11 +13,11 @@ vi.mock('../../lib/api/client', async (importOriginal) => {
 
 const get = api.get as unknown as Mock;
 
-function renderNav() {
+function renderNav(initialPath = '/') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialPath]}>
         <NavLinks />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -73,7 +73,7 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
     expect(screen.getByRole('link', { name: 'Sweeps' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sweep settings' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add merchant' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Overview' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'All projects' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Invoices' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wallet balance' })).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
       ],
     });
     renderNav();
-    expect(await screen.findByRole('link', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findAllByRole('link', { name: 'Overview' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'All projects' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Invoices' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wallet balance' })).toBeInTheDocument();
@@ -114,5 +114,20 @@ describe('NavLinks permission-aware visibility (MT-3)', () => {
     expect(screen.queryByRole('link', { name: 'Alerts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Backup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Cloud link' })).not.toBeInTheDocument();
+  });
+
+  it('marks the active section when a non-home page is open', async () => {
+    get.mockResolvedValue({
+      role: 'root',
+      permissions: [
+        { resource: 'invoice', action: 'read' },
+        { resource: 'dashboard', action: 'read' },
+      ],
+    });
+    const { container } = renderNav('/wallet-balance');
+    const sectionHome = await within(container).findByRole('link', { name: 'Money' });
+    expect(sectionHome).toHaveAttribute('href', '/invoices');
+    expect(sectionHome).toHaveClass('bg-pill');
+    expect(sectionHome).toHaveClass('border-accent');
   });
 });

@@ -28,7 +28,7 @@
 
 import type { NavGroup, PageDef } from '../config/nav';
 import { text } from '../config/text';
-import type { EditionConfig, RouteEntry } from './types';
+import type { EditionConfigBase, RouteEntry } from './types';
 
 function entry(
   id: string,
@@ -39,8 +39,9 @@ function entry(
   status: RouteEntry['status'],
   story: string,
   layout: RouteEntry['layout'] = 'shell',
+  parentId?: string,
 ): RouteEntry {
-  return { id, path, label, title, group, status, story, layout };
+  return { id, path, label, title, group, status, story, layout, ...(parentId ? { parentId } : {}) };
 }
 
 // Story C3's screens, landed together (Gate 6 fix round: named
@@ -74,18 +75,22 @@ const operatorCreateRoute = entry(
   '/operators/new',
   text.cloudOperators.create.form.title,
   text.cloudOperators.create.form.title,
-  'Screen',
+  'Platform',
   'active',
   'C1',
+  'shell',
+  'operators',
 );
 const operatorDetailRoute = entry(
   'operator-detail',
   '/operators/:id',
   text.cloudOperators.detail.title,
   text.cloudOperators.detail.title,
-  'Screen',
+  'Platform',
   'active',
   'C1',
+  'shell',
+  'operators',
 );
 
 const routes: RouteEntry[] = [
@@ -138,17 +143,28 @@ function toPage(e: RouteEntry): PageDef {
     title: e.title,
     sub: '',
     status: e.status === 'active' ? 'active' : 'planned',
+    ...(e.parentId ? { parentId: e.parentId } : {}),
   };
 }
 
 const navGroups: NavGroup[] = [
-  { label: 'Console', pages: routes.filter((e) => e.group === 'Console').map(toPage) },
-  { label: 'Platform', pages: routes.filter((e) => e.group === 'Platform').map(toPage) },
+  {
+    id: 'console',
+    homeId: 'cloud-overview',
+    label: 'Console',
+    pages: routes.filter((e) => e.group === 'Console' && !e.parentId).map(toPage),
+  },
+  {
+    id: 'platform',
+    homeId: 'operators',
+    label: 'Platform',
+    pages: routes.filter((e) => e.group === 'Platform' && !e.parentId).map(toPage),
+  },
 ];
 
 const allPages = navGroups.flatMap((g) => g.pages);
 
-export const cloudEdition: EditionConfig = {
+export const cloudEditionConfig: EditionConfigBase = {
   name: 'cloud',
   title: 'SweepRoute cloud console',
   environmentLabel: 'Cloud console',

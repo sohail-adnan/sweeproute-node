@@ -62,6 +62,10 @@ describe('CreateInvoicePage', () => {
       'Digits only, no decimal point',
     );
     expect(screen.getByRole('button', { name: 'Create invoice and QR code' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to invoices' })).toHaveAttribute(
+      'href',
+      '/invoices',
+    );
     expect(screen.getByText(/The two amount boxes stay in step/)).toBeInTheDocument();
   });
 

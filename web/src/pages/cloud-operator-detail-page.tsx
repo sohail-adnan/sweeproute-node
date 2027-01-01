@@ -1,7 +1,7 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { EmptyState, Panel } from '../components/ui';
 import { text } from '../config/text';
-import { cloudEdition } from '../editions/cloud';
+import { cloudEdition } from '../editions';
 import { useOperators } from '../lib/api/hooks';
 import { DetailPage } from '../layouts/detail-page';
 import {

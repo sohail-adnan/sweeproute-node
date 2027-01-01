@@ -73,11 +73,19 @@ describe('MerchantFormPage', () => {
     expect(
       screen.getByText(/The merchant keeps their own wallet\. You never hold their money\./),
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to merchants' })).toHaveAttribute(
+      'href',
+      '/merchants',
+    );
   });
 
   it('renders the Create project wording on the shared form', async () => {
     renderForm('create-project');
     expect(await screen.findByRole('button', { name: 'Create project' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute(
+      'href',
+      '/projects',
+    );
     expect(
       screen.getByText(/Fee status is shown on the merchant list before you rely on it\./),
     ).toBeInTheDocument();

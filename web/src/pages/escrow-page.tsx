@@ -151,7 +151,12 @@ export function EscrowPage() {
   const rows = escrowQ.data?.rows ?? [];
 
   return (
-    <DetailPage title={page.title} sub={page.sub} backLabel={t.back} onBack={() => navigate('/')}>
+    <DetailPage
+      title={page.title}
+      sub={page.sub}
+      backLabel={t.back}
+      onBack={() => navigate(pageById('invoices').path)}
+    >
       <div className="mb-4 rounded-xl border border-line bg-warn-bg p-4">
         <strong>{t.noticeLead}</strong>
         {t.noticeBody}

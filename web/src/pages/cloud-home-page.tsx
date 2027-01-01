@@ -1,7 +1,7 @@
 import { Badge, Button, LedgerRow, Panel } from '../components/ui';
 import { PageHead } from '../components/ui/page-head';
 import { fill, text } from '../config/text';
-import { cloudEdition } from '../editions/cloud';
+import { cloudEdition } from '../editions';
 import { Link } from 'react-router-dom';
 
 // The cloud edition's home (story U0) links the active screens and

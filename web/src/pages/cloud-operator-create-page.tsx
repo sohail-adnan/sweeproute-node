@@ -4,7 +4,7 @@ import { ActionButton, Button, FormField, Input, Panel } from '../components/ui'
 import { FormMessage, useFormMessage } from '../components/ui/form-message';
 import { PageHead } from '../components/ui/page-head';
 import { fill, text } from '../config/text';
-import { cloudEdition } from '../editions/cloud';
+import { cloudEdition } from '../editions';
 import { ApiError } from '../lib/api/client';
 import { useCreateOperator } from '../lib/api/hooks';
 import type { OperatorRecord } from '../lib/api/types';
