@@ -33,24 +33,11 @@ pub(super) async fn list_payments(
         {
             return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
         }
-        let node_scope = state
+        state
             .db
-            .is_node_scope_tenant(claims.tenant_id)
+            .list_payments_for_scope(claims.tenant_id, true, 100)
             .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if node_scope {
-            state
-                .db
-                .list_payments_in_node(claims.tenant_id, 100)
-                .await
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        } else {
-            state
-                .db
-                .list_payments(claims.tenant_id, 100)
-                .await
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        }
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     } else {
         let all = state
             .db

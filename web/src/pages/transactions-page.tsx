@@ -1,11 +1,10 @@
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { PaymentRow } from '../components/ui/payment-row';
-import { Panel } from '../components/ui/panel';
+import { PaymentRow, Panel } from '../components/ui';
+import { MerchantSearchList } from '../components/ui/merchant-search-field';
+import { renderPageQueryState } from '../components/ui/page-query-state';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { usePayments, useProjects } from '../lib/api/hooks';
+import { usePaymentListSearch } from '../lib/api/hooks';
 import { formatTokenUnits } from '../lib/utils';
 
 // Transactions (packet F2): the retired pageTransactions() — every
@@ -17,37 +16,15 @@ const DIGITS = /^\d+$/;
 
 export function TransactionsPage() {
   const page = pageById('transactions');
-  const paymentsQ = usePayments();
-  const projectsQ = useProjects();
+  const paymentSearch = usePaymentListSearch(page.permission);
+  const { search } = paymentSearch;
   const t = text.money.transactions;
 
-  if (paymentsQ.isLoading || projectsQ.isLoading) {
-    return (
-      <ListPage title={page.title} sub={page.sub}>
-        <p className="text-muted">{text.common.loading}</p>
-      </ListPage>
-    );
+  if (paymentSearch.isLoading || paymentSearch.isError) {
+    return renderPageQueryState(page, 'list', paymentSearch.isLoading, paymentSearch.refetch);
   }
 
-  if (paymentsQ.isError || projectsQ.isError) {
-    return (
-      <ListPage title={page.title} sub={page.sub}>
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
-          onRetry={() => {
-            void paymentsQ.refetch();
-            void projectsQ.refetch();
-          }}
-        />
-      </ListPage>
-    );
-  }
-
-  const payments = paymentsQ.data?.payments ?? [];
-  const projects = projectsQ.data?.projects ?? [];
-  const projectName = (id?: string) => projects.find((p) => p.id === id)?.name;
+  const { payments, projectName } = paymentSearch;
 
   const paid = payments.filter((p) => p.status === 'complete');
   let totals: string | null = null;
@@ -71,15 +48,15 @@ export function TransactionsPage() {
     <ListPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
         {totals ? <p className="text-muted">{totals}</p> : null}
-        {payments.length === 0 ? (
-          <EmptyState message={t.empty} />
-        ) : (
-          <div>
-            {payments.map((p) => (
-              <PaymentRow key={p.id} payment={p} projectName={projectName(p.projectId)} withSplit />
-            ))}
-          </div>
-        )}
+        <MerchantSearchList
+          items={payments}
+          search={search}
+          kind="payment"
+          emptyMessage={t.empty}
+          renderItem={(payment) => (
+            <PaymentRow payment={payment} projectName={projectName(payment.projectId)} withSplit />
+          )}
+        />
       </Panel>
     </ListPage>
   );

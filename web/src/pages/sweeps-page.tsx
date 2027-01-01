@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { OptionalFeatureError } from '../components/ui/optional-feature-error';
 import { StatusBadge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
@@ -8,7 +9,6 @@ import { CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
 import {
   useMarkSweepConfirmed,
   useMarkSweepSubmitted,
@@ -205,11 +205,7 @@ export function SweepsPage() {
         {sweepsQ.isLoading ? (
           <p className="text-muted">{t.loadingBatches}</p>
         ) : sweepsQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {sweepsQ.error instanceof ApiError && sweepsQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: sweepsQ.error.message })}
-          </p>
+          <OptionalFeatureError error={sweepsQ.error} />
         ) : (sweepsQ.data?.batches.length ?? 0) === 0 ? (
           <EmptyState message={t.emptyBatches} />
         ) : (

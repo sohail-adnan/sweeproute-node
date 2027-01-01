@@ -26,6 +26,8 @@ analytics = []
 payouts = []
 # Not in `default`: remote-patch is opt-in only.
 remote-patch = []
+# Not in `default`: embedded merchant-domain search is opt-in.
+search = []
 
 [lints]
 workspace = true

@@ -1,10 +1,6 @@
+import { StatusBadge, Button, FormField, Input, LedgerRow, Panel } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { FormField, Input } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';

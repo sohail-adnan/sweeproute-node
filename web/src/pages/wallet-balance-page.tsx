@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { OptionalFeatureError } from '../components/ui/optional-feature-error';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
 import { ErrorNote } from '../components/ui/error-note';
@@ -8,7 +9,6 @@ import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { DetailPage } from '../layouts/detail-page';
-import { ApiError } from '../lib/api/client';
 import {
   useApproveOfframpChange,
   useCancelOfframpChange,
@@ -224,11 +224,7 @@ function BalanceList({ projectId }: { projectId: string }) {
   }
   if (balancesQ.isError) {
     return (
-      <p role="alert" className="font-bold text-danger">
-        {balancesQ.error instanceof ApiError && balancesQ.error.status === 404
-          ? text.money.loadError.switchedOff
-          : fill(text.money.loadError.failed, { message: balancesQ.error.message })}
-      </p>
+      <OptionalFeatureError error={balancesQ.error} />
     );
   }
   const balances = balancesQ.data?.balances ?? [];

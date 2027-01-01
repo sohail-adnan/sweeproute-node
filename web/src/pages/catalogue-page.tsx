@@ -1,17 +1,5 @@
+import { AmountDisplay, SplitRail, Badge, StatusBadge, statusTone, Button, Checklist, ConfirmDialog, DataTable, type DataColumn, EmptyState, FieldSet, FormField, Input, Select, Textarea, LedgerRow, PageHead, PaymentRow, Panel, StatCard } from '../components/ui';
 import { useState } from 'react';
-import { AmountDisplay, SplitRail } from '../components/ui/amount-display';
-import { Badge, StatusBadge, statusTone } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { Checklist } from '../components/ui/checklist';
-import { ConfirmDialog } from '../components/ui/confirm-dialog';
-import { DataTable, type DataColumn } from '../components/ui/data-table';
-import { EmptyState } from '../components/ui/empty-state';
-import { FieldSet, FormField, Input, Select, Textarea } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { PageHead } from '../components/ui/page-head';
-import { PaymentRow } from '../components/ui/payment-row';
-import { Panel } from '../components/ui/panel';
-import { StatCard } from '../components/ui/stat-card';
 import { text } from '../config/text';
 import type { Payment } from '../lib/api/types';
 

@@ -1,15 +1,14 @@
+import { StatusBadge, Button, ConfirmDialog } from '../components/ui';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { ConfirmDialog } from '../components/ui/confirm-dialog';
-import { EmptyState } from '../components/ui/empty-state';
-import { ErrorNote } from '../components/ui/error-note';
-import { Panel } from '../components/ui/panel';
+import { MerchantSearchPage, merchantSearchList } from '../components/ui/merchant-search-field';
+import { renderPageQueryState } from '../components/ui/page-query-state';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
-import { useDisableProject, useEnableProject, usePayments, useProjects } from '../lib/api/hooks';
+import {
+  useDisableProject,
+  useEnableProject,
+  usePaymentListSearch,
+} from '../lib/api/hooks';
 import type { Payment, Project } from '../lib/api/types';
 import { formatTokenUnits } from '../lib/utils';
 
@@ -50,9 +49,8 @@ function commissionLine(project: Project, payments: Payment[]): string {
 // /api/payments.
 export function MerchantsPage() {
   const page = pageById('merchants');
-  const navigate = useNavigate();
-  const projectsQ = useProjects();
-  const paymentsQ = usePayments();
+  const paymentSearch = usePaymentListSearch(page.permission);
+  const { search } = paymentSearch;
   const disableProject = useDisableProject();
   const enableProject = useEnableProject();
   const t = text.merchants.list;
@@ -60,113 +58,87 @@ export function MerchantsPage() {
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [confirmFor, setConfirmFor] = useState<Project | null>(null);
 
-  if (projectsQ.isLoading || paymentsQ.isLoading) {
-    return (
-      <ListPage title={page.title} sub={page.sub}>
-        <p className="text-muted">{text.common.loading}</p>
-      </ListPage>
-    );
+  if (paymentSearch.isLoading || paymentSearch.isError) {
+    return renderPageQueryState(page, 'list', paymentSearch.isLoading, paymentSearch.refetch);
   }
 
-  if (projectsQ.isError || paymentsQ.isError) {
-    return (
-      <ListPage title={page.title} sub={page.sub}>
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
-          onRetry={() => {
-            void projectsQ.refetch();
-            void paymentsQ.refetch();
-          }}
-        />
-      </ListPage>
-    );
-  }
-
-  const projects = projectsQ.data?.projects ?? [];
-  const payments = paymentsQ.data?.payments ?? [];
+  const { projects, payments } = paymentSearch;
 
   const setMessage = (projectId: string, message: string) =>
     setMessages((prev) => ({ ...prev, [projectId]: message }));
 
-  const onEnable = (project: Project) => {
-    enableProject.mutate(project.id, {
+  const onProjectAction = (project: Project, action: typeof enableProject) => {
+    action.mutate(project.id, {
       onSuccess: (res) => setMessage(project.id, res.message),
       onError: (err) => setMessage(project.id, err.message),
     });
   };
-
-  const onDisable = (project: Project) => {
-    disableProject.mutate(project.id, {
-      onSuccess: (res) => setMessage(project.id, res.message),
-      onError: (err) => setMessage(project.id, err.message),
-    });
+  const searchList = merchantSearchList(
+    projects,
+    search,
+    'project',
+    t.empty,
+    (project: Project) => (
+      <div className="flex items-start justify-between gap-4 border-b border-line py-3 last:border-b-0">
+        <div className="min-w-0">
+          <div className="font-bold wrap-anywhere">{project.name}</div>
+          <div className="text-sm text-muted wrap-anywhere">
+            {fill(t.wallet, { address: project.recipientAddress })}
+          </div>
+          <div className="text-sm text-muted wrap-anywhere">
+            {commissionLine(project, payments)}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {project.disabledAt ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onProjectAction(project, enableProject)}
+              >
+                {t.makeActive}
+              </Button>
+            ) : (
+              <Button variant="danger" size="sm" onClick={() => setConfirmFor(project)}>
+                {t.remove}
+              </Button>
+            )}
+          </div>
+          <p className="text-sm text-muted" role="status">
+            {messages[project.id] ?? ''}
+          </p>
+        </div>
+        <div className="flex-none">
+          <StatusBadge status={project.disabledAt ? 'cancelled' : 'live'} />
+        </div>
+      </div>
+    ),
+  );
+  const confirmRemoval = () => {
+    if (confirmFor) onProjectAction(confirmFor, disableProject);
+  };
+  const confirmDialogProps = {
+    open: confirmFor !== null,
+    onOpenChange: (open: boolean) => {
+      if (!open) setConfirmFor(null);
+    },
+    title: t.removeTitle,
+    body: confirmFor ? fill(t.removeBody, { name: confirmFor.name }) : '',
+    confirmLabel: t.remove,
+    cancelLabel: t.removeCancel,
+    danger: true,
+    onConfirm: confirmRemoval,
   };
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        {projects.length === 0 ? (
-          <EmptyState message={t.empty} />
-        ) : (
-          <div>
-            {projects.map((project) => (
-              <div
-                key={project.id}
-                className="flex items-start justify-between gap-4 border-b border-line py-3 last:border-b-0"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold wrap-anywhere">{project.name}</div>
-                  <div className="text-sm text-muted wrap-anywhere">
-                    {fill(t.wallet, { address: project.recipientAddress })}
-                  </div>
-                  <div className="text-sm text-muted wrap-anywhere">
-                    {commissionLine(project, payments)}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {project.disabledAt ? (
-                      <Button variant="ghost" size="sm" onClick={() => onEnable(project)}>
-                        {t.makeActive}
-                      </Button>
-                    ) : (
-                      <Button variant="danger" size="sm" onClick={() => setConfirmFor(project)}>
-                        {t.remove}
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-sm text-muted" role="status">
-                    {messages[project.id] ?? ''}
-                  </p>
-                </div>
-                <div className="flex-none">
-                  <StatusBadge status={project.disabledAt ? 'cancelled' : 'live'} />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => navigate(pageById('add-merchant').path)}>
-            {t.addMerchant}
-          </Button>
-        </div>
-      </Panel>
-
-      <ConfirmDialog
-        open={confirmFor !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmFor(null);
-        }}
-        title={t.removeTitle}
-        body={confirmFor ? fill(t.removeBody, { name: confirmFor.name }) : ''}
-        confirmLabel={t.remove}
-        cancelLabel={t.removeCancel}
-        danger
-        onConfirm={() => {
-          if (confirmFor) onDisable(confirmFor);
-        }}
+    <>
+      <MerchantSearchPage
+        page={page}
+        panelTitle={t.panelTitle}
+        panelSub={t.panelSub}
+        list={searchList}
+        primaryAction={{ label: t.addMerchant, pageId: 'add-merchant' }}
       />
-    </ListPage>
+      <ConfirmDialog {...confirmDialogProps} />
+    </>
   );
 }

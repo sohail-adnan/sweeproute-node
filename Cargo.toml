@@ -123,7 +123,7 @@ analytics = ["sweeproute-modules/analytics"]
 # websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
 websocket = ["axum/ws"]
 # search: tantivy embedded index, merchant-domain scoped, default-off
-search = ["dep:tantivy"]
+search = ["dep:tantivy", "sweeproute-modules/search"]
 # checkout: hosted payment link builder (url), off by default.
 # Scope is the link only; hosted pages/templates are a separate packet.
 checkout = []

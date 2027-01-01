@@ -82,4 +82,5 @@ export const queryKeys = {
   secrets: (limit: number, offset: number, q: string) => ['secrets', limit, offset, q] as const,
   secretMetadata: (name: string) => ['secrets', name, 'metadata'] as const,
   fiatSandboxCollection: (id: string) => ['fiat-rails', 'sandbox', 'collections', id] as const,
+  search: (q: string, scope?: string) => ['search', q, scope ?? null] as const,
 };

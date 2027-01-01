@@ -1,13 +1,10 @@
+import { StatusBadge, Button, Panel, OptionalFeatureQueryContent } from '../components/ui';
 import { useState } from 'react';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { EmptyState } from '../components/ui/empty-state';
-import { Panel } from '../components/ui/panel';
+import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
-import { useDeliveries, useProjects, useRetryDelivery } from '../lib/api/hooks';
+import { useDeliveries, useMerchantSearch, useProjects, useRetryDelivery } from '../lib/api/hooks';
 import type { Project, WebhookDelivery } from '../lib/api/types';
 
 // Deliveries (packet F4): the retired pageDeliveries() — one row
@@ -41,6 +38,7 @@ export function DeliveriesPage() {
   const deliveriesQ = useDeliveries();
   const projectsQ = useProjects();
   const retry = useRetryDelivery();
+  const search = useMerchantSearch(page.permission);
   const [msg, setMsg] = useState('');
 
   const deliveries = deliveriesQ.data?.deliveries ?? [];
@@ -55,23 +53,14 @@ export function DeliveriesPage() {
   return (
     <ListPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {deliveriesQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : deliveriesQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {deliveriesQ.error instanceof ApiError && deliveriesQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: deliveriesQ.error.message })}
-          </p>
-        ) : deliveries.length === 0 ? (
-          <EmptyState message={t.empty} />
-        ) : (
-          <div>
-            {deliveries.map((d) => (
-              <div
-                key={d.id}
-                className="flex items-start justify-between gap-4 border-b border-line py-3 last:border-b-0"
-              >
+        <OptionalFeatureQueryContent query={deliveriesQ} loadingMessage={t.loading}>
+          <MerchantSearchList
+            items={deliveries}
+            search={search}
+            kind="delivery"
+            emptyMessage={t.empty}
+            renderItem={(d) => (
+              <div className="flex items-start justify-between gap-4 border-b border-line py-3 last:border-b-0">
                 <div className="min-w-0">
                   <div className="font-bold wrap-anywhere">{deliveryTitle(d, projects, t)}</div>
                   <div className="text-sm text-muted wrap-anywhere">{deliverySub(d, t)}</div>
@@ -87,9 +76,9 @@ export function DeliveriesPage() {
                   <StatusBadge status={d.status} />
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+              )}
+          />
+        </OptionalFeatureQueryContent>
         <p className="mt-2 text-sm text-muted" role="status">
           {msg}
         </p>

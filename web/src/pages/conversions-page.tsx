@@ -1,3 +1,4 @@
+import { OptionalFeatureError } from '../components/ui/optional-feature-error';
 import { StatusBadge } from '../components/ui/badge';
 import { EmptyState } from '../components/ui/empty-state';
 import { ProjectPicker, useProjectSelection } from '../components/ui/project-picker';
@@ -15,7 +16,6 @@ import {
   offrampStageLabel,
 } from '../lib/offramp';
 import { RegisteredListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
 import { useOfframpJobs, useRbacMe } from '../lib/api/hooks';
 import type { OfframpJob } from '../lib/api/types';
 import { formatTokenUnits } from '../lib/utils';
@@ -71,11 +71,7 @@ export function ConversionsPage() {
             />
             {jobsQ.isLoading ? <p className="text-muted">{text.common.loading}</p> : null}
             {jobsQ.isError ? (
-              <p role="alert" className="font-bold text-danger">
-                {jobsQ.error instanceof ApiError && jobsQ.error.status === 404
-                  ? text.money.loadError.switchedOff
-                  : fill(text.money.loadError.failed, { message: jobsQ.error.message })}
-              </p>
+              <OptionalFeatureError error={jobsQ.error} />
             ) : null}
             {jobsQ.data && jobsQ.data.jobs.length === 0 ? <EmptyState message={t.noJobs} /> : null}
             {jobsQ.data?.jobs.map((job) => (

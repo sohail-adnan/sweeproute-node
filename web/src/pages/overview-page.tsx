@@ -1,13 +1,7 @@
+import { SplitRail, Button, Checklist, type ChecklistItem, LedgerRow, PageHead, Panel, StatCard } from '../components/ui';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { SplitRail } from '../components/ui/amount-display';
-import { Button } from '../components/ui/button';
-import { Checklist, type ChecklistItem } from '../components/ui/checklist';
-import { ErrorNote } from '../components/ui/error-note';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { PageHead } from '../components/ui/page-head';
-import { Panel } from '../components/ui/panel';
-import { StatCard } from '../components/ui/stat-card';
+import { PageQueryError } from '../components/ui/page-query-state';
 import { fill, text } from '../config/text';
 import { chainName } from '../config/chains';
 import { pageById } from '../config/nav';
@@ -59,10 +53,7 @@ export function OverviewPage() {
     return (
       <>
         <PageHead title={page.title} sub={page.sub} />
-        <ErrorNote
-          title={text.common.errorTitle}
-          body={text.common.errorBody}
-          retryLabel={text.common.retry}
+        <PageQueryError
           onRetry={() => {
             void overviewQ.refetch();
             void projectsQ.refetch();

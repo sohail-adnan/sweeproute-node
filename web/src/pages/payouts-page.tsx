@@ -7,9 +7,9 @@ import {
   Panel,
   ProjectPicker,
   SelectField,
+  StatusBadge,
   useProjectSelection,
 } from '../components/ui';
-import { StatusBadge } from '../components/ui/badge';
 import { CHAIN_META, CHAIN_ORDER, chainName, chainOptionLabel } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';

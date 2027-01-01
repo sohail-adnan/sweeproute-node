@@ -1,9 +1,5 @@
+import { StatusBadge, Button, FormField, Input, Select, LedgerRow, Panel, QueryContent } from '../components/ui';
 import { useState, type FormEvent } from 'react';
-import { StatusBadge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { FormField, Input, Select } from '../components/ui/form-field';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
@@ -53,15 +49,19 @@ export function UsersPage() {
   return (
     <SettingsPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {usersQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : usersQ.isError ? (
+        <QueryContent
+          loading={usersQ.isLoading}
+          loadingMessage={t.loading}
+          error={
+            usersQ.isError ? (
           <p className="text-muted">
             {usersQ.error instanceof ApiError && usersQ.error.status === 403
               ? t.forbidden
               : fill(t.loadFailed, { message: usersQ.error.message })}
           </p>
-        ) : (
+            ) : null
+          }
+        >
           <div>
             {users.map((u) => (
               <LedgerRow
@@ -76,7 +76,7 @@ export function UsersPage() {
               </LedgerRow>
             ))}
           </div>
-        )}
+        </QueryContent>
       </Panel>
 
       <Panel title={t.inviteTitle} sub={t.inviteSub}>

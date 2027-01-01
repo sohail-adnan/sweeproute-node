@@ -1,7 +1,5 @@
+import { DataTable, type DataColumn, EmptyState, ReadState } from '../components/ui';
 import type { ReactNode } from 'react';
-import { DataTable, type DataColumn } from '../components/ui/data-table';
-import { EmptyState } from '../components/ui/empty-state';
-import { ReadState } from '../components/ui/read-state';
 import { text } from '../config/text';
 import { QuerySectionState } from './integrations-shared';
 import { readStatus } from './wallet-registry-shared';

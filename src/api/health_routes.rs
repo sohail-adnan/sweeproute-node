@@ -14,6 +14,9 @@ use serde_json::{json, Value};
 
 use super::{err, extract_cookie, require_auth, NodeState};
 use crate::health::{detailed_health_body, health_access, public_health_body, HealthAccess};
+#[cfg(feature = "search")]
+#[path = "search_routes.rs"]
+mod search_routes;
 #[cfg(feature = "analytics")]
 use axum::extract::Query;
 
@@ -274,6 +277,16 @@ pub(super) fn mount_analytics_routes(
             axum::routing::get(analytics_funnel),
         );
     }
+    router
+}
+
+pub(super) fn mount_optional_routes(
+    router: axum::Router<Arc<NodeState>>,
+    modules: sweeproute_modules::ModuleSet,
+) -> axum::Router<Arc<NodeState>> {
+    let router = mount_analytics_routes(router, modules);
+    #[cfg(feature = "search")]
+    let router = search_routes::mount_search_routes(router, modules);
     router
 }
 

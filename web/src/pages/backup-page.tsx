@@ -1,10 +1,7 @@
-import { StatusBadge } from '../components/ui/badge';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import { StatusBadge, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { ListPage } from '../layouts/list-page';
-import { ApiError } from '../lib/api/client';
 import { useBackupStatus } from '../lib/api/hooks';
 
 // Backup (packet F4): the retired pageBackup() — the freshness of
@@ -21,15 +18,8 @@ export function BackupPage() {
   return (
     <ListPage title={page.title} sub={page.sub}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
-        {backupQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
-        ) : backupQ.isError ? (
-          <p role="alert" className="font-bold text-danger">
-            {backupQ.error instanceof ApiError && backupQ.error.status === 404
-              ? text.money.loadError.switchedOff
-              : fill(text.money.loadError.failed, { message: backupQ.error.message })}
-          </p>
-        ) : b ? (
+        <OptionalFeatureQueryContent query={backupQ} loadingMessage={t.loading}>
+          {b ? (
           <div>
             <LedgerRow
               label={t.freshness}
@@ -48,6 +38,7 @@ export function BackupPage() {
             <LedgerRow label={t.folder} sub={b.directory || t.folderUnavailable} />
           </div>
         ) : null}
+        </OptionalFeatureQueryContent>
       </Panel>
     </ListPage>
   );
