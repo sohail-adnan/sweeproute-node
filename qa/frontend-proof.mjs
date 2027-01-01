@@ -2880,7 +2880,7 @@ const CLOUD_PAGES = [
       await page.waitForSelector('text=Operator created with ID 0x1111111111111111111111111111111111111111.', {
         timeout: 15000,
       });
-      await page.getByRole('button', { name: 'View created operator' }).click();
+      await page.getByRole('link', { name: 'View created operator' }).click();
       await page.waitForURL('**/operators/0x1111111111111111111111111111111111111111', {
         timeout: 15000,
       });
