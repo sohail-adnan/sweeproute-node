@@ -37,6 +37,7 @@ function formatUnix(unix?: number | null): string {
 // the value once in place, and re-masks on navigation or timeout.
 // Updating writes a new value through the secret manager without ever
 // displaying the old value.
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function SecretsPage() {
   const page = pageById('secret-manager');
   const t = text.admin.secrets;
@@ -155,7 +156,7 @@ export function SecretsPage() {
   if (secretsQ.isLoading) {
     return (
       <ListPage title={page.title} sub={page.sub}>
-        <p className="text-muted">{text.common.loading}</p>
+        <LoadingSkeleton label={text.common.loading} rows={3} />
       </ListPage>
     );
   }

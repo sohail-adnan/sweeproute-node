@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { fill, text } from '../config/text';
 import { ServedFields, readStatus } from './fiat-rails-shared';
-import type { FieldSpec } from './form-shared';
+import type { SpecFormProps } from './form-shared';
 import {
   ActionRefusal,
   ProjectSelect,
@@ -168,20 +168,16 @@ export function SpecPostForm<Res, Req>({
   mutation,
   path,
   children,
-}: {
-  title?: string;
-  note?: string;
-  specs: FieldSpec[];
-  fields: ReturnType<typeof useFieldValues>;
-  submitLabel: string;
+}: Omit<SpecFormProps, 'mutation' | 'onSubmit'> & {
   mutation: {
     mutate: (call: { path: string; body?: Req }) => void;
+    isPending: boolean;
+    isSuccess: boolean;
     isError: boolean;
     error: { message: string } | null;
     data: Res | undefined;
   };
   path: string;
-  children: ReactNode;
 }) {
   return (
     <SpecForm
@@ -190,6 +186,7 @@ export function SpecPostForm<Res, Req>({
       specs={specs}
       fields={fields}
       submitLabel={submitLabel}
+      mutation={mutation}
       onSubmit={(event) => {
         event.preventDefault();
         mutation.mutate({ path, body: collectBody(specs, fields.values) as unknown as Req });

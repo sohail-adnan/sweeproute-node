@@ -12,7 +12,7 @@ type CloudKeysText = typeof text.cloudKeys;
 // component renders the read's state and reports a revoke choice
 // back through onRevoke. While the read is in flight the rows hand
 // off through the shared skeleton (micro-interaction 1: skeleton
-// crossfade, 200ms); a refused read shows the cloud's own message
+// crossfade over the handoff duration token); a refused read shows the cloud's own message
 // inside the screen's failure line.
 export interface CloudKeysTableProps {
   t: CloudKeysText;

@@ -18,6 +18,7 @@ import { formatTokenUnits } from '../lib/utils';
 // setupChecklist() / pageOverview() from the retired app.js.
 const DIGITS = /^\d+$/;
 
+import { PageHeadLoading } from '../components/ui/page-query-state';
 export function OverviewPage() {
   const navigate = useNavigate();
   const overviewQ = useOverview();
@@ -43,8 +44,7 @@ export function OverviewPage() {
   if (overviewQ.isLoading || projectsQ.isLoading || paymentsQ.isLoading) {
     return (
       <>
-        <PageHead title={page.title} sub={page.sub} />
-        <p className="text-muted">{text.common.loading}</p>
+        <PageHeadLoading page={page} label={text.common.loading} rows={3} />
       </>
     );
   }

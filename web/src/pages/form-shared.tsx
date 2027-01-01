@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useProjects } from '../lib/api/hooks';
-import { Button } from '../components/ui/button';
+import { ActionButton, Button } from '../components/ui/button';
 import { FormField, Input, Select, SelectField, Textarea } from '../components/ui/form-field';
 import { ReadState } from '../components/ui/read-state';
 import { text } from '../config/text';
@@ -153,30 +153,44 @@ export function FieldInputs({
 /** One write form: its optional heading and note, its field
  *  inputs, its submit button, and whatever result the caller
  *  renders under it. The caller owns the submit body. */
-export function SpecForm({
-  title,
-  note,
-  specs,
-  fields,
-  submitLabel,
-  onSubmit,
-  children,
-}: {
+// Micro-interaction 10 (button to progress): when the caller
+// passes its write mutation, the submit button is the shared
+// ActionButton — it turns into its own loader while the write is
+// pending and draws a checkmark on success. Callers that pass no
+// mutation keep the plain submit button, exactly as before.
+export interface SpecFormProps {
   title?: string;
   note?: string;
   specs: FieldSpec[];
   fields: ReturnType<typeof useFieldValues>;
   submitLabel: string;
+  mutation?: { isPending: boolean; isSuccess: boolean };
   onSubmit: (event: { preventDefault: () => void }) => void;
   children?: ReactNode;
-}) {
+}
+
+export function SpecForm({ title, note, specs, fields, submitLabel, mutation, onSubmit, children }: SpecFormProps) {
+  const pending = mutation?.isPending ?? false;
+  const success = mutation?.isSuccess ?? false;
   return (
     <>
       {title ? <h3>{title}</h3> : null}
       {note ? <p className="text-sm text-muted">{note}</p> : null}
       <form onSubmit={onSubmit}>
         <FieldInputs specs={specs} values={fields.values} onChange={fields.onChange} />
-        <Button type="submit">{submitLabel}</Button>
+        {pending || success ? (
+          <ActionButton
+            type="submit"
+            pending={pending}
+            success={success}
+            pendingLabel={submitLabel}
+            successLabel={text.common.done}
+          >
+            {submitLabel}
+          </ActionButton>
+        ) : (
+          <Button type="submit">{submitLabel}</Button>
+        )}
       </form>
       {children}
     </>

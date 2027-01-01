@@ -32,6 +32,7 @@ import { OfframpSection } from './risk-operations-sections';
 // with its own timer. Story N4 re-homes this page (registry story
 // tag) and moves its merchant pick into the shared ProjectPicker
 // component, which the Wallet registry screen also uses.
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function ConversionsPage() {
   const page = pageById('conversions');
   const t = text.offramp.conversions;
@@ -49,7 +50,7 @@ export function ConversionsPage() {
     <RegisteredListPage page={page}>
       <Panel title={t.panelTitle} sub={t.panelSub}>
         {projectsQ.isLoading ? (
-          <p className="text-muted">{text.common.loading}</p>
+          <LoadingSkeleton label={text.common.loading} rows={2} />
         ) : projectsQ.isError ? (
           <ErrorNote
             title={text.common.errorTitle}
@@ -69,7 +70,7 @@ export function ConversionsPage() {
               value={selectedProject}
               onChange={setProjectId}
             />
-            {jobsQ.isLoading ? <p className="text-muted">{text.common.loading}</p> : null}
+            {jobsQ.isLoading ? <LoadingSkeleton label={text.common.loading} rows={2} /> : null}
             {jobsQ.isError ? (
               <OptionalFeatureError error={jobsQ.error} />
             ) : null}

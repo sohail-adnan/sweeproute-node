@@ -20,6 +20,7 @@ import { dollarsToUnits, formatTokenUnits } from '../lib/utils';
 // checkout link, as the retired message block did.
 const DIGITS = /^\d+$/;
 
+import { PageHeadLoading } from '../components/ui/page-query-state';
 export function CreateInvoicePage() {
   const page = pageById('create-invoice');
   const projectsQ = useProjects();
@@ -37,8 +38,7 @@ export function CreateInvoicePage() {
   if (projectsQ.isLoading) {
     return (
       <>
-        <PageHead title={page.title} sub={page.sub} />
-        <p className="text-muted">{text.common.loading}</p>
+        <PageHeadLoading page={page} label={text.common.loading} />
       </>
     );
   }

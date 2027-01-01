@@ -185,6 +185,7 @@ function GmailConnectionPanel({
             specs={specs}
             fields={fields}
             submitLabel={t.allowlist.addSender}
+            mutation={saveAllowlist}
             onSubmit={(event) => {
               event.preventDefault();
               saveAllowlist.mutate({

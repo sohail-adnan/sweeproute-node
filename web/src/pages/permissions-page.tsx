@@ -27,6 +27,7 @@ function hasPermission(permissions: RbacPermission[], resource: string, action: 
 const TENANT_AND_PROJECT_ROLES = ['root', 'operator_admin', 'merchant_admin', 'project_lead', 'viewer'] as const;
 const PROJECT_ROLES = ['merchant_admin', 'project_lead', 'viewer'] as const;
 
+import { LoadingSkeleton } from '../components/ui/skeleton';
 export function PermissionsPage() {
   const page = pageById('permissions');
   const t = text.admin.permissions;
@@ -173,7 +174,7 @@ export function PermissionsPage() {
     return (
       <SettingsPage title={page.title} sub={page.sub}>
         <Panel title={t.rolesTitle}>
-          <p className="text-muted">{t.loading}</p>
+          <LoadingSkeleton label={t.loading} rows={2} />
         </Panel>
       </SettingsPage>
     );

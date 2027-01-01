@@ -157,6 +157,8 @@ const BUILD_FORMS: Record<FiatRailId, FormSpec> = {
 
 interface RailPost {
   mutate: (call: { path: string; body?: FiatRailBody }) => void;
+  isPending: boolean;
+  isSuccess: boolean;
   isError: boolean;
   error: { message: string } | null;
   data: FiatRailPayment | FiatRailInstruction | FiatRailRegistration | undefined;
@@ -183,7 +185,7 @@ function RailActionForm({
   onSubmit: (event: SubmitEvent) => void;
 }) {
   return (
-    <SpecForm title={title} note={note} specs={specs} fields={fields} submitLabel={submitLabel} onSubmit={onSubmit}>
+    <SpecForm title={title} note={note} specs={specs} fields={fields} submitLabel={submitLabel} mutation={post} onSubmit={onSubmit}>
       <ActionResult isError={post.isError} errorMessage={post.error?.message} data={post.data} />
     </SpecForm>
   );

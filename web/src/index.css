@@ -53,7 +53,22 @@
     }
   }
   .skeleton-crossfade {
-    animation: skeleton-crossfade 200ms ease-out both;
+    animation: skeleton-crossfade var(--motion-handoff) ease-out both;
+  }
+  /* Micro-interaction 10 (button to progress): the success
+     checkmark is drawn, not printed — its stroke sweeps in over
+     the same handoff duration token as the skeleton crossfade. */
+  @keyframes button-check-draw {
+    from {
+      stroke-dashoffset: 24;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  .button-check-draw {
+    stroke-dasharray: 24;
+    animation: button-check-draw var(--motion-handoff) ease-out both;
   }
   /* Tabular numbers for every amount, as the retired stylesheet set on
      .num, .amount, td and .stat-num. */

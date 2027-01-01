@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { ReadState } from './read-state';
 
 describe('ReadState', () => {
-  it('renders the loading line while a read is in flight', () => {
+  it('renders the skeleton handoff while a read is in flight (micro-interaction 1)', () => {
     render(<ReadState status="loading" loadingText="Loading the rows…" loadFailedText="Could not load: {message}" />);
-    expect(screen.getByText('Loading the rows…')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading the rows…' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('renders a refusal with the server’s own message', () => {

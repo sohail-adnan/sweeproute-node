@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { FormField, Input } from '../components/ui/form-field';
 import { Panel } from '../components/ui/panel';
+import { ReadState } from '../components/ui/read-state';
 import { CHAIN_META, chainName } from '../config/chains';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
@@ -102,9 +103,9 @@ function EscrowRowView({ row, claiming, onClaim }: EscrowRowViewProps) {
 }
 
 export function EscrowPage() {
+  const navigate = useNavigate();
   const page = pageById('escrow');
   const t = text.money.escrow;
-  const navigate = useNavigate();
   const escrowQ = useEscrow();
   const [msg, setMsg] = useState('');
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
@@ -156,7 +157,7 @@ export function EscrowPage() {
           {msg}
         </p>
         {escrowQ.isLoading ? (
-          <p className="text-muted">{t.loading}</p>
+          <ReadState status="loading" loadingText={t.loading} loadFailedText={t.unavailable} />
         ) : escrowQ.isError ? (
           <p>{fill(t.unavailable, { message: escrowQ.error.message })}</p>
         ) : rows.length === 0 ? (

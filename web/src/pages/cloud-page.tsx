@@ -1,4 +1,4 @@
-import { StatusBadge, Button, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent } from '../components/ui';
+import { StatusBadge, Button, EmptyState, FormField, Input, LedgerRow, Panel, OptionalFeatureQueryContent, ReadState } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { pageById } from '../config/nav';
 import { text } from '../config/text';
@@ -16,6 +16,40 @@ import type { CollectorAuditEntry } from '../lib/api/types';
 // veto form posts the network number and change number; its status
 // line carries the server's answer either way, as the retired form
 // did.
+/** The collector audit panel's body: the shared skeleton handoff
+ *  while the read is in flight (micro-interaction 1, through
+ *  ReadState), the unavailable line on a refusal, the empty line
+ *  when nothing is served, and one ledger row per served entry. */
+function AuditPanelBody({
+  auditQ,
+  shown,
+}: {
+  auditQ: ReturnType<typeof useCollectorAudit>;
+  shown: CollectorAuditEntry[];
+}) {
+  const t = text.overviewPages.cloud;
+  if (auditQ.isLoading) {
+    return <ReadState status="loading" loadingText={t.auditLoading} loadFailedText={t.auditUnavailable} />;
+  }
+  if (auditQ.isError) return <EmptyState message={t.auditUnavailable} />;
+  if (shown.length === 0) return <EmptyState message={t.auditEmpty} />;
+  return (
+    <div>
+      {shown.map((entry: CollectorAuditEntry, i: number) => {
+        const raw = entry as Record<string, unknown>;
+        const name = raw.event ?? raw.kind;
+        return (
+          <LedgerRow
+            key={i}
+            label={String(typeof name === 'string' && name ? name : t.auditChange).replace(/_/g, ' ')}
+            sub={JSON.stringify(entry)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function CloudPage() {
   const page = pageById('cloud');
   const t = text.overviewPages.cloud;
@@ -62,30 +96,7 @@ export function CloudPage() {
       </Panel>
 
       <Panel title={t.auditTitle} sub={t.auditSub}>
-        {auditQ.isLoading ? (
-          <p className="text-muted">{t.auditLoading}</p>
-        ) : auditQ.isError ? (
-          <EmptyState message={t.auditUnavailable} />
-        ) : shown.length === 0 ? (
-          <EmptyState message={t.auditEmpty} />
-        ) : (
-          <div>
-            {shown.map((entry: CollectorAuditEntry, i: number) => {
-              const raw = entry as Record<string, unknown>;
-              const name = raw.event ?? raw.kind;
-              return (
-                <LedgerRow
-                  key={i}
-                  label={String(typeof name === 'string' && name ? name : t.auditChange).replace(
-                    /_/g,
-                    ' ',
-                  )}
-                  sub={JSON.stringify(entry)}
-                />
-              );
-            })}
-          </div>
-        )}
+        <AuditPanelBody auditQ={auditQ} shown={shown} />
       </Panel>
 
       <Panel title={t.vetoTitle} sub={t.vetoSub}>

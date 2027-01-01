@@ -3462,17 +3462,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "ab0e275dd92ccda9",
-   "tokens": 56,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/escrow-page.tsx:100",
-    "web/src/pages/wallet-balance-page.tsx:63"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "ab5842851f393ef0",
    "tokens": 50,
    "occurrences": 2,
@@ -3775,17 +3764,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "bd8cfe66c23af682",
-   "tokens": 58,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/permissions-page.tsx:172",
-    "web/src/pages/permissions-page.tsx:190"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "bebc7451c2e3ef93",
    "tokens": 67,
    "occurrences": 2,
@@ -3828,17 +3806,6 @@
     "web/src/pages/forgot-password-page.tsx:143",
     "web/src/pages/forgot-password-page.tsx:92",
     "web/src/pages/login-page.tsx:103"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
-   "id": "c0ff15220bb28695",
-   "tokens": 55,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/create-invoice-page.tsx:37",
-    "web/src/pages/overview-page.tsx:43"
    ],
    "cleanup_packet": "cleanup: dashboard pages dedup"
   },
@@ -3893,17 +3860,6 @@
    "cleanup_packet": "cleanup: api handlers dedup"
   },
   {
-   "id": "c6456d541a44e1a2",
-   "tokens": 51,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/secrets-page.tsx:157",
-    "web/src/pages/wallet-balance-page.tsx:76"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
-  },
-  {
    "id": "c7ffdbbffb7ff353",
    "tokens": 56,
    "occurrences": 2,
@@ -3935,17 +3891,6 @@
     "src/whop_gateway.rs:381"
    ],
    "cleanup_packet": "cleanup: fiat rails dedup"
-  },
-  {
-   "id": "c84e53e50ae1ed4e",
-   "tokens": 73,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/cloud-page.tsx:65",
-    "web/src/pages/sweep-settings-page.tsx:112"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "c84ec75123f16678",
@@ -4221,17 +4166,6 @@
     "src/sweeper.rs:133"
    ],
    "cleanup_packet": "cleanup: on/off-ramp dedup"
-  },
-  {
-   "id": "dba2ac87ee1ecbda",
-   "tokens": 52,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/pages/permissions-page.tsx:28",
-    "web/src/pages/users-page.tsx:9"
-   ],
-   "cleanup_packet": "cleanup: dashboard pages dedup"
   },
   {
    "id": "dd188ccbc1f46cdc",

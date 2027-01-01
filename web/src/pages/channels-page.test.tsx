@@ -134,7 +134,7 @@ describe('Channels (story N7)', () => {
   it('shows the shared loading state while the section reads are in flight', () => {
     get.mockImplementation(() => new Promise(() => {}));
     renderPage();
-    expect(screen.getAllByText('Loading').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('status', { name: 'Loading' }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Mailbox:/)).toBeNull();
   });
 
