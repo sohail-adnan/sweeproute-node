@@ -5,7 +5,8 @@ import { useCredentialHealth } from '../lib/api/hooks';
 import { CloudSecretsTable } from './cloud-secrets-table';
 
 // Secret status (story C6). The cloud's one secret-status surface
-// is GET /admin/credential-health on the shadow control plane — the
+// is GET /admin/credential-health on the deployed cloud Worker
+// (cloud PR 224; the ingest the node reports to is PR 225) — the
 // route the cloud login proves the admin token against — serving
 // the latest secret-health report per operator and secret name:
 // name, health state, expiry and last report time, and no value of

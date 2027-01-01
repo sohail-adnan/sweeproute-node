@@ -268,6 +268,7 @@ impl Module {
                     "src/cloud.rs",
                     "src/signed_config/mod.rs",
                     "src/signed_config/collector.rs",
+                    "src/signed_config/credential_health.rs",
                     "src/signed_config/sync.rs",
                 ],
             },

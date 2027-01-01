@@ -94,8 +94,8 @@
 // undeployed-search degradation is covered by the screen's unit
 // tests, not faked here.
 // Story C6 adds the Secret status screen to the cloud cells: four
-// cells against the credential-health fixture in the shadow
-// control plane's real shape (rows carry a fingerprint, which the
+// cells against the credential-health fixture in the deployed
+// cloud Worker's real shape (rows carry a fingerprint, which the
 // screen must never render); the desktop-light flow proves the
 // fingerprint string appears nowhere in the page text.
 // Story C2 adds the Scoped keys screen to the cloud cells: four
@@ -1083,7 +1083,7 @@ const CLOUD_FIXTURES = {
     ],
     nextCursor: null,
   },
-  // The shadow control plane's list_secret_health shape (story C6):
+  // The deployed cloud Worker's credential-health shape (story C6):
   // the latest report per operator and secret name, fingerprints
   // and metadata only. The fingerprint below is a fixture string;
   // the Secret status screen must never render it.

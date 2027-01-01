@@ -168,6 +168,13 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         ),
         // Wire conversion lives in sweeproute-core (pure, no node file).
         ("src/signed_config/collector.rs", &[Env, Fs, Process]),
+        // Credential-health reporting (C47): one outbound POST per
+        // report through the caller's client; the fs/env/process
+        // patterns are its inline tests' temp secret directory.
+        (
+            "src/signed_config/credential_health.rs",
+            &[Network, Fs, Env, Process],
+        ),
         ("src/signed_config/sync.rs", &[]),
         ("src/sweeper.rs", &[Env, Clock, Network, Chain]),
         (
