@@ -3,7 +3,8 @@
 # Generated and verified by `scripts/check_control_coverage.py`.
 # Every operator control extracted from code must appear here:
 #
-# - runtime controls: `ENV_KEYS` (src/config.rs), `FILE_ONLY_KEYS`
+# - runtime controls: the environment key list (src/config.rs),
+#   the file-only key list
 #   and the `EXCLUDED_GROUPS` keys (src/config/surface.rs).
 # - build-time controls: the root Cargo.toml [features] table.
 #

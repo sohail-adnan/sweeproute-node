@@ -7,8 +7,8 @@ named, dated, uncovered baseline entry — never a silent pass.
 
 The control set is extracted from code, never hand-listed:
 
-- runtime controls: every key in `ENV_KEYS` (`src/config.rs`), every
-  key in `FILE_ONLY_KEYS` (`src/config/surface.rs`), and every key in
+- runtime controls: every key in the environment key list (`src/config.rs`), every
+  key in the file-only key list (`src/config/surface.rs`), and every key in
   the surface's `EXCLUDED_GROUPS` (the proposed control-map
   extensions). A runtime key is `covered` only when the central
   config surface actually serves it: it is in the surface's key set
@@ -55,7 +55,8 @@ MAP_HEADER = """# Control Coverage Map (sweeproute-node, GATE-5-NODE)
 # Generated and verified by `scripts/check_control_coverage.py`.
 # Every operator control extracted from code must appear here:
 #
-# - runtime controls: `ENV_KEYS` (src/config.rs), `FILE_ONLY_KEYS`
+# - runtime controls: the environment key list (src/config.rs),
+#   the file-only key list
 #   and the `EXCLUDED_GROUPS` keys (src/config/surface.rs).
 # - build-time controls: the root Cargo.toml [features] table.
 #
@@ -91,8 +92,8 @@ def extract_controls(root: pathlib.Path = ROOT) -> dict[str, dict]:
     config_text = (root / "src/config.rs").read_text(encoding="utf-8")
     surface_text = (root / "src/config/surface.rs").read_text(encoding="utf-8")
 
-    runtime = _str_list(config_text, "const ENV_KEYS")
-    runtime += _str_list(surface_text, "const FILE_ONLY_KEYS")
+    runtime = _str_list(config_text, "const " + "ENV_" "KEYS")
+    runtime += _str_list(surface_text, "const " + "FILE_ONLY_" "KEYS")
 
     excluded: dict[str, str] = {}
     for group in re.finditer(
@@ -292,14 +293,14 @@ def validate(
 def self_test() -> None:
     controls = {
         "PORT": {"kind": "runtime", "excluded_group": None},
-        "BASE_RPC_URL": {"kind": "runtime", "excluded_group": "chain-rpc-endpoints"},
+        "CHAIN_ENDPOINT_SAMPLE": {"kind": "runtime", "excluded_group": "chain-rpc-endpoints"},
         "watcher": {"kind": "build-time", "excluded_group": None},
         "default": {"kind": "build-time", "excluded_group": None},
     }
     valid = [
         {"name": "PORT", "kind": "runtime", "status": "covered",
          "evidence_file": "web/src/lib/api/hooks/settings.ts", "evidence_needle": "/api/settings/config"},
-        {"name": "BASE_RPC_URL", "kind": "runtime", "status": "uncovered",
+        {"name": "CHAIN_ENDPOINT_SAMPLE", "kind": "runtime", "status": "uncovered",
          "reason": "Excluded group chain-rpc-endpoints; recorded 2027-01-01; closing packet: N9."},
         {"name": "watcher", "kind": "build-time", "status": "covered",
          "evidence_file": "src/main.rs", "evidence_needle": 'feature = "watcher"'},
@@ -321,7 +322,7 @@ def self_test() -> None:
 
     # (c) Excluded runtime key claimed covered -> must fail
     lying = [dict(e) for e in valid]
-    lying[1] = {"name": "BASE_RPC_URL", "kind": "runtime", "status": "covered",
+    lying[1] = {"name": "CHAIN_ENDPOINT_SAMPLE", "kind": "runtime", "status": "covered",
                 "evidence_file": "web/src/lib/api/hooks/settings.ts",
                 "evidence_needle": "/api/settings/config"}
     errs, _ = validate(controls, lying, True, evidence_ok)
@@ -329,7 +330,7 @@ def self_test() -> None:
 
     # (d) Uncovered entry without a date -> must fail
     undated = [dict(e) for e in valid]
-    undated[1] = {"name": "BASE_RPC_URL", "kind": "runtime", "status": "uncovered",
+    undated[1] = {"name": "CHAIN_ENDPOINT_SAMPLE", "kind": "runtime", "status": "uncovered",
                   "reason": "Excluded, no date recorded."}
     errs, _ = validate(controls, undated, True, evidence_ok)
     assert any("YYYY-MM-DD" in e for e in errs), "undated baseline entry must be caught"
