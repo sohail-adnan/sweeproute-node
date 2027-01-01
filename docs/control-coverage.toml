@@ -1,0 +1,324 @@
+# Control Coverage Map (sweeproute-node, GATE-5-NODE)
+#
+# This repo's copy of the programme control map (CONTROL-MAP.md,
+# compiled 2026-12-31): node 30 capabilities plus the 9 shared-core
+# capabilities whose surfaces live on the consuming sides.
+# Verified by `scripts/check_control_coverage.py` (CI step
+# `ci_control_coverage`).
+#
+# - class "runtime":    coverage = screen/route/test evidence.
+# - class "build-time": coverage = the library/feature accounted
+#                       for on the manifest or in code.
+# - class "no-need":    deliberately unused; coverage means
+#                       accounted-for, and the reason is recorded.
+# - status "uncovered": a named, dated baseline entry naming the
+#                       story that owes the surface. Not a pass:
+#                       the gate prints it on every run.
+
+[[control]]
+name = "central-configuration"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/settings.ts"
+evidence_needle = "/api/settings/config"
+
+[[control]]
+name = "module-switches"
+side = "node"
+class = "runtime"
+status = "uncovered"
+reason = "Runtime module on/off keys are excluded from the central config surface by name (module-switches group) and have no screen; recorded 2027-01-01."
+owed_by = "PROPOSED module switches (extends N9)"
+
+[[control]]
+name = "role-enforcement-and-permission-administration"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/rbac.ts"
+evidence_needle = "/api/rbac/policies"
+
+[[control]]
+name = "secret-storage-reveal-update"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/secrets.ts"
+evidence_needle = "/api/secrets"
+
+[[control]]
+name = "account-sign-in-sessions-totp"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/session.ts"
+evidence_needle = "/api/auth/login"
+
+[[control]]
+name = "full-text-search"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/search.ts"
+evidence_needle = "/api/search"
+
+[[control]]
+name = "background-jobs-and-email-outbox"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/channels.ts"
+evidence_needle = "/api/email/outbox"
+
+[[control]]
+name = "gmail-oauth-connection"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/channels.ts"
+evidence_needle = "/api/fiat/gmail/connection"
+
+[[control]]
+name = "region-decisions-from-signed-config"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/fiat-rails.ts"
+evidence_needle = "/api/fiat/regions"
+
+[[control]]
+name = "health-and-metrics-reporting"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/health.ts"
+evidence_needle = "/health"
+
+[[control]]
+name = "backup-status-and-encryption"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/backup.ts"
+evidence_needle = "/api/backup/status"
+
+[[control]]
+name = "mcp-tool-surface"
+side = "node"
+class = "runtime"
+status = "covered"
+evidence_file = "src/api/mcp_route.rs"
+evidence_needle = "/mcp"
+
+[[control]]
+name = "rate-limiting-parameters"
+side = "node"
+class = "runtime"
+status = "uncovered"
+reason = "Limiter parameters are excluded from the central config surface by name (limiter-parameters group) and have no screen; recorded 2027-01-01."
+owed_by = "PROPOSED limiter parameters (extends N9)"
+
+[[control]]
+name = "chain-rpc-endpoints-and-evm-reads"
+side = "node"
+class = "runtime"
+status = "uncovered"
+reason = "Chain RPC endpoint values are excluded from the central config surface by name (chain-rpc-endpoints group) and have no screen; recorded 2027-01-01."
+owed_by = "PROPOSED chain endpoint settings (extends N9)"
+
+[[control]]
+name = "token-verification-for-providers"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "jsonwebtoken"
+
+[[control]]
+name = "password-hashing"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "argon2"
+
+[[control]]
+name = "bitcoin-watch-only-wallet"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "bdk_wallet"
+
+[[control]]
+name = "solana-chain-access"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "solana-rpc-client"
+
+[[control]]
+name = "tron-watch-only-access"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "tronic"
+
+[[control]]
+name = "payment-format-payloads"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "sepa"
+
+[[control]]
+name = "qr-code-rendering"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "qrcode"
+
+[[control]]
+name = "database-storage"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "sqlx"
+
+[[control]]
+name = "web-framework-validation-plumbing"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "axum"
+
+[[control]]
+name = "web-ui-framework-and-components"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "web/package.json"
+evidence_needle = "\"react\""
+
+[[control]]
+name = "tls-certificate-issuance"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "instant-acme"
+
+[[control]]
+name = "in-memory-cache"
+side = "node"
+class = "build-time"
+status = "covered"
+evidence_file = "Cargo.toml"
+evidence_needle = "moka"
+
+[[control]]
+name = "sqlx-alternative-database-engines"
+side = "node"
+class = "no-need"
+status = "no-need"
+reason = "The product is Postgres-only; the other sqlx engines are a recorded decision, not an oversight."
+
+[[control]]
+name = "casbin-optional-features"
+side = "node"
+class = "no-need"
+status = "no-need"
+reason = "Only the runtime-tokio casbin feature is switched on; no product need is recorded for the optional features."
+
+[[control]]
+name = "openbao-alternative-auth-engines"
+side = "node"
+class = "no-need"
+status = "no-need"
+reason = "Only the kv2, token, sys and rustls-tls features are used; the other offered features have no product need today."
+
+[[control]]
+name = "declared-but-unused-web-packages"
+side = "node"
+class = "no-need"
+status = "no-need"
+reason = "Proven unused by the coverage audit and removed; Gate 3 (dead-dependency gate) fails CI if such an entry returns."
+
+[[control]]
+name = "core-fee-maths-and-chain-registry"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "quote_split"
+
+[[control]]
+name = "core-create2-salt-eip55-sweep-abi"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "derive_salt"
+
+[[control]]
+name = "core-ssrf-url-and-ip-validation"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "is_safe_ip"
+
+[[control]]
+name = "core-webhook-signing"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "sign_webhook"
+
+[[control]]
+name = "core-signed-config-verification"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "SignedConfig"
+
+[[control]]
+name = "core-invoice-idempotency-framing"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "CONTRACTS.md"
+evidence_needle = "idempotency"
+
+[[control]]
+name = "core-hand-rolled-domain-rules-registry"
+side = "core"
+class = "build-time"
+status = "covered"
+evidence_file = "docs/hand-rolled-registry.toml"
+evidence_needle = "registry"
+
+[[control]]
+name = "core-rate-limiter-parameters"
+side = "core"
+class = "runtime"
+status = "uncovered"
+reason = "The limiter is code, but its parameters are runtime values held in central config with no screen on either side; recorded 2027-01-01."
+owed_by = "PROPOSED limiter parameters (extends N9)"
+
+[[control]]
+name = "core-region-switches-in-signed-config"
+side = "core"
+class = "runtime"
+status = "covered"
+evidence_file = "web/src/lib/api/hooks/fiat-rails.ts"
+evidence_needle = "/api/fiat/regions"

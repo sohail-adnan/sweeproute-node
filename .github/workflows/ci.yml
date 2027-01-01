@@ -237,6 +237,11 @@ jobs:
           python3 scripts/route_coverage.py --self-test
           python3 scripts/route_coverage.py
 
+      - name: ci_control_coverage
+        run: |
+          python3 scripts/check_control_coverage.py --self-test
+          python3 scripts/check_control_coverage.py
+
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
