@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import {
   Button,
-  LedgerRow,
+  LedgerRows,
   Panel,
 } from '../components/ui';
 import { ReadState } from '../components/ui/read-state';
@@ -23,10 +23,14 @@ export function CloudOperatorRecord({
 }) {
   return (
     <Panel title={operator.name} sub={fill(t.idLine, { id: operator.id })}>
-      <LedgerRow label={t.collector}>{operator.operatorCollector}</LedgerRow>
-      <LedgerRow label={t.status}>{operator.status}</LedgerRow>
-      <LedgerRow label={t.policyEpoch}>{String(operator.policyEpoch)}</LedgerRow>
-      <LedgerRow label={t.createdAt}>{operator.createdAt}</LedgerRow>
+      <LedgerRows
+        rows={[
+          { label: t.collector, value: operator.operatorCollector },
+          { label: t.status, value: operator.status },
+          { label: t.policyEpoch, value: String(operator.policyEpoch) },
+          { label: t.createdAt, value: operator.createdAt },
+        ]}
+      />
       {detailsPath ? (
         <div className="mt-3">
           <CloudOperatorLinkButton to={detailsPath} label={t.view} />

@@ -3230,17 +3230,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "9994de5250db6b75",
-   "tokens": 58,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "web/src/components/ui/ledger-row.tsx:1",
-    "web/src/components/ui/page-head.tsx:1"
-   ],
-   "cleanup_packet": "cleanup: web frontend dedup"
-  },
-  {
    "id": "99bab5a40642338f",
    "tokens": 55,
    "occurrences": 2,
