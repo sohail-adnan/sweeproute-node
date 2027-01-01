@@ -291,6 +291,94 @@ mod tests {
         assert_eq!(secs, expected.max(1));
     }
 
+    /// Build the queue exactly as `main` does: the wait cap comes
+    /// from central config (`CREATION_WAIT_MAX_SECS`) through its
+    /// typed accessor, never from a literal in this module.
+    fn queue_from_config(raw: Option<&str>) -> CreationWaitQueue {
+        let cfg = crate::config::Config {
+            creation_wait_max_secs: raw.map(str::to_string),
+            ..crate::config::Config::default()
+        };
+        CreationWaitQueue::new(
+            Duration::from_secs(cfg.creation_wait_max_secs()),
+            cfg.creation_wait_per_key_cap(),
+            cfg.creation_wait_global_cap(),
+        )
+    }
+
+    /// Wait-cap (i): the central-config default is the approved
+    /// 20 seconds, and a creation queued under that cap succeeds
+    /// when a slot frees inside it (here the 1-second window rolls
+    /// over long before the cap).
+    #[tokio::test]
+    async fn waitcap_default_20s_queued_creation_succeeds_when_slot_frees() {
+        assert_eq!(
+            crate::config::Config::default().creation_wait_max_secs(),
+            20
+        );
+        let queue = queue_from_config(None);
+        let limiter = limiter(1, 1);
+        assert_eq!(queue.acquire(&limiter, "apikey:waitcap").await, Ok(()));
+        let started = Instant::now();
+        assert_eq!(queue.acquire(&limiter, "apikey:waitcap").await, Ok(()));
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
+
+    /// Wait-cap (ii): no slot frees inside the cap, so the queued
+    /// creation is refused once the cap expires, with the same
+    /// refusal shape as a plain limiter refusal: `Err(secs)` with
+    /// the core-reported seconds to the next slot.
+    #[tokio::test]
+    async fn waitcap_refuses_after_cap_when_no_slot_frees() {
+        let queue = queue_from_config(Some("1"));
+        let limiter = limiter(1, 60);
+        assert_eq!(queue.acquire(&limiter, "apikey:waitcap").await, Ok(()));
+        let started = Instant::now();
+        let secs = queue
+            .acquire(&limiter, "apikey:waitcap")
+            .await
+            .expect_err("cap expiry must refuse");
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!((1..=60).contains(&secs), "retry-after {secs} in window");
+    }
+
+    /// Wait-cap (iii): the cap is read from central config — the
+    /// same 2-second window refuses under a 1-second configured
+    /// cap and succeeds under the 20-second default, so changing
+    /// the config value changes the queue's behaviour.
+    #[tokio::test]
+    async fn waitcap_changed_config_value_changes_behaviour() {
+        let short = queue_from_config(Some("1"));
+        let short_limiter = limiter(1, 2);
+        assert_eq!(short.acquire(&short_limiter, "apikey:cfg").await, Ok(()));
+        assert!(short.acquire(&short_limiter, "apikey:cfg").await.is_err());
+        let long = queue_from_config(None);
+        let long_limiter = limiter(1, 2);
+        assert_eq!(long.acquire(&long_limiter, "apikey:cfg").await, Ok(()));
+        assert_eq!(long.acquire(&long_limiter, "apikey:cfg").await, Ok(()));
+    }
+
+    /// Wait-cap (iv): the limiter ceiling is untouched by the
+    /// queue — 60 creations pass inside the minute, and the 61st
+    /// cannot create, queued or not: it waits out its cap and is
+    /// refused, and further queued attempts refuse the same way.
+    #[tokio::test]
+    async fn waitcap_ceiling_unchanged_61st_creation_cannot_create() {
+        let queue = CreationWaitQueue::new(Duration::from_millis(200), 100, 1000);
+        let limiter = limiter(60, 60);
+        for _ in 0..60 {
+            assert_eq!(queue.acquire(&limiter, "apikey:ceiling").await, Ok(()));
+        }
+        for _ in 0..3 {
+            let secs = queue
+                .acquire(&limiter, "apikey:ceiling")
+                .await
+                .expect_err("61st creation inside the minute must refuse");
+            assert!((1..=60).contains(&secs), "retry-after {secs} in window");
+        }
+    }
+
     /// The global cap bounds the whole line: with every waiting
     /// slot taken by other keys' waiters, a creation whose own
     /// window is full refuses at once instead of queueing.
