@@ -2,8 +2,9 @@
 // one file per screen area; pages import hooks from the
 // lib/api/hooks barrel, never from this file directly.
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
+import * as queryHooks from './get-query';
 import { usePostMutation } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type { ChangePasswordRequest, LoginRequest, LoginResponse, MessageResponse, PasswordResetCompleteRequest, PasswordResetRequest, SetupRequest, SetupResponse, SetupStatusResponse, TotpDisableRequest, TotpSetupRequest, TotpSetupResponse, TotpVerifyRequest } from '../types';
@@ -15,11 +16,7 @@ import type { ChangePasswordRequest, LoginRequest, LoginResponse, MessageRespons
 // signed-in user always comes back from the server, never from
 // browser storage.
 export function useSetupStatus() {
-  return useQuery({
-    queryKey: queryKeys.setupStatus,
-    queryFn: () => api.get<SetupStatusResponse>('/api/auth/setup-status'),
-    retry: false,
-  });
+  return queryHooks.useGetQuery<SetupStatusResponse>(queryKeys.setupStatus, '/api/auth/setup-status');
 }
 export function useRefreshSession() {
   const queryClient = useQueryClient();

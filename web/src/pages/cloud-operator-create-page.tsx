@@ -1,22 +1,21 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ActionButton, Button } from '../components/ui/button';
-import { FormField, Input } from '../components/ui/form-field';
+import { Link } from 'react-router-dom';
+import { ActionButton, Button, FormField, Input, Panel } from '../components/ui';
 import { FormMessage, useFormMessage } from '../components/ui/form-message';
 import { PageHead } from '../components/ui/page-head';
-import { Panel } from '../components/ui/panel';
 import { fill, text } from '../config/text';
 import { cloudEdition } from '../editions/cloud';
 import { ApiError } from '../lib/api/client';
 import { useCreateOperator } from '../lib/api/hooks';
 import type { OperatorRecord } from '../lib/api/types';
+import { CloudOperatorLinkButton } from './cloud-operator-record';
 
 export function CloudOperatorCreatePage() {
-  const t = text.cloudOperators;
+  const t = text.cloudOperators.create;
+  const form = t.form;
+  const outcome = t.outcome;
   const createOperator = useCreateOperator();
-  const navigate = useNavigate();
-  const [name, setName] = useState('');
-  const [operatorCollector, setOperatorCollector] = useState('');
+  const [fields, setFields] = useState({ name: '', operatorCollector: '' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [createdOperator, setCreatedOperator] = useState<OperatorRecord | null>(null);
   const { msg, failed, reset, succeed, fail } = useFormMessage();
@@ -27,17 +26,17 @@ export function CloudOperatorCreatePage() {
     setFieldErrors({});
     setCreatedOperator(null);
     createOperator.mutate(
-      { name, operatorCollector },
+      { path: '/admin/operators', body: fields },
       {
         onSuccess: (operator) => {
           setCreatedOperator(operator);
-          succeed(fill(t.create.created, { id: operator.id }));
+          succeed(fill(outcome.created, { id: operator.id }));
         },
         onError: (error) => {
           const errors = error instanceof ApiError ? error.fieldErrors : {};
           setFieldErrors(errors);
           if (Object.keys(errors).length === 0) {
-            fail(fill(t.create.failed, { message: error.message }));
+            fail(fill(outcome.failed, { message: error.message }));
           }
         },
       },
@@ -50,34 +49,34 @@ export function CloudOperatorCreatePage() {
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => navigate(cloudEdition.pageById('operators').path)}>
-        {t.create.back}
+      <Button asChild variant="ghost" size="sm">
+        <Link to={cloudEdition.pageById('operators').path}>{outcome.back}</Link>
       </Button>
-      <PageHead title={t.create.title} sub={t.create.sub} />
-      <Panel title={t.create.title}>
+      <PageHead title={form.title} sub={form.sub} />
+      <Panel title={form.title}>
         <form onSubmit={onCreate}>
-          <FormField label={t.create.nameLabel} error={fieldErrors.name}>
+          <FormField label={form.nameLabel} error={fieldErrors.name}>
             <Input
               name="name"
               autoComplete="off"
-              placeholder={t.create.namePlaceholder}
-              value={name}
+              placeholder={form.namePlaceholder}
+              value={fields.name}
               onChange={(event) => {
-                setName(event.target.value);
+                setFields((current) => ({ ...current, name: event.target.value }));
                 setCreatedOperator(null);
                 setFieldErrors({});
                 reset();
               }}
             />
           </FormField>
-          <FormField label={t.create.collectorLabel} error={fieldErrors.operatorCollector}>
+          <FormField label={form.collectorLabel} error={fieldErrors.operatorCollector}>
             <Input
               name="operatorCollector"
               autoComplete="off"
-              placeholder={t.create.collectorPlaceholder}
-              value={operatorCollector}
+              placeholder={form.collectorPlaceholder}
+              value={fields.operatorCollector}
               onChange={(event) => {
-                setOperatorCollector(event.target.value);
+                setFields((current) => ({ ...current, operatorCollector: event.target.value }));
                 setCreatedOperator(null);
                 setFieldErrors({});
                 reset();
@@ -89,17 +88,15 @@ export function CloudOperatorCreatePage() {
             variant="primary"
             pending={createOperator.isPending}
             success={createdOperator !== null}
-            pendingLabel={t.create.pending}
-            successLabel={t.create.successButton}
+            pendingLabel={outcome.pending}
+            successLabel={outcome.successButton}
           >
-            {t.create.submit}
+            {form.submit}
           </ActionButton>
           <FormMessage msg={msg} failed={failed} />
           {createdOperator ? (
             <div className="mt-3">
-              <Button variant="ghost" onClick={() => navigate(detailPath)}>
-                {t.create.open}
-              </Button>
+              <CloudOperatorLinkButton to={detailPath} label={outcome.open} />
             </div>
           ) : null}
         </form>

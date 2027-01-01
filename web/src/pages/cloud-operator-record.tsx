@@ -1,11 +1,16 @@
 import { Link } from 'react-router-dom';
-import { Button } from '../components/ui/button';
-import { LedgerRow } from '../components/ui/ledger-row';
-import { Panel } from '../components/ui/panel';
+import type { ReactNode } from 'react';
+import {
+  Button,
+  LedgerRow,
+  Panel,
+} from '../components/ui';
+import { ReadState } from '../components/ui/read-state';
+import { SkeletonHandoff } from '../components/ui/skeleton';
 import { fill, text } from '../config/text';
 import type { OperatorRecord } from '../lib/api/types';
 
-type CloudOperatorsText = typeof text.cloudOperators;
+type CloudOperatorFieldsText = typeof text.cloudOperators.fields;
 
 export function CloudOperatorRecord({
   operator,
@@ -13,7 +18,7 @@ export function CloudOperatorRecord({
   detailsPath,
 }: {
   operator: OperatorRecord;
-  t: CloudOperatorsText;
+  t: CloudOperatorFieldsText;
   detailsPath?: string;
 }) {
   return (
@@ -24,11 +29,48 @@ export function CloudOperatorRecord({
       <LedgerRow label={t.createdAt}>{operator.createdAt}</LedgerRow>
       {detailsPath ? (
         <div className="mt-3">
-          <Button asChild size="sm">
-            <Link to={detailsPath}>{t.view}</Link>
-          </Button>
+          <CloudOperatorLinkButton to={detailsPath} label={t.view} />
         </div>
       ) : null}
     </Panel>
+  );
+}
+
+export function CloudOperatorLinkButton({ to, label }: { to: string; label: string }) {
+  return (
+    <Button asChild size="sm">
+      <Link to={to}>{label}</Link>
+    </Button>
+  );
+}
+
+export function CloudOperatorsReadState({
+  loading,
+  isError,
+  errorMessage,
+  loadingLabel,
+  loadFailedText,
+  rows,
+  children,
+}: {
+  loading: boolean;
+  isError: boolean;
+  errorMessage?: string;
+  loadingLabel: string;
+  loadFailedText: string;
+  rows: number;
+  children: ReactNode;
+}) {
+  return (
+    <SkeletonHandoff loading={loading} loadingLabel={loadingLabel} rows={rows}>
+      {isError ? (
+        <ReadState
+          status="error"
+          loadingText={loadingLabel}
+          loadFailedText={loadFailedText}
+          errorMessage={errorMessage}
+        />
+      ) : children}
+    </SkeletonHandoff>
   );
 }

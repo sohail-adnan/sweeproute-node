@@ -63,8 +63,8 @@ const auditRoute = entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform'
 const operatorsRoute = entry(
   'operators',
   '/operators',
-  text.cloudOperators.title,
-  text.cloudOperators.title,
+  text.cloudOperators.list.title,
+  text.cloudOperators.list.title,
   'Platform',
   'active',
   'C1',
@@ -72,8 +72,8 @@ const operatorsRoute = entry(
 const operatorCreateRoute = entry(
   'operator-create',
   '/operators/new',
-  text.cloudOperators.create.title,
-  text.cloudOperators.create.title,
+  text.cloudOperators.create.form.title,
+  text.cloudOperators.create.form.title,
   'Screen',
   'active',
   'C1',

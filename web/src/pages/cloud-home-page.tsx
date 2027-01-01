@@ -1,8 +1,5 @@
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { LedgerRow } from '../components/ui/ledger-row';
+import { Badge, Button, LedgerRow, Panel } from '../components/ui';
 import { PageHead } from '../components/ui/page-head';
-import { Panel } from '../components/ui/panel';
 import { fill, text } from '../config/text';
 import { cloudEdition } from '../editions/cloud';
 import { Link } from 'react-router-dom';

@@ -1,18 +1,20 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { EmptyState } from '../components/ui/empty-state';
-import { Panel } from '../components/ui/panel';
-import { ReadState } from '../components/ui/read-state';
-import { SkeletonHandoff } from '../components/ui/skeleton';
+import { EmptyState, Panel } from '../components/ui';
 import { text } from '../config/text';
 import { cloudEdition } from '../editions/cloud';
 import { useOperators } from '../lib/api/hooks';
 import { DetailPage } from '../layouts/detail-page';
-import { CloudOperatorRecord } from './cloud-operator-record';
+import {
+  CloudOperatorRecord,
+  CloudOperatorsReadState,
+} from './cloud-operator-record';
 
 export function CloudOperatorDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const t = text.cloudOperators;
+  const fields = t.fields;
+  const list = t.list;
   const detail = t.detail;
   const operatorsQ = useOperators();
   const operator = operatorsQ.data?.operators.find((candidate) => candidate.id === id);
@@ -26,20 +28,20 @@ export function CloudOperatorDetailPage() {
     >
       <Panel>
         <p className="mb-3 text-sm text-muted">{detail.sourceNote}</p>
-        <SkeletonHandoff loading={operatorsQ.isLoading} loadingLabel={t.loading} rows={3}>
-          {operatorsQ.isError ? (
-            <ReadState
-              status="error"
-              loadingText={t.loading}
-              loadFailedText={detail.loadFailed}
-              errorMessage={operatorsQ.error.message}
-            />
-          ) : operator ? (
-            <CloudOperatorRecord operator={operator} t={t} />
+        <CloudOperatorsReadState
+          loading={operatorsQ.isLoading}
+          isError={operatorsQ.isError}
+          errorMessage={operatorsQ.error?.message}
+          loadingLabel={list.loading}
+          loadFailedText={detail.loadFailed}
+          rows={3}
+        >
+          {operator ? (
+            <CloudOperatorRecord operator={operator} t={fields} />
           ) : (
             <EmptyState message={detail.notFound} />
           )}
-        </SkeletonHandoff>
+        </CloudOperatorsReadState>
       </Panel>
     </DetailPage>
   );

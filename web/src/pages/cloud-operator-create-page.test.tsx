@@ -53,7 +53,7 @@ describe('CloudOperatorCreatePage (story C1)', () => {
       }),
     );
     expect(await screen.findByText(`Operator created with ID ${OPERATOR.id}.`)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View created operator' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View created operator' })).toBeInTheDocument();
   });
 
   it('shows served field validation beside the field and the server message', async () => {

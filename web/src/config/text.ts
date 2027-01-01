@@ -116,6 +116,44 @@ const cloudPolicyWriteText = {
   previousDaySettledVolumeUsdMicros: 'Previous-day settled volume (USD micros, optional)',
   reason: 'Reason for change',
   reasonPlaceholder: 'Explain why this policy is changing',
+const cloudOperatorCreateSub =
+  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
+
+/** Story C1 — the operator list wording and the operator record field
+ *  labels, each in one home here and referenced (never re-typed) by the
+ *  cloudOperators section below. */
+const cloudOperatorListText = {
+  title: 'Operators',
+  sub: 'Every operator registered with the cloud, including its collector, status, policy epoch and creation time.',
+  loading: 'Loading operators…',
+  loadFailed: 'Could not load operators: {message}',
+  empty: 'No operators have been created yet.',
+};
+const cloudOperatorCreateFormText = {
+  title: 'Create operator',
+  sub: cloudOperatorCreateSub,
+  nameLabel: 'Operator name',
+  namePlaceholder: 'Name shown for this operator',
+  collectorLabel: 'Operator collector address',
+  collectorPlaceholder: '0x followed by the collector address',
+  submit: 'Create operator',
+};
+const cloudOperatorCreateOutcomeText = {
+  pending: 'Creating operator…',
+  successButton: 'Operator created',
+  created: 'Operator created with ID {id}.',
+  failed: 'The cloud refused operator creation: {message}',
+  back: 'Back to operators',
+  open: 'View created operator',
+};
+const cloudOperatorFieldText = {
+  idLine: 'Operator ID: {id}',
+  name: 'Name',
+  collector: 'Operator collector',
+  status: 'Status',
+  policyEpoch: 'Policy epoch',
+  createdAt: 'Created at',
+  view: 'View operator',
 };
 
 const nodeRequestText = {
@@ -1282,32 +1320,11 @@ export const text = {
   // Story C1 — wording for the cloud operator list, create and detail
   // screens. Values and validation messages come from the Worker.
   cloudOperators: {
-    title: 'Operators',
-    sub: 'Every operator registered with the cloud, including its collector, status, policy epoch and creation time.',
-    loading: 'Loading operators…',
-    loadFailed: 'Could not load operators: {message}',
-    empty: 'No operators have been created yet.',
-    idLine: 'Operator ID: {id}',
-    name: 'Name',
-    collector: 'Operator collector',
-    status: 'Status',
-    policyEpoch: 'Policy epoch',
-    createdAt: 'Created at',
-    view: 'View operator',
+    list: cloudOperatorListText,
+    fields: cloudOperatorFieldText,
     create: {
-      title: 'Create operator',
-      sub: 'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.',
-      nameLabel: 'Operator name',
-      namePlaceholder: 'Name shown for this operator',
-      collectorLabel: 'Operator collector address',
-      collectorPlaceholder: '0x followed by the collector address',
-      submit: 'Create operator',
-      pending: 'Creating operator…',
-      successButton: 'Operator created',
-      created: 'Operator created with ID {id}.',
-      failed: 'The cloud refused operator creation: {message}',
-      back: 'Back to operators',
-      open: 'View created operator',
+      form: cloudOperatorCreateFormText,
+      outcome: cloudOperatorCreateOutcomeText,
     },
     detail: {
       title: 'Operator details',
