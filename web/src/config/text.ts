@@ -116,16 +116,24 @@ const cloudPolicyWriteText = {
   previousDaySettledVolumeUsdMicros: 'Previous-day settled volume (USD micros, optional)',
   reason: 'Reason for change',
   reasonPlaceholder: 'Explain why this policy is changing',
-/** Story C1 — the operator list wording and the operator record field
- *  labels, each in one home here and referenced (never re-typed) by the
- *  cloudOperators section below. */
+/** Story C1 — the cloud operator screens' wording. Each string and
+ *  field group lives in exactly one home here and is referenced
+ *  (never re-typed) by the cloudOperators section below; the long
+ *  sentences are named string consts, in the same style as the
+ *  shared operatorFieldText pair above. */
+const cloudOperatorListSub =
+  'Every operator registered with the cloud, including its collector, status, policy epoch and creation time.';
+const cloudOperatorListLoadFailed = 'Could not load operators: {message}';
 const cloudOperatorListText = {
   title: 'Operators',
-  sub: 'Every operator registered with the cloud, including its collector, status, policy epoch and creation time.',
+  sub: cloudOperatorListSub,
   loading: 'Loading operators…',
-  loadFailed: 'Could not load operators: {message}',
+  loadFailed: cloudOperatorListLoadFailed,
   empty: 'No operators have been created yet.',
 };
+const cloudOperatorCreateSub =
+  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
+const cloudOperatorBackText = 'Back to operators';
 const cloudOperatorCreateFormText = {
   title: 'Create operator',
   sub: cloudOperatorCreateSub,
@@ -142,12 +150,12 @@ const cloudOperatorCreateOutcomeText = {
   successButton: 'Operator created',
   created: 'Operator created with ID {id}.',
   failed: 'The cloud refused operator creation: {message}',
-  back: 'Back to operators',
+  back: cloudOperatorBackText,
   open: 'View created operator',
 };
-const cloudOperatorCreateSub =
-  'Register an operator with its name and collector address. The cloud validates the request and returns the operator record.';
-
+const cloudOperatorDetailLoadFailed = 'Could not load this operator: {message}';
+const cloudOperatorDetailNotFound =
+  'The operator ID is not present in the cloud’s operator list.';
 const cloudOperatorFieldText = {
   idLine: 'Operator ID: {id}',
   name: 'Name',
@@ -1331,10 +1339,10 @@ export const text = {
     detail: {
       title: 'Operator details',
       sub: 'The fields below are the operator record served by the cloud Worker.',
-      back: 'Back to operators',
+      back: cloudOperatorBackText,
       sourceNote: cloudOperatorDetailSourceNote,
-      notFound: 'The operator ID is not present in the cloud’s operator list.',
-      loadFailed: 'Could not load this operator: {message}',
+      notFound: cloudOperatorDetailNotFound,
+      loadFailed: cloudOperatorDetailLoadFailed,
     },
   },
   // Story C3 — the cloud edition's operator-control screens. The
