@@ -17,6 +17,8 @@ import type {
   SetRegionSwitchResponse,
 } from '../types';
 import type {
+  AuditLogResponse,
+  AuditSearchResponse,
   IssueOperatorKeyRequest,
   IssueOperatorKeyResponse,
   OperatorKeysResponse,
@@ -127,4 +129,25 @@ export function useRevokeOperatorKey() {
 // store is write-only and rotation happens outside it.
 export function useCredentialHealth() {
   return useGetQuery<CredentialHealthResponse>(queryKeys.credentialHealth, '/admin/credential-health');
+}
+
+// Story C5 — audit log. The list read follows the Worker's cursor
+// paging exactly: no cursor for the first page, the answered
+// nextCursor for each following page, and the Worker's own clamp
+// bounds the page size (the screen asks for 100). The search read
+// is wired to the U3 search port's route shape
+// (GET /admin/search?q=…); until that route lands in the deployed
+// Worker the read fails with the Worker's own error, which the
+// screen shows — it never falls back to filtering loaded rows.
+export function useAuditLog(cursor: string | null, limit: number) {
+  const path = '/admin/audit-log?limit=' + limit + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+  return useGetQuery<AuditLogResponse>(queryKeys.auditLog(cursor), path);
+}
+
+export function useAuditSearch(query: string) {
+  return useGetQuery<AuditSearchResponse>(
+    queryKeys.auditSearch(query),
+    '/admin/search?q=' + encodeURIComponent(query),
+    query.trim().length > 0,
+  );
 }

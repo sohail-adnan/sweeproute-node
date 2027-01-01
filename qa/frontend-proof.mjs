@@ -83,6 +83,14 @@
 // keep their F4 cells above), and its desktop-light cell runs
 // the pause, approve-change, job-detail, Safe-proposal and
 // unified-checkout flows against intercepted answers.
+// Story C5 adds the Audit log screen to the cloud cells: four
+// cells against the deployed Worker's audit-log fixture in
+// admin.rs's real shape (cursor-paged, newest first), and its
+// desktop-light flow follows the cursor to page two and runs a
+// search against an intercepted answer in the U3 search port's
+// shape ({ results: [{ seq, actor, action, detail }] }); the
+// undeployed-search degradation is covered by the screen's unit
+// tests, not faked here.
 // Story C6 adds the Secret status screen to the cloud cells: four
 // cells against the credential-health fixture in the shadow
 // control plane's real shape (rows carry a fingerprint, which the
@@ -1064,6 +1072,28 @@ const CLOUD_FIXTURES = {
         reportedAt: 1767000000,
       },
     ],
+  },
+  // The deployed Worker's list_audit_log shape (story C5):
+  // { auditLogs, nextCursor }, newest first.
+  '/admin/audit-log': {
+    auditLogs: [
+      {
+        id: 42,
+        chainId: 84532,
+        operatorCollector: '0x1111111111111111111111111111111111111111',
+        recipient: '0x2222222222222222222222222222222222222222',
+        oldFlatUsdMicros: 500000,
+        newFlatUsdMicros: 1000000,
+        oldPlatformBps: 100,
+        newPlatformBps: 120,
+        oldOperatorBps: null,
+        newOperatorBps: 200,
+        actor: 'proof-admin',
+        reason: 'Weekly review',
+        createdAt: '2026-12-30T10:00:00Z',
+      },
+    ],
+    nextCursor: '42',
   },
   '/admin/region-switches': {
     operatorId: 'op-proof',
@@ -2645,8 +2675,9 @@ for (const cell of CELLS) {
   if (!motionOk) failures += 1;
   await context.close();
 }
-// Cloud edition cells (story C3, extended by C6 and C2): the three C3
-// screens, the C6 secret status screen and the C2 scoped keys screen in the
+// Cloud edition cells (story C3, extended by C6, C2 and C5): the three C3
+// screens, the C6 secret status screen, the C2 scoped keys screen and the
+// C5 audit log screen in the
 // cloud edition's own build, four cells each. A cell signs in
 // through the real cloud login form from the deep link, proves the
 // hard-refresh behaviour (the in-memory session ends; the login
@@ -2820,6 +2851,57 @@ const CLOUD_PAGES = [
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Revoke key' }).click();
       await page.waitForSelector('text=Key proof-node-key revoked.', { timeout: 15000 });
+    },
+  },
+  {
+    // Audit log (C5): the list binds the deployed Worker's
+    // audit-log route; the flow follows its cursor to the second
+    // page (intercepted in admin.rs's shape) and runs a search
+    // against an intercepted answer in the U3 port's shape.
+    name: 'cloud-audit',
+    path: '/audit',
+    waitFor: 'proof-admin',
+    routes: async (page) => {
+      await page.route('**/admin/audit-log*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get('cursor') === '42') {
+          return fulfillJson(route, 200, {
+            auditLogs: [
+              {
+                id: 41,
+                chainId: 84532,
+                operatorCollector: '0x1111111111111111111111111111111111111111',
+                recipient: '0x2222222222222222222222222222222222222222',
+                oldFlatUsdMicros: null,
+                newFlatUsdMicros: 500000,
+                oldPlatformBps: null,
+                newPlatformBps: 100,
+                oldOperatorBps: null,
+                newOperatorBps: 200,
+                actor: 'proof-admin-two',
+                reason: null,
+                createdAt: '2026-12-29T10:00:00Z',
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        return route.continue();
+      });
+      await page.route('**/admin/search*', (route) =>
+        fulfillJson(route, 200, {
+          results: [{ seq: 7, actor: 'proof-admin', action: 'policy.update', detail: 'weekly fee change' }],
+        }),
+      );
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Show details' }).click();
+      await page.waitForSelector('text=Weekly review', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Next page' }).click();
+      await page.waitForSelector('text=proof-admin-two', { timeout: 15000 });
+      await page.getByLabel('Search words').fill('weekly');
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      await page.waitForSelector('text=weekly fee change', { timeout: 15000 });
     },
   },
   {

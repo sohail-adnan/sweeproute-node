@@ -6,10 +6,13 @@
 // secret status screen, which binds the deployed Worker's
 // credential-health route (ported by cloud PR 224, migration
 // 0014) — the route the cloud login already proves the admin
-// token against, and the story C2 scoped keys screen, which binds
-// the deployed Worker's operator-key routes (MCP-C2 port). The remaining
-// C-story screens (operators, deployments, policies,
-// audit) are registered as planned entries with
+// token against, the story C2 scoped keys screen, which binds
+// the deployed Worker's operator-key routes (MCP-C2 port), and
+// the story C5 audit log screen, which binds the deployed
+// Worker's audit-log route (its search box binds the U3 search
+// port's shape, not yet deployed, and says so on the screen).
+// The remaining C-story screens (operators, deployments,
+// policies) are registered as planned entries with
 // their story ids; they are not routed and never point at a node
 // screen. Inside the C3 screens, the two surfaces the Worker still
 // has no admin read route for — the current published config and
@@ -47,6 +50,11 @@ const secretsRoute = entry('secrets', '/secrets', 'Secret status', 'Secret statu
 // Story C2's screen: scoped keys — list, issue (secret shown once)
 // and revoke, bound to the deployed Worker's operator-key routes.
 const keysRoute = entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'active', 'C2');
+// Story C5's screen: the audit log, binding the deployed Worker's
+// GET /admin/audit-log; its search box binds the U3 search port's
+// GET /admin/search shape, which is not yet in the deployed Worker
+// surface and degrades to the Worker's own error on the screen.
+const auditRoute = entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'active', 'C5');
 
 const routes: RouteEntry[] = [
   entry('cloud-overview', '/', 'Overview', text.cloudConsole.title, 'Console', 'active', 'U0'),
@@ -57,7 +65,7 @@ const routes: RouteEntry[] = [
   licenceRoute,
   entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4'),
   entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4'),
-  entry('audit', '/audit', 'Audit log', 'Audit log', 'Platform', 'planned', 'C5'),
+  auditRoute,
   secretsRoute,
   entry('login', '/login', text.standalone.login.title, text.standalone.login.title, 'Standalone', 'active', 'U1', 'standalone'),
   {

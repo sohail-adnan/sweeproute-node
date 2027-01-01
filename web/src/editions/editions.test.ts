@@ -165,9 +165,9 @@ describe('cloud edition', () => {
     expect(cloudEdition.apiBasePath).toBe('/api');
   });
 
-  it('has exactly seven active routes: its console home, the C2 screen, the C3 screens, the C6 screen and the U1 login', () => {
+  it('has exactly eight active routes: its console home, the C2 screen, the C3 screens, the C5 screen, the C6 screen and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
-    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'keys', 'regions', 'signed-config', 'licence', 'secrets', 'login']);
+    expect(active.map((r) => r.id)).toEqual(['cloud-overview', 'keys', 'regions', 'signed-config', 'licence', 'audit', 'secrets', 'login']);
     expect(active[0].path).toBe('/');
     expect(active[0].story).toBe('U0');
     // Story C2: scoped keys is an active shell route — its
@@ -190,12 +190,18 @@ describe('cloud edition', () => {
     // credential-health route exists on the deployed Worker
     // (ported by cloud PR 224, migration 0014; the route the
     // cloud login proves the admin token against).
-    expect(active[5].path).toBe('/secrets');
-    expect(active[5].story).toBe('C6');
+    // Story C5: the audit log is an active shell route — its
+    // list route exists on the deployed Worker; the search route
+    // it also binds is the U3 port's shape, not yet deployed.
+    expect(active[5].path).toBe('/audit');
+    expect(active[5].story).toBe('C5');
     expect(active[5].layout).toBe('shell');
-    expect(active[6].path).toBe('/login');
-    expect(active[6].story).toBe('U1');
-    expect(active[6].layout).toBe('standalone');
+    expect(active[6].path).toBe('/secrets');
+    expect(active[6].story).toBe('C6');
+    expect(active[6].layout).toBe('shell');
+    expect(active[7].path).toBe('/login');
+    expect(active[7].story).toBe('U1');
+    expect(active[7].layout).toBe('standalone');
   });
 
   it('registers the C-story screens as planned, each with its story id', () => {
@@ -206,7 +212,6 @@ describe('cloud edition', () => {
       operators: 'C1',
       deployments: 'C4',
       policies: 'C4',
-      audit: 'C5',
     });
   });
 
@@ -240,7 +245,6 @@ describe('cloud edition', () => {
       'operators',
       'deployments',
       'policies',
-      'audit',
     ]);
     // Story C3: the three C3 screens are active nav entries, story
     // C6 adds secret status as an active nav entry, and story C2
@@ -251,6 +255,7 @@ describe('cloud edition', () => {
       'regions',
       'signed-config',
       'licence',
+      'audit',
       'secrets',
     ]);
     expect(cloudEdition.bottomNavIds).toEqual(['cloud-overview']);
