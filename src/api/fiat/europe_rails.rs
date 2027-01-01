@@ -321,30 +321,52 @@ async fn europe_claim(
 async fn europe_confirm(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
-    Path((rail, invoice_id)): Path<(String, String)>,
+    Path(params): Path<(String, String)>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let (rail, invoice_id) = params;
+    europe_confirm_as(state, headers, rail, invoice_id, false).await
+}
+
+/// The one Europe confirmation, for either scope: the
+/// operator's own payments, or a merchant's own when
+/// `as_merchant` — the scope rule is the only difference,
+/// and both run the shared fee gate inside `run_gated_confirm`.
+async fn europe_confirm_as(
+    state: Arc<NodeState>,
+    headers: HeaderMap,
+    rail: String,
+    invoice_id: String,
+    as_merchant: bool,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
     gate(&state, &claims, Action::Update).await?;
     let kind = parse_rail(&rail)?;
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .europe_payment_mut(&invoice_id)
-        .filter(|r| r.kind == kind)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "europe payment not found"))?;
-    if record.account_scope.merchant_id().is_some() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "merchant-scope payment: the merchant confirms, not the operator",
-        ));
-    }
-    record
-        .state
-        .confirm_by_operator()
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .europe_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "europe payment not found"))?;
-    Ok(Json(payment_json(&invoice_id, record)))
+    let merchant_id = claims.tenant_id.to_string();
+    super::rail_fee_gate::run_gated_confirm(
+        &state,
+        &claims,
+        &invoice_id,
+        super::rail_fee_gate::RailView {
+            not_found: "europe payment not found",
+            render: payment_json,
+        },
+        |guard, id| guard.europe_payment_mut(id).filter(|r| r.kind == kind),
+        |guard, id| guard.europe_payment(id).filter(|r| r.kind == kind),
+        |record| {
+            if as_merchant {
+                if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
+                    return Err(err(
+                        StatusCode::FORBIDDEN,
+                        "not the merchant's own rail payment",
+                    ));
+                }
+                Ok(Some(merchant_id.clone()))
+            } else {
+                super::rail_fee_gate::operator_only(record)
+            }
+        },
+    )
+    .await
 }
 
 // ── Europe merchant scope ───────────────────────────────────────────
@@ -422,31 +444,9 @@ async fn merchant_europe_qr(
 /// The payment's account must be merchant-scope and must
 /// belong to the caller's tenant.
 async fn merchant_europe_confirm(
-    State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
+    State(state): State<Arc<NodeState>>,
     Path((rail, invoice_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let kind = parse_rail(&rail)?;
-    let merchant_id = claims.tenant_id.to_string();
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .europe_payment_mut(&invoice_id)
-        .filter(|r| r.kind == kind)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "europe payment not found"))?;
-    if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "not the merchant's own rail payment",
-        ));
-    }
-    record
-        .state
-        .confirm_by_account_owner(Some(merchant_id))
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let record = guard
-        .europe_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "europe payment not found"))?;
-    Ok(Json(payment_json(&invoice_id, record)))
+    europe_confirm_as(state, headers, rail, invoice_id, true).await
 }

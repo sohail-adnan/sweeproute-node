@@ -133,6 +133,19 @@ impl EmvcoRail {
         }
     }
 
+    /// Fraction digits of the rail's currency: the dong has
+    /// no minor unit (amounts are whole dong, as
+    /// `amount_string` renders them); the other rails here
+    /// use two. The fee gate's USD valuation reads the scale
+    /// from here, never from a second table.
+    #[must_use]
+    pub fn fraction_digits(self) -> u8 {
+        match self {
+            Self::VietQr => 0,
+            _ => 2,
+        }
+    }
+
     /// ISO country code (EMVCo field 58).
     #[must_use]
     fn country(self) -> &'static str {
@@ -608,15 +621,25 @@ pub enum RailPaymentState {
         /// The reference the payer submitted.
         payer_reference: String,
     },
+    /// A confirmation was attempted but the platform fee
+    /// pull could not be recorded, so the payment must not
+    /// confirm yet (the hard fee rule, extended to these
+    /// rails 2027-01-01). Visible in every read as
+    /// `fee_owed`; a later attempt whose pull succeeds
+    /// confirms from here, with exactly one pull.
+    FeeOwed {
+        /// The payer reference on record, when one was claimed.
+        payer_reference: Option<String>,
+        /// The merchant this payment belongs to, when merchant-scope.
+        merchant_id: Option<String>,
+    },
     /// The operator confirmed from his own bank app or
     /// statement. The only confirmed state on these rails.
     Confirmed {
         /// The payer reference on record, when one was claimed.
         payer_reference: Option<String>,
         /// The merchant this payment belongs to, when it was a
-        /// merchant-scope payment. Confirmation records carry
-        /// merchant id + invoice id so the operator fee-wallet
-        /// deduction (a separate packet) can name both.
+        /// merchant-scope payment; the fee pull names both.
         merchant_id: Option<String>,
         /// Always [`CONFIRMATION_SOURCE_OPERATOR`].
         confirmation_source: &'static str,
@@ -627,10 +650,14 @@ impl RailPaymentState {
     /// Stable wire name of the state.
     #[must_use]
     pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Awaiting => "awaiting",
-            Self::Claimed { .. } => "claimed",
-            Self::Confirmed { .. } => "confirmed",
+        if matches!(self, Self::Awaiting) {
+            "awaiting"
+        } else if matches!(self, Self::Claimed { .. }) {
+            "claimed"
+        } else if matches!(self, Self::FeeOwed { .. }) {
+            "fee_owed"
+        } else {
+            "confirmed"
         }
     }
 
@@ -640,9 +667,42 @@ impl RailPaymentState {
     #[must_use]
     pub fn source_label(&self) -> Option<&'static str> {
         match self {
-            Self::Awaiting => None,
             Self::Claimed { .. } => Some(CONFIRMATION_SOURCE_PAYER_CLAIM),
             Self::Confirmed { .. } => Some(CONFIRMATION_SOURCE_OPERATOR),
+            Self::Awaiting | Self::FeeOwed { .. } => None,
+        }
+    }
+
+    /// Park the payment in `fee_owed` (a confirmation was
+    /// attempted but its fee pull could not be recorded).
+    /// Allowed from `Awaiting` and `Claimed`; parking an
+    /// already parked payment is a no-op reporting `false`
+    /// (only the transition is audited by the caller).
+    ///
+    /// # Errors
+    /// Returns [`EmvcoError::InvalidTransition`] when the
+    /// payment is already confirmed.
+    pub fn park_fee_owed(&mut self) -> Result<bool, EmvcoError> {
+        match self {
+            Self::Awaiting => {
+                *self = Self::FeeOwed {
+                    payer_reference: None,
+                    merchant_id: None,
+                };
+                Ok(true)
+            }
+            Self::Claimed { payer_reference } => {
+                let reference = payer_reference.clone();
+                *self = Self::FeeOwed {
+                    payer_reference: Some(reference),
+                    merchant_id: None,
+                };
+                Ok(true)
+            }
+            Self::FeeOwed { .. } => Ok(false),
+            Self::Confirmed { .. } => Err(EmvcoError::InvalidTransition(
+                "payment is already confirmed".to_string(),
+            )),
         }
     }
 
@@ -709,6 +769,20 @@ impl RailPaymentState {
                 let reference = payer_reference.clone();
                 *self = Self::Confirmed {
                     payer_reference: Some(reference),
+                    merchant_id,
+                    confirmation_source: CONFIRMATION_SOURCE_OPERATOR,
+                };
+                Ok(())
+            }
+            Self::FeeOwed {
+                payer_reference, ..
+            } => {
+                // The fee gate's retry road: the caller runs
+                // the gate first, and only a recorded pull
+                // lets it call this — never ungated.
+                let reference = payer_reference.clone();
+                *self = Self::Confirmed {
+                    payer_reference: reference,
                     merchant_id,
                     confirmation_source: CONFIRMATION_SOURCE_OPERATOR,
                 };

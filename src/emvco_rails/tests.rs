@@ -136,3 +136,36 @@ fn registration_starts_unverified() {
             .is_err()
     );
 }
+
+#[test]
+fn fee_owed_parks_and_confirms_from_parked_only_after_the_gate() {
+    // The Family B fee gate's state discipline: a claimed
+    // payment parks in `fee_owed` (keeping its payer
+    // reference, carrying no confirmation label), parking
+    // twice reports no second transition, and confirmation
+    // from `fee_owed` is the retry road the gate calls once
+    // its pull stands recorded.
+    let mut state = RailPaymentState::Awaiting;
+    state.submit_payer_reference("SLIP-9").expect("claim");
+    assert_eq!(state.park_fee_owed(), Ok(true));
+    assert_eq!(state.as_str(), "fee_owed");
+    assert_eq!(state.source_label(), None);
+    assert_eq!(state.park_fee_owed(), Ok(false));
+    state
+        .confirm_by_account_owner(Some("tenant-7".to_string()))
+        .expect("confirm from fee_owed");
+    assert_eq!(state.as_str(), "confirmed");
+    match &state {
+        RailPaymentState::Confirmed {
+            payer_reference,
+            merchant_id,
+            ..
+        } => {
+            assert_eq!(payer_reference.as_deref(), Some("SLIP-9"));
+            assert_eq!(merchant_id.as_deref(), Some("tenant-7"));
+        }
+        other => panic!("expected confirmed, got {other:?}"),
+    }
+    // A confirmed payment can never be parked.
+    assert!(state.park_fee_owed().is_err());
+}
