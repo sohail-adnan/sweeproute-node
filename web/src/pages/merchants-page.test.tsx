@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { api } from '../lib/api/client';
+import { api, ApiError } from '../lib/api/client';
+import { MerchantFormPage } from './merchant-form-page';
 import { MerchantsPage } from './merchants-page';
 
 // The rendered behaviour is the retired pageMerchants(): one row
@@ -137,5 +138,90 @@ describe('MerchantsPage', () => {
     expect(
       await screen.findByText('No merchants yet. Add your first merchant to start taking payments.'),
     ).toBeInTheDocument();
+  });
+});
+
+function renderAddMerchant() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <MerchantFormPage pageId="add-merchant" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('MerchantFormPage (add-merchant -> POST /api/merchants)', () => {
+  it('posts ProvisionMerchantRequest to /api/merchants and shows the one-time API key', async () => {
+    get.mockImplementation((path: string) => {
+      if (path === '/api/rbac/me') {
+        return Promise.resolve({ role: 'operator_admin', permissions: [{ resource: 'merchant', action: 'create' }] });
+      }
+      return Promise.reject(new Error('unexpected ' + path));
+    });
+    post.mockResolvedValue({
+      tenant: { id: 't1', name: 'Acme Corp', mode: 'merchant' },
+      owner: { id: 'u1', email: 'owner@acme.example', role: 'root' },
+      project: PROJECTS[0],
+      apiKey: 'sr_live_' + 'testkey',
+      message: 'Merchant provisioned. Save the API key now; it is shown once.',
+    });
+
+    renderAddMerchant();
+    fireEvent.change(await screen.findByLabelText('Merchant name'), { target: { value: 'Acme Corp' } });
+    fireEvent.change(screen.getByLabelText('Owner email'), { target: { value: 'owner@acme.example' } });
+    fireEvent.change(screen.getByLabelText('First project name'), { target: { value: 'Acme Store' } });
+    fireEvent.change(screen.getByLabelText('Merchant wallet address'), {
+      target: { value: '0x4444444444444444444444444444444444444444' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add merchant' }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/merchants', {
+        name: 'Acme Corp',
+        ownerEmail: 'owner@acme.example',
+        projectName: 'Acme Store',
+        recipientAddress: '0x4444444444444444444444444444444444444444',
+      }),
+    );
+    expect(await screen.findByText('API key: sr_live_' + 'testkey')).toBeInTheDocument();
+    expect(screen.getByText('Merchant provisioned. Save the API key now; it is shown once.')).toBeInTheDocument();
+  });
+
+  it('surfaces served errors from POST /api/merchants', async () => {
+    get.mockImplementation((path: string) => {
+      if (path === '/api/rbac/me') {
+        return Promise.resolve({ role: 'operator_admin', permissions: [{ resource: 'merchant', action: 'create' }] });
+      }
+      return Promise.reject(new Error('unexpected ' + path));
+    });
+    post.mockRejectedValue(new ApiError('email or merchant already exists', 409));
+
+    renderAddMerchant();
+    fireEvent.change(await screen.findByLabelText('Merchant name'), { target: { value: 'Acme Corp' } });
+    fireEvent.change(screen.getByLabelText('Owner email'), { target: { value: 'owner@acme.example' } });
+    fireEvent.change(screen.getByLabelText('First project name'), { target: { value: 'Acme Store' } });
+    fireEvent.change(screen.getByLabelText('Merchant wallet address'), {
+      target: { value: '0x4444444444444444444444444444444444444444' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add merchant' }));
+
+    expect(await screen.findByText('email or merchant already exists')).toBeInTheDocument();
+  });
+
+  it('gates the add-merchant form on served merchant:create permission', async () => {
+    get.mockImplementation((path: string) => {
+      if (path === '/api/rbac/me') {
+        return Promise.resolve({ role: 'viewer', permissions: [] });
+      }
+      return Promise.reject(new Error('unexpected ' + path));
+    });
+
+    renderAddMerchant();
+    expect(
+      await screen.findByText('Your current Casbin permissions do not allow creating merchants or projects.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add merchant' })).not.toBeInTheDocument();
   });
 });

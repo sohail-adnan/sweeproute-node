@@ -32,6 +32,24 @@ export interface CreateProjectResponse {
   apiKey: string;
   webhookSecret: string;
 }
+// Operator merchant provisioning (MT-2 / MT-3): POST /api/merchants
+// creates the merchant tenant, root owner, first project, and returns
+// the one-time API key and provisioning message.
+export interface ProvisionMerchantRequest {
+  name: string;
+  ownerEmail: string;
+  projectName: string;
+  recipientAddress: string;
+}
+export interface ProvisionMerchantResponse {
+  tenant: { id: string; name: string; mode: string };
+  owner: { id: string; email: string; role: string };
+  project: Project;
+  apiKey: string;
+  walletEntry?: unknown | null;
+  walletSkippedReason?: string | null;
+  message: string;
+}
 // Project detail (story N3): the single-project read behind
 // GET /api/projects/{id} — the same ProjectRecord the list serves,
 // plus the creation time the detail screen shows. The handler
