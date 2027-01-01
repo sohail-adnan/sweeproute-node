@@ -233,17 +233,18 @@ fn uiux_every_built_route_is_wired() {
         ) && cloud_edition.contains("'active',\n  'C1',"),
         "built cloud operator screens must be registered as active in the editions registry"
     );
-    // The planned-entry mechanism the operators pin used to prove is
-    // still pinned, on the cloud screens that are still unbuilt:
-    // deployments and policies stay registered as planned (story C4)
-    // in the same registry, in the same single-line entry form.
+    // Story C4 form: deployments and policies are built too (PR
+    // 387), so their registrations are pinned active in the same
+    // single-line entry form, titles read from the text module.
+    // No cloud screen remains planned; the planned-entry mechanism
+    // itself stays pinned by the RouteStatus assert above.
     assert!(
         cloud_edition.contains(
-            "entry('deployments', '/deployments', 'Deployments', 'Deployments', 'Platform', 'planned', 'C4')"
+            "entry('deployments', '/deployments', text.cloudDeployments.title, text.cloudDeployments.title, 'Platform', 'active', 'C4')"
         ) && cloud_edition.contains(
-            "entry('policies', '/policies', 'Policies', 'Policies', 'Platform', 'planned', 'C4')"
+            "entry('policies', '/policies', text.cloudPolicies.title, text.cloudPolicies.title, 'Platform', 'active', 'C4')"
         ),
-        "unbuilt cloud screens must be registered as planned in the editions registry"
+        "built cloud deployments and policies screens must be registered as active in the editions registry"
     );
     assert!(
         cloud_edition.contains("'active', 'U1', 'standalone')"),

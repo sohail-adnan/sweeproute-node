@@ -116,6 +116,8 @@ const cloudPolicyWriteText = {
   previousDaySettledVolumeUsdMicros: 'Previous-day settled volume (USD micros, optional)',
   reason: 'Reason for change',
   reasonPlaceholder: 'Explain why this policy is changing',
+};
+
 /** Story C1 — the cloud operator screens' wording. Each string and
  *  field group lives in exactly one home here and is referenced
  *  (never re-typed) by the cloudOperators section below; the long
