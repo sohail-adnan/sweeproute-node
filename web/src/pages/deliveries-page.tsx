@@ -1,9 +1,9 @@
-import { OptionalFeatureQueryContent, Panel, StatusBadge } from '../components/ui';
+import { StatusBadge } from '../components/ui';
 import { useState } from 'react';
 import { MerchantSearchList } from '../components/ui/merchant-search-field';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
-import { ListPage } from '../layouts/list-page';
+import { QueryPanelPage } from '../layouts/query-panel-page';
 import { useDeliveries, useMerchantSearch, useProjects, useRetryDelivery } from '../lib/api/hooks';
 import { MutationButton } from '../components/ui/button';
 import type { Project, WebhookDelivery } from '../lib/api/types';
@@ -45,9 +45,16 @@ export function DeliveriesPage() {
   };
 
   return (
-    <ListPage title={page.title} sub={page.sub}>
-      <Panel title={t.panelTitle} sub={t.panelSub}>
-        <OptionalFeatureQueryContent query={deliveriesQ} loadingMessage={t.loading}>
+    <QueryPanelPage
+      page={page}
+      panel={t}
+      query={deliveriesQ}
+      after={
+        <p className="mt-2 text-sm text-muted" role="status">
+          {msg}
+        </p>
+      }
+    >
           <MerchantSearchList
             items={deliveries}
             search={search}
@@ -77,12 +84,7 @@ export function DeliveriesPage() {
               </div>
               )}
           />
-        </OptionalFeatureQueryContent>
-        <p className="mt-2 text-sm text-muted" role="status">
-          {msg}
-        </p>
-      </Panel>
-    </ListPage>
+    </QueryPanelPage>
   );
 }
 
