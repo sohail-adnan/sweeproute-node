@@ -910,55 +910,43 @@ surfaces = ["web/src/lib/api/hooks/checkout.ts", "web/src/lib/api/hooks/payments
 method = "GET"
 path = "/api/payouts"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payouts"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "GET"
 path = "/api/payouts/{id}"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payouts/{id}/approve"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payouts/{id}/otp"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "POST"
 path = "/api/payouts/{id}/submit"
 source = "src/api/foundation_payouts.rs"
-status = "gap"
-closing_packet = "E8"
-dated = "2026-12-30"
-reason = "Programme E payouts UI not yet built in web/src; tracked for packet E8."
+status = "covered"
+surfaces = ["web/src/lib/api/hooks/payouts.ts"]
 
 [[route]]
 method = "GET"

@@ -56,6 +56,8 @@ const STORY_BY_PAGE: Record<string, string> = {
   conversions: 'N4',
   'wallet-registry': 'N4',
   'fiat-rails': 'N5',
+  payouts: 'E8',
+  'payout-detail': 'E8',
   'api-keys': 'N3',
   webhooks: 'N3',
   deliveries: 'N3',
@@ -77,6 +79,7 @@ for (const group of NAV_GROUPS) {
 // to no nav group; its registry group is the Projects group whose
 // list screen it is reached from.
 GROUP_BY_PAGE.set('project-detail', 'Projects');
+GROUP_BY_PAGE.set('payout-detail', 'Money');
 
 const shellRoutes: RouteEntry[] = ALL_PAGES.map((p) => ({
   id: p.id,

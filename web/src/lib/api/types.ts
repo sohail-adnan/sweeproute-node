@@ -24,6 +24,7 @@ export * from './types/integrations';
 export * from './types/offramp';
 export * from './types/overview';
 export * from './types/payments';
+export * from './types/payouts';
 export * from './types/projects';
 export * from './types/rbac';
 export * from './types/risk';

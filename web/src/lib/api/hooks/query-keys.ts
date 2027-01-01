@@ -70,6 +70,8 @@ export const queryKeys = {
   offrampConnection: (projectId: string) => ['projects', projectId, 'offramp-connection'] as const,
   offrampBalances: (projectId: string) => ['projects', projectId, 'offramp-balances'] as const,
   offrampJobs: (projectId: string) => ['projects', projectId, 'offramp-jobs'] as const,
+  payouts: (projectId: string) => ['payouts', projectId] as const,
+  payout: (projectId: string, payoutId: string) => ['payouts', projectId, 'detail', payoutId] as const,
   publicCheckout: (id: string) => ['public-checkout', id] as const,
   unifiedCheckout: (id: string) => ['unified-checkout', id] as const,
   configSurface: ['settings', 'config'] as const,

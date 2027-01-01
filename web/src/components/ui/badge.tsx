@@ -37,6 +37,7 @@ export function statusTone(status: string): BadgeTone {
     case 'swept':
     case 'delivered':
     case 'live':
+    case 'approved':
     case 'paid':
     case 'ok':
     case 'healthy':

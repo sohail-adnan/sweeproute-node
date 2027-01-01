@@ -2227,6 +2227,136 @@ const PAGES = [
     },
   },
   {
+    // Packet E8: Payouts list + create screen.
+    name: 'payouts',
+    path: '/payouts',
+    waitFor: '2.50 USDC · Base Sepolia testnet',
+    routes: async (page) => {
+      const draft = {
+        id: 'po-1',
+        tenantId: 't-1',
+        projectId: 'p1',
+        chainId: 84532,
+        tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+        tokenSymbol: 'USDC',
+        tokenDecimals: 6,
+        amount: '2500000',
+        recipientAddress: '0x4444444444444444444444444444444444444444',
+        recipientChecksum: '0x4444444444444444444444444444444444444444',
+        makerUserId: 'u-1',
+        approverUserId: null,
+        status: 'draft',
+        idempotencyKey: 'key-1',
+        txHash: null,
+        createdAt: '2026-12-30T10:00:00Z',
+        approvedAt: null,
+        updatedAt: '2026-12-30T10:00:00Z',
+      };
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'project', action: 'read' },
+            { resource: 'payout', action: 'read' },
+            { resource: 'payout', action: 'create' },
+          ],
+        }),
+      );
+      await page.route('**/api/payouts*', (route) => {
+        if (route.request().method() === 'GET') {
+          return fulfillJson(route, 200, { payouts: [draft], count: 1 });
+        }
+        if (route.request().method() === 'POST') {
+          return fulfillJson(route, 201, { ...draft, id: 'po-2', idempotencyKey: 'key-2' });
+        }
+        return route.continue();
+      });
+    },
+    flow: async (page) => {
+      await page.getByLabel('Token contract address').fill('0x036cbd53842c5426634e7929541ec2318f3dcf7e');
+      await page.getByLabel('Token symbol').fill('USDC');
+      await page.getByLabel('Token decimals').fill('6');
+      await page.getByLabel('Amount (minor units)').fill('2500000');
+      await page.getByLabel('Recipient address').fill('0x4444444444444444444444444444444444444444');
+      await page.getByLabel('Idempotency key').fill('key-2');
+      await page.getByRole('button', { name: 'Create draft payout' }).click();
+      await page.waitForSelector('text=Draft payout po-2 created.', { timeout: 15000 });
+    },
+  },
+  {
+    // Packet E8: Payout detail + OTP -> approve -> submit (501 refusal) lifecycle.
+    name: 'payout-detail',
+    path: '/payouts/po-1?projectId=p1',
+    waitFor: '2.50 USDC',
+    routes: async (page) => {
+      let current = {
+        id: 'po-1',
+        tenantId: 't-1',
+        projectId: 'p1',
+        chainId: 84532,
+        tokenAddress: '0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+        tokenSymbol: 'USDC',
+        tokenDecimals: 6,
+        amount: '2500000',
+        recipientAddress: '0x4444444444444444444444444444444444444444',
+        recipientChecksum: '0x4444444444444444444444444444444444444444',
+        makerUserId: 'u-1',
+        approverUserId: null,
+        status: 'draft',
+        idempotencyKey: 'key-1',
+        txHash: null,
+        createdAt: '2026-12-30T10:00:00Z',
+        approvedAt: null,
+        updatedAt: '2026-12-30T10:00:00Z',
+      };
+      await page.route('**/api/rbac/me', (route) =>
+        fulfillJson(route, 200, {
+          role: 'operator_admin',
+          permissions: [
+            { resource: 'project', action: 'read' },
+            { resource: 'payout', action: 'read' },
+            { resource: 'payout', action: 'update' },
+            { resource: 'payout', action: 'approve' },
+          ],
+        }),
+      );
+      await page.route('**/api/payouts/po-1/otp', (route) =>
+        fulfillJson(route, 200, {
+          payoutId: 'po-1',
+          otpCode: '123456',
+          expiresAt: '2026-12-30T10:10:00Z',
+          delivery: 'dev-mode response (testnet only)',
+        }),
+      );
+      await page.route('**/api/payouts/po-1/approve', (route) => {
+        current = {
+          ...current,
+          approverUserId: 'u-2',
+          status: 'approved',
+          approvedAt: '2026-12-30T10:05:00Z',
+          updatedAt: '2026-12-30T10:05:00Z',
+        };
+        return fulfillJson(route, 200, current);
+      });
+      await page.route('**/api/payouts/po-1/submit', (route) =>
+        fulfillJson(route, 501, {
+          error: 'not submitted: no chain submitter is wired in this packet; txHash stays null',
+        }),
+      );
+      await page.route('**/api/payouts/po-1?*', (route) => fulfillJson(route, 200, current));
+    },
+    flow: async (page) => {
+      await page.getByRole('button', { name: 'Issue one-time code' }).click();
+      await page.waitForSelector('text=Dev/testnet one-time code: 123456', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Approve payout' }).click();
+      await page.waitForSelector('text=Payout approved.', { timeout: 15000 });
+      await page.getByRole('button', { name: 'Submit payout' }).click();
+      await page.waitForSelector('text=not submitted: no chain submitter is wired in this packet; txHash stays null', {
+        timeout: 15000,
+      });
+    },
+  },
+  {
     // Public checkout (E1, re-proved by story N2): standalone payer
     // surface, no operator sign-in. The flow drives the page's own
     // QR mode toggle — no address shortcut past its controls.

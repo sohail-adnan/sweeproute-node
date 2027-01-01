@@ -157,6 +157,14 @@ export const NAV_GROUPS: NavGroup[] = [
         'Bank QR rails: register, build, claim, confirm.',
         perm('fiat', 'read'),
       ),
+      page(
+        'payouts',
+        '/payouts',
+        'Payouts',
+        'Payouts',
+        'Testnet-only payout lifecycle with maker-checker approval and one-time code.',
+        perm('payout', 'read'),
+      ),
     ],
   },
   {
@@ -226,6 +234,15 @@ export const NON_NAV_PAGES: PageDef[] = [
     'Project detail',
     'One merchant store, exactly as this node holds it.',
     perm('project', 'read'),
+    { hidden: true },
+  ),
+  page(
+    'payout-detail',
+    '/payouts/:id',
+    'Payout detail',
+    'Payout detail',
+    'Served payout record and maker-checker lifecycle.',
+    perm('payout', 'read'),
     { hidden: true },
   ),
 ];

@@ -92,6 +92,18 @@ const railMerchantFieldLabels = {
   fxRateRef: 'Stored rate reference (optional)',
 };
 
+const payoutField = (label: string, placeholder: string) => ({ label, placeholder }) as const;
+const payoutPanel = (panelTitle: string, panelSub: string) => ({ panelTitle, panelSub }) as const;
+const payoutStepCopy = <T extends Record<string, unknown>>(
+  title: string,
+  action: string,
+  pending: string,
+  success: string,
+  failed: string,
+  noPermission: string,
+  extra: T,
+) => ({ title, action, pending, success, failed, noPermission, ...extra }) as const;
+
 export const text = {
   brand: {
     name: 'SweepRoute',
@@ -155,6 +167,8 @@ export const text = {
     confirmed: 'Confirmed',
     swept: 'Swept',
     queued: 'Queued',
+    draft: 'Draft',
+    approved: 'Approved',
     submitted: 'Submitted',
     failed: 'Failed',
     expired: 'Expired',
@@ -2143,5 +2157,113 @@ export const text = {
     },
     showDetails: 'Show details',
     hideDetails: 'Hide details',
+  },
+  payouts: {
+    list: {
+      ...payoutPanel(
+        'Payouts',
+        'Testnet-only payout lifecycle: create draft, issue one-time code, maker-checker approve, submit.',
+      ),
+      projectLabel: 'Project',
+      noProjectOption: 'No active project available',
+      noProject: 'Create an active project first to list or create payouts.',
+      noReadPermission: 'Missing Casbin grant: payout read.',
+      noProjectReadPermission: 'Missing Casbin grant: project read.',
+      loadFailed: 'Payout list error: {message}',
+      empty: 'No payouts exist for this project yet.',
+      rowTitle: '{amount} {symbol} · {chain}',
+      rowRecipient: 'To {recipient}',
+      viewDetail: 'View payout',
+      countLine: 'Count: {count}',
+    },
+    create: {
+      ...payoutPanel(
+        'Create payout',
+        'Creates a draft payout on a testnet chain. A different user must approve it with a one-time code.',
+      ),
+      noCreatePermission: 'Missing Casbin grant: payout create.',
+      chainLabel: 'Testnet chain',
+      tokenAddress: payoutField('Token contract address', '0x...'),
+      tokenSymbol: payoutField('Token symbol', 'USDC'),
+      tokenDecimals: payoutField('Token decimals', '6'),
+      amount: payoutField('Amount (minor units)', '1000000'),
+      recipientAddress: payoutField('Recipient address', '0x...'),
+      idempotencyKey: payoutField('Idempotency key', 'payout-001'),
+      submit: 'Create draft payout',
+      submitting: 'Creating payout…',
+      created: 'Draft payout {id} created.',
+      failed: 'Create payout error: {message}',
+    },
+    detail: {
+      title: 'Payout detail',
+      sub: 'Served payout record and maker-checker lifecycle.',
+      back: 'Back to payouts',
+      ...payoutPanel('Payout record', 'Every field below is rendered exactly as the node serves it.'),
+      loadFailed: 'Payout read error: {message}',
+      missingProject: 'Select a project to load this payout.',
+      fields: {
+        ...({
+          id: 'Payout ID',
+          status: 'Status',
+          chain: 'Chain',
+          amount: 'Amount',
+        } as const),
+        ...({
+          tokenAddress: 'Token contract',
+          tokenDecimals: 'Token decimals',
+          recipientChecksum: 'Recipient (EIP-55)',
+          makerUserId: 'Maker user',
+        } as const),
+        ...({
+          approverUserId: 'Approver user',
+          idempotencyKey: 'Idempotency key',
+          txHash: 'Transaction hash',
+          createdAt: 'Created',
+          approvedAt: 'Approved',
+          updatedAt: 'Updated',
+        } as const),
+      },
+      lifecycle: {
+        ...payoutPanel(
+          'Lifecycle',
+          'Draft payouts require a one-time code and approval from a different user before submit.',
+        ),
+        otp: payoutStepCopy(
+          '1. Issue one-time code',
+          'Issue one-time code',
+          'Issuing code…',
+          'Code issued',
+          'OTP issue error: {message}',
+          'Missing Casbin grant: payout update.',
+          {
+            issued: 'One-time code issued. Expires at {expiresAt} ({delivery}).',
+            devCode: 'Dev/testnet one-time code: {code}',
+          },
+        ),
+        approve: payoutStepCopy(
+          '2. Approve payout',
+          'Approve payout',
+          'Approving…',
+          'Approved',
+          'Approve payout error: {message}',
+          'Missing Casbin grant: payout approve.',
+          {
+            otpCode: payoutField('One-time code', '6-digit code'),
+            approvedOk: 'Payout approved.',
+          },
+        ),
+        submit: payoutStepCopy(
+          '3. Submit payout',
+          'Submit payout',
+          'Submitting…',
+          'Submitted',
+          'Submit refused: {message}',
+          'Missing Casbin grant: payout update.',
+          {
+            note: 'No chain submitter is wired in this packet; submit returns the node’s honest refusal and leaves txHash null.',
+          },
+        ),
+      },
+    },
   },
 } as const;
