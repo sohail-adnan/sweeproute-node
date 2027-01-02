@@ -18,8 +18,8 @@ use crate::api::session::{err, require_auth};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::rbac::{
-    authorize_tenant, caller_permissions, list_enforced_policies, mutate_role_permission,
-    role_permissions, Action, Resource, Role,
+    caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions, Action,
+    Resource, Role,
 };
 
 async fn require_tenant_perm(
@@ -29,10 +29,7 @@ async fn require_tenant_perm(
     action: Action,
     msg: &str,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    if !authorize_tenant(&state.db, claims, resource, action).await {
-        return Err(err(StatusCode::FORBIDDEN, msg));
-    }
-    Ok(())
+    crate::api::session::require_tenant_perm(state, claims, resource, action, msg).await
 }
 
 /// Caller's own effective permissions evaluated by the Casbin enforcer.

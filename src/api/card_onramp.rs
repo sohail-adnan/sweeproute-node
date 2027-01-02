@@ -32,11 +32,10 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{err, require_auth};
+use super::session::{err, lock_or_unavailable, require_auth, require_tenant_perm};
 use super::NodeState;
-use crate::auth::SessionClaims;
 use crate::card_onramp::{Environment, OnrampError, ProviderConfig, Session, WebhookEvent};
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 
 pub(super) fn mount_card_onramp_routes(
     router: axum::Router<Arc<NodeState>>,
@@ -60,27 +59,10 @@ pub(super) fn mount_card_onramp_routes(
         )
 }
 
-async fn gate(
-    state: &NodeState,
-    claims: &SessionClaims,
-    action: Action,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::CardOnramp, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
-}
-
 fn store(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, crate::card_onramp::OnrampStore>, (StatusCode, Json<Value>)> {
-    state.card_onramp.lock().map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "card on-ramp store unavailable",
-        )
-    })
+    lock_or_unavailable(&state.card_onramp, "card on-ramp store unavailable")
 }
 
 fn onramp_error(error: &OnrampError) -> (StatusCode, Json<Value>) {
@@ -130,7 +112,14 @@ pub(super) async fn configure_provider(
     Json(body): Json<ConfigBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Create,
+        "insufficient role",
+    )
+    .await?;
     let environment = Environment::parse(&body.environment).map_err(|e| onramp_error(&e))?;
     let config = ProviderConfig::build(
         &body.provider_id,
@@ -167,7 +156,14 @@ pub(super) async fn create_session(
     Json(body): Json<CreateSessionBody>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Create,
+        "insufficient role",
+    )
+    .await?;
     let mut guard = store(&state)?;
     if guard.config().is_none() {
         return Err(err(
@@ -187,7 +183,14 @@ pub(super) async fn get_session(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let session = store(&state)?.session(&id).map_err(|e| onramp_error(&e))?;
     Ok(Json(session_json(&id, &session)))
 }

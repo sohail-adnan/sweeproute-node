@@ -28,11 +28,26 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::session::{err, require_auth};
+use super::session::{err, lock_or_unavailable, require_auth, require_tenant_perm};
 use super::NodeState;
 use crate::auth::SessionClaims;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::remote_patch::{checksum_hex, PatchError, RemotePatchManifest};
+
+async fn gate(
+    state: &NodeState,
+    claims: &SessionClaims,
+    action: Action,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    require_tenant_perm(
+        state,
+        claims,
+        Resource::RemotePatch,
+        action,
+        "insufficient role",
+    )
+    .await
+}
 
 pub(super) fn mount_remote_patch_routes(
     router: axum::Router<Arc<NodeState>>,
@@ -66,18 +81,6 @@ pub(super) fn mount_remote_patch_routes(
             "/api/remote-patches/{id}/rollback",
             axum::routing::post(rollback_patch),
         )
-}
-
-async fn gate(
-    state: &NodeState,
-    claims: &SessionClaims,
-    action: Action,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::RemotePatch, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
 }
 
 async fn verify_totp(
@@ -131,12 +134,7 @@ fn patch_error(error: &PatchError) -> (StatusCode, Json<Value>) {
 fn book(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, crate::remote_patch::PatchBook>, (StatusCode, Json<Value>)> {
-    state.remote_patch.lock().map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "remote patch store unavailable",
-        )
-    })
+    lock_or_unavailable(&state.remote_patch, "remote patch store unavailable")
 }
 
 #[derive(Debug, Deserialize)]

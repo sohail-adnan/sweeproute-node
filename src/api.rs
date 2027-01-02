@@ -98,6 +98,7 @@ use session::auth_response;
 #[cfg(any(feature = "invoice", feature = "escrow", test))]
 use session::resolve_chain_token;
 use session::{delete_secret_ref, err, extract_cookie, logout, refresh_session, require_auth};
+use session::{require_project_perm, require_tenant_perm};
 pub use session::{SENSITIVE_AUTH_MAX_ATTEMPTS, SENSITIVE_AUTH_WINDOW_SECS};
 #[cfg(all(test, feature = "sweeper"))]
 use sweep::{required_confirm_tx_hash, ConfirmSweepReq};

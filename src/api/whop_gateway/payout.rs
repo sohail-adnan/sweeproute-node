@@ -23,10 +23,10 @@ use axum::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::api::session::{err, require_auth};
+use crate::api::session::{err, require_auth, require_tenant_perm};
 use crate::api::NodeState;
 use crate::db::payout_receipt_json;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::wallet_registry::{ChainKind, WalletRegistryView};
 use crate::whop_gateway::{
     PAYOUT_TARGET_ASSET, PAYOUT_TARGET_NETWORK, PAYOUT_TARGET_STEPS, PAYOUT_TARGET_WARNINGS,
@@ -104,9 +104,14 @@ pub(super) async fn operator_connection_payout_receipts(
     Path(connection_id): Path<Uuid>,
 ) -> ApiResult {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Whop, Action::Read).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::Whop,
+        Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let connection = state
         .db
         .get_whop_connection(connection_id)

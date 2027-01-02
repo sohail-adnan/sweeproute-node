@@ -19,11 +19,11 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::api::session::{err, require_auth};
+use crate::api::session::{auth_and_tenant_gate, err};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::config::{apply_config_write, config_surface_report, WriteErrorKind};
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 
 #[cfg(test)]
 #[path = "config_surface_tests/tests.rs"]
@@ -47,14 +47,14 @@ async fn require_settings_permission(
     headers: &HeaderMap,
     action: Action,
 ) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
-    let claims = require_auth(state, headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Settings, action).await {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "operator_admin permission required for node settings",
-        ));
-    }
-    Ok(claims)
+    auth_and_tenant_gate(
+        state,
+        headers,
+        Resource::Settings,
+        action,
+        "operator_admin permission required for node settings",
+    )
+    .await
 }
 
 async fn get_config_surface(
