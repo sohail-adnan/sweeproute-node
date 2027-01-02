@@ -3,6 +3,7 @@ import { MutationButton, FieldSet, FormMessage, OperatorIdField, Panel, TextInpu
 import { fill, text } from '../config/text';
 import { useIssueOperatorKey } from '../lib/api/hooks';
 import { OPERATOR_KEY_SCOPES, type OperatorKeyScope } from '../lib/api/types';
+import { CloudShownOncePanel } from './cloud-read-shell';
 
 // The issue form (story C2, split out of the scoped keys page in
 // the Gate 6 fix round): key id, operator and the scope pick from
@@ -76,13 +77,7 @@ export function CloudKeysIssueForm() {
         <FormMessage msg={msg} failed={failed} />
       </form>
       {issuedSecret !== null ? (
-        <div role="status" className="mt-3">
-          <p>
-            <strong>{t.secretTitle}</strong>
-          </p>
-          <p className="wrap-anywhere">{issuedSecret}</p>
-          <p className="text-sm text-muted">{t.secretNote}</p>
-        </div>
+        <CloudShownOncePanel title={t.secretTitle} value={issuedSecret} note={t.secretNote} />
       ) : null}
     </Panel>
   );

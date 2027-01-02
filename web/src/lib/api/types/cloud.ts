@@ -384,3 +384,72 @@ export interface AuditSearchHit {
 export interface AuditSearchResponse {
   results: AuditSearchHit[];
 }
+
+// C-AUTH Part 4 — managed admin identities. The deployed cloud
+// Worker's identity routes (sweeproute-cloud,
+// adapters/cloudflare-worker/src/admin_control.rs, migration
+// 0016): admin identities live in the service (D1), not in a
+// hand-edited JSON secret. Every shape below is copied from that
+// file's handlers and from d1_store.rs's AdminIdentityListItem
+// (camelCase on the wire); a route with no handler there is never
+// described here.
+
+/** One row of GET /admin/identities: identity metadata only. The
+ *  Worker stores only a SHA-256 hash of each identity's token and
+ *  serves no hash and no token on the read — the list can never
+ *  show credential material. Times are unix seconds; `expiresAt`
+ *  is null for an identity with no expiry and `revokedAt` is null
+ *  while the identity is active. */
+export interface AdminIdentityEntry {
+  id: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+}
+
+/** GET /admin/identities */
+export interface AdminIdentitiesResponse {
+  identities: AdminIdentityEntry[];
+}
+
+/** POST /admin/identities — issue a managed identity. The Worker
+ *  refuses an invalid or reserved identity id, a duplicate id,
+ *  and an expiry at or before now. */
+export interface IssueAdminIdentityRequest {
+  id: string;
+  expiresAt?: number | null;
+}
+
+/** The issue answer (201): the identity plus its token, served
+ *  exactly once — the Worker keeps only the hash, so no later
+ *  read can return it. */
+export interface IssueAdminIdentityResponse {
+  id: string;
+  token: string;
+  expiresAt: number | null;
+}
+
+/** POST /admin/identities/rotate — replace one identity's token.
+ *  The old token stops working the moment the rotation commits. */
+export interface RotateAdminIdentityRequest {
+  id: string;
+}
+
+/** The rotation answer: the identity plus its NEW token, served
+ *  exactly once, under the same shown-once rule as issuance. */
+export interface RotateAdminIdentityResponse {
+  id: string;
+  token: string;
+}
+
+/** DELETE /admin/identities — revoke one identity by id. The
+ *  Worker reads the body. Revocation is terminal. */
+export interface RevokeAdminIdentityRequest {
+  id: string;
+}
+
+export interface RevokeAdminIdentityResponse {
+  status: string;
+  id: string;
+}

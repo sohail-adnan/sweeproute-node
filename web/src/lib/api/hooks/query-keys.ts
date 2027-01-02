@@ -85,4 +85,5 @@ export const queryKeys = {
   secretMetadata: (name: string) => ['secrets', name, 'metadata'] as const,
   fiatSandboxCollection: (id: string) => ['fiat-rails', 'sandbox', 'collections', id] as const,
   search: (q: string, scope?: string) => ['search', q, scope ?? null] as const,
+  adminIdentities: ['cloud', 'admin-identities'] as const,
 };
