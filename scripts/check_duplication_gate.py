@@ -33,9 +33,17 @@ passes only when ALL of these hold:
       brace production extraction, which brought previously hidden
       production code into view and so raised the measured totals
       without any code getting worse), the strict-fall comparison
-      is skipped for that transition, and the version bump is part
-      of what the independent audit checks. The version may never
-      decrease.
+      is skipped for that transition. The version may never
+      decrease, and — closing the escape hatch found by the N-D5
+      audit (F1) — the baseline's `measurement_version` must equal
+      this gate's MEASUREMENT_VERSION constant exactly, the way
+      threshold_tokens and group_cap_tokens are already bound to
+      their constants: a JSON-only edit of the version in
+      duplication-baseline.json fails in check(), in ratchet_errors()
+      and in main(), so skipping the strict-fall comparison by
+      bumping one integer is impossible. A legitimate version
+      transition changes the detector code (and with it the
+      constant) and the baseline together in the same PR.
 Why the rule changed (worked example, packet N-D1): a real dedup
 moved groups 364 -> 388 while extra copies fell 915 -> 799. The old
 identity ratchet read the new group ids as baseline growth and failed
@@ -389,6 +397,14 @@ def ratchet_errors(base, cur):
         errs.append(f"baseline weakened: group_cap_tokens {base.get('group_cap_tokens', GROUP_CAP_TOKENS)} -> {cur.get('group_cap_tokens', GROUP_CAP_TOKENS)} (owner approval required)")
     b_ver = base.get("measurement_version", 1)
     c_ver = cur.get("measurement_version", 1)
+    if c_ver != MEASUREMENT_VERSION:
+        # F1: the current baseline's version is bound to the gate's
+        # constant. Without this, any future PR could bump the one
+        # integer in the JSON, make c_ver != b_ver, and have the
+        # strict-fall comparison below skipped while duplication
+        # rises. A legitimate transition bumps the constant in this
+        # file (with the detector change) and the baseline together.
+        errs.append(f"baseline measurement_version {cur.get('measurement_version')} != gate MEASUREMENT_VERSION {MEASUREMENT_VERSION} (a JSON-only version bump cannot skip the aggregate ratchet; change the detector and the constant together, with owner approval)")
     if c_ver < b_ver:
         errs.append(f"baseline weakened: measurement_version {b_ver} -> {c_ver} (the measurement may only move forward)")
     if _entries_signature(base) == _entries_signature(cur):
@@ -415,6 +431,8 @@ def check(baseline, groups):
     regenerated in the same PR as any clone-set change) and no group
     may exceed the per-group cap."""
     errs = []
+    if baseline.get("measurement_version") != MEASUREMENT_VERSION:
+        errs.append(f"baseline measurement_version {baseline.get('measurement_version')} != gate MEASUREMENT_VERSION {MEASUREMENT_VERSION} (a JSON-only version bump cannot skip the aggregate ratchet; change the detector and the constant together, with owner approval)")
     if baseline.get("group_cap_tokens", GROUP_CAP_TOKENS) != GROUP_CAP_TOKENS:
         errs.append(f"baseline group_cap_tokens {baseline.get('group_cap_tokens')} != gate cap {GROUP_CAP_TOKENS} (raising the cap requires owner approval)")
     recorded = baseline.get("totals")
@@ -470,18 +488,18 @@ def _self_test():
         groups = find_clones(root)
         assert groups, "planted renamed duplicate must be caught"
         assert any(g["occurrences"] >= 2 for g in groups), "planted duplicate must have >=2 occurrences"
-        clean = {"threshold_tokens": THRESHOLD, "entries": []}
+        clean = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": []}
         assert check(clean, groups), "duplicates with an empty baseline must fail"
-        frozen = {"threshold_tokens": THRESHOLD, "entries": [
+        frozen = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [
             {**g, "cleanup_packet": "cleanup: self-test dedup"} for g in groups]}
         assert not check(frozen, groups), "frozen baseline must pass"
         grown_entry = dict(frozen["entries"][0])
-        shrunk = {"threshold_tokens": THRESHOLD, "entries": [dict(grown_entry, occurrences=grown_entry["occurrences"] - 1)]}
+        shrunk = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [dict(grown_entry, occurrences=grown_entry["occurrences"] - 1)]}
         assert check(shrunk, groups), "occurrences beyond the recorded count must fail"
-        assert ratchet_errors(frozen, {"threshold_tokens": THRESHOLD, "entries": frozen["entries"] + [dict(grown_entry, id="deadbeefdeadbeef")]}), "grown baseline must fail the ratchet"
-        assert ratchet_errors(frozen, {"threshold_tokens": THRESHOLD + 1, "entries": []}), "raised threshold must fail the ratchet"
+        assert ratchet_errors(frozen, {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": frozen["entries"] + [dict(grown_entry, id="deadbeefdeadbeef")]}), "grown baseline must fail the ratchet"
+        assert ratchet_errors(frozen, {"threshold_tokens": THRESHOLD + 1, "measurement_version": MEASUREMENT_VERSION, "entries": []}), "raised threshold must fail the ratchet"
         assert not ratchet_errors(frozen, frozen), "equal baseline must pass the ratchet"
-        assert not ratchet_errors(frozen, {"threshold_tokens": THRESHOLD, "entries": []}), "shrunk baseline must pass the ratchet"
+        assert not ratchet_errors(frozen, {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": []}), "shrunk baseline must pass the ratchet"
         # Aggregate rule (N-D5): a reshape that keeps the same group
         # count but does not reduce BOTH totals must fail, even
         # though every group id is new (the old identity ratchet's
@@ -490,18 +508,18 @@ def _self_test():
             return {"id": eid, "tokens": tokens, "occurrences": occ,
                     "extra_copies": occ - 1, "locations": ["src/a.rs:1"],
                     "cleanup_packet": "cleanup: self-test dedup"}
-        agg_base = {"threshold_tokens": THRESHOLD, "entries": [
+        agg_base = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [
             entry("1111111122222222", 100, 3), entry("3333333344444444", 100, 3),
         ]}  # totals: 400 duplicated tokens, 4 extra copies
-        reshaped = {"threshold_tokens": THRESHOLD, "entries": [
+        reshaped = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [
             entry("aaaaaaaabbbbbbbb", 100, 3), entry("ccccccccdddddddd", 100, 3),
         ]}  # all-new ids, identical totals: churn, not reduction
         assert ratchet_errors(agg_base, reshaped), "reshape without reduction must fail the aggregate ratchet"
-        tokens_only = {"threshold_tokens": THRESHOLD, "entries": [
+        tokens_only = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [
             entry("aaaaaaaabbbbbbbb", 90, 3), entry("ccccccccdddddddd", 100, 3),
         ]}  # tokens fall but extra copies do not: still a fail
         assert ratchet_errors(agg_base, tokens_only), "reduction in only one total must fail the aggregate ratchet"
-        reduced = {"threshold_tokens": THRESHOLD, "entries": [
+        reduced = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [
             entry("aaaaaaaabbbbbbbb", 90, 2),
         ]}  # totals: 90 duplicated tokens, 1 extra copy — both fall
         assert not ratchet_errors(agg_base, reduced), "a genuine aggregate reduction must pass even with all-new group ids"
@@ -510,17 +528,29 @@ def _self_test():
         # decrease is a weakening and fails.
         bumped = {"threshold_tokens": THRESHOLD, "measurement_version": 2,
                   "entries": [entry("aaaaaaaabbbbbbbb", 500, 3)]}
-        assert not ratchet_errors(agg_base, bumped), "instrument transition must skip the strict-fall comparison"
+        assert not ratchet_errors({**agg_base, "measurement_version": 1}, bumped), "instrument transition must skip the strict-fall comparison"
         lowered = {"threshold_tokens": THRESHOLD, "measurement_version": 0,
                    "entries": agg_base["entries"]}
         assert ratchet_errors({**agg_base, "measurement_version": 2}, lowered), "measurement_version decrease must fail"
+        # F1 (audit): a JSON-only version bump — the baseline's
+        # version edited to a value the gate's constant does not
+        # have, with no detector change — must FAIL even when the
+        # rising totals would otherwise be hidden by the
+        # version-transition skip above. Both check() and
+        # ratchet_errors() bind the version to the constant.
+        json_only_bump = {"threshold_tokens": THRESHOLD,
+                          "measurement_version": MEASUREMENT_VERSION + 1,
+                          "entries": [entry("aaaaaaaabbbbbbbb", 500, 3)]}
+        assert ratchet_errors(agg_base, json_only_bump), "JSON-only version bump with rising totals must fail the ratchet (F1)"
+        version_errs = check(json_only_bump, [entry("aaaaaaaabbbbbbbb", 500, 3)])
+        assert any("measurement_version" in e for e in version_errs), f"JSON-only version bump must fail check(): {version_errs}"
         # Per-group cap (N-D5): one group over the cap fails even
         # when it is baselined at its recorded count.
         big = {"id": "eeeeeeeeffffffff", "tokens": GROUP_CAP_TOKENS // 2 + 1,
                "occurrences": 2, "extra_copies": 1,
                "locations": ["src/a.rs:1", "src/b.rs:1"],
                "cleanup_packet": "cleanup: self-test dedup"}
-        cap_base = {"threshold_tokens": THRESHOLD, "entries": [big]}
+        cap_base = {"threshold_tokens": THRESHOLD, "measurement_version": MEASUREMENT_VERSION, "entries": [big]}
         cap_errs = check(cap_base, [big])
         assert any("per-group cap" in e for e in cap_errs), f"over-cap group must fail: {cap_errs}"
         # Visibility (N-D5): production code after a #[cfg(test)]
@@ -617,6 +647,9 @@ def main():
     baseline = json.loads(BASELINE.read_text())
     if baseline.get("threshold_tokens", THRESHOLD) != THRESHOLD:
         print(f"DUPLICATION GATE FAILED:\n - baseline threshold_tokens {baseline.get('threshold_tokens')} != detector threshold {THRESHOLD} (lower the detector threshold or re-baseline with owner approval)")
+        return 1
+    if baseline.get("measurement_version") != MEASUREMENT_VERSION:
+        print(f"DUPLICATION GATE FAILED:\n - baseline measurement_version {baseline.get('measurement_version')} != gate MEASUREMENT_VERSION {MEASUREMENT_VERSION} (a JSON-only version bump cannot skip the aggregate ratchet; change the detector and the constant together, with owner approval)")
         return 1
     groups = find_clones(ROOT)
     errors = check(baseline, groups)

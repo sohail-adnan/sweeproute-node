@@ -46,10 +46,13 @@ micro on every invoice amount not divisible by 100 USD micros (the
 core helper rounds the bps share UP, the site rounds DOWN), so the
 move was stopped and the site kept as is; the outcome is recorded in
 docs/hand-rolled-registry.toml (entry node-fiat-fee-minor). The
-exception covers ONLY the fee-arithmetic pattern in that one file:
-core-symbol definitions and constants stay banned there, and if
-fiat_fee_minor disappears the exception is stale and this gate fails
-until it is removed.
+exception covers ONLY the fee-arithmetic pattern inside the
+fiat_fee_minor function body in that one file (function-scoped, not
+file-scoped — audit F2, packet N-D5 fix round): fee arithmetic
+anywhere else in wallet_registry.rs, including in any other
+function in the same file, fails. Core-symbol definitions and
+constants stay banned there, and if fiat_fee_minor disappears the
+exception is stale and this gate fails until it is removed.
 
 Stdlib only; fails closed. `--self-test` plants each banned class in
 a synthetic tree and verifies it is caught, that a clean tree
@@ -117,6 +120,34 @@ def _is_test_path(path, root):
     return "tests" in rel.parts or path.name == "tests.rs" or path.name.endswith("_tests.rs")
 
 
+def _function_span(text, fn_name):
+    """(start, end) span of the named function's body in `text`, or
+    None when the function is not defined there. The span runs from
+    the `fn` keyword to just past the closing brace balancing the
+    body's opening brace. Brace matching runs over
+    gate_text.mask_noncode output (comments and literal contents
+    blanked, offsets preserved, as in gate_text's balanced-brace
+    extraction), so braces inside strings or comments cannot
+    unbalance it."""
+    masked = gate_text.mask_noncode(text)
+    m = re.search(rf"\bfn {re.escape(fn_name)}\s*\(", masked)
+    if m is None:
+        return None
+    open_idx = masked.find("{", m.end())
+    if open_idx < 0:
+        return None
+    depth, i, n = 0, open_idx, len(masked)
+    while i < n:
+        if masked[i] == "{":
+            depth += 1
+        elif masked[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return (m.start(), i + 1)
+        i += 1
+    return (m.start(), n)
+
+
 def check_tree(root):
     errors = []
     for base in SCAN_DIRS:
@@ -142,13 +173,23 @@ def check_tree(root):
             if _is_test_path(f, root):
                 continue
             prod = gate_text.production_text(text)
-            # 3. Fee arithmetic in production code.
-            if FEE_ARITHMETIC_RE.search(prod):
-                exc_fn = FEE_ARITHMETIC_EXCEPTIONS.get(rel)
-                if exc_fn is None:
-                    errors.append(f"{rel}: bps fee arithmetic outside shared core (a money rule at a call site)")
-                elif not re.search(rf"\bfn {exc_fn}\s*\(", prod):
+            # 3. Fee arithmetic in production code. The one named
+            # exception is function-scoped (audit F2): only
+            # arithmetic inside the excepted function's own body
+            # span is exempt; arithmetic anywhere else in that file
+            # fails, and a missing excepted function is a stale
+            # exception.
+            exc_fn = FEE_ARITHMETIC_EXCEPTIONS.get(rel)
+            if exc_fn is not None:
+                span = _function_span(prod, exc_fn)
+                if span is None:
                     errors.append(f"{rel}: fee-arithmetic exception is stale: {exc_fn} no longer exists; remove the exception from scripts/check_core_duplication.py")
+                else:
+                    outside = prod[:span[0]] + prod[span[1]:]
+                    if FEE_ARITHMETIC_RE.search(outside):
+                        errors.append(f"{rel}: bps fee arithmetic outside shared core and outside the excepted function {exc_fn} (a money rule at a call site; the exception covers only the {exc_fn} function body)")
+            elif FEE_ARITHMETIC_RE.search(prod):
+                errors.append(f"{rel}: bps fee arithmetic outside shared core (a money rule at a call site)")
             # 4. Pinned token-address literals in production code.
             lowered = prod.lower()
             for lit in TOKEN_LITERALS:
@@ -207,6 +248,17 @@ def _self_test():
         exc = root / "src" / "api" / "wallet_registry.rs"
         exc.write_text("fn fiat_fee_minor(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\n")
         assert check_tree(root) == [], f"named exception must pass: {check_tree(root)}"
+        # F2 (audit): the exception is function-scoped, not
+        # file-scoped — fee arithmetic planted in a SECOND function
+        # in the same file must fail, even though fiat_fee_minor
+        # and its own arithmetic are present and unchanged.
+        exc.write_text("fn fiat_fee_minor(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\nfn other_fee(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\n")
+        assert any("outside the excepted function" in e for e in check_tree(root)), f"arithmetic in a second function in the exception file must fail: {check_tree(root)}"
+        # Arithmetic before the excepted function fails too.
+        exc.write_text("fn other_fee(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\nfn fiat_fee_minor(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\n")
+        assert any("outside the excepted function" in e for e in check_tree(root)), "arithmetic before the excepted function must fail"
+        exc.write_text("fn fiat_fee_minor(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\n")
+        assert check_tree(root) == [], f"arithmetic inside fiat_fee_minor alone must pass again: {check_tree(root)}"
         exc.write_text("fn fiat_fee_minor(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\nfn ceil_bps_fee(a: u128, b: u16) -> u128 { a }\n")
         assert any("ceil_bps_fee" in e for e in check_tree(root)), "exception must not cover core definitions"
         exc.write_text("fn other(a: u64, bps: u64) -> u64 { a * bps / 10_000 }\n")

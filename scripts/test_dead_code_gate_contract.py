@@ -29,6 +29,25 @@ class TestDeadCodeGateContract(unittest.TestCase):
         self.assertIn("dead-code-baseline.json", self.source)
         self.assertIn("ratchet may only shrink", self.source)
 
+    def test_stale_baseline_entry_fails(self):
+        """F3: a baselined entry that is no longer a dead candidate
+        (function deleted, or function that gained a caller — both
+        present as 'not in current' to evaluate) is an error, not a
+        note."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "check_dead_code_gate", GATE_SCRIPT
+        )
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        baseline = {"fn:src/a.rs::dead_fn": {"proof": "contract proof"}}
+        errors = gate.evaluate({}, baseline, None)
+        self.assertTrue(
+            any("stale" in e for e in errors),
+            f"stale entry must fail: {errors}",
+        )
+        self.assertIn("stale baseline entry", self.source)
+
     def test_uses_balanced_production_extraction(self):
         """Definitions come from gate_text.production_text, so the
         gate does not inherit the old first-#[cfg(test)] blind spot."""

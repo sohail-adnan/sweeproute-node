@@ -65,8 +65,13 @@ string-literal, trait/dispatch and wrapper paths). The gate fails
 when
 
 1. a dead candidate appears that is not in the baseline (new dead
-   code), or
-2. the baseline itself grows versus `--base-ref` (more entries or a
+   code),
+2. a baseline entry is stale — the baselined function is no longer
+   found as a dead candidate because it was deleted or because it
+   gained a caller (audit F3, packet N-D5 fix round): the baseline
+   must be regenerated in the same PR, consistent with this gate's
+   shrink-only, exact-match discipline, or
+3. the baseline itself grows versus `--base-ref` (more entries or a
    new entry id): the ratchet may only shrink. When the baseline
    file is absent at the base ref there is no earlier baseline to
    ratchet against (the first-introduction case); the working-tree
@@ -80,11 +85,13 @@ anywhere in the corpus.
 Stdlib only; fails closed. `--self-test` verifies, on a synthetic
 tree, that a planted uncalled function and a planted orphan file are
 caught, a clean tree passes, a serde-string-referenced helper and a
-trait-impl method are NOT flagged, a baselined candidate passes, and
-a grown baseline fails. `--generate-baseline` rewrites the baseline
-from the current tree (proof fields are preserved for entries that
-already exist; new entries get a placeholder proof that a human must
-replace with the recorded caller search before merging).
+trait-impl method are NOT flagged, a baselined candidate passes, a
+grown baseline fails, and a stale baseline entry (function deleted
+or function that gained a caller) fails. `--generate-baseline`
+rewrites the baseline from the current tree (proof fields are
+preserved for entries that already exist; new entries get a
+placeholder proof that a human must replace with the recorded
+caller search before merging).
 """
 
 from __future__ import annotations
@@ -365,9 +372,12 @@ def evaluate(
             )
     for cid in sorted(baseline):
         if cid not in current:
-            print(
-                f"note: baseline entry {cid} no longer found; "
-                "remove it (the baseline may only shrink)"
+            errors.append(
+                f"stale baseline entry {cid}: no longer found as a "
+                "dead candidate (the function was deleted or gained "
+                "a caller); regenerate the baseline in the same PR "
+                "(the baseline may only shrink, and stale entries "
+                "are not carried)"
             )
     if base_baseline is not None:
         if len(baseline) > len(base_baseline):
@@ -436,6 +446,34 @@ def self_test() -> None:
             "shrunk baseline must pass the ratchet"
         )
 
+        # Stale baseline entries fail (F3), in both forms:
+        # (a) the baselined function was deleted — it is no longer
+        # a candidate, so its entry is stale and the baseline must
+        # be regenerated in the same PR;
+        stale_deleted = evaluate({}, baseline, None)
+        assert any("stale" in e for e in stale_deleted), (
+            f"deleted baselined function must fail as stale: {stale_deleted}"
+        )
+        # (b) the baselined function gained a caller — it is alive,
+        # so it drops out of the candidate set and its entry is
+        # stale for the same reason.
+        (src / "b.rs").write_text(
+            "pub fn caller() -> i32 { crate::a::used_fn() + crate::a::dead_fn() }\n",
+            encoding="utf-8",
+        )
+        gained = find_candidates(root)
+        assert "fn:src/a.rs::dead_fn" not in gained, (
+            f"a function with a caller must not be a candidate: {set(gained)}"
+        )
+        stale_gained = evaluate(gained, baseline, None)
+        assert any("stale" in e for e in stale_gained), (
+            f"baselined function that gained a caller must fail as stale: {stale_gained}"
+        )
+        (src / "b.rs").write_text(
+            "pub fn caller() -> i32 { crate::a::used_fn() }\n",
+            encoding="utf-8",
+        )
+
         # Orphan module file: declared nowhere, named nowhere.
         (src / "orphan.rs").write_text(
             "pub fn orphan_fn() -> i32 { 9 }\n", encoding="utf-8"
@@ -463,7 +501,9 @@ def self_test() -> None:
         "DEAD-CODE GATE SELF-TEST OK (planted dead function caught, "
         "orphan file caught, serde-string helper and trait-impl "
         "method not flagged, baselined candidate passes, grown "
-        "baseline fails, clean tree passes)"
+        "baseline fails, stale baseline entry fails when the "
+        "function is deleted and when it gains a caller, clean "
+        "tree passes)"
     )
 
 
