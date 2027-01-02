@@ -6,10 +6,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../client';
 import { useGetQuery } from './get-query';
 import { queryKeys } from './query-keys';
-import type { InviteUserRequest, UsersResponse } from '../types';
+import type { InviteUserRequest, OperatorPasswordResetResponse, UsersResponse } from '../types';
 
 export function useUsers() {
   return useGetQuery<UsersResponse>(queryKeys.users, '/api/users');
+}
+export function useOperatorPasswordReset() {
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api.post<OperatorPasswordResetResponse>(`/api/users/${userId}/password-reset`, {}),
+  });
 }
 export function useInviteUser() {
   const queryClient = useQueryClient();

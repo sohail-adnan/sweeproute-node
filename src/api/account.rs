@@ -11,7 +11,8 @@ use std::sync::Arc;
 use auth::{login, setup_root, setup_status};
 use totp::{totp_disable, totp_setup, totp_verify};
 use users::{
-    change_password, invite_user, list_users, password_reset_complete, password_reset_request,
+    change_password, invite_user, list_users, operator_password_reset, password_reset_complete,
+    password_reset_request,
 };
 
 use super::NodeState;
@@ -39,4 +40,8 @@ pub(super) fn mount_account_routes(
             post(password_reset_complete),
         )
         .route("/api/users", get(list_users).post(invite_user))
+        .route(
+            "/api/users/{id}/password-reset",
+            post(operator_password_reset),
+        )
 }

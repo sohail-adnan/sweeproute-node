@@ -16,3 +16,11 @@ export interface InviteUserRequest {
   password: string;
   role: string;
 }
+export interface OperatorPasswordResetResponse {
+  ok: boolean;
+  userId: string;
+  email: string;
+  resetPath: string;
+  expiresMinutes: number;
+  message: string;
+}

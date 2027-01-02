@@ -3,17 +3,35 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::api::session::{
     check_sensitive_auth_rate_limit, err, require_auth, require_tenant_perm,
 };
 use crate::api::{hash_password, random_hex, verify_password, NodeState};
+
+/// The one audit-write shape for this module: every account action
+/// records tenant, actor, action and details through here, so the
+/// write and its error mapping exist exactly once in this file.
+async fn write_account_audit(
+    state: &NodeState,
+    tenant_id: Uuid,
+    actor: Option<Uuid>,
+    action: &str,
+    details: Value,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    state
+        .db
+        .write_audit(tenant_id, actor, action, details)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
 
 #[derive(Deserialize)]
 pub(super) struct InviteUserReq {
@@ -55,16 +73,14 @@ pub(super) async fn invite_user(
         .create_user(claims.tenant_id, body.email.trim(), &hash, &body.role)
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    state
-        .db
-        .write_audit(
-            claims.tenant_id,
-            Some(claims.user_id),
-            "user.invited",
-            json!({ "userId": uid, "role": body.role }),
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    write_account_audit(
+        &state,
+        claims.tenant_id,
+        Some(claims.user_id),
+        "user.invited",
+        json!({ "userId": uid, "role": body.role }),
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "userId": uid, "email": body.email, "role": body.role })),
@@ -127,16 +143,14 @@ pub(super) async fn change_password(
         .db
         .revoke_all_refresh_families(claims.user_id, "password_changed")
         .await;
-    state
-        .db
-        .write_audit(
-            claims.tenant_id,
-            Some(claims.user_id),
-            "password.changed",
-            json!({}),
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    write_account_audit(
+        &state,
+        claims.tenant_id,
+        Some(claims.user_id),
+        "password.changed",
+        json!({}),
+    )
+    .await?;
     Ok(Json(json!({
         "changed": true,
         "message": "Password changed. Every session ended. Sign in again with the new password."
@@ -175,6 +189,48 @@ pub(super) struct PasswordResetRequestReq {
     email: String,
 }
 
+/// The one reset-token issuing path, shared by the self-service
+/// request below and the operator-initiated reset (N-A1): a fresh
+/// token is created (hash only in the database, migration 0033;
+/// creating it supersedes any still-unused earlier token for the
+/// user) and the raw token is queued through the one email outbox
+/// as the `password_reset` template. Returns the raw token: it
+/// exists in plain form only in the caller's hands — the outbox
+/// params and, for the operator path, the single trigger response —
+/// and is never logged.
+async fn issue_password_reset(
+    state: &NodeState,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    email: &str,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let token = random_hex(32);
+    state
+        .db
+        .create_password_reset_token(
+            tenant_id,
+            user_id,
+            &crate::auth::sha256_hex(&token),
+            PASSWORD_RESET_TTL_MINUTES,
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .db
+        .enqueue_email(
+            "password_reset",
+            email,
+            json!({
+                "token": token,
+                "resetPath": format!("/forgot-password?token={token}"),
+                "expiresMinutes": PASSWORD_RESET_TTL_MINUTES.to_string(),
+            }),
+        )
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(token)
+}
+
 /// Forgot password, step 1 (story U1). The answer is identical
 /// whether or not the email names an account, so the route cannot be
 /// used to enumerate operators. For a real account a fresh reset
@@ -197,44 +253,118 @@ pub(super) async fn password_reset_request(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     {
-        let token = random_hex(32);
-        state
-            .db
-            .create_password_reset_token(
-                user.tenant_id,
-                user.id,
-                &crate::auth::sha256_hex(&token),
-                PASSWORD_RESET_TTL_MINUTES,
-            )
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        state
-            .db
-            .enqueue_email(
-                "password_reset",
-                &user.email,
-                json!({
-                    "token": token,
-                    "resetPath": format!("/forgot-password?token={token}"),
-                    "expiresMinutes": PASSWORD_RESET_TTL_MINUTES.to_string(),
-                }),
-            )
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        state
-            .db
-            .write_audit(
-                user.tenant_id,
-                Some(user.id),
-                "auth.password_reset.requested",
-                json!({ "email": user.email }),
-            )
-            .await
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        issue_password_reset(&state, user.tenant_id, user.id, &user.email).await?;
+        write_account_audit(
+            &state,
+            user.tenant_id,
+            Some(user.id),
+            "auth.password_reset.requested",
+            json!({ "email": user.email }),
+        )
+        .await?;
     }
     Ok(Json(json!({
         "ok": true,
         "message": "If that email has an account, a reset code is on its way. It works for 60 minutes.",
+    })))
+}
+
+/// Operator-initiated reset (N-A1, issue 416). An actor holding the
+/// tenant user-administration permission (`user:update`, the same
+/// Casbin gate as role assignment) triggers a reset for a user in
+/// his own tenant. It reuses the one token machinery through
+/// `issue_password_reset`: same 60-minute TTL, same outbox delivery
+/// when mail is configured, same `/forgot-password` completion path.
+///
+/// Two delivery paths, one token: the outbox email exactly as the
+/// self-service flow queues it, and — so recovery also works on a
+/// node with no mail configured, where the outbox send fails
+/// `EmailError::NotConfigured` — the reset link returned ONCE in
+/// this response for the operator to hand over. Reveal-once is
+/// enforced by construction: the database stores only the token
+/// hash, the plain token exists only in this response (and the
+/// outbox params the mail job consumes), no route reads it back,
+/// and triggering again supersedes the earlier token instead of
+/// re-revealing it. The token is never logged and never appears in
+/// the audit details.
+///
+/// Triggering ends the target's existing sessions at trigger time
+/// (every refresh family revoked, which also kills issued access
+/// tokens); `password_reset_complete` revokes again on completion.
+/// A target outside the actor's tenant is refused with the same
+/// 404 as an unknown user, and the attempt is audit-logged under
+/// the actor's tenant as `auth.password_reset.operator_denied`.
+pub(super) async fn operator_password_reset(
+    State(state): State<Arc<NodeState>>,
+    headers: HeaderMap,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let claims = require_auth(&state, &headers).await?;
+    check_sensitive_auth_rate_limit(
+        &state,
+        &format!("auth:password-reset:operator:{}:{user_id}", claims.user_id),
+    )?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::User,
+        crate::rbac::Action::Update,
+        "permission user:update required to reset a user's password",
+    )
+    .await?;
+    let users = state
+        .db
+        .list_users(claims.tenant_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(target) = users.iter().find(|u| u.id == user_id) else {
+        if let Some(target_tenant_id) = state
+            .db
+            .find_user_tenant_id(user_id)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            write_account_audit(
+                &state,
+                claims.tenant_id,
+                Some(claims.user_id),
+                "auth.password_reset.operator_denied",
+                json!({
+                    "targetUserId": user_id,
+                    "targetTenantId": target_tenant_id,
+                    "reason": "cross_tenant",
+                }),
+            )
+            .await?;
+        }
+        return Err(err(StatusCode::NOT_FOUND, "user not found"));
+    };
+    let target_id = target.id;
+    let target_email = target.email.clone();
+    let token = issue_password_reset(&state, claims.tenant_id, target_id, &target_email).await?;
+    state
+        .db
+        .revoke_all_refresh_families(target_id, "password_reset_operator")
+        .await;
+    write_account_audit(
+        &state,
+        claims.tenant_id,
+        Some(claims.user_id),
+        "auth.password_reset.requested",
+        json!({
+            "targetUserId": target_id,
+            "email": target_email,
+            "initiatedBy": "operator",
+        }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "ok": true,
+        "userId": target_id,
+        "email": target_email,
+        "resetPath": format!("/forgot-password?token={token}"),
+        "expiresMinutes": PASSWORD_RESET_TTL_MINUTES,
+        "message": "Reset started. This link is shown once only — copy it now and give it to the user in a safe way. It works for 60 minutes. Every existing session for this user has ended.",
     })))
 }
 
@@ -293,16 +423,14 @@ pub(super) async fn password_reset_complete(
         .db
         .revoke_all_refresh_families(claim.user_id, "password_reset")
         .await;
-    state
-        .db
-        .write_audit(
-            claim.tenant_id,
-            Some(claim.user_id),
-            "auth.password_reset.completed",
-            json!({ "email": claim.email }),
-        )
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    write_account_audit(
+        &state,
+        claim.tenant_id,
+        Some(claim.user_id),
+        "auth.password_reset.completed",
+        json!({ "email": claim.email }),
+    )
+    .await?;
     Ok(Json(json!({
         "ok": true,
         "message": "Password reset. Every session ended. Sign in with the new password.",

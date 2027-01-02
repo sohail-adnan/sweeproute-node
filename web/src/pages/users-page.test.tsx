@@ -95,4 +95,38 @@ describe('UsersPage', () => {
     ).toBeInTheDocument();
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('');
   });
+
+  it('operator reset reveals the link once and clears it on close', async () => {
+    post.mockImplementation((path: string) => {
+      if (path === '/api/users/u2/password-reset') {
+        return Promise.resolve({
+          ok: true,
+          userId: 'u2',
+          email: 'viewer@sweeproute.test',
+          resetPath: '/forgot-password?token=test-token-fixture',
+          expiresMinutes: 60,
+          message: 'Reset started.',
+        });
+      }
+      return Promise.resolve({});
+    });
+    renderUsers();
+    await screen.findByText('viewer@sweeproute.test');
+    const resetButtons = screen.getAllByRole('button', { name: 'Reset password' });
+    fireEvent.click(resetButtons[1]);
+    expect(
+      await screen.findByText('Reset the password for viewer@sweeproute.test?'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start reset' }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/users/u2/password-reset', {}),
+    );
+    const link = (await screen.findByLabelText('Reset link')) as HTMLInputElement;
+    expect(link.value).toContain('/forgot-password?token=test-token-fixture');
+    expect(link.readOnly).toBe(true);
+    // Closing the reveal clears the link from the page: it cannot be
+    // shown a second time without a fresh reset.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByLabelText('Reset link')).not.toBeInTheDocument());
+  });
 });

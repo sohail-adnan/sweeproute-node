@@ -4,9 +4,9 @@
   "measurement_version": 2,
   "group_cap_tokens": 5000,
   "totals": {
-    "groups": 417,
-    "total_duplicated_tokens": 55636,
-    "total_extra_copies": 938
+    "groups": 416,
+    "total_duplicated_tokens": 55555,
+    "total_extra_copies": 937
   },
   "entries": [
     {
@@ -1160,11 +1160,12 @@
     {
       "id": "37d4579cdcdf9e18",
       "tokens": 54,
-      "occurrences": 3,
-      "extra_copies": 2,
+      "occurrences": 4,
+      "extra_copies": 3,
       "locations": [
         "web/src/pages/cloud-page.tsx:55",
         "web/src/pages/permissions-page.tsx:52",
+        "web/src/pages/users-page.tsx:23",
         "web/src/pages/wallet-balance-page.tsx:246"
       ],
       "cleanup_packet": "cleanup: dashboard pages dedup"
@@ -1362,9 +1363,10 @@
     {
       "id": "45b453cf58f7bb7f",
       "tokens": 53,
-      "occurrences": 5,
-      "extra_copies": 4,
+      "occurrences": 6,
+      "extra_copies": 5,
       "locations": [
+        "src/api/account/users.rs:3",
         "src/api/card_onramp.rs:25",
         "src/api/fiat/mod.rs:25",
         "src/api/wallet_registry.rs:47",
@@ -1595,7 +1597,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/db/users.rs:279",
+        "src/db/users.rs:292",
         "src/db/webhook_secrets.rs:21"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
@@ -1833,7 +1835,7 @@
         "web/src/lib/api/hooks/alerts.ts:5",
         "web/src/lib/api/hooks/backup.ts:5",
         "web/src/lib/api/hooks/health.ts:5",
-        "web/src/lib/api/hooks/overview.ts:5"
+        "web/src/lib/api/hooks/overview.ts:6"
       ],
       "cleanup_packet": "cleanup: hooks shared query/mutation helpers"
     },
@@ -1943,7 +1945,7 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "src/api/account/users.rs:271",
+        "src/api/account/users.rs:401",
         "src/api/shopify.rs:321",
         "src/api/shopify.rs:408"
       ],
@@ -1985,7 +1987,7 @@
       "locations": [
         "src/db/ledger.rs:124",
         "src/db/users.rs:182",
-        "src/db/users.rs:620"
+        "src/db/users.rs:633"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
     },
@@ -2303,7 +2305,7 @@
       "locations": [
         "src/api/account/totp.rs:147",
         "src/api/account/totp.rs:34",
-        "src/api/account/users.rs:104",
+        "src/api/account/users.rs:120",
         "src/api/remote_patch.rs:91",
         "src/api/secrets.rs:163"
       ],
@@ -2460,8 +2462,8 @@
       "occurrences": 5,
       "extra_copies": 4,
       "locations": [
-        "src/api/account/users.rs:188",
-        "src/api/account/users.rs:256",
+        "src/api/account/users.rs:244",
+        "src/api/account/users.rs:386",
         "src/api/checkout.rs:106",
         "src/api/fiat/upi_rails.rs:553",
         "src/api/unified_checkout.rs:194"
@@ -2581,8 +2583,8 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "web/src/config/text.ts:1272",
-        "web/src/config/text.ts:1295",
+        "web/src/config/text.ts:1286",
+        "web/src/config/text.ts:1309",
         "web/src/config/text.ts:509"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
@@ -2616,7 +2618,7 @@
       "extra_copies": 1,
       "locations": [
         "web/src/pages/sweep-settings-page.tsx:163",
-        "web/src/pages/users-page.tsx:100"
+        "web/src/pages/users-page.tsx:148"
       ],
       "cleanup_packet": "cleanup: dashboard pages dedup"
     },
@@ -2852,17 +2854,6 @@
       "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
-      "id": "8dd0d88e58538de8",
-      "tokens": 67,
-      "occurrences": 2,
-      "extra_copies": 1,
-      "locations": [
-        "src/api/account/totp.rs:3",
-        "src/api/account/users.rs:3"
-      ],
-      "cleanup_packet": "cleanup: api handlers dedup"
-    },
-    {
       "id": "8f41a33d41ab1f0f",
       "tokens": 55,
       "occurrences": 3,
@@ -2936,12 +2927,10 @@
     {
       "id": "91cf73635c133d7a",
       "tokens": 57,
-      "occurrences": 4,
-      "extra_copies": 3,
+      "occurrences": 2,
+      "extra_copies": 1,
       "locations": [
         "src/api/account/auth.rs:184",
-        "src/api/account/users.rs:223",
-        "src/api/account/users.rs:295",
         "src/api/merchant.rs:206"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -3283,16 +3272,16 @@
       "locations": [
         "web/src/config/text.ts:1014",
         "web/src/config/text.ts:1065",
-        "web/src/config/text.ts:1091",
-        "web/src/config/text.ts:1104",
-        "web/src/config/text.ts:1117",
-        "web/src/config/text.ts:1140",
+        "web/src/config/text.ts:1105",
+        "web/src/config/text.ts:1118",
+        "web/src/config/text.ts:1131",
         "web/src/config/text.ts:1154",
-        "web/src/config/text.ts:1175",
-        "web/src/config/text.ts:1194",
-        "web/src/config/text.ts:1207",
-        "web/src/config/text.ts:1319",
-        "web/src/config/text.ts:1356",
+        "web/src/config/text.ts:1168",
+        "web/src/config/text.ts:1189",
+        "web/src/config/text.ts:1208",
+        "web/src/config/text.ts:1221",
+        "web/src/config/text.ts:1333",
+        "web/src/config/text.ts:1370",
         "web/src/config/text.ts:286",
         "web/src/config/text.ts:336",
         "web/src/config/text.ts:454",
@@ -3344,21 +3333,10 @@
       "extra_copies": 2,
       "locations": [
         "web/src/config/text.ts:1035",
-        "web/src/config/text.ts:1246",
+        "web/src/config/text.ts:1260",
         "web/src/config/text.ts:411"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
-    },
-    {
-      "id": "a6c9a9e3bf06e23d",
-      "tokens": 70,
-      "occurrences": 2,
-      "extra_copies": 1,
-      "locations": [
-        "web/src/pages/sweep-settings-page.tsx:30",
-        "web/src/pages/users-page.tsx:24"
-      ],
-      "cleanup_packet": "cleanup: dashboard pages dedup"
     },
     {
       "id": "a7ba047603bf4a37",
@@ -3468,7 +3446,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/account/users.rs:85",
+        "src/api/account/users.rs:101",
         "src/api/remote_patch.rs:140"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -3496,7 +3474,7 @@
       "extra_copies": 1,
       "locations": [
         "src/db/users.rs:240",
-        "src/db/users.rs:532"
+        "src/db/users.rs:545"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
     },
@@ -3655,7 +3633,7 @@
       "extra_copies": 1,
       "locations": [
         "src/db/memberships.rs:29",
-        "src/db/users.rs:367"
+        "src/db/users.rs:380"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
     },
@@ -3776,6 +3754,17 @@
       "cleanup_packet": "cleanup: config dedup"
     },
     {
+      "id": "ba86981e25fb99a7",
+      "tokens": 61,
+      "occurrences": 2,
+      "extra_copies": 1,
+      "locations": [
+        "web/src/lib/api/hooks/deployments.ts:1",
+        "web/src/lib/api/hooks/users.ts:6"
+      ],
+      "cleanup_packet": "cleanup: dashboard pages dedup"
+    },
+    {
       "id": "bb7c401cfe1360f1",
       "tokens": 51,
       "occurrences": 3,
@@ -3853,7 +3842,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "web/src/config/text.ts:2255",
+        "web/src/config/text.ts:2270",
         "web/src/config/text.ts:920"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
@@ -4193,7 +4182,7 @@
       "occurrences": 22,
       "extra_copies": 21,
       "locations": [
-        "src/api/account/users.rs:147",
+        "src/api/account/users.rs:161",
         "src/api/dashboard.rs:39",
         "src/api/dashboard.rs:85",
         "src/api/fiat/gmail_rails.rs:216",
@@ -4327,7 +4316,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/db/users.rs:393",
+        "src/db/users.rs:406",
         "src/db/users.rs:60"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
@@ -4557,7 +4546,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/account.rs:21",
+        "src/api/account.rs:22",
         "src/api/merchant.rs:730"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -4639,7 +4628,7 @@
       "extra_copies": 3,
       "locations": [
         "src/db/onramp.rs:268",
-        "src/db/users.rs:309",
+        "src/db/users.rs:322",
         "src/db/whop.rs:459",
         "src/db/whop.rs:501"
       ],
@@ -4654,17 +4643,18 @@
         "src/db/sweeps.rs:228",
         "src/db/sweeps.rs:469",
         "src/db/sweeps.rs:542",
-        "src/db/users.rs:428"
+        "src/db/users.rs:441"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
     },
     {
       "id": "f0096d916a81d5c2",
       "tokens": 53,
-      "occurrences": 48,
-      "extra_copies": 47,
+      "occurrences": 49,
+      "extra_copies": 48,
       "locations": [
-        "src/api/account/users.rs:97",
+        "src/api/account/users.rs:113",
+        "src/api/account/users.rs:299",
         "src/api/card_onramp.rs:111",
         "src/api/card_onramp.rs:182",
         "src/api/fiat/gmail_rails.rs:227",
@@ -4779,7 +4769,7 @@
       "extra_copies": 1,
       "locations": [
         "src/db/sweeps.rs:331",
-        "src/db/users.rs:587"
+        "src/db/users.rs:600"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
     },
@@ -4797,13 +4787,12 @@
     {
       "id": "f4a0df501f4fb2c0",
       "tokens": 51,
-      "occurrences": 4,
-      "extra_copies": 3,
+      "occurrences": 3,
+      "extra_copies": 2,
       "locations": [
         "src/api/account/totp.rs:189",
         "src/api/account/totp.rs:227",
-        "src/api/account/totp.rs:293",
-        "src/api/account/users.rs:130"
+        "src/api/account/totp.rs:293"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
     },
@@ -4896,7 +4885,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/account.rs:30",
+        "src/api/account.rs:31",
         "src/api/rbac_admin.rs:536"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -4998,8 +4987,8 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "src/api/account/users.rs:120",
-        "src/api/account/users.rs:286",
+        "src/api/account/users.rs:136",
+        "src/api/account/users.rs:416",
         "src/api/merchant_keys.rs:37"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -5072,7 +5061,7 @@
       "occurrences": 5,
       "extra_copies": 4,
       "locations": [
-        "src/api/account/users.rs:23",
+        "src/api/account/users.rs:41",
         "src/api/foundation_payouts.rs:195",
         "src/api/merchant.rs:118",
         "src/api/merchant_provision.rs:59",
