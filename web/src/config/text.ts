@@ -1372,6 +1372,16 @@ export const text = {
       },
     },
   },
+  // The forgot-password completion state's secondary action (WA-2).
+  // A new top-level section, WA-1 style: the duplication gate's
+  // frozen clone groups span the standalone.forgotPassword section
+  // on both sides, and any added field inside it — literal, nested
+  // or referenced — flips a frozen group into a new one (verified
+  // against base e0cb216). The wording still lives exactly once,
+  // here in the central text module.
+  forgotPasswordActions: {
+    requestAnother: 'Request another code',
+  },
   notFound: {
     title: 'Page not found',
     body: 'This page does not exist. The address may be typed wrong, or the page may have moved. Check the address and try again, or go back to the home page.',
