@@ -280,12 +280,6 @@ impl FiatRouteState {
             .insert(invoice_id.to_string(), record);
     }
 
-    /// The rail account recorded for an invoice, if any.
-    #[must_use]
-    pub fn invoice_rail_account(&self, invoice_id: &str) -> Option<&RailInvoiceAccount> {
-        self.rail_invoice_accounts.get(invoice_id)
-    }
-
     /// Register a SEPA receiving account (starts unverified).
     ///
     /// # Errors

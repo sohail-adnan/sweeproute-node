@@ -588,15 +588,6 @@ impl FakeChain {
             balance_wei,
         }
     }
-
-    #[must_use]
-    pub const fn with_chain(chain_id: u64, block: u64, balance_wei: u128) -> Self {
-        Self {
-            chain_id,
-            block,
-            balance_wei,
-        }
-    }
 }
 
 impl ChainReader for FakeChain {

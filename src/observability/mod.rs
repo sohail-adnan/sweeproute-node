@@ -27,11 +27,6 @@ impl CorrelationId {
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4().to_string())
     }
-
-    #[must_use]
-    pub fn from_string(s: String) -> Self {
-        Self(s)
-    }
 }
 
 impl Default for CorrelationId {
@@ -106,12 +101,6 @@ pub fn redact_dsn(dsn: &str) -> String {
         return "[malformed]".to_string();
     }
     format!("{scheme}://{host}")
-}
-
-/// Redact an endpoint URL for logging: scheme and host only.
-#[must_use]
-pub fn redact_endpoint(endpoint: &str) -> String {
-    redact_dsn(endpoint)
 }
 
 /// Stable panic fingerprint from location + version only. The panic
