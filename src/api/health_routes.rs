@@ -253,14 +253,14 @@ pub(super) fn mount_config_sync_routes(
 /// the module is enabled (C28: a disabled module answers 404).
 pub(super) fn mount_analytics_routes(
     router: axum::Router<Arc<NodeState>>,
-    _modules: sweeproute_modules::ModuleSet,
+    #[cfg_attr(not(feature = "analytics"), allow(unused_variables))]
+    modules: sweeproute_modules::ModuleSet,
 ) -> axum::Router<Arc<NodeState>> {
     #[cfg(feature = "analytics")]
-    if _modules.is_enabled(sweeproute_modules::Module::Analytics) {
-        return router.route(
-            "/api/analytics/funnel",
-            axum::routing::get(analytics_funnel),
-        );
+    if modules.is_enabled(sweeproute_modules::Module::Analytics) {
+        return router
+            .route("/api/analytics/funnel", axum::routing::get(analytics_get))
+            .route("/api/analytics/totals", axum::routing::get(analytics_get));
     }
     router
 }
@@ -275,15 +275,49 @@ pub(super) fn mount_optional_routes(
     router
 }
 
-/// Analytics funnel for the caller's tenant only (`claims.tenant_id`);
-/// there is no parameter that can widen it to another tenant.
+/// The analytics handlers' shared failure shape: a failed engine
+/// or database read is a 500 in the shared error body.
 #[cfg(feature = "analytics")]
-async fn analytics_funnel(
+fn analytics_server_error(e: &dyn std::fmt::Display) -> (StatusCode, Json<Value>) {
+    err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
+/// The one analytics GET handler, mounted on both analytics
+/// routes: the funnel (created -> paid -> swept) and the N-UI1
+/// ranged totals. Both computations are scoped to the caller's
+/// tenant only (`claims.tenant_id`); there is no parameter in
+/// either route that can widen them to another tenant, and a
+/// `projectId` can only narrow the totals to one of the caller's
+/// own projects — a foreign project id matches no rows and
+/// returns empty groups. The totals range is a view control
+/// (`7d`, `30d`, `90d`, `all`); nothing about it is stored.
+#[cfg(feature = "analytics")]
+async fn analytics_get(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
+    uri: axum::http::Uri,
     Query(query): Query<crate::analytics::FunnelQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
+    if uri.path() == "/api/analytics/totals" {
+        let days = crate::analytics::parse_range(query.range.as_deref())
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+        let groups = crate::analytics::query_totals(
+            &state.db,
+            crate::analytics::TotalsRequest {
+                tenant_id: claims.tenant_id,
+                project_id: query.project_id,
+                days,
+                now: time::OffsetDateTime::now_utc(),
+            },
+        )
+        .await
+        .map_err(|e| analytics_server_error(&e))?;
+        return Ok(Json(json!({
+            "rangeDays": days,
+            "groups": groups
+        })));
+    }
     let days = query.days.unwrap_or(30).clamp(1, 365);
     let period_end = time::OffsetDateTime::now_utc();
     let period_start = period_end - time::Duration::days(days);
@@ -297,7 +331,7 @@ async fn analytics_funnel(
         period_end,
     )
     .await
-    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    .map_err(|e| analytics_server_error(&e))?;
     Ok(Json(json!({
         "funnel": funnel_data,
         "periodStart": period_start,

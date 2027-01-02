@@ -5,8 +5,8 @@
   "group_cap_tokens": 5000,
   "totals": {
     "groups": 416,
-    "total_duplicated_tokens": 55555,
-    "total_extra_copies": 937
+    "total_duplicated_tokens": 55494,
+    "total_extra_copies": 936
   },
   "entries": [
     {
@@ -89,8 +89,8 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/main.rs:194",
-        "src/main.rs:225"
+        "src/main.rs:196",
+        "src/main.rs:227"
       ],
       "cleanup_packet": "cleanup: node entrypoint dedup"
     },
@@ -227,9 +227,9 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "src/main.rs:438",
-        "src/main.rs:448",
-        "src/main.rs:466"
+        "src/main.rs:440",
+        "src/main.rs:450",
+        "src/main.rs:468"
       ],
       "cleanup_packet": "cleanup: node entrypoint dedup"
     },
@@ -333,7 +333,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/analytics.rs:31",
+        "src/analytics.rs:37",
         "src/x402.rs:47"
       ],
       "cleanup_packet": "cleanup: analytics dedup"
@@ -1514,8 +1514,8 @@
       "occurrences": 6,
       "extra_copies": 5,
       "locations": [
-        "src/db.rs:330",
-        "src/db.rs:351",
+        "src/db.rs:332",
+        "src/db.rs:353",
         "src/db/email_outbox.rs:167",
         "src/db/gmail.rs:253",
         "src/db/whop.rs:480",
@@ -1678,7 +1678,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/db.rs:223",
+        "src/db.rs:225",
         "src/db/ledger.rs:282"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
@@ -1714,7 +1714,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/main.rs:779",
+        "src/main.rs:781",
         "src/secret_tools.rs:79"
       ],
       "cleanup_packet": "cleanup: node entrypoint dedup"
@@ -1829,13 +1829,12 @@
     {
       "id": "5e03d25a4cb58d31",
       "tokens": 61,
-      "occurrences": 4,
-      "extra_copies": 3,
+      "occurrences": 3,
+      "extra_copies": 2,
       "locations": [
         "web/src/lib/api/hooks/alerts.ts:5",
         "web/src/lib/api/hooks/backup.ts:5",
-        "web/src/lib/api/hooks/health.ts:5",
-        "web/src/lib/api/hooks/overview.ts:6"
+        "web/src/lib/api/hooks/health.ts:5"
       ],
       "cleanup_packet": "cleanup: hooks shared query/mutation helpers"
     },
@@ -1997,8 +1996,8 @@
       "occurrences": 4,
       "extra_copies": 3,
       "locations": [
-        "src/db.rs:185",
-        "src/db.rs:211",
+        "src/db.rs:187",
+        "src/db.rs:213",
         "src/db/projects.rs:108",
         "src/db/sweeps/settings.rs:46"
       ],
@@ -2583,9 +2582,9 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "web/src/config/text.ts:1286",
-        "web/src/config/text.ts:1309",
-        "web/src/config/text.ts:509"
+        "web/src/config/text.ts:1305",
+        "web/src/config/text.ts:1328",
+        "web/src/config/text.ts:528"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
     },
@@ -2685,7 +2684,7 @@
       "occurrences": 8,
       "extra_copies": 7,
       "locations": [
-        "src/db.rs:290",
+        "src/db.rs:292",
         "src/db/blacklist.rs:158",
         "src/db/memberships.rs:68",
         "src/db/onramp.rs:377",
@@ -3270,34 +3269,34 @@
       "occurrences": 28,
       "extra_copies": 27,
       "locations": [
-        "web/src/config/text.ts:1014",
-        "web/src/config/text.ts:1065",
-        "web/src/config/text.ts:1105",
-        "web/src/config/text.ts:1118",
-        "web/src/config/text.ts:1131",
-        "web/src/config/text.ts:1154",
-        "web/src/config/text.ts:1168",
-        "web/src/config/text.ts:1189",
+        "web/src/config/text.ts:1011",
+        "web/src/config/text.ts:1033",
+        "web/src/config/text.ts:1084",
+        "web/src/config/text.ts:1124",
+        "web/src/config/text.ts:1137",
+        "web/src/config/text.ts:1150",
+        "web/src/config/text.ts:1173",
+        "web/src/config/text.ts:1187",
         "web/src/config/text.ts:1208",
-        "web/src/config/text.ts:1221",
-        "web/src/config/text.ts:1333",
-        "web/src/config/text.ts:1370",
+        "web/src/config/text.ts:1227",
+        "web/src/config/text.ts:1240",
+        "web/src/config/text.ts:1352",
+        "web/src/config/text.ts:1389",
         "web/src/config/text.ts:286",
         "web/src/config/text.ts:336",
-        "web/src/config/text.ts:454",
-        "web/src/config/text.ts:484",
-        "web/src/config/text.ts:525",
-        "web/src/config/text.ts:584",
-        "web/src/config/text.ts:601",
-        "web/src/config/text.ts:614",
-        "web/src/config/text.ts:629",
-        "web/src/config/text.ts:654",
-        "web/src/config/text.ts:811",
+        "web/src/config/text.ts:473",
+        "web/src/config/text.ts:503",
+        "web/src/config/text.ts:544",
+        "web/src/config/text.ts:603",
+        "web/src/config/text.ts:620",
+        "web/src/config/text.ts:633",
+        "web/src/config/text.ts:648",
+        "web/src/config/text.ts:673",
         "web/src/config/text.ts:830",
-        "web/src/config/text.ts:885",
-        "web/src/config/text.ts:936",
-        "web/src/config/text.ts:951",
-        "web/src/config/text.ts:992"
+        "web/src/config/text.ts:849",
+        "web/src/config/text.ts:904",
+        "web/src/config/text.ts:955",
+        "web/src/config/text.ts:970"
       ],
       "cleanup_packet": "cleanup: web config text dedup"
     },
@@ -3332,9 +3331,9 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "web/src/config/text.ts:1035",
-        "web/src/config/text.ts:1260",
-        "web/src/config/text.ts:411"
+        "web/src/config/text.ts:1054",
+        "web/src/config/text.ts:1279",
+        "web/src/config/text.ts:430"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
     },
@@ -3842,8 +3841,8 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "web/src/config/text.ts:2270",
-        "web/src/config/text.ts:920"
+        "web/src/config/text.ts:2289",
+        "web/src/config/text.ts:939"
       ],
       "cleanup_packet": "cleanup: text table plain-run dedup (microix2 residual)"
     },
@@ -3955,7 +3954,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/db.rs:484",
+        "src/db.rs:486",
         "src/db/ledger.rs:265"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
@@ -4858,7 +4857,7 @@
       "extra_copies": 4,
       "locations": [
         "src/age_backup.rs:179",
-        "src/main.rs:747",
+        "src/main.rs:749",
         "src/secrets.rs:555",
         "src/signed_config/collector.rs:218",
         "src/signed_config/mod.rs:731"
@@ -4871,7 +4870,7 @@
       "occurrences": 5,
       "extra_copies": 4,
       "locations": [
-        "src/db.rs:265",
+        "src/db.rs:267",
         "src/db/rbac.rs:284",
         "src/db/sweeps.rs:173",
         "src/db/webhooks.rs:116",
@@ -5012,13 +5011,13 @@
       "locations": [
         "src/api.rs:60",
         "src/api.rs:72",
-        "src/main.rs:10",
-        "src/main.rs:109",
-        "src/main.rs:22",
-        "src/main.rs:37",
-        "src/main.rs:54",
-        "src/main.rs:66",
-        "src/main.rs:78"
+        "src/main.rs:111",
+        "src/main.rs:12",
+        "src/main.rs:24",
+        "src/main.rs:39",
+        "src/main.rs:56",
+        "src/main.rs:68",
+        "src/main.rs:80"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
     },

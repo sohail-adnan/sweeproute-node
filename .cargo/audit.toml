@@ -27,4 +27,13 @@ ignore = [
   # no fix; not in shipped binary (same class as paste above).
   "RUSTSEC-2026-0374", # basic-toml via i18n-config (proc-macro)
   "RUSTSEC-2026-0173", # proc-macro-error2 via i18n-embed-fl
+  # N-UI1 (2027-01-02): chrono-tz 0.10.4 is polars-arrow's timezone
+  # database dependency, in the build graph via polars-core. The
+  # advisory is "unmaintained" only — no vulnerability, no fixed
+  # upgrade. The analytics engine (src/analytics_engine.rs) uses
+  # no timezone code at all: timestamps are plain i64 unix seconds
+  # and money columns are Decimal(38, 0); no chrono-tz type is
+  # reachable from the engine's call paths. Drop this ignore when
+  # polars moves off chrono-tz 0.10.x.
+  "RUSTSEC-2026-0555", # chrono-tz via polars-arrow (unmaintained only; unused code paths)
 ]

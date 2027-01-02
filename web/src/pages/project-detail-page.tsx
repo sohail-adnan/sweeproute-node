@@ -1,12 +1,8 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { ReadState } from '../components/ui/read-state';
+import { AnalyticsBlock, Button, LedgerRow, Panel, ReadState, StatusBadge } from '../components/ui';
 import { pageById } from '../config/nav';
-import { StatusBadge } from '../components/ui/badge';
 import { useProject } from '../lib/api/hooks';
 import type { ProjectDetail } from '../lib/api/types';
-import { Panel } from '../components/ui/panel';
-import { Button } from '../components/ui/button';
-import { LedgerRow } from '../components/ui/ledger-row';
 import { ListPage } from '../layouts/list-page';
 import { fill, text } from '../config/text';
 
@@ -64,6 +60,7 @@ export function ProjectDetailPage() {
           </div>
         ) : null}
       </Panel>
+      {project ? <AnalyticsBlock projectId={project.id} /> : null}
     </ListPage>
   );
 }

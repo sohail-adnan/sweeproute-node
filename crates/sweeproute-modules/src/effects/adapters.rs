@@ -200,6 +200,10 @@ pub fn declared_adapters() -> &'static [(&'static str, &'static [Effect])] {
         // worker thread is a process effect, SDK client is network.
         ("src/openbao.rs", &[Env, Network, Process]),
         ("src/analytics.rs", &[Db, Clock, Fs]),
+        // The Polars totals engine is pure compute; the Fs entry is
+        // only its wiring-guard test reading its own source at
+        // compile time, the same over-declaration analytics.rs makes.
+        ("src/analytics_engine.rs", &[Fs]),
         ("src/foundation_payouts.rs", &[]),
         ("src/api/foundation_payouts.rs", &[Clock]),
         ("src/remote_patch.rs", &[]),

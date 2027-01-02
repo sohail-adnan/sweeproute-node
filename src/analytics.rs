@@ -26,6 +26,12 @@ pub struct FunnelQuery {
     pub token_address: Option<String>,
     #[serde(default)]
     pub days: Option<i64>,
+    /// N-UI1 totals range (`7d`, `30d`, `90d`, `all`); read only
+    /// by the totals route, which shares this one query shape
+    /// with the funnel route instead of defining a second
+    /// near-identical query struct.
+    #[serde(default)]
+    pub range: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -108,6 +114,47 @@ pub async fn query_funnel_data(
         });
     }
     Ok(funnels)
+}
+
+/// Load the tenant's raw payment rows and compute the ranged
+/// totals through the central analytics engine
+/// (`src/analytics_engine.rs`). Tenant scoping is the session
+/// tenant only; a `project_id` from another tenant matches no
+/// rows, so it can only ever narrow the caller's own numbers.
+/// One totals request: the caller's tenant, the optional project
+/// narrowing, and the parsed range, bundled so the route hands
+/// the computation a single value.
+pub struct TotalsRequest {
+    pub tenant_id: Uuid,
+    pub project_id: Option<Uuid>,
+    pub days: Option<i64>,
+    pub now: OffsetDateTime,
+}
+
+pub async fn query_totals(
+    db: &NodeDb,
+    request: TotalsRequest,
+) -> Result<Vec<crate::analytics_engine::AnalyticsTotals>, String> {
+    let rows = db
+        .list_analytics_payment_rows(request.tenant_id, request.project_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let start = request
+        .days
+        .map(|d| request.now.unix_timestamp() - d * 86_400);
+    crate::analytics_engine::totals(&rows, start, request.project_id.is_some())
+}
+
+/// Parse the `range` view control: `7d`, `30d`, `90d` or `all`.
+/// Anything else is refused, never silently widened.
+pub fn parse_range(raw: Option<&str>) -> Result<Option<i64>, String> {
+    match raw.unwrap_or("30d") {
+        "7d" => Ok(Some(7)),
+        "30d" => Ok(Some(30)),
+        "90d" => Ok(Some(90)),
+        "all" => Ok(None),
+        other => Err(format!("unknown analytics range: {other}")),
+    }
 }
 
 #[cfg(test)]

@@ -132,3 +132,11 @@ symbols = ["SqlxCasbinAdapter"]
 library_considered = "casbin-sqlx-adapter"
 rejected_packages = ["casbin-sqlx-adapter"]
 reason = "MT-1 spike proved `casbin-sqlx-adapter` 1.9.0 pulls `casbin` v2.20.0 (incompatible with node's `=3.0.0` pin) and `sqlx` v0.9.1 (competing with node's `0.8.6` pool/wiring). Rejected; persistence is implemented through Casbin 3.0.0's own `Adapter` trait (`SqlxCasbinAdapter`) over `NodeDb`'s `casbin_rule` queries."
+
+[[entry]]
+id = "node-analytics-row-loader"
+status = "keep_with_reason"
+location = "src/db/analytics.rs"
+symbols = ["list_analytics_payment_rows"]
+library_considered = "polars-core"
+reason = "Data-loading glue for the N-UI1 analytics engine: one tenant-scoped SELECT of raw payment rows (no aggregation, no GROUP BY) whose integer minor-unit TEXT columns are parsed to i128 and handed to the Polars engine wired in src/analytics_engine.rs. Polars has no Postgres reader in the feature-minimal polars-core build (its IO readers are separate features/crates that would add a second database path beside sqlx, against the centralised wiring rule), so the row fetch stays on the node's existing sqlx path. All aggregation — grouping, range filtering, decimal sums — is the library's, in src/analytics_engine.rs. Fail-closed: a non-integer amount or fee value fails the read instead of being dropped or floated."

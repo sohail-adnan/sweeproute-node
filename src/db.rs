@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 #[cfg(feature = "analytics")]
 mod analytics;
+#[cfg(all(feature = "analytics", test))]
+pub use analytics::AnalyticsOracleRow;
 #[cfg(feature = "analytics")]
 pub use analytics::FunnelRow;
 #[cfg(feature = "blacklist-monitor")]

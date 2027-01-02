@@ -152,7 +152,7 @@ impl Module {
                 "/api/platform-collector/audit",
             ],
             Self::Jobs => &[],
-            Self::Analytics => &["/api/analytics/funnel"],
+            Self::Analytics => &["/api/analytics/funnel", "/api/analytics/totals"],
             Module::Search => &["/api/search"],
             Self::Payouts => &[
                 "/api/payouts",

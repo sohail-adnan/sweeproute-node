@@ -30,6 +30,8 @@ export const queryKeys = {
   collectorAudit: ['collector-audit'] as const,
   blacklistStatus: ['blacklist', 'status'] as const,
   analyticsFunnel: (days: number) => ['analytics', 'funnel', days] as const,
+  analyticsTotals: (range: string, projectId?: string) =>
+    ['analytics', 'totals', range, projectId ?? 'all-projects'] as const,
   operatorOfframpJobs: ['offramp', 'operator-jobs'] as const,
   offrampJob: (projectId: string, jobId: string) => ['projects', projectId, 'offramp-jobs', jobId] as const,
   deliveries: ['deliveries'] as const,

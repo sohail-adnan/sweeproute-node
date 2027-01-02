@@ -21,6 +21,7 @@ function varBlock(selector, mode) {
   const lines = colorNames.map((name) => `  --${kebab(name)}: ${tokens.color[name][mode]};`);
   lines.push(`  --shadow: ${tokens.shadow[mode]};`);
   lines.push(`  --motion-handoff: ${tokens.motion.handoff};`);
+  lines.push(`  --motion-tab-glide: ${tokens.motion.tabGlide};`);
   return `${selector} {\n${lines.join('\n')}\n}`;
 }
 
@@ -30,6 +31,7 @@ html[data-theme="dark"] {
 ${colorNames.map((name) => `  --${kebab(name)}: ${tokens.color[name].dark};`).join('\n')}
   --shadow: ${tokens.shadow.dark};
   --motion-handoff: ${tokens.motion.handoff};
+  --motion-tab-glide: ${tokens.motion.tabGlide};
 }
 `;
 writeFileSync(join(root, 'src/theme/tokens.css'), css);
