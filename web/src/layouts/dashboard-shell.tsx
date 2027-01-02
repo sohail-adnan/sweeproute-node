@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { BottomNav } from '../components/shell/bottom-nav';
+import { BrandLockup } from '../components/shell/brand-lockup';
 import { NavLinks } from '../components/shell/nav-links';
 import { SectionHeader } from '../components/shell/section-header';
 import { TopBar } from '../components/shell/top-bar';
@@ -44,16 +45,10 @@ export function DashboardShell() {
           className="sticky top-0 hidden h-screen w-rail flex-none flex-col overflow-y-auto border-r border-line bg-panel px-4 py-5 rail:flex"
         >
           <div className="mb-4 flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-accent text-base font-extrabold text-on-accent"
-            >
-              {text.brand.mark}
-            </span>
-            <span className="flex flex-col leading-tight">
-              <strong>{text.brand.name}</strong>
-              <span className="text-xs text-muted">{edition.environmentLabel}</span>
-            </span>
+            <BrandLockup
+              markClassName="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-accent text-base font-extrabold text-on-accent"
+              labelClassName="text-xs text-muted"
+            />
           </div>
           <p className="mb-2 text-sm text-muted wrap-anywhere">{user?.email ?? text.shell.signedIn}</p>
           <NavLinks />
