@@ -361,11 +361,16 @@ fn uiux_backend_routes_exist() {
     // record.
     // Packet E1 extends the read set with the unified checkout,
     // card on-ramp, and Whop gateway modules.
+    // Packet N-O1 extends the read set with the checkout module:
+    // the public checkout reads are registered through utoipa
+    // there now, so their paths live in its `#[utoipa::path]`
+    // annotations instead of `src/api.rs` route calls.
     let api = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         read("src/api.rs"),
         read("src/api/account.rs"),
         read("src/api/merchant.rs"),
+        read("src/api/checkout.rs"),
         read("src/api/health_routes.rs"),
         read("src/api/webhook_config.rs"),
         read("src/api/offramp.rs"),
