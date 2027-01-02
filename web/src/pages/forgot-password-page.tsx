@@ -9,15 +9,23 @@ import { ApiError } from '../lib/api/client';
 import { usePasswordResetComplete, usePasswordResetRequest } from '../lib/api/hooks';
 
 // Forgot password (story U1): request + complete on the node's one
-// session system. Step 1 posts the account email; the server answers
-// the same generic line whether or not the account exists, and the
-// reset code travels only inside the email the outbox sends. Step 2
-// posts the code with a new password; the server claims the code
-// atomically, ends every session, and the operator signs in with the
-// new password. A code arriving in the ?token= link is read once
-// into the form and immediately removed from the address bar, and
-// the code is never written to browser storage or kept after the
-// flow completes.
+// session system, as two states of one page (WA-2). State 1 posts
+// the account email; the server answers the same generic line
+// whether or not the account exists, and the reset code travels
+// only inside the email the outbox sends. Only a successful request
+// moves the page to state 2, which posts the code with a new
+// password; the server claims the code atomically, ends every
+// session, and the operator signs in with the new password. State 2
+// offers a plain way back to state 1 to request another code. A
+// code arriving in the ?token= link is that request already made,
+// so the page opens in state 2 for it; the code is read once into
+// the form and immediately removed from the address bar, and it is
+// never written to browser storage or kept after the flow ends.
+// Presentation state only (React's own useState — no library serves
+// a two-state page switch better); the API contract is unchanged.
+// The message lines keep this page's established shape, the one the
+// shared FormMessage component was extracted from: a status line
+// for the generic answer, a bold danger alert for a refusal.
 export function ForgotPasswordPage() {
   const t = text.standalone.forgotPassword;
   const [params] = useSearchParams();
@@ -25,8 +33,8 @@ export function ForgotPasswordPage() {
   const request = usePasswordResetRequest();
   const complete = usePasswordResetComplete();
   const [email, setEmail] = useState('');
-  const [requested, setRequested] = useState(false);
   const [token, setToken] = useState(() => params.get('token') ?? '');
+  const [requested, setRequested] = useState(() => Boolean(params.get('token')));
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -54,6 +62,14 @@ export function ForgotPasswordPage() {
     );
   };
 
+  const onRequestAnother = () => {
+    // Back to state 1: the old code and the message lines are
+    // dropped; the email stays, so a fresh code is one submit away.
+    setToken('');
+    setError('');
+    setRequested(false);
+  };
+
   const onComplete = (event: FormEvent) => {
     event.preventDefault();
     setError('');
@@ -79,41 +95,29 @@ export function ForgotPasswordPage() {
     );
   };
 
+  if (done) {
+    return (
+      <>
+        <PageHead title={t.title} sub={t.sub} />
+        <Panel>
+          <p role="status">{t.done}</p>
+          <p className="mt-3 text-sm">
+            <Link to="/login">{t.signInLink}</Link>
+          </p>
+        </Panel>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHead title={t.title} sub={t.sub} />
-      <Panel>
-        <form onSubmit={onRequest}>
-          <FormField label={t.emailLabel}>
-            <Input
-              name="email"
-              type="email"
-              required
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </FormField>
-          <Button type="submit" variant="primary">
-            {t.requestSubmit}
-          </Button>
-          {requested ? (
-            <p className="mt-3 text-sm text-muted" role="status">
-              {t.requested}
-            </p>
-          ) : null}
-        </form>
-      </Panel>
-      <Panel>
-        {done ? (
-          <>
-            <p role="status">{t.done}</p>
-            <p className="mt-3 text-sm">
-              <Link to="/login">{t.signInLink}</Link>
-            </p>
-          </>
-        ) : (
-          <form onSubmit={onComplete}>
+      {requested ? (
+        <Panel>
+          <p className="text-sm text-muted" role="status">
+            {t.requested}
+          </p>
+          <form onSubmit={onComplete} className="mt-3">
             <FormField label={t.codeLabel}>
               <Input
                 name="token"
@@ -145,20 +149,51 @@ export function ForgotPasswordPage() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
             </FormField>
-            <Button type="submit" variant="primary">
-              {t.completeSubmit}
-            </Button>
             {error ? (
-              <p className="mt-3 font-bold text-danger" role="alert">
+              <p className="mb-3 font-bold text-danger" role="alert">
                 {error}
               </p>
             ) : null}
+            <Button type="submit" variant="primary">
+              {t.completeSubmit}
+            </Button>
+            <p className="mt-3 text-sm">
+              <Link to="/login">{t.signInLink}</Link>
+            </p>
+            <p className="mt-3 text-sm">
+              <Button type="button" variant="ghost" onClick={onRequestAnother}>
+                {text.forgotPasswordActions.requestAnother}
+              </Button>
+            </p>
+          </form>
+        </Panel>
+      ) : (
+        <Panel>
+          <form onSubmit={onRequest}>
+            <FormField label={t.emailLabel}>
+              <Input
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </FormField>
+            <Button type="submit" variant="primary">
+              {t.requestSubmit}
+            </Button>
             <p className="mt-3 text-sm">
               <Link to="/login">{t.signInLink}</Link>
             </p>
           </form>
-        )}
-      </Panel>
+          {error ? (
+            <p className="mt-3 font-bold text-danger" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </Panel>
+      )}
     </>
   );
 }
