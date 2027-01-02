@@ -10,6 +10,33 @@
 //! `PostgresStorage::setup`; this node ships no hand-written job
 //! table migration.
 //!
+//! Dedicated pool and bookkeeping schema (issue 405): `setup` runs
+//! apalis-sql's own sqlx migrator (the crate's default features
+//! include `migrate`), and sqlx 0.8's Postgres migrator hardcodes
+//! one bookkeeping table name, `_sqlx_migrations`, with no way to
+//! rename it. Two sqlx migrators therefore cannot share one
+//! bookkeeping table in one database: the node's migrator records
+//! versions 1, 2, 3... in `public._sqlx_migrations`, and apalis's
+//! migrator then fails validation with "migration 1 was previously
+//! applied but is missing in the resolved migrations". So the jobs
+//! worker never touches the main pool: it uses a small dedicated
+//! pool whose every connection sets
+//! `search_path TO apalis_jobs, public`, and `setup_jobs_schema`
+//! creates the `apalis_jobs` schema first. Apalis's migrator then
+//! records its timestamp versions in
+//! `apalis_jobs._sqlx_migrations`, leaving the node's own
+//! bookkeeping in `public` untouched, while the library's
+//! migrations still create the schema-qualified `apalis` schema
+//! and its tables. The search path is load-bearing for one more
+//! reason: apalis's migrations create every object
+//! schema-qualified except the unqualified helper `generate_ulid()`,
+//! which `apalis.push_job` calls unqualified from its PL/pgSQL
+//! body. PL/pgSQL resolves that name at execution time through the
+//! session search path, so the helper lands in `apalis_jobs`
+//! (the first schema on the path) and only jobs-pool sessions —
+//! the only sessions that run apalis storage calls — are
+//! guaranteed to resolve it.
+//!
 //! Honest scope: exactly one real job exists today.
 //! `ExpireStalePayments` runs the same transactional expiry the
 //! watcher tick runs (`NodeDb::expire_stale_payments`): due payments
@@ -41,7 +68,7 @@ use apalis_sql::postgres::PostgresStorage;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use sqlx::PgPool;
+use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use tokio::sync::watch;
 use tracing::{error, info};
 
@@ -128,12 +155,51 @@ pub async fn enqueue_send_email_outbox(pool: &PgPool) -> Result<(), sqlx::Error>
     storage.push(NodeJob::SendEmailOutbox).await.map(|_| ())
 }
 
+/// Bookkeeping schema for apalis's own sqlx migrator (see the
+/// module doc comment): its `_sqlx_migrations` table lives here,
+/// never in `public` next to the node's own migration history.
+const JOBS_BOOKKEEPING_SCHEMA: &str = "apalis_jobs";
+
+/// Build the jobs worker's dedicated pool from the main pool's
+/// connect options. Every connection in this pool sets
+/// `search_path TO apalis_jobs, public`, so apalis's sqlx migrator
+/// records its versions in `apalis_jobs._sqlx_migrations` and its
+/// unqualified `generate_ulid()` helper is created in — and at
+/// runtime resolved from — `apalis_jobs`. Kept small: the worker
+/// and its startup enqueues are the only users.
+fn build_jobs_pool(main_pool: &PgPool) -> PgPool {
+    let options = main_pool.connect_options().as_ref().clone();
+    PgPoolOptions::new()
+        .max_connections(4)
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                conn.execute("SET search_path TO apalis_jobs, public")
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_lazy_with(options)
+}
+
+/// Create the bookkeeping schema, then run apalis's own schema
+/// setup (`PostgresStorage::setup`, the library's sqlx migrator)
+/// against the jobs pool. Idempotent: both steps are safe to run
+/// on every startup.
+async fn setup_jobs_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(&format!(
+        "CREATE SCHEMA IF NOT EXISTS {JOBS_BOOKKEEPING_SCHEMA}"
+    ))
+    .execute(pool)
+    .await?;
+    PostgresStorage::<()>::setup(pool).await
+}
+
 /// Worker loop spawned by `main` only while the `jobs` module is
 /// enabled. Sets up the apalis schema, enqueues the startup expiry
 /// job, then runs the worker until the shutdown signal.
 pub async fn run_jobs_loop(db: NodeDb, mut shutdown_rx: watch::Receiver<bool>) {
-    let pool = db.pool();
-    if let Err(err) = PostgresStorage::<()>::setup(&pool).await {
+    let pool = build_jobs_pool(&db.pool());
+    if let Err(err) = setup_jobs_schema(&pool).await {
         error!(error = %err, "jobs: apalis schema setup failed; worker not started");
         return;
     }
@@ -165,35 +231,4 @@ pub async fn run_jobs_loop(db: NodeDb, mut shutdown_rx: watch::Receiver<bool>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(feature = "email-outbox")]
-    #[test]
-    fn email_job_payload_is_stable_json() {
-        let json = serde_json::to_string(&NodeJob::SendEmailOutbox).expect("serialize");
-        assert_eq!(json, r#"{"kind":"send_email_outbox"}"#);
-        let back: NodeJob = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, NodeJob::SendEmailOutbox);
-    }
-
-    #[test]
-    fn job_payload_is_stable_json() {
-        let json = serde_json::to_string(&NodeJob::ExpireStalePayments).expect("serialize");
-        assert_eq!(json, r#"{"kind":"expire_stale_payments"}"#);
-        let back: NodeJob = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, NodeJob::ExpireStalePayments);
-        // Unknown kinds fail closed instead of being silently dropped.
-        assert!(serde_json::from_str::<NodeJob>(r#"{"kind":"webhook_delivery"}"#).is_err());
-    }
-
-    #[tokio::test]
-    async fn execute_against_unreachable_db_errors_not_fake_success() {
-        // Port 1 on loopback refuses connections: the handler path
-        // must surface the database error, never report success.
-        let db =
-            NodeDb::connect_lazy("postgres://jobs:jobs@127.0.0.1:1/jobs_test").expect("lazy pool");
-        let result = NodeJob::ExpireStalePayments.execute(&db).await;
-        assert!(result.is_err(), "unreachable db must error, got {result:?}");
-    }
-}
+mod tests;
