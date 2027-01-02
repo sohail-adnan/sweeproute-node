@@ -311,8 +311,7 @@ async fn check_chain_once(
     let latest_result = rpc::call(http, urls, Some(chain_id), "eth_blockNumber", json!([]))
         .await
         .map_err(|e| e.to_string())?;
-    let latest = rpc::parse_hex_u64(latest_result.as_str().unwrap_or_default())
-        .map_err(|e| e.to_string())?;
+    let latest = rpc::parse_hex_u64(latest_result.as_str().unwrap_or_default())?;
 
     let targets = collect_targets(db, chain_id, factories).await?;
     if targets.is_empty() {
@@ -448,12 +447,13 @@ async fn scan_events(
     latest: u64,
     max_block_span: u64,
 ) -> Result<HashMap<String, BlacklistEvent>, String> {
-    let span = max_block_span.max(1);
+    let mut span = max_block_span.max(1);
     let topics = [kind.event_topic(true), kind.event_topic(false)];
     let mut found: HashMap<String, BlacklistEvent> = HashMap::new();
     let mut start = from;
     while start <= latest {
         let end = start.saturating_add(span - 1).min(latest);
+        let mut retry_window = false;
         for chunk in addresses.chunks(100) {
             let address_topics: Vec<String> =
                 chunk.iter().map(|a| rpc::address_to_topic(a)).collect();
@@ -463,9 +463,22 @@ async fn scan_events(
                 "toBlock": format!("0x{end:x}"),
                 "topics": [topics.to_vec(), address_topics],
             }]);
-            let result = rpc::call(http, urls, Some(chain_id), "eth_getLogs", filter)
-                .await
-                .map_err(|e| e.to_string())?;
+            let result = match rpc::call(http, urls, Some(chain_id), "eth_getLogs", filter).await {
+                Ok(result) => result,
+                Err(e) if e.is_too_large() && span > 1 => {
+                    // The endpoint refused this window as too large
+                    // (HTTP 413 / JSON-RPC -32005): halve the span and
+                    // retry the same window start within this scan.
+                    // The reduced span persists for the remaining
+                    // windows, mirroring the sweeper's reconcile
+                    // search. Re-running this window's chunks is
+                    // harmless: `found` keeps the freshest event.
+                    span = (span / 2).max(1);
+                    retry_window = true;
+                    break;
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             let Some(logs) = result.as_array() else {
                 return Err("eth_getLogs returned a non-array result".to_string());
             };
@@ -485,6 +498,9 @@ async fn scan_events(
                     found.insert(event.address.clone(), event);
                 }
             }
+        }
+        if retry_window {
+            continue;
         }
         start = end.saturating_add(1);
     }
