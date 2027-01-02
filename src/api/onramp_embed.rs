@@ -42,7 +42,7 @@ use crate::db::{NewOnrampSession, OnrampSessionRecord, OnrampWebhookOutcome};
 use crate::onramp_embed::{
     asset_for_chain, crypto_amount_to_minor, CreateSessionRequest, FeeBearer, ProviderOrder,
 };
-use crate::rbac::{authorize_project_merchant_only, authorize_tenant, Action, Resource};
+use crate::rbac::{authorize_project_merchant_only, Action, Resource};
 use crate::wallet_registry::{ChainKind, WalletRegistryView, WalletStatus};
 
 pub(super) fn mount_onramp_embed_routes(

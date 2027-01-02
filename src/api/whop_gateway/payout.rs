@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::api::session::{err, require_tenant_perm, require_auth};
 use crate::api::NodeState;
 use crate::db::payout_receipt_json;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::wallet_registry::{ChainKind, WalletRegistryView};
 use crate::whop_gateway::{
     PAYOUT_TARGET_ASSET, PAYOUT_TARGET_NETWORK, PAYOUT_TARGET_STEPS, PAYOUT_TARGET_WARNINGS,

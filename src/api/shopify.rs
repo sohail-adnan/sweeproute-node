@@ -39,7 +39,7 @@ use serde_json::{json, Value};
 
 use super::session::{delete_secret_ref, err, require_tenant_perm, require_auth};
 use super::NodeState;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::secrets::SecretRef;
 use crate::shopify::{
     build_refresh_token_form, build_shopify_auth_url, build_token_exchange_form,

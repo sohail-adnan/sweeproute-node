@@ -39,7 +39,7 @@ use crate::api::session::{err, require_project_merchant_gate, require_tenant_per
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::db::{connection_json, ledger_json, session_json, WhopSessionRecord};
-use crate::rbac::{authorize_project_merchant_only, authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::secrets::resolve_config_secret;
 use crate::whop_gateway::verify::verify_whop_webhook;
 use crate::whop_gateway::{
