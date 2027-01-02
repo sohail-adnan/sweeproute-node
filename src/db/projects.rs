@@ -3,20 +3,50 @@
 //! line cap; behaviour, SQL and wire shapes unchanged). Row-to-
 //! record mapping lives once in `project_record` below.
 
-use super::{NodeDb, ProjectRecord, Row, Uuid};
+use super::records::{
+    execute_affected, fetch_all_mapped, fetch_one_mapped, fetch_optional_mapped, row_get,
+};
+use super::{NodeDb, PaymentRecord, ProjectRecord, Row, Uuid};
 
 pub(super) fn project_record(r: &sqlx::postgres::PgRow) -> ProjectRecord {
-    ProjectRecord {
-        id: r.get("id"),
-        tenant_id: r.get("tenant_id"),
-        name: r.get("name"),
-        recipient_address: r.get("recipient_address"),
-        fee_payer_mode: r.get("fee_payer_mode"),
-        webhook_url: r.get("webhook_url"),
-        operator_fee_bps: r.get("operator_fee_bps"),
-        created_at: r.get("created_at"),
-        disabled_at: r.get("disabled_at"),
-    }
+    row_get!(r => ProjectRecord {
+        id,
+        tenant_id,
+        name,
+        recipient_address,
+        fee_payer_mode,
+        webhook_url,
+        operator_fee_bps,
+        created_at,
+        disabled_at,
+    })
+}
+
+/// The payment-row mapping shared by the payment list reads in
+/// `db.rs` and the node-scope list below (the SELECT lists are
+/// the same columns in the same order).
+pub(super) fn payment_record(r: &sqlx::postgres::PgRow) -> PaymentRecord {
+    row_get!(r => PaymentRecord {
+        id,
+        project_id,
+        chain_id,
+        token_address,
+        token_symbol,
+        token_decimals,
+        deposit_address,
+        order_id,
+        base_amount,
+        expected_amount,
+        received_amount,
+        platform_fee,
+        operator_fee,
+        net_amount,
+        fee_payer_mode,
+        status,
+        confirmations,
+        expires_at,
+        created_at,
+    })
 }
 
 impl NodeDb {
@@ -65,56 +95,61 @@ impl NodeDb {
         operator_fee_bps: i16,
     ) -> Result<ProjectRecord, sqlx::Error> {
         let id = Uuid::new_v4();
-        let row = sqlx::query(
-            "INSERT INTO projects (
+        fetch_one_mapped(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO projects (
                 id, tenant_id, name, recipient_address, fee_payer_mode,
                 webhook_url, webhook_secret_ref, webhook_secret_fingerprint,
                 api_key_hash, operator_fee_bps
              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              RETURNING id, tenant_id, name, recipient_address, fee_payer_mode,
                        webhook_url, operator_fee_bps, created_at, disabled_at",
+            )
+            .bind(id)
+            .bind(tenant_id)
+            .bind(name)
+            .bind(recipient_address)
+            .bind(fee_payer_mode)
+            .bind(webhook_url)
+            .bind(webhook_secret_ref)
+            .bind(webhook_secret_fingerprint)
+            .bind(api_key_hash)
+            .bind(operator_fee_bps),
+            project_record,
         )
-        .bind(id)
-        .bind(tenant_id)
-        .bind(name)
-        .bind(recipient_address)
-        .bind(fee_payer_mode)
-        .bind(webhook_url)
-        .bind(webhook_secret_ref)
-        .bind(webhook_secret_fingerprint)
-        .bind(api_key_hash)
-        .bind(operator_fee_bps)
-        .fetch_one(&mut **tx)
-        .await?;
-
-        Ok(project_record(&row))
+        .await
     }
 
     pub async fn find_project_by_api_key_hash(
         &self,
         key_hash: &str,
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
                     webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE api_key_hash = $1",
+            )
+            .bind(key_hash),
+            project_record,
         )
-        .bind(key_hash)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(project_record))
+        .await
     }
 
     pub async fn list_projects(&self, tenant_id: Uuid) -> Result<Vec<ProjectRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
                     webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE tenant_id = $1 ORDER BY created_at DESC",
+            )
+            .bind(tenant_id),
+            project_record,
         )
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.into_iter().map(|r| project_record(&r)).collect())
+        .await
     }
 
     pub async fn list_projects_for_scope(
@@ -133,18 +168,20 @@ impl NodeDb {
         &self,
         operator_tenant_id: Uuid,
     ) -> Result<Vec<ProjectRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
                     pr.webhook_url, pr.operator_fee_bps, pr.created_at, pr.disabled_at
              FROM projects pr
              JOIN tenants t ON t.id = pr.tenant_id
              WHERE t.id = $1 OR t.mode = 'merchant'
              ORDER BY pr.created_at DESC",
+            )
+            .bind(operator_tenant_id),
+            project_record,
         )
-        .bind(operator_tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.into_iter().map(|r| project_record(&r)).collect())
+        .await
     }
 
     pub async fn get_project_in_node(
@@ -152,18 +189,20 @@ impl NodeDb {
         operator_tenant_id: Uuid,
         project_id: Uuid,
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT pr.id, pr.tenant_id, pr.name, pr.recipient_address, pr.fee_payer_mode,
                     pr.webhook_url, pr.operator_fee_bps, pr.created_at, pr.disabled_at
              FROM projects pr
              JOIN tenants t ON t.id = pr.tenant_id
              WHERE pr.id = $1 AND (t.id = $2 OR t.mode = 'merchant')",
+            )
+            .bind(project_id)
+            .bind(operator_tenant_id),
+            project_record,
         )
-        .bind(project_id)
-        .bind(operator_tenant_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(project_record))
+        .await
     }
 
     pub async fn get_project(
@@ -171,16 +210,18 @@ impl NodeDb {
         tenant_id: Uuid,
         project_id: Uuid,
     ) -> Result<Option<ProjectRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, tenant_id, name, recipient_address, fee_payer_mode,
                     webhook_url, operator_fee_bps, created_at, disabled_at
              FROM projects WHERE id = $1 AND tenant_id = $2",
+            )
+            .bind(project_id)
+            .bind(tenant_id),
+            project_record,
         )
-        .bind(project_id)
-        .bind(tenant_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(project_record))
+        .await
     }
 
     /// Safe merchant removal: disable or re-enable a project. Rows are
@@ -228,14 +269,14 @@ impl NodeDb {
         project_id: Uuid,
         api_key_hash: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result =
+        execute_affected(
+            &self.pool,
             sqlx::query("UPDATE projects SET api_key_hash = $3 WHERE id = $1 AND tenant_id = $2")
                 .bind(project_id)
                 .bind(tenant_id)
-                .bind(api_key_hash)
-                .execute(&self.pool)
-                .await?;
-        Ok(result.rows_affected() > 0)
+                .bind(api_key_hash),
+        )
+        .await
     }
 
     pub async fn list_payments_in_node(
@@ -243,8 +284,10 @@ impl NodeDb {
         operator_tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<super::PaymentRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
                     d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
                     p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
                     p.expires_at, p.created_at
@@ -254,36 +297,12 @@ impl NodeDb {
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              WHERE t.id = $1 OR t.mode = 'merchant'
              ORDER BY p.created_at DESC LIMIT $2",
+            )
+            .bind(operator_tenant_id)
+            .bind(limit.clamp(1, 200)),
+            payment_record,
         )
-        .bind(operator_tenant_id)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| super::PaymentRecord {
-                id: r.get("id"),
-                project_id: r.get("project_id"),
-                chain_id: r.get("chain_id"),
-                token_address: r.get("token_address"),
-                token_symbol: r.get("token_symbol"),
-                token_decimals: r.get("token_decimals"),
-                deposit_address: r.get("deposit_address"),
-                order_id: r.get("order_id"),
-                base_amount: r.get("base_amount"),
-                expected_amount: r.get("expected_amount"),
-                received_amount: r.get("received_amount"),
-                platform_fee: r.get("platform_fee"),
-                operator_fee: r.get("operator_fee"),
-                net_amount: r.get("net_amount"),
-                fee_payer_mode: r.get("fee_payer_mode"),
-                status: r.get("status"),
-                confirmations: r.get("confirmations"),
-                expires_at: r.get("expires_at"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
+        .await
     }
 
     pub async fn list_payments_for_scope(

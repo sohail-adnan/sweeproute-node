@@ -2,6 +2,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::projects::project_record;
+use super::records::fetch_optional_mapped;
 use super::{NodeDb, ProjectRecord, UPDATE_PROJECT_WEBHOOK_SQL};
 
 impl NodeDb {
@@ -22,15 +23,17 @@ impl NodeDb {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        let row = sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
-            .bind(project_id)
-            .bind(tenant_id)
-            .bind(webhook_url.is_some())
-            .bind(webhook_url.flatten())
-            .bind(reference)
-            .bind(fingerprint)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| (project_record(&r), r.get("replaced_webhook_secret_ref"))))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(UPDATE_PROJECT_WEBHOOK_SQL)
+                .bind(project_id)
+                .bind(tenant_id)
+                .bind(webhook_url.is_some())
+                .bind(webhook_url.flatten())
+                .bind(reference)
+                .bind(fingerprint),
+            |r| (project_record(r), r.get("replaced_webhook_secret_ref")),
+        )
+        .await
     }
 }

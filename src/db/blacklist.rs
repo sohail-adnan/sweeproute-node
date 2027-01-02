@@ -10,6 +10,9 @@
 //! through `crate::rpc`, and every decision rule is a pure
 //! function there.
 
+use super::records::{
+    execute_affected, execute_ok, fetch_all_mapped, fetch_optional_mapped, row_get,
+};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// One address the monitor cares about, with its party
@@ -68,30 +71,57 @@ const STATE_COLUMNS: &str = "chain_id, token_address, address, target_kind, tena
 const PAUSE_COLUMNS: &str = "chain_id, scope_kind, scope_id, source, reason, created_at";
 
 fn state_from_row(row: &sqlx::postgres::PgRow) -> BlacklistStateRecord {
-    BlacklistStateRecord {
-        chain_id: row.get("chain_id"),
-        token_address: row.get("token_address"),
+    row_get!(row => BlacklistStateRecord {
+        chain_id,
+        token_address,
+        address,
+        target_kind,
+        tenant_id,
+        project_id,
+        blacklisted,
+        first_detected_block,
+        first_detected_tx,
+        last_checked_block,
+        updated_at,
+    })
+}
+
+fn operator_target(row: &sqlx::postgres::PgRow) -> BlacklistTargetRecord {
+    BlacklistTargetRecord {
         address: row.get("address"),
-        target_kind: row.get("target_kind"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        blacklisted: row.get("blacklisted"),
-        first_detected_block: row.get("first_detected_block"),
-        first_detected_tx: row.get("first_detected_tx"),
-        last_checked_block: row.get("last_checked_block"),
-        updated_at: row.get("updated_at"),
+        target_kind: "operator_collector".to_string(),
+        tenant_id: Some(row.get("id")),
+        project_id: None,
+    }
+}
+
+fn merchant_target(row: &sqlx::postgres::PgRow) -> BlacklistTargetRecord {
+    BlacklistTargetRecord {
+        address: row.get("address"),
+        target_kind: "merchant_recipient".to_string(),
+        tenant_id: Some(row.get("tenant_id")),
+        project_id: Some(row.get("id")),
+    }
+}
+
+fn deposit_target(row: &sqlx::postgres::PgRow) -> BlacklistTargetRecord {
+    BlacklistTargetRecord {
+        address: row.get("address"),
+        target_kind: "deposit".to_string(),
+        tenant_id: Some(row.get("tenant_id")),
+        project_id: Some(row.get("project_id")),
     }
 }
 
 fn pause_from_row(row: &sqlx::postgres::PgRow) -> BlacklistPauseRecord {
-    BlacklistPauseRecord {
-        chain_id: row.get("chain_id"),
-        scope_kind: row.get("scope_kind"),
-        scope_id: row.get("scope_id"),
-        source: row.get("source"),
-        reason: row.get("reason"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => BlacklistPauseRecord {
+        chain_id,
+        scope_kind,
+        scope_id,
+        source,
+        reason,
+        created_at,
+    })
 }
 
 impl NodeDb {
@@ -100,21 +130,15 @@ impl NodeDb {
     pub async fn list_blacklist_operator_targets(
         &self,
     ) -> Result<Vec<BlacklistTargetRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, lower(operator_collector) AS address FROM tenants \
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, lower(operator_collector) AS address FROM tenants \
              WHERE operator_collector <> ''",
+            ),
+            operator_target,
         )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| BlacklistTargetRecord {
-                address: r.get("address"),
-                target_kind: "operator_collector".to_string(),
-                tenant_id: Some(r.get("id")),
-                project_id: None,
-            })
-            .collect())
+        .await
     }
 
     /// Every project's merchant recipient wallet: the merchant
@@ -122,21 +146,15 @@ impl NodeDb {
     pub async fn list_blacklist_merchant_targets(
         &self,
     ) -> Result<Vec<BlacklistTargetRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, tenant_id, lower(recipient_address) AS address FROM projects \
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, tenant_id, lower(recipient_address) AS address FROM projects \
              WHERE recipient_address <> ''",
+            ),
+            merchant_target,
         )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| BlacklistTargetRecord {
-                address: r.get("address"),
-                target_kind: "merchant_recipient".to_string(),
-                tenant_id: Some(r.get("tenant_id")),
-                project_id: Some(r.get("id")),
-            })
-            .collect())
+        .await
     }
 
     /// Deposit addresses of invoices still open on one chain
@@ -147,25 +165,19 @@ impl NodeDb {
         &self,
         chain_id: i64,
     ) -> Result<Vec<BlacklistTargetRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT DISTINCT lower(d.deposit_address) AS address, p.project_id, pr.tenant_id \
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT DISTINCT lower(d.deposit_address) AS address, p.project_id, pr.tenant_id \
              FROM deposit_addresses d \
              JOIN payments p ON p.deposit_address_id = d.id \
              JOIN projects pr ON pr.id = p.project_id \
              WHERE d.chain_id = $1 AND p.status IN ('pending', 'scanning', 'confirming')",
+            )
+            .bind(chain_id),
+            deposit_target,
         )
-        .bind(chain_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| BlacklistTargetRecord {
-                address: r.get("address"),
-                target_kind: "deposit".to_string(),
-                tenant_id: Some(r.get("tenant_id")),
-                project_id: Some(r.get("project_id")),
-            })
-            .collect())
+        .await
     }
 
     /// The stored state of one target, if it was ever checked.
@@ -179,13 +191,15 @@ impl NodeDb {
             "SELECT {STATE_COLUMNS} FROM blacklist_states \
              WHERE chain_id = $1 AND token_address = $2 AND address = $3"
         );
-        let row = sqlx::query(&sql)
-            .bind(chain_id)
-            .bind(token_address)
-            .bind(address)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.as_ref().map(state_from_row))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&sql)
+                .bind(chain_id)
+                .bind(token_address)
+                .bind(address),
+            state_from_row,
+        )
+        .await
     }
 
     /// Every stored state row visible to one operator tenant:
@@ -200,11 +214,12 @@ impl NodeDb {
              WHERE tenant_id IS NULL OR tenant_id = $1 \
              ORDER BY chain_id, address"
         );
-        let rows = sqlx::query(&sql)
-            .bind(tenant_id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows.iter().map(state_from_row).collect())
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&sql).bind(tenant_id),
+            state_from_row,
+        )
+        .await
     }
 
     /// Records the latest known state of one target. The first
@@ -222,8 +237,10 @@ impl NodeDb {
         detected_tx: Option<&str>,
         checked_block: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO blacklist_states (chain_id, token_address, address, target_kind, \
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO blacklist_states (chain_id, token_address, address, target_kind, \
                  tenant_id, project_id, blacklisted, first_detected_block, \
                  first_detected_tx, last_checked_block, updated_at) \
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now()) \
@@ -240,20 +257,19 @@ impl NodeDb {
                      ELSE NULL END, \
                  last_checked_block = EXCLUDED.last_checked_block, \
                  updated_at = now()",
+            )
+            .bind(chain_id)
+            .bind(token_address)
+            .bind(&target.address)
+            .bind(&target.target_kind)
+            .bind(target.tenant_id)
+            .bind(target.project_id)
+            .bind(blacklisted)
+            .bind(detected_block)
+            .bind(detected_tx)
+            .bind(checked_block),
         )
-        .bind(chain_id)
-        .bind(token_address)
-        .bind(&target.address)
-        .bind(&target.target_kind)
-        .bind(target.tenant_id)
-        .bind(target.project_id)
-        .bind(blacklisted)
-        .bind(detected_block)
-        .bind(detected_tx)
-        .bind(checked_block)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Sets (or refreshes) one party's new-invoice pause.
@@ -265,20 +281,44 @@ impl NodeDb {
         source: &str,
         reason: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO blacklist_pauses (chain_id, scope_kind, scope_id, source, reason) \
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO blacklist_pauses (chain_id, scope_kind, scope_id, source, reason) \
              VALUES ($1,$2,$3,$4,$5) \
              ON CONFLICT (chain_id, scope_kind, scope_id) DO UPDATE SET \
                  source = EXCLUDED.source, reason = EXCLUDED.reason",
+            )
+            .bind(chain_id)
+            .bind(scope_kind)
+            .bind(scope_id)
+            .bind(source)
+            .bind(reason),
         )
-        .bind(chain_id)
-        .bind(scope_kind)
-        .bind(scope_id)
-        .bind(source)
-        .bind(reason)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
+    }
+
+    /// Shared tail of the two pause lifts: run one of the two
+    /// fixed DELETE statements (the source-pinned one binds the
+    /// source as `$4`, the other binds nothing extra) and report
+    /// whether a pause was actually lifted.
+    async fn delete_blacklist_pause(
+        &self,
+        sql: &'static str,
+        chain_id: i64,
+        scope_kind: &str,
+        scope_id: Uuid,
+        source: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let query = sqlx::query(sql)
+            .bind(chain_id)
+            .bind(scope_kind)
+            .bind(scope_id);
+        let query = match source {
+            Some(source) => query.bind(source),
+            None => query,
+        };
+        execute_affected(&self.pool, query).await
     }
 
     /// Lifts one party's pause, but only a pause set by the
@@ -292,17 +332,15 @@ impl NodeDb {
         scope_id: Uuid,
         source: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
+        self.delete_blacklist_pause(
             "DELETE FROM blacklist_pauses \
              WHERE chain_id = $1 AND scope_kind = $2 AND scope_id = $3 AND source = $4",
+            chain_id,
+            scope_kind,
+            scope_id,
+            Some(source),
         )
-        .bind(chain_id)
-        .bind(scope_kind)
-        .bind(scope_id)
-        .bind(source)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Lifts one party's pause whoever set it. The operator
@@ -315,16 +353,15 @@ impl NodeDb {
         scope_kind: &str,
         scope_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
+        self.delete_blacklist_pause(
             "DELETE FROM blacklist_pauses \
              WHERE chain_id = $1 AND scope_kind = $2 AND scope_id = $3",
+            chain_id,
+            scope_kind,
+            scope_id,
+            None,
         )
-        .bind(chain_id)
-        .bind(scope_kind)
-        .bind(scope_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// The tenant that owns one project, if the project
@@ -334,11 +371,12 @@ impl NodeDb {
         &self,
         project_id: Uuid,
     ) -> Result<Option<Uuid>, sqlx::Error> {
-        let row = sqlx::query("SELECT tenant_id FROM projects WHERE id = $1")
-            .bind(project_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|r| r.get("tenant_id")))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query("SELECT tenant_id FROM projects WHERE id = $1").bind(project_id),
+            |r| r.get("tenant_id"),
+        )
+        .await
     }
 
     /// Every active pause visible to one operator tenant: the
@@ -353,11 +391,12 @@ impl NodeDb {
                 OR scope_id IN (SELECT id FROM projects WHERE tenant_id = $1) \
              ORDER BY chain_id, scope_kind, scope_id"
         );
-        let rows = sqlx::query(&sql)
-            .bind(tenant_id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows.iter().map(pause_from_row).collect())
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&sql).bind(tenant_id),
+            pause_from_row,
+        )
+        .await
     }
 
     /// The pause that blocks one new invoice, if any: a
@@ -378,13 +417,15 @@ impl NodeDb {
                  OR (scope_kind = 'project' AND scope_id = $4)) \
              ORDER BY scope_kind LIMIT 1"
         );
-        let row = sqlx::query(&sql)
-            .bind(chain_id)
-            .bind(Uuid::nil())
-            .bind(tenant_id)
-            .bind(project_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.as_ref().map(pause_from_row))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&sql)
+                .bind(chain_id)
+                .bind(Uuid::nil())
+                .bind(tenant_id)
+                .bind(project_id),
+            pause_from_row,
+        )
+        .await
     }
 }

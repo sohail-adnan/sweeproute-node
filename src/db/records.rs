@@ -2,6 +2,7 @@
 //! for SR-QUAL-04; behaviour unchanged, stored names frozen).
 
 use serde::{Deserialize, Serialize};
+use sqlx::Row;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -293,6 +294,123 @@ pub struct PasswordResetClaim {
     pub tenant_id: Uuid,
     pub user_id: Uuid,
     pub email: String,
+}
+
+// ---------------------------------------------------------------------------
+// Shared database-access shapes for the whole db layer (cleanup
+// packet N-D3): the row-mapping literal and the query tails every
+// db module used to spell out per query. Each helper runs exactly
+// the operations its call sites used to write — same SQL text,
+// same bind order, same executor, same `?` error path — so
+// behaviour is unchanged; only the spelling is shared once.
+
+/// Build a record from a row by reading every named field from
+/// the column of the same name: `row_get!(row => Record { id })`
+/// expands to `Record { id: row.get("id") }`.
+macro_rules! row_get {
+    ($row:expr => $record:ident { $($field:ident),+ $(,)? }) => {
+        $record { $($field: $row.get(stringify!($field))),+ }
+    };
+}
+pub(crate) use row_get;
+
+/// A fully bound query, ready to run: the helpers below take
+/// the caller's `sqlx::query(...).bind(...)` chain as one value,
+/// so the SQL text and bind order stay at the call site exactly
+/// as written.
+pub(crate) type BoundQuery<'q> =
+    sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
+
+/// Run a bound query, fetch all rows and map each one: the
+/// shared form of the `fetch_all` + `iter().map(mapper).collect()`
+/// tail the list queries used to spell out.
+pub(crate) async fn fetch_all_mapped<'q, T>(
+    executor: impl sqlx::Executor<'q, Database = sqlx::Postgres>,
+    query: BoundQuery<'q>,
+    mapper: fn(&sqlx::postgres::PgRow) -> T,
+) -> Result<Vec<T>, sqlx::Error> {
+    let rows = query.fetch_all(executor).await?;
+    Ok(rows.iter().map(mapper).collect())
+}
+
+/// Run a bound query, fetch at most one row and map it when
+/// present: the shared form of the `fetch_optional` +
+/// `row.as_ref().map(mapper)` tail.
+pub(crate) async fn fetch_optional_mapped<'q, T>(
+    executor: impl sqlx::Executor<'q, Database = sqlx::Postgres>,
+    query: BoundQuery<'q>,
+    mapper: impl Fn(&sqlx::postgres::PgRow) -> T,
+) -> Result<Option<T>, sqlx::Error> {
+    let row = query.fetch_optional(executor).await?;
+    Ok(row.as_ref().map(mapper))
+}
+
+/// Run a bound query, fetch exactly one row and map it: the
+/// shared form of the `fetch_one` + `mapper(&row)` tail.
+pub(crate) async fn fetch_one_mapped<'q, E, M, T>(
+    executor: E,
+    query: BoundQuery<'q>,
+    mapper: M,
+) -> Result<T, sqlx::Error>
+where
+    E: sqlx::Executor<'q, Database = sqlx::Postgres>,
+    M: Fn(&sqlx::postgres::PgRow) -> T,
+{
+    let row = query.fetch_one(executor).await?;
+    Ok(mapper(&row))
+}
+
+/// Run a bound query, fetch exactly one row and read one column
+/// from it: the shared form of the `fetch_one` + `row.get(column)`
+/// tail the count queries used to spell out.
+pub(crate) async fn fetch_one_get<'q, E, T>(
+    executor: E,
+    query: BoundQuery<'q>,
+    column: &'q str,
+) -> Result<T, sqlx::Error>
+where
+    E: sqlx::Executor<'q, Database = sqlx::Postgres>,
+    T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+{
+    let row = query.fetch_one(executor).await?;
+    Ok(row.get(column))
+}
+
+/// Run a bound statement and discard its result: the shared
+/// form of the `execute` + `Ok(())` tail.
+pub(crate) async fn execute_ok<'q, E>(
+    executor: E,
+    query: BoundQuery<'q>,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::Executor<'q, Database = sqlx::Postgres>,
+{
+    query.execute(executor).await?;
+    Ok(())
+}
+
+/// Run a bound statement and report whether it changed any
+/// row: the shared form of the `execute` +
+/// `rows_affected() > 0` tail.
+pub(crate) async fn execute_affected<'q, E>(
+    executor: E,
+    query: BoundQuery<'q>,
+) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::Executor<'q, Database = sqlx::Postgres>,
+{
+    let result = query.execute(executor).await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Run a bound statement and ignore its outcome entirely: the
+/// shared form of the fire-and-forget `let _ = ...execute(...).await;`
+/// writes (the session-revocation updates).
+pub(crate) async fn execute_ignore<'q, E>(executor: E, query: BoundQuery<'q>)
+where
+    E: sqlx::Executor<'q, Database = sqlx::Postgres>,
+{
+    let _ = query.execute(executor).await;
 }
 
 /// DB-backed tests each get their own database (`<test_db>_<suffix>`):

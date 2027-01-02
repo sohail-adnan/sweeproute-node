@@ -1,6 +1,7 @@
 //! Analytics funnel queries for the payment lifecycle
 //! (created -> paid -> swept), scoped to the caller's tenant.
 
+use super::records::row_get;
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// Raw aggregated row for a single (project, chain, token) funnel.
@@ -71,16 +72,16 @@ impl NodeDb {
 
         Ok(rows
             .into_iter()
-            .map(|row| FunnelRow {
-                project_id: row.get("project_id"),
-                project_name: row.get("project_name"),
-                chain_id: row.get("chain_id"),
-                token_address: row.get("token_address"),
-                token_symbol: row.get("token_symbol"),
-                total_created: row.get("total_created"),
-                total_paid: row.get("total_paid"),
-                total_swept: row.get("total_swept"),
-            })
+            .map(|row| row_get!(row => FunnelRow {
+                project_id,
+                project_name,
+                chain_id,
+                token_address,
+                token_symbol,
+                total_created,
+                total_paid,
+                total_swept,
+            }))
             .collect())
     }
 }

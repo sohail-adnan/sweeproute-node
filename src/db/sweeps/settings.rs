@@ -4,6 +4,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::super::records::{fetch_all_mapped, fetch_one_mapped, row_get};
 use super::super::{NodeDb, SweepSettingRecord};
 
 impl NodeDb {
@@ -21,8 +22,10 @@ impl NodeDb {
         fee_status: &str,
         contract_rate_bps: i16,
     ) -> Result<SweepSettingRecord, sqlx::Error> {
-        let row = sqlx::query(
-            "INSERT INTO sweep_settings (
+        fetch_one_mapped(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO sweep_settings (
                 id, project_id, chain_id, token_address, token_symbol, token_decimals,
                 address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
                 fee_status, contract_rate_bps, updated_at
@@ -39,69 +42,67 @@ impl NodeDb {
              RETURNING id, project_id, chain_id, token_address, token_symbol, token_decimals,
                        address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
                        fee_status, contract_rate_bps, last_swept_at, updated_at",
+            )
+            .bind(Uuid::new_v4())
+            .bind(project_id)
+            .bind(chain_id)
+            .bind(token_address)
+            .bind(token_symbol)
+            .bind(token_decimals)
+            .bind(activation_balance)
+            .bind(min_sweep_amount)
+            .bind(max_sweep_wait_secs)
+            .bind(fee_status)
+            .bind(contract_rate_bps),
+            |row| row_get!(row => SweepSettingRecord {
+                id,
+                project_id,
+                chain_id,
+                token_address,
+                token_symbol,
+                token_decimals,
+                address_activation_balance,
+                min_sweep_amount,
+                max_sweep_wait_secs,
+                fee_status,
+                contract_rate_bps,
+                last_swept_at,
+                updated_at,
+            }),
         )
-        .bind(Uuid::new_v4())
-        .bind(project_id)
-        .bind(chain_id)
-        .bind(token_address)
-        .bind(token_symbol)
-        .bind(token_decimals)
-        .bind(activation_balance)
-        .bind(min_sweep_amount)
-        .bind(max_sweep_wait_secs)
-        .bind(fee_status)
-        .bind(contract_rate_bps)
-        .fetch_one(&self.pool)
-        .await?;
-
-        Ok(SweepSettingRecord {
-            id: row.get("id"),
-            project_id: row.get("project_id"),
-            chain_id: row.get("chain_id"),
-            token_address: row.get("token_address"),
-            token_symbol: row.get("token_symbol"),
-            token_decimals: row.get("token_decimals"),
-            address_activation_balance: row.get("address_activation_balance"),
-            min_sweep_amount: row.get("min_sweep_amount"),
-            max_sweep_wait_secs: row.get("max_sweep_wait_secs"),
-            fee_status: row.get("fee_status"),
-            contract_rate_bps: row.get("contract_rate_bps"),
-            last_swept_at: row.get("last_swept_at"),
-            updated_at: row.get("updated_at"),
-        })
+        .await
     }
 
     pub async fn list_sweep_settings(
         &self,
         project_id: Uuid,
     ) -> Result<Vec<SweepSettingRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, project_id, chain_id, token_address, token_symbol, token_decimals,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, project_id, chain_id, token_address, token_symbol, token_decimals,
                     address_activation_balance, min_sweep_amount, max_sweep_wait_secs,
                     fee_status, contract_rate_bps, last_swept_at, updated_at
              FROM sweep_settings WHERE project_id = $1 ORDER BY chain_id, token_symbol",
+            )
+            .bind(project_id),
+            |r| row_get!(r => SweepSettingRecord {
+                id,
+                project_id,
+                chain_id,
+                token_address,
+                token_symbol,
+                token_decimals,
+                address_activation_balance,
+                min_sweep_amount,
+                max_sweep_wait_secs,
+                fee_status,
+                contract_rate_bps,
+                last_swept_at,
+                updated_at,
+            }),
         )
-        .bind(project_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| SweepSettingRecord {
-                id: r.get("id"),
-                project_id: r.get("project_id"),
-                chain_id: r.get("chain_id"),
-                token_address: r.get("token_address"),
-                token_symbol: r.get("token_symbol"),
-                token_decimals: r.get("token_decimals"),
-                address_activation_balance: r.get("address_activation_balance"),
-                min_sweep_amount: r.get("min_sweep_amount"),
-                max_sweep_wait_secs: r.get("max_sweep_wait_secs"),
-                fee_status: r.get("fee_status"),
-                contract_rate_bps: r.get("contract_rate_bps"),
-                last_swept_at: r.get("last_swept_at"),
-                updated_at: r.get("updated_at"),
-            })
-            .collect())
+        .await
     }
 }
 

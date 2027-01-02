@@ -4,6 +4,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::records::{execute_ok, fetch_all_mapped, row_get};
 use super::{NodeDb, SweepBatchFeeItem};
 
 pub(super) const RECORD_DEPOSIT_EVENT_SQL: &str = "INSERT INTO deposit_events
@@ -121,32 +122,31 @@ impl NodeDb {
         &self,
         batch_id: Uuid,
     ) -> Result<Vec<SweepBatchFeeItem>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT p.id AS payment_id, p.project_id, p.chain_id, i.gross_amount,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT p.id AS payment_id, p.project_id, p.chain_id, i.gross_amount,
                     d.expected_decimals, d.flat_fee_usd_micros,
                     d.platform_fee_bps, d.operator_fee_bps, d.operator_collector
              FROM sweep_items i
              JOIN payments p ON p.id = i.payment_id
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              WHERE i.batch_id = $1 ORDER BY p.id",
+            )
+            .bind(batch_id),
+            |r| row_get!(r => SweepBatchFeeItem {
+                payment_id,
+                project_id,
+                chain_id,
+                gross_amount,
+                expected_decimals,
+                flat_fee_usd_micros,
+                platform_fee_bps,
+                operator_fee_bps,
+                operator_collector,
+            }),
         )
-        .bind(batch_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| SweepBatchFeeItem {
-                payment_id: r.get("payment_id"),
-                project_id: r.get("project_id"),
-                chain_id: r.get("chain_id"),
-                gross_amount: r.get("gross_amount"),
-                expected_decimals: r.get("expected_decimals"),
-                flat_fee_usd_micros: r.get("flat_fee_usd_micros"),
-                platform_fee_bps: r.get("platform_fee_bps"),
-                operator_fee_bps: r.get("operator_fee_bps"),
-                operator_collector: r.get("operator_collector"),
-            })
-            .collect())
+        .await
     }
 
     /// Settled volume in the last 7 days, in USD micros, for signed
@@ -173,16 +173,17 @@ impl NodeDb {
         action: &str,
         details: serde_json::Value,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(action)
+            .bind(details),
         )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(action)
-        .bind(details)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Audit row with no tenant (OWASP LOW-7, 2026-12-29): a
@@ -195,13 +196,14 @@ impl NodeDb {
         action: &str,
         details: serde_json::Value,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(WRITE_AUDIT_DETACHED_SQL)
-            .bind(user_id)
-            .bind(action)
-            .bind(details)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        execute_ok(
+            &self.pool,
+            sqlx::query(WRITE_AUDIT_DETACHED_SQL)
+                .bind(user_id)
+                .bind(action)
+                .bind(details),
+        )
+        .await
     }
 
     pub(super) async fn write_audit_tx(
@@ -210,13 +212,14 @@ impl NodeDb {
         action: &str,
         details: serde_json::Value,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(WRITE_AUDIT_TX_SQL)
-            .bind(tenant_id)
-            .bind(action)
-            .bind(details)
-            .execute(&mut **tx)
-            .await?;
-        Ok(())
+        execute_ok(
+            &mut **tx,
+            sqlx::query(WRITE_AUDIT_TX_SQL)
+                .bind(tenant_id)
+                .bind(action)
+                .bind(details),
+        )
+        .await
     }
 
     pub(crate) async fn write_audit_with_user_tx(
@@ -226,16 +229,17 @@ impl NodeDb {
         action: &str,
         details: serde_json::Value,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO audit_logs (tenant_id, user_id, action, details) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(action)
+            .bind(details),
         )
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(action)
-        .bind(details)
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]

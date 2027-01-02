@@ -70,6 +70,8 @@ mod webhook_secrets;
 #[cfg(feature = "webhook")]
 mod webhooks;
 
+use records::{execute_ok, fetch_all_mapped, fetch_optional_mapped};
+
 #[cfg(test)]
 use ledger::{
     canonical_tx_hash, is_reorg_downgrade, CLAIM_DUE_SWEEP_PAYMENTS_SQL, RECORD_DEPOSIT_EVENT_SQL,
@@ -267,8 +269,10 @@ impl NodeDb {
         tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<PaymentRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
                     d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
                     p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
                     p.expires_at, p.created_at
@@ -277,76 +281,33 @@ impl NodeDb {
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              WHERE pr.tenant_id = $1
              ORDER BY p.created_at DESC LIMIT $2",
+            )
+            .bind(tenant_id)
+            .bind(limit.clamp(1, 200)),
+            projects::payment_record,
         )
-        .bind(tenant_id)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| PaymentRecord {
-                id: r.get("id"),
-                project_id: r.get("project_id"),
-                chain_id: r.get("chain_id"),
-                token_address: r.get("token_address"),
-                token_symbol: r.get("token_symbol"),
-                token_decimals: r.get("token_decimals"),
-                deposit_address: r.get("deposit_address"),
-                order_id: r.get("order_id"),
-                base_amount: r.get("base_amount"),
-                expected_amount: r.get("expected_amount"),
-                received_amount: r.get("received_amount"),
-                platform_fee: r.get("platform_fee"),
-                operator_fee: r.get("operator_fee"),
-                net_amount: r.get("net_amount"),
-                fee_payer_mode: r.get("fee_payer_mode"),
-                status: r.get("status"),
-                confirmations: r.get("confirmations"),
-                expires_at: r.get("expires_at"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
+        .await
     }
 
     pub async fn get_public_checkout(
         &self,
         payment_id: Uuid,
     ) -> Result<Option<PaymentRecord>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT p.id, p.project_id, p.chain_id, p.token_address, p.token_symbol, p.token_decimals,
                     d.deposit_address, d.order_id, p.base_amount, p.expected_amount, p.received_amount,
                     p.platform_fee, p.operator_fee, p.net_amount, p.fee_payer_mode, p.status, p.confirmations,
                     p.expires_at, p.created_at
              FROM payments p
              JOIN deposit_addresses d ON d.id = p.deposit_address_id
              WHERE p.id = $1",
+            )
+            .bind(payment_id),
+            projects::payment_record,
         )
-        .bind(payment_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row.map(|r| PaymentRecord {
-            id: r.get("id"),
-            project_id: r.get("project_id"),
-            chain_id: r.get("chain_id"),
-            token_address: r.get("token_address"),
-            token_symbol: r.get("token_symbol"),
-            token_decimals: r.get("token_decimals"),
-            deposit_address: r.get("deposit_address"),
-            order_id: r.get("order_id"),
-            base_amount: r.get("base_amount"),
-            expected_amount: r.get("expected_amount"),
-            received_amount: r.get("received_amount"),
-            platform_fee: r.get("platform_fee"),
-            operator_fee: r.get("operator_fee"),
-            net_amount: r.get("net_amount"),
-            fee_payer_mode: r.get("fee_payer_mode"),
-            status: r.get("status"),
-            confirmations: r.get("confirmations"),
-            expires_at: r.get("expires_at"),
-            created_at: r.get("created_at"),
-        }))
+        .await
     }
 
     // -------------------------------------------------------------------------
@@ -367,19 +328,20 @@ impl NodeDb {
         chain_id: i64,
         block: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
              VALUES ($1, $2, NULL, now())
              ON CONFLICT (chain_id) DO UPDATE SET
                 last_processed_block = EXCLUDED.last_processed_block,
                 last_error = NULL,
                 updated_at = now()",
+            )
+            .bind(chain_id)
+            .bind(block),
         )
-        .bind(chain_id)
-        .bind(block)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     pub async fn record_chain_error(
@@ -387,16 +349,17 @@ impl NodeDb {
         chain_id: i64,
         err_msg: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO chain_sync_state (chain_id, last_processed_block, last_error, updated_at)
              VALUES ($1, 0, $2, now())
              ON CONFLICT (chain_id) DO UPDATE SET last_error = EXCLUDED.last_error, updated_at = now()",
+            )
+            .bind(chain_id)
+            .bind(err_msg),
         )
-        .bind(chain_id)
-        .bind(err_msg)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     pub async fn get_chain_sync_row(

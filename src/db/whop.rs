@@ -13,6 +13,10 @@
 
 use serde_json::json;
 
+use super::records::{
+    execute_affected, execute_ok, fetch_all_mapped, fetch_one_get, fetch_one_mapped,
+    fetch_optional_mapped, row_get,
+};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 #[derive(Debug, Clone)]
@@ -134,73 +138,73 @@ const RECEIPT_COLUMNS: &str = "id, connection_id, project_id, tenant_id, tx_hash
     log_index, amount_minor, asset, network, from_address, to_address, created_at";
 
 fn connection_record(row: &sqlx::postgres::PgRow) -> WhopConnectionRecord {
-    WhopConnectionRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        account_id: row.get("account_id"),
-        api_key_ref: row.get("api_key_ref"),
-        webhook_secret_ref: row.get("webhook_secret_ref"),
-        category: row.get("category"),
-        category_note: row.get("category_note"),
-        status: row.get("status"),
-        terms_version: row.get("terms_version"),
-        terms_acknowledged_at: row.get("terms_acknowledged_at"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => WhopConnectionRecord {
+        id,
+        tenant_id,
+        project_id,
+        account_id,
+        api_key_ref,
+        webhook_secret_ref,
+        category,
+        category_note,
+        status,
+        terms_version,
+        terms_acknowledged_at,
+        created_at,
+    })
 }
 
 fn session_record(row: &sqlx::postgres::PgRow) -> WhopSessionRecord {
-    WhopSessionRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        connection_id: row.get("connection_id"),
-        unified_checkout_id: row.get("unified_checkout_id"),
-        fiat_invoice_id: row.get("fiat_invoice_id"),
-        checkout_configuration_id: row.get("checkout_configuration_id"),
-        whop_payment_id: row.get("whop_payment_id"),
-        amount_minor: row.get("amount_minor"),
-        currency: row.get("currency"),
-        purchase_url: row.get("purchase_url"),
-        status: row.get("status"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => WhopSessionRecord {
+        id,
+        tenant_id,
+        project_id,
+        connection_id,
+        unified_checkout_id,
+        fiat_invoice_id,
+        checkout_configuration_id,
+        whop_payment_id,
+        amount_minor,
+        currency,
+        purchase_url,
+        status,
+        created_at,
+    })
 }
 
 fn ledger_record(row: &sqlx::postgres::PgRow) -> WhopLedgerRecord {
-    WhopLedgerRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        session_id: row.get("session_id"),
-        kind: row.get("kind"),
-        provider_object_id: row.get("provider_object_id"),
-        amount_minor: row.get("amount_minor"),
-        currency: row.get("currency"),
-        dispute_status: row.get("dispute_status"),
-        origin: row.get("origin"),
-        idempotency_key: row.get("idempotency_key"),
-        detail: row.get("detail"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => WhopLedgerRecord {
+        id,
+        tenant_id,
+        project_id,
+        session_id,
+        kind,
+        provider_object_id,
+        amount_minor,
+        currency,
+        dispute_status,
+        origin,
+        idempotency_key,
+        detail,
+        created_at,
+    })
 }
 
 fn receipt_record(row: &sqlx::postgres::PgRow) -> WhopPayoutReceiptRecord {
-    WhopPayoutReceiptRecord {
-        id: row.get("id"),
-        connection_id: row.get("connection_id"),
-        project_id: row.get("project_id"),
-        tenant_id: row.get("tenant_id"),
-        tx_hash: row.get("tx_hash"),
-        log_index: row.get("log_index"),
-        amount_minor: row.get("amount_minor"),
-        asset: row.get("asset"),
-        network: row.get("network"),
-        from_address: row.get("from_address"),
-        to_address: row.get("to_address"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => WhopPayoutReceiptRecord {
+        id,
+        connection_id,
+        project_id,
+        tenant_id,
+        tx_hash,
+        log_index,
+        amount_minor,
+        asset,
+        network,
+        from_address,
+        to_address,
+        created_at,
+    })
 }
 
 fn is_unique_violation(error: &sqlx::Error) -> bool {
@@ -227,8 +231,10 @@ impl NodeDb {
         category_note: Option<&str>,
         terms_version: i32,
     ) -> Result<WhopConnectionRecord, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "INSERT INTO whop_connections
+        fetch_one_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO whop_connections
                 (id, tenant_id, project_id, account_id, api_key_ref,
                  webhook_secret_ref, category, category_note, status,
                  terms_version, terms_acknowledged_at)
@@ -245,45 +251,49 @@ impl NodeDb {
                 terms_acknowledged_at = now(),
                 updated_at = now()
              RETURNING {CONNECTION_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(project_id)
-        .bind(account_id)
-        .bind(api_key_ref)
-        .bind(webhook_secret_ref)
-        .bind(category)
-        .bind(category_note)
-        .bind(terms_version)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(connection_record(&row))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(project_id)
+            .bind(account_id)
+            .bind(api_key_ref)
+            .bind(webhook_secret_ref)
+            .bind(category)
+            .bind(category_note)
+            .bind(terms_version),
+            connection_record,
+        )
+        .await
     }
 
     pub async fn get_whop_connection(
         &self,
         connection_id: Uuid,
     ) -> Result<Option<WhopConnectionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM whop_connections WHERE id = $1"
-        ))
-        .bind(connection_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(connection_record))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM whop_connections WHERE id = $1"
+            ))
+            .bind(connection_id),
+            connection_record,
+        )
+        .await
     }
 
     pub async fn get_whop_connection_for_project(
         &self,
         project_id: Uuid,
     ) -> Result<Option<WhopConnectionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM whop_connections WHERE project_id = $1"
-        ))
-        .bind(project_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(connection_record))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM whop_connections WHERE project_id = $1"
+            ))
+            .bind(project_id),
+            connection_record,
+        )
+        .await
     }
 
     /// Tenant-wide connection list for the operator's read-only
@@ -294,15 +304,17 @@ impl NodeDb {
         tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<WhopConnectionRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM whop_connections
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM whop_connections
              WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(tenant_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(connection_record).collect())
+            ))
+            .bind(tenant_id)
+            .bind(limit),
+            connection_record,
+        )
+        .await
     }
 
     /// Disconnect: future sessions are refused; sessions already
@@ -312,15 +324,16 @@ impl NodeDb {
         tenant_id: Uuid,
         project_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE whop_connections SET status = 'disconnected', updated_at = now()
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "UPDATE whop_connections SET status = 'disconnected', updated_at = now()
              WHERE tenant_id = $1 AND project_id = $2 AND status = 'active'",
+            )
+            .bind(tenant_id)
+            .bind(project_id),
         )
-        .bind(tenant_id)
-        .bind(project_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Insert one session. Returns `None` when a live session
@@ -366,13 +379,15 @@ impl NodeDb {
         &self,
         session_id: Uuid,
     ) -> Result<Option<WhopSessionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {SESSION_COLUMNS} FROM whop_sessions WHERE id = $1"
-        ))
-        .bind(session_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(session_record))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SESSION_COLUMNS} FROM whop_sessions WHERE id = $1"
+            ))
+            .bind(session_id),
+            session_record,
+        )
+        .await
     }
 
     pub async fn get_whop_session_for_project(
@@ -380,15 +395,17 @@ impl NodeDb {
         project_id: Uuid,
         session_id: Uuid,
     ) -> Result<Option<WhopSessionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {SESSION_COLUMNS} FROM whop_sessions
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SESSION_COLUMNS} FROM whop_sessions
              WHERE project_id = $1 AND id = $2"
-        ))
-        .bind(project_id)
-        .bind(session_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(session_record))
+            ))
+            .bind(project_id)
+            .bind(session_id),
+            session_record,
+        )
+        .await
     }
 
     /// The live (created/pending/fee-owed) session for one
@@ -400,15 +417,17 @@ impl NodeDb {
         &self,
         unified_checkout_id: Uuid,
     ) -> Result<Option<WhopSessionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {SESSION_COLUMNS} FROM whop_sessions
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SESSION_COLUMNS} FROM whop_sessions
              WHERE unified_checkout_id = $1 AND status IN ('created', 'pending', 'fee_owed')
              ORDER BY created_at DESC LIMIT 1"
-        ))
-        .bind(unified_checkout_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(session_record))
+            ))
+            .bind(unified_checkout_id),
+            session_record,
+        )
+        .await
     }
 
     pub async fn list_whop_sessions_for_project(
@@ -416,15 +435,17 @@ impl NodeDb {
         project_id: Uuid,
         limit: i64,
     ) -> Result<Vec<WhopSessionRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {SESSION_COLUMNS} FROM whop_sessions
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SESSION_COLUMNS} FROM whop_sessions
              WHERE project_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(project_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(session_record).collect())
+            ))
+            .bind(project_id)
+            .bind(limit),
+            session_record,
+        )
+        .await
     }
 
     /// Record the provider's checkout configuration on a fresh
@@ -436,17 +457,18 @@ impl NodeDb {
         configuration_id: &str,
         purchase_url: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE whop_sessions
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "UPDATE whop_sessions
              SET checkout_configuration_id = $2, purchase_url = $3, updated_at = now()
              WHERE id = $1 AND status = 'created'",
+            )
+            .bind(session_id)
+            .bind(configuration_id)
+            .bind(purchase_url),
         )
-        .bind(session_id)
-        .bind(configuration_id)
-        .bind(purchase_url)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Record the Whop payment id the first time a webhook
@@ -456,15 +478,16 @@ impl NodeDb {
         session_id: Uuid,
         payment_id: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE whop_sessions SET whop_payment_id = $2, updated_at = now()
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE whop_sessions SET whop_payment_id = $2, updated_at = now()
              WHERE id = $1 AND whop_payment_id IS NULL",
+            )
+            .bind(session_id)
+            .bind(payment_id),
         )
-        .bind(session_id)
-        .bind(payment_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Conditional status move: succeeds only from one of the
@@ -476,16 +499,17 @@ impl NodeDb {
         from: &[&str],
         to: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE whop_sessions SET status = $3, updated_at = now()
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "UPDATE whop_sessions SET status = $3, updated_at = now()
              WHERE id = $1 AND status = ANY($2)",
+            )
+            .bind(session_id)
+            .bind(from)
+            .bind(to),
         )
-        .bind(session_id)
-        .bind(from)
-        .bind(to)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Record one verified webhook delivery. `false` means the
@@ -500,21 +524,22 @@ impl NodeDb {
         body_sha256: &str,
         outcome: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "INSERT INTO whop_webhook_events
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO whop_webhook_events
                 (id, connection_id, webhook_id, event_type, body_sha256, outcome)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (connection_id, webhook_id) DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(connection_id)
+            .bind(webhook_id)
+            .bind(event_type)
+            .bind(body_sha256)
+            .bind(outcome),
         )
-        .bind(Uuid::new_v4())
-        .bind(connection_id)
-        .bind(webhook_id)
-        .bind(event_type)
-        .bind(body_sha256)
-        .bind(outcome)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Release one delivery claim (the webhook handler does
@@ -525,15 +550,16 @@ impl NodeDb {
         connection_id: Uuid,
         webhook_id: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "DELETE FROM whop_webhook_events
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "DELETE FROM whop_webhook_events
              WHERE connection_id = $1 AND webhook_id = $2",
+            )
+            .bind(connection_id)
+            .bind(webhook_id),
         )
-        .bind(connection_id)
-        .bind(webhook_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     pub async fn insert_whop_ledger_event(
@@ -541,25 +567,27 @@ impl NodeDb {
         insert: &WhopLedgerInsert,
     ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO whop_ledger_events
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO whop_ledger_events
                 (id, tenant_id, project_id, session_id, kind, provider_object_id,
                  amount_minor, currency, dispute_status, origin, idempotency_key, detail)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(id)
+            .bind(insert.tenant_id)
+            .bind(insert.project_id)
+            .bind(insert.session_id)
+            .bind(insert.kind)
+            .bind(&insert.provider_object_id)
+            .bind(insert.amount_minor)
+            .bind(&insert.currency)
+            .bind(&insert.dispute_status)
+            .bind(insert.origin)
+            .bind(&insert.idempotency_key)
+            .bind(&insert.detail),
         )
-        .bind(id)
-        .bind(insert.tenant_id)
-        .bind(insert.project_id)
-        .bind(insert.session_id)
-        .bind(insert.kind)
-        .bind(&insert.provider_object_id)
-        .bind(insert.amount_minor)
-        .bind(&insert.currency)
-        .bind(&insert.dispute_status)
-        .bind(insert.origin)
-        .bind(&insert.idempotency_key)
-        .bind(&insert.detail)
-        .execute(&self.pool)
         .await?;
         Ok(id)
     }
@@ -569,15 +597,17 @@ impl NodeDb {
         project_id: Uuid,
         limit: i64,
     ) -> Result<Vec<WhopLedgerRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {LEDGER_COLUMNS} FROM whop_ledger_events
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {LEDGER_COLUMNS} FROM whop_ledger_events
              WHERE project_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(project_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(ledger_record).collect())
+            ))
+            .bind(project_id)
+            .bind(limit),
+            ledger_record,
+        )
+        .await
     }
 
     /// Every project that holds a Whop connection, any
@@ -586,10 +616,12 @@ impl NodeDb {
     /// keep recording) after a disconnect — money truth
     /// keeps flowing to the wallet either way (C44).
     pub async fn list_whop_connection_project_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
-        let rows = sqlx::query("SELECT project_id FROM whop_connections")
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows.iter().map(|row| row.get("project_id")).collect())
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query("SELECT project_id FROM whop_connections"),
+            |row| row.get("project_id"),
+        )
+        .await
     }
 
     /// Record one payout receipt. Insert-or-ignore on the
@@ -602,25 +634,26 @@ impl NodeDb {
         &self,
         insert: &WhopPayoutReceiptInsert,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "INSERT INTO whop_payout_receipts
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO whop_payout_receipts
                 (id, connection_id, project_id, tenant_id, tx_hash, log_index,
                  amount_minor, from_address, to_address)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (tx_hash, log_index) DO NOTHING",
+            )
+            .bind(Uuid::new_v4())
+            .bind(insert.connection_id)
+            .bind(insert.project_id)
+            .bind(insert.tenant_id)
+            .bind(&insert.tx_hash)
+            .bind(insert.log_index)
+            .bind(insert.amount_minor)
+            .bind(&insert.from_address)
+            .bind(&insert.to_address),
         )
-        .bind(Uuid::new_v4())
-        .bind(insert.connection_id)
-        .bind(insert.project_id)
-        .bind(insert.tenant_id)
-        .bind(&insert.tx_hash)
-        .bind(insert.log_index)
-        .bind(insert.amount_minor)
-        .bind(&insert.from_address)
-        .bind(&insert.to_address)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() > 0)
+        .await
     }
 
     /// Remove one payout receipt whose transfer a reorg
@@ -632,12 +665,13 @@ impl NodeDb {
         tx_hash: &str,
         log_index: i32,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM whop_payout_receipts WHERE tx_hash = $1 AND log_index = $2")
-            .bind(tx_hash)
-            .bind(log_index)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        execute_ok(
+            &self.pool,
+            sqlx::query("DELETE FROM whop_payout_receipts WHERE tx_hash = $1 AND log_index = $2")
+                .bind(tx_hash)
+                .bind(log_index),
+        )
+        .await
     }
 
     /// One connection's payout receipts, newest first — the
@@ -648,15 +682,17 @@ impl NodeDb {
         connection_id: Uuid,
         limit: i64,
     ) -> Result<Vec<WhopPayoutReceiptRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {RECEIPT_COLUMNS} FROM whop_payout_receipts
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {RECEIPT_COLUMNS} FROM whop_payout_receipts
              WHERE connection_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(connection_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(receipt_record).collect())
+            ))
+            .bind(connection_id)
+            .bind(limit),
+            receipt_record,
+        )
+        .await
     }
 
     /// Cumulative refunded minor units recorded for a session
@@ -664,15 +700,17 @@ impl NodeDb {
     /// Whop's reported per-refund amount, merchant rows the
     /// requested/confirmed amounts — see the handler rules).
     pub async fn sum_whop_refunds_minor(&self, session_id: Uuid) -> Result<i64, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT COALESCE(SUM(amount_minor), 0)::BIGINT AS total
+        fetch_one_get(
+            &self.pool,
+            sqlx::query(
+                "SELECT COALESCE(SUM(amount_minor), 0)::BIGINT AS total
              FROM whop_ledger_events
              WHERE session_id = $1 AND kind = 'refund' AND amount_minor IS NOT NULL",
+            )
+            .bind(session_id),
+            "total",
         )
-        .bind(session_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.get("total"))
+        .await
     }
 }
 
