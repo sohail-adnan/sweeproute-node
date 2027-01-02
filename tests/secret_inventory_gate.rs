@@ -76,6 +76,8 @@ const NOT_ENV: &[&str] = &[
     "CREATION_WAIT_PER_KEY_CAP", // a count of waiting creations per API key (C43), not a key value
     "RUST_KEYWORDS", // the Gate 6 tokeniser's Rust reserved-word table in scripts/check_duplication_gate.py, not configuration
     "TS_KEYWORDS", // the Gate 6 tokeniser's TypeScript reserved-word table in the same script, not configuration
+    "GROUP_CAP_TOKENS", // the Gate 6 aggregate ratchet's per-group duplication cap (a token count) in the same script, not a secret value
+    "TOKEN_LITERALS", // the core duplication gate's pinned token-address table name in scripts/check_core_duplication.py, not a secret value
 ];
 
 fn looks_secret_bearing(name: &str) -> bool {
