@@ -178,6 +178,10 @@ async fn tx_presence(
     }
 }
 
+/// Smallest `eth_getLogs` chunk the swept-tx search shrinks to when
+/// the endpoint refuses wide windows as too large (HTTP 413).
+const MIN_SWEEP_CHUNK_SPAN: u64 = 100;
+
 /// Search factory `Swept` logs for one deposit, newest chunk first,
 /// bounded by `lookback_blocks` and confirmation depth.
 #[allow(clippy::too_many_arguments)]
@@ -197,10 +201,16 @@ async fn find_swept_tx(
         return Ok(None);
     };
     let floor = to_block.saturating_sub(lookback_blocks);
+    // The first chunk spans up to 9,000 blocks. An endpoint that
+    // refuses the window as too large (HTTP 413) halves the chunk
+    // and retries the same ground, so one oversized chunk can never
+    // lock the batch forever; any other error still aborts the
+    // search and leaves the batch untouched.
+    let mut chunk_span: u64 = 8_999;
     let mut chunk_to = to_block;
     loop {
-        let chunk_from = chunk_to.saturating_sub(8_999).max(floor);
-        let logs = rpc::call(
+        let chunk_from = chunk_to.saturating_sub(chunk_span).max(floor);
+        let logs = match rpc::call(
             http,
             rpc_urls,
             Some(chain_id),
@@ -213,7 +223,14 @@ async fn find_swept_tx(
             }]),
         )
         .await
-        .map_err(|e| e.to_string())?;
+        {
+            Ok(logs) => logs,
+            Err(e) if e.is_too_large() && chunk_span > MIN_SWEEP_CHUNK_SPAN => {
+                chunk_span = (chunk_span / 2).max(MIN_SWEEP_CHUNK_SPAN);
+                continue;
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         if let Some(logs) = logs.as_array() {
             for log in logs {
                 if let Some(hash) = parse_swept_log(log, factory, deposit, token, gross) {
@@ -501,6 +518,98 @@ mod tests {
             parse_swept_log(&removed, factory, deposit, token, 10_000_000),
             None
         );
+    }
+
+    /// Mock RPC for the swept-tx search: refuses windows wider than
+    /// `max_width` blocks with HTTP 413 (or every window, when
+    /// `always_413`), and answers narrower windows with empty logs.
+    async fn spawn_swept_mock(max_width: u64, always_413: bool) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind swept mock");
+        let addr = listener.local_addr().expect("swept mock addr");
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16384];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let block_arg = |key: &str| -> u64 {
+                        let needle = format!("\"{key}\":\"0x");
+                        let start = req.find(&needle).expect("block arg present") + needle.len();
+                        let end = req[start..].find('"').expect("block arg terminated") + start;
+                        u64::from_str_radix(&req[start..end], 16).expect("hex block arg")
+                    };
+                    let width = block_arg("toBlock").saturating_sub(block_arg("fromBlock"));
+                    let (status_line, body) = if always_413 || width > max_width {
+                        ("413 Payload Too Large", String::new())
+                    } else {
+                        (
+                            "200 OK",
+                            json!({ "jsonrpc": "2.0", "id": 1, "result": [] }).to_string(),
+                        )
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn find_swept_tx_shrinks_chunk_past_413() {
+        use super::*;
+        let factory = format!("0x{}", "fa".repeat(20));
+        let deposit = format!("0x{}", "de".repeat(20));
+        let token = format!("0x{}", "70".repeat(20));
+        let http = reqwest::Client::new();
+
+        // Wide chunks are refused; the search halves its chunk and
+        // completes over narrow windows instead of erroring forever.
+        let url = spawn_swept_mock(500, false).await;
+        let found = find_swept_tx(
+            &http,
+            &[url],
+            84532,
+            &factory,
+            &deposit,
+            &token,
+            10_000_000,
+            20_000,
+            1,
+            20_000,
+        )
+        .await
+        .expect("search must shrink past the 413 refusals");
+        assert_eq!(found, None, "empty logs mean no swept tx, not an error");
+
+        // An endpoint that refuses even the smallest chunk still
+        // errors, so the batch stays locked rather than guessed at.
+        let url = spawn_swept_mock(0, true).await;
+        let err = find_swept_tx(
+            &http,
+            &[url],
+            84532,
+            &factory,
+            &deposit,
+            &token,
+            10_000_000,
+            20_000,
+            1,
+            20_000,
+        )
+        .await
+        .expect_err("a permanently refusing endpoint must still error");
+        assert!(err.contains("413"), "unexpected error: {err}");
     }
 
     #[tokio::test]

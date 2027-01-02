@@ -215,6 +215,18 @@ enum LogsMode {
     /// Canonical log replays the recorded key with a different amount,
     /// which must fail at the database layer.
     ConflictingAmount,
+    /// The endpoint refuses windows wider than 100 blocks with
+    /// HTTP 413 and serves narrow windows as empty logs.
+    TooLargeWide,
+}
+
+/// Reads one hex block argument (`"fromBlock":"0x..."`) out of a raw
+/// JSON-RPC request body captured by the mock server.
+fn mock_block_arg(req: &str, key: &str) -> u64 {
+    let needle = format!("\"{key}\":\"0x");
+    let start = req.find(&needle).expect("block arg present") + needle.len();
+    let end = req[start..].find('"').expect("block arg terminated") + start;
+    u64::from_str_radix(&req[start..end], 16).expect("hex block arg")
 }
 
 struct MockRpc {
@@ -237,7 +249,19 @@ async fn spawn_mock_rpc(state: Arc<MockRpc>) -> String {
                 let mut buf = vec![0u8; 16384];
                 let n = sock.read(&mut buf).await.unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]);
-                let body = if req.contains("eth_chainId") {
+                let mut status_line = "200 OK";
+                let body = if req.contains("eth_getLogs")
+                    && *state.logs_mode.lock().expect("mode lock") == LogsMode::TooLargeWide
+                {
+                    let from = mock_block_arg(&req, "fromBlock");
+                    let to = mock_block_arg(&req, "toBlock");
+                    if to.saturating_sub(from) > 100 {
+                        status_line = "413 Payload Too Large";
+                        String::new()
+                    } else {
+                        json!({ "jsonrpc": "2.0", "id": 1, "result": [] }).to_string()
+                    }
+                } else if req.contains("eth_chainId") {
                     json!({ "jsonrpc": "2.0", "id": 1, "result": "0x14a34" }).to_string()
                 } else if req.contains("eth_blockNumber") {
                     let latest = *state.latest_block.lock().expect("latest lock");
@@ -245,6 +269,11 @@ async fn spawn_mock_rpc(state: Arc<MockRpc>) -> String {
                         .to_string()
                 } else if req.contains("eth_getLogs") {
                     match *state.logs_mode.lock().expect("mode lock") {
+                        LogsMode::TooLargeWide => {
+                            // Handled before this chain: narrow windows
+                            // answer with empty logs above.
+                            json!({ "jsonrpc": "2.0", "id": 1, "result": [] }).to_string()
+                        }
                         LogsMode::Absent => {
                             json!({ "jsonrpc": "2.0", "id": 1, "result": [] }).to_string()
                         }
@@ -277,7 +306,7 @@ async fn spawn_mock_rpc(state: Arc<MockRpc>) -> String {
                         .to_string()
                 };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
                     body
                 );
@@ -492,6 +521,110 @@ async fn c9_db_backed_reorg_downgrades_complete_payment_and_never_advances_curso
         ("complete".to_string(), AMOUNT.to_string()),
         "DB error must leave the complete payment untouched"
     );
+}
+
+#[tokio::test]
+async fn adaptive_window_splits_past_413_and_cursor_advances() {
+    let url = std::env::var("SWEEPROUTE_TEST_DATABASE_URL").expect(
+        "SWEEPROUTE_TEST_DATABASE_URL must point at a scratch Postgres (CI service); \
+         the adaptive-window proof must not silently skip",
+    );
+    let db_name = url
+        .split('?')
+        .next()
+        .and_then(|u| u.rsplit('/').next())
+        .unwrap_or_default();
+    assert!(
+        db_name.contains("test"),
+        "SWEEPROUTE_TEST_DATABASE_URL database name must contain 'test' (got '{db_name}')"
+    );
+    let db = NodeDb::connect_isolated_test_db(&url, "adaptive413").await;
+    db.migrate().await.expect("migrate scratch db");
+    seed_complete_payment(&db).await;
+    // Rewind the cursor so the next window is 540 blocks wide: the
+    // mock refuses anything over 100 blocks with HTTP 413.
+    db.set_last_processed_block(CHAIN_ID, 500)
+        .await
+        .expect("cursor rewind");
+
+    let state = Arc::new(MockRpc {
+        latest_block: Mutex::new(1020),
+        logs_mode: Mutex::new(LogsMode::TooLargeWide),
+    });
+    let rpc_url = spawn_mock_rpc(Arc::clone(&state)).await;
+    let cfg = ChainRpcConfig {
+        chain_id: CHAIN_ID as u64,
+        rpc_urls: vec![rpc_url],
+        confirmations: 2,
+        max_block_span: 1000,
+    };
+    let http = reqwest::Client::new();
+    let mut cursor = 0usize;
+
+    sync_chain_once(
+        &db,
+        &http,
+        &cfg,
+        &mut cursor,
+        #[cfg(feature = "fiat-whop")]
+        None,
+    )
+    .await
+    .expect("sync must split past the 413 refusals, not fail");
+    assert_eq!(
+        db.get_last_processed_block(CHAIN_ID).await.expect("cursor"),
+        1020,
+        "cursor must advance to the chain head after splitting"
+    );
+
+    // The trap must not reform at the next wide window either.
+    *state.latest_block.lock().expect("latest lock") = 1030;
+    sync_chain_once(
+        &db,
+        &http,
+        &cfg,
+        &mut cursor,
+        #[cfg(feature = "fiat-whop")]
+        None,
+    )
+    .await
+    .expect("second sync must also succeed");
+    assert_eq!(
+        db.get_last_processed_block(CHAIN_ID).await.expect("cursor"),
+        1030,
+        "cursor must keep advancing after the first catch-up"
+    );
+}
+
+#[test]
+fn halve_window_splits_until_single_block() {
+    assert_eq!(halve_window(0, 1000), Some(((0, 500), (501, 1000))));
+    assert_eq!(halve_window(5, 6), Some(((5, 5), (6, 6))));
+    assert_eq!(halve_window(5, 5), None);
+    assert_eq!(halve_window(6, 5), None);
+}
+
+#[tokio::test]
+async fn http_413_chunk_error_is_flagged_too_large() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = sock.read(&mut buf).await.unwrap();
+        let resp =
+            "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let _ = sock.write_all(resp.as_bytes()).await;
+    });
+    let http = reqwest::Client::new();
+    let addrs = vec!["0x1111111111111111111111111111111111111111".to_string()];
+    let (ok_chunks, errs) =
+        fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
+    assert_eq!(ok_chunks.len(), 0);
+    assert_eq!(errs.len(), 1);
+    assert!(errs[0].too_large, "413 chunk must be flagged too-large");
+    assert!(!errs[0].availability, "413 chunk is not an outage");
+    assert!(errs[0].message.contains("413"), "{}", errs[0].message);
 }
 
 #[test]

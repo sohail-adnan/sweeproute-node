@@ -108,6 +108,21 @@ pub enum RpcError {
 }
 
 impl RpcError {
+    /// True when the endpoint refused the request because the payload
+    /// or block range was too large. Providers express this refusal
+    /// in two shapes, both seen in the node's own logs: HTTP 413
+    /// (Base Sepolia) and the JSON-RPC error -32005 "limit exceeded"
+    /// (BSC testnet). The request was well-formed and the endpoint is
+    /// healthy; the same work retried in smaller pieces can succeed,
+    /// so this is neither an outage nor a semantic answer.
+    pub fn is_too_large(&self) -> bool {
+        match self {
+            Self::Http { status: 413, .. } => true,
+            Self::Rpc { error, .. } => error.get("code").and_then(Value::as_i64) == Some(-32005),
+            _ => false,
+        }
+    }
+
     /// True only for outage-style failures where trying the next
     /// endpoint, or keeping a previously verified proof, is safe.
     pub fn is_availability(&self) -> bool {
@@ -444,6 +459,38 @@ mod tests {
                 "semantic failure must not fail over: {error}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn http_413_is_too_large_not_availability() {
+        let http = reqwest::Client::new();
+        let (url, _hits) = spawn_mock(vec![(413, json!({ "error": "too large" }))]).await;
+        let error = call_single(&http, &url, "eth_getLogs", json!([]))
+            .await
+            .unwrap_err();
+        assert!(error.is_too_large(), "413 must read as too-large: {error}");
+        assert!(
+            !error.is_availability(),
+            "413 is not an outage and must not fail over: {error}"
+        );
+        let server_error = RpcError::Http {
+            method: "eth_getLogs".to_string(),
+            status: 500,
+        };
+        assert!(!server_error.is_too_large());
+        assert!(server_error.is_availability());
+        // The second provider shape: JSON-RPC -32005 "limit exceeded".
+        let limit_error = RpcError::Rpc {
+            method: "eth_getLogs".to_string(),
+            error: json!({ "code": -32005, "message": "limit exceeded" }),
+        };
+        assert!(limit_error.is_too_large());
+        assert!(!limit_error.is_availability());
+        let semantic_error = RpcError::Rpc {
+            method: "eth_getLogs".to_string(),
+            error: json!({ "code": -32000, "message": "chunk boom" }),
+        };
+        assert!(!semantic_error.is_too_large());
     }
 
     #[tokio::test]
