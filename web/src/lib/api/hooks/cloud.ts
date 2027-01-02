@@ -9,6 +9,13 @@ import { useGetQuery, useQueryRequest } from './get-query';
 import { usePostMutation, useRoutedPost } from './post-mutation';
 import { queryKeys } from './query-keys';
 import type {
+  AdminIdentitiesResponse,
+  IssueAdminIdentityRequest,
+  IssueAdminIdentityResponse,
+  RevokeAdminIdentityRequest,
+  RevokeAdminIdentityResponse,
+  RotateAdminIdentityRequest,
+  RotateAdminIdentityResponse,
   ClearRegionSwitchRequest,
   ClearRegionSwitchResponse,
   CloudStatusResponse,
@@ -150,6 +157,50 @@ export function useRevokeOperatorKey() {
   return useCloudWrite(
     (body: RevokeOperatorKeyRequest) => api.delete<RevokeOperatorKeyResponse>('/admin/operators/keys', body),
     () => queryKeys.operatorKeys,
+  );
+}
+
+// C-AUTH Part 4 — managed admin identities. The list read and the
+// three writes bind the deployed cloud Worker's identity routes
+// directly, the same way the C2 key hooks bind theirs: GET lists
+// identity metadata only (the Worker serves no hash and no token
+// on the read), POST issues an identity and returns its token
+// exactly once, POST /admin/identities/rotate replaces a token
+// (the old one dies at once) and returns the new token exactly
+// once, and DELETE revokes by identity id with the body the
+// Worker reads. Every write re-reads the identity list once the
+// cloud answers, through the one shared write factory. The writes
+// are named-admin only on the Worker: the legacy identity's call
+// is answered 403, which the screen renders as its not-permitted
+// state (the Part 2 session rule keeps the session alive).
+
+export function useAdminIdentities() {
+  return useGetQuery<AdminIdentitiesResponse>(queryKeys.adminIdentities, '/admin/identities');
+}
+
+/** Every identity write invalidates the one identity list, so the
+ *  three writes differ only in the call itself (the region-switch
+ *  writes above cannot share this shape: each invalidates its own
+ *  operator's switches). */
+function useIdentitiesWrite<Req, Res>(write: (body: Req) => Promise<Res>) {
+  return useCloudWrite(write, () => queryKeys.adminIdentities);
+}
+
+export function useIssueAdminIdentity() {
+  return useIdentitiesWrite((body: IssueAdminIdentityRequest) =>
+    api.post<IssueAdminIdentityResponse>('/admin/identities', body),
+  );
+}
+
+export function useRotateAdminIdentity() {
+  return useIdentitiesWrite((body: RotateAdminIdentityRequest) =>
+    api.post<RotateAdminIdentityResponse>('/admin/identities/rotate', body),
+  );
+}
+
+export function useRevokeAdminIdentity() {
+  return useIdentitiesWrite((body: RevokeAdminIdentityRequest) =>
+    api.delete<RevokeAdminIdentityResponse>('/admin/identities', body),
   );
 }
 
