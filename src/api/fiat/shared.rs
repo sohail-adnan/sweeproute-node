@@ -22,7 +22,8 @@ pub(in crate::api) type JsonResult = Result<Json<Value>, (StatusCode, Json<Value
 
 /// Result of a fiat handler returning a status plus a JSON
 /// body (account registration answers).
-pub(in crate::api) type CreatedResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)>;
+pub(in crate::api) type CreatedResult =
+    Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)>;
 
 /// The node state as the fiat handlers receive it.
 pub(in crate::api) type NodeArc = Arc<NodeState>;
