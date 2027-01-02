@@ -378,10 +378,7 @@ where
 
 /// Run a bound statement and discard its result: the shared
 /// form of the `execute` + `Ok(())` tail.
-pub(crate) async fn execute_ok<'q, E>(
-    executor: E,
-    query: BoundQuery<'q>,
-) -> Result<(), sqlx::Error>
+pub(crate) async fn execute_ok<'q, E>(executor: E, query: BoundQuery<'q>) -> Result<(), sqlx::Error>
 where
     E: sqlx::Executor<'q, Database = sqlx::Postgres>,
 {

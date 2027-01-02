@@ -187,12 +187,14 @@ impl NodeDb {
              WHERE tenant_id = $1 ORDER BY created_at ASC",
             )
             .bind(tenant_id),
-            |r| row_get!(r => UserSummary {
-                id,
-                email,
-                role,
-                totp_enabled,
-            }),
+            |r| {
+                row_get!(r => UserSummary {
+                    id,
+                    email,
+                    role,
+                    totp_enabled,
+                })
+            },
         )
         .await
     }
@@ -364,12 +366,14 @@ impl NodeDb {
             &self.pool,
             sqlx::query("SELECT id, name, mode, operator_collector FROM tenants WHERE id = $1")
                 .bind(tenant_id),
-            |r| row_get!(r => TenantRecord {
-                id,
-                name,
-                mode,
-                operator_collector,
-            }),
+            |r| {
+                row_get!(r => TenantRecord {
+                    id,
+                    name,
+                    mode,
+                    operator_collector,
+                })
+            },
         )
         .await
     }
@@ -624,11 +628,13 @@ impl NodeDb {
              RETURNING t.tenant_id AS tenant_id, t.user_id AS user_id, u.email AS email",
             )
             .bind(token_hash),
-            |r| row_get!(r => PasswordResetClaim {
-                tenant_id,
-                user_id,
-                email,
-            }),
+            |r| {
+                row_get!(r => PasswordResetClaim {
+                    tenant_id,
+                    user_id,
+                    email,
+                })
+            },
         )
         .await
     }

@@ -5,7 +5,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::records::{fetch_all_mapped, fetch_optional_mapped, row_get};
+use super::records::{execute_affected, fetch_all_mapped, fetch_optional_mapped, row_get};
 use super::{
     NodeDb, RetryWebhookOutcome, WebhookDeliveryRecord, WebhookJob, CLAIM_DUE_WEBHOOKS_SQL,
     MARK_WEBHOOK_RESULT_SQL, RETRY_WEBHOOK_SQL,
@@ -20,16 +20,18 @@ impl NodeDb {
         fetch_all_mapped(
             &self.pool,
             sqlx::query(CLAIM_DUE_WEBHOOKS_SQL).bind(limit.clamp(1, 50)),
-            |r| row_get!(r => WebhookJob {
-                id,
-                event_type,
-                payload,
-                attempts,
-                lease_token,
-                webhook_url,
-                webhook_secret_ref,
-                webhook_secret_fingerprint,
-            }),
+            |r| {
+                row_get!(r => WebhookJob {
+                    id,
+                    event_type,
+                    payload,
+                    attempts,
+                    lease_token,
+                    webhook_url,
+                    webhook_secret_ref,
+                    webhook_secret_fingerprint,
+                })
+            },
         )
         .await
     }
@@ -93,20 +95,22 @@ impl NodeDb {
             )
             .bind(tenant_id)
             .bind(limit.clamp(1, 200)),
-            |r| row_get!(r => WebhookDeliveryRecord {
-                id,
-                project_id,
-                event_type,
-                attempts,
-                status,
-                last_http_status,
-                last_error,
-                next_retry_at,
-                delivered_at,
-                dead_lettered_at,
-                lease_expires_at,
-                created_at,
-            }),
+            |r| {
+                row_get!(r => WebhookDeliveryRecord {
+                    id,
+                    project_id,
+                    event_type,
+                    attempts,
+                    status,
+                    last_http_status,
+                    last_error,
+                    next_retry_at,
+                    delivered_at,
+                    dead_lettered_at,
+                    lease_expires_at,
+                    created_at,
+                })
+            },
         )
         .await
     }

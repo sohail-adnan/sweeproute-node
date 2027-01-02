@@ -412,11 +412,13 @@ impl NodeDb {
              WHERE i.batch_id = $1 ORDER BY i.id",
             )
             .bind(batch_id),
-            |r| row_get!(r => SweepDepositRow {
-                deposit_address,
-                token_address,
-                gross_amount,
-            }),
+            |r| {
+                row_get!(r => SweepDepositRow {
+                    deposit_address,
+                    token_address,
+                    gross_amount,
+                })
+            },
         )
         .await
     }

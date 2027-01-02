@@ -72,16 +72,18 @@ impl NodeDb {
 
         Ok(rows
             .into_iter()
-            .map(|row| row_get!(row => FunnelRow {
-                project_id,
-                project_name,
-                chain_id,
-                token_address,
-                token_symbol,
-                total_created,
-                total_paid,
-                total_swept,
-            }))
+            .map(|row| {
+                row_get!(row => FunnelRow {
+                    project_id,
+                    project_name,
+                    chain_id,
+                    token_address,
+                    token_symbol,
+                    total_created,
+                    total_paid,
+                    total_swept,
+                })
+            })
             .collect())
     }
 }

@@ -134,17 +134,19 @@ impl NodeDb {
              WHERE i.batch_id = $1 ORDER BY p.id",
             )
             .bind(batch_id),
-            |r| row_get!(r => SweepBatchFeeItem {
-                payment_id,
-                project_id,
-                chain_id,
-                gross_amount,
-                expected_decimals,
-                flat_fee_usd_micros,
-                platform_fee_bps,
-                operator_fee_bps,
-                operator_collector,
-            }),
+            |r| {
+                row_get!(r => SweepBatchFeeItem {
+                    payment_id,
+                    project_id,
+                    chain_id,
+                    gross_amount,
+                    expected_decimals,
+                    flat_fee_usd_micros,
+                    platform_fee_bps,
+                    operator_fee_bps,
+                    operator_collector,
+                })
+            },
         )
         .await
     }

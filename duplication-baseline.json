@@ -255,18 +255,6 @@
    "cleanup_packet": "cleanup: on/off-ramp dedup"
   },
   {
-   "id": "0a54d73d611e23cf",
-   "tokens": 54,
-   "occurrences": 3,
-   "extra_copies": 2,
-   "locations": [
-    "src/db/ledger.rs:124",
-    "src/db/users.rs:182",
-    "src/db/users.rs:616"
-   ],
-   "cleanup_packet": "cleanup: db layer dedup"
-  },
-  {
    "id": "0a5741b0d99e2d30",
    "tokens": 56,
    "occurrences": 3,
@@ -383,7 +371,7 @@
    "locations": [
     "src/db/blacklist.rs:282",
     "src/db/gmail.rs:79",
-    "src/db/ledger.rs:174",
+    "src/db/ledger.rs:176",
     "src/db/shopify.rs:283",
     "src/db/shopify.rs:58"
    ],
@@ -1167,7 +1155,7 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/ledger.rs:230",
+    "src/db/ledger.rs:232",
     "src/db/sweeps.rs:203"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
@@ -1440,7 +1428,7 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/users.rs:277",
+    "src/db/users.rs:279",
     "src/db/webhook_secrets.rs:21"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
@@ -1745,8 +1733,20 @@
    "locations": [
     "src/db/sweeps.rs:264",
     "src/db/sweeps.rs:310",
-    "src/db/sweeps.rs:449",
-    "src/db/sweeps.rs:480"
+    "src/db/sweeps.rs:451",
+    "src/db/sweeps.rs:482"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
+  },
+  {
+   "id": "62c8d06994e9faf6",
+   "tokens": 55,
+   "occurrences": 3,
+   "extra_copies": 2,
+   "locations": [
+    "src/db/ledger.rs:124",
+    "src/db/users.rs:182",
+    "src/db/users.rs:620"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -2478,12 +2478,12 @@
    "extra_copies": 6,
    "locations": [
     "src/db/blacklist.rs:158",
-    "src/db/memberships.rs:66",
+    "src/db/memberships.rs:68",
     "src/db/onramp.rs:377",
     "src/db/sweeps.rs:399",
-    "src/db/sweeps.rs:496",
-    "src/db/sweeps.rs:597",
-    "src/db/sweeps/settings.rs:74"
+    "src/db/sweeps.rs:498",
+    "src/db/sweeps.rs:599",
+    "src/db/sweeps/settings.rs:76"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -2764,7 +2764,7 @@
    "locations": [
     "src/db/projects.rs:127",
     "src/db/projects.rs:141",
-    "src/db/users.rs:255"
+    "src/db/users.rs:257"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -3135,7 +3135,7 @@
    "locations": [
     "src/db/gmail.rs:546",
     "src/db/projects.rs:271",
-    "src/db/users.rs:215"
+    "src/db/users.rs:217"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -3228,8 +3228,8 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/users.rs:238",
-    "src/db/users.rs:528"
+    "src/db/users.rs:240",
+    "src/db/users.rs:532"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -3239,8 +3239,8 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/ledger.rs:317",
-    "src/db/sweeps.rs:569"
+    "src/db/ledger.rs:319",
+    "src/db/sweeps.rs:571"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -3328,17 +3328,6 @@
    "cleanup_packet": "cleanup: fiat rails dedup"
   },
   {
-   "id": "b0b4b6410df9e76c",
-   "tokens": 51,
-   "occurrences": 2,
-   "extra_copies": 1,
-   "locations": [
-    "src/db/memberships.rs:29",
-    "src/db/users.rs:365"
-   ],
-   "cleanup_packet": "cleanup: db layer dedup"
-  },
-  {
    "id": "b0bf1209ef2cadb4",
    "tokens": 59,
    "occurrences": 2,
@@ -3398,6 +3387,17 @@
     "src/api/fiat/mod.rs:268"
    ],
    "cleanup_packet": "cleanup: fiat rails dedup"
+  },
+  {
+   "id": "b384e24bd4b34adb",
+   "tokens": 53,
+   "occurrences": 2,
+   "extra_copies": 1,
+   "locations": [
+    "src/db/memberships.rs:29",
+    "src/db/users.rs:367"
+   ],
+   "cleanup_packet": "cleanup: db layer dedup"
   },
   {
    "id": "b388ca0eba8dcacd",
@@ -3880,7 +3880,7 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/ledger.rs:299",
+    "src/db/ledger.rs:301",
     "src/db/onramp.rs:395"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
@@ -3926,7 +3926,7 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/db/users.rs:389",
+    "src/db/users.rs:393",
     "src/db/users.rs:60"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
@@ -4226,7 +4226,7 @@
     "src/db/fiat.rs:682",
     "src/db/gmail.rs:277",
     "src/db/onramp.rs:412",
-    "src/db/sweeps.rs:670",
+    "src/db/sweeps.rs:672",
     "src/db/unified_checkout.rs:202"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
@@ -4238,7 +4238,7 @@
    "extra_copies": 3,
    "locations": [
     "src/db/onramp.rs:268",
-    "src/db/users.rs:307",
+    "src/db/users.rs:309",
     "src/db/whop.rs:459",
     "src/db/whop.rs:501"
    ],
@@ -4262,9 +4262,9 @@
    "extra_copies": 3,
    "locations": [
     "src/db/sweeps.rs:228",
-    "src/db/sweeps.rs:467",
-    "src/db/sweeps.rs:540",
-    "src/db/users.rs:424"
+    "src/db/sweeps.rs:469",
+    "src/db/sweeps.rs:542",
+    "src/db/users.rs:428"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -4308,7 +4308,7 @@
    "extra_copies": 1,
    "locations": [
     "src/db/sweeps.rs:331",
-    "src/db/users.rs:583"
+    "src/db/users.rs:587"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },
@@ -4377,8 +4377,8 @@
    "locations": [
     "src/db/rbac.rs:284",
     "src/db/sweeps.rs:173",
-    "src/db/webhooks.rs:112",
-    "src/db/webhooks.rs:76"
+    "src/db/webhooks.rs:116",
+    "src/db/webhooks.rs:78"
    ],
    "cleanup_packet": "cleanup: db layer dedup"
   },

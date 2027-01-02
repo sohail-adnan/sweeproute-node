@@ -54,21 +54,23 @@ impl NodeDb {
             .bind(max_sweep_wait_secs)
             .bind(fee_status)
             .bind(contract_rate_bps),
-            |row| row_get!(row => SweepSettingRecord {
-                id,
-                project_id,
-                chain_id,
-                token_address,
-                token_symbol,
-                token_decimals,
-                address_activation_balance,
-                min_sweep_amount,
-                max_sweep_wait_secs,
-                fee_status,
-                contract_rate_bps,
-                last_swept_at,
-                updated_at,
-            }),
+            |row| {
+                row_get!(row => SweepSettingRecord {
+                    id,
+                    project_id,
+                    chain_id,
+                    token_address,
+                    token_symbol,
+                    token_decimals,
+                    address_activation_balance,
+                    min_sweep_amount,
+                    max_sweep_wait_secs,
+                    fee_status,
+                    contract_rate_bps,
+                    last_swept_at,
+                    updated_at,
+                })
+            },
         )
         .await
     }
@@ -86,21 +88,23 @@ impl NodeDb {
              FROM sweep_settings WHERE project_id = $1 ORDER BY chain_id, token_symbol",
             )
             .bind(project_id),
-            |r| row_get!(r => SweepSettingRecord {
-                id,
-                project_id,
-                chain_id,
-                token_address,
-                token_symbol,
-                token_decimals,
-                address_activation_balance,
-                min_sweep_amount,
-                max_sweep_wait_secs,
-                fee_status,
-                contract_rate_bps,
-                last_swept_at,
-                updated_at,
-            }),
+            |r| {
+                row_get!(r => SweepSettingRecord {
+                    id,
+                    project_id,
+                    chain_id,
+                    token_address,
+                    token_symbol,
+                    token_decimals,
+                    address_activation_balance,
+                    min_sweep_amount,
+                    max_sweep_wait_secs,
+                    fee_status,
+                    contract_rate_bps,
+                    last_swept_at,
+                    updated_at,
+                })
+            },
         )
         .await
     }

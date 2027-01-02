@@ -300,13 +300,15 @@ impl NodeDb {
             )
             .bind(tenant_id)
             .bind(limit),
-            |r| row_get!(r => RbacAuditRecord {
-                id,
-                user_id,
-                action,
-                details,
-                created_at,
-            }),
+            |r| {
+                row_get!(r => RbacAuditRecord {
+                    id,
+                    user_id,
+                    action,
+                    details,
+                    created_at,
+                })
+            },
         )
         .await
     }

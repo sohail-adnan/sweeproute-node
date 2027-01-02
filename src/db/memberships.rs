@@ -28,12 +28,14 @@ impl NodeDb {
             .bind(tenant_id)
             .bind(user_id)
             .bind(project_id),
-            |r| row_get!(r => ProjectMembership {
-                tenant_id,
-                user_id,
-                project_id,
-                role,
-            }),
+            |r| {
+                row_get!(r => ProjectMembership {
+                    tenant_id,
+                    user_id,
+                    project_id,
+                    role,
+                })
+            },
         )
         .await
     }
@@ -78,12 +80,14 @@ impl NodeDb {
              ORDER BY user_id ASC, project_id ASC",
             )
             .bind(tenant_id),
-            |r| row_get!(r => ProjectMembership {
-                tenant_id,
-                user_id,
-                project_id,
-                role,
-            }),
+            |r| {
+                row_get!(r => ProjectMembership {
+                    tenant_id,
+                    user_id,
+                    project_id,
+                    role,
+                })
+            },
         )
         .await
     }
