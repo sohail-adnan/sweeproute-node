@@ -179,7 +179,7 @@ describe('cloud edition', () => {
     expect(cloudEdition.basename).toBe('/admin');
   });
 
-  it('has exactly thirteen active routes: its console home, the C1 screens, the C2 screen, the C3 screens, the C4 screens, the C5 screen, the C6 screen and the U1 login', () => {
+  it('has exactly fourteen active routes: its console home, the C1 screens, the C2 screen, the C-AUTH Part 4 screen, the C3 screens, the C4 screens, the C5 screen, the C6 screen and the U1 login', () => {
     const active = cloudEdition.routes.filter((r) => r.status === 'active');
     expect(active.map((r) => r.id)).toEqual([
       'cloud-overview',
@@ -187,6 +187,7 @@ describe('cloud edition', () => {
       'operator-create',
       'operator-detail',
       'keys',
+      'identities',
       'regions',
       'signed-config',
       'licence',
@@ -214,12 +215,17 @@ describe('cloud edition', () => {
     expect(active[4].path).toBe('/keys');
     expect(active[4].story).toBe('C2');
     expect(active[4].layout).toBe('shell');
+    // C-AUTH Part 4: admin identities is an active shell route —
+    // its managed identity routes exist on the deployed Worker.
+    expect(active[5].path).toBe('/identities');
+    expect(active[5].story).toBe('C-AUTH-4');
+    expect(active[5].layout).toBe('shell');
     // Story C3: region switches, signed config and licence are
     // active shell routes — their Worker routes exist (MCP-C2).
     for (const [index, path] of [
-      [5, '/regions'],
-      [6, '/signed-config'],
-      [7, '/licence'],
+      [6, '/regions'],
+      [7, '/signed-config'],
+      [8, '/licence'],
     ] as const) {
       expect(active[index].path).toBe(path);
       expect(active[index].story).toBe('C3');
@@ -227,28 +233,28 @@ describe('cloud edition', () => {
     }
     // Story C4: deployments and policies are active shell routes,
     // binding the deployed admin Worker endpoints.
-    expect(active[8].path).toBe('/deployments');
-    expect(active[8].story).toBe('C4');
-    expect(active[8].layout).toBe('shell');
-    expect(active[9].path).toBe('/policies');
+    expect(active[9].path).toBe('/deployments');
     expect(active[9].story).toBe('C4');
     expect(active[9].layout).toBe('shell');
+    expect(active[10].path).toBe('/policies');
+    expect(active[10].story).toBe('C4');
+    expect(active[10].layout).toBe('shell');
     // Story C5: the audit log is an active shell route — its
     // list route exists on the deployed Worker; the search route
     // it also binds is the U3 port's shape, not yet deployed.
-    expect(active[10].path).toBe('/audit');
-    expect(active[10].story).toBe('C5');
-    expect(active[10].layout).toBe('shell');
+    expect(active[11].path).toBe('/audit');
+    expect(active[11].story).toBe('C5');
+    expect(active[11].layout).toBe('shell');
     // Story C6: secret status is an active shell route — its
     // credential-health route exists on the deployed Worker
     // (ported by cloud PR 224, migration 0014; the route the
     // cloud login proves the admin token against).
-    expect(active[11].path).toBe('/secrets');
-    expect(active[11].story).toBe('C6');
-    expect(active[11].layout).toBe('shell');
-    expect(active[12].path).toBe('/login');
-    expect(active[12].story).toBe('U1');
-    expect(active[12].layout).toBe('standalone');
+    expect(active[12].path).toBe('/secrets');
+    expect(active[12].story).toBe('C6');
+    expect(active[12].layout).toBe('shell');
+    expect(active[13].path).toBe('/login');
+    expect(active[13].story).toBe('U1');
+    expect(active[13].layout).toBe('standalone');
   });
 
   it('registers no C-story screen as planned: every C-story screen is built and active', () => {
@@ -298,12 +304,14 @@ describe('cloud edition', () => {
     // Story C1 adds the operators list as an active nav entry (the
     // create and detail screens are routed but not nav entries),
     // story C3's three screens are active nav entries, story C6
-    // adds secret status as an active nav entry, and story C2
-    // adds scoped keys as an active nav entry.
+    // adds secret status as an active nav entry, story C2
+    // adds scoped keys as an active nav entry, and C-AUTH Part 4
+    // adds admin identities as an active nav entry.
     expect(pages.filter((p) => p.status === 'active').map((p) => p.id)).toEqual([
       'cloud-overview',
       'operators',
       'keys',
+      'identities',
       'regions',
       'signed-config',
       'licence',

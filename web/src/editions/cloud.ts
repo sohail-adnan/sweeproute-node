@@ -13,7 +13,10 @@
 // shape, not yet deployed, and says so on the screen), and the
 // story C4 deployments and policies screens, which bind the
 // deployed Worker's factory-deployment and fee-policy routes.
-// Every C-story screen is now built and registered active; no
+// the C-AUTH Part 4 admin identities screen, which binds the
+// deployed Worker's managed identity routes (issue, rotate,
+// revoke behind the named-admin identity). Every C-story screen
+// is now built and registered active; no
 // C-story screen remains registered as planned. A future screen
 // would be registered as a planned entry with its story id;
 // planned entries are not routed and never point at a node
@@ -54,6 +57,11 @@ const secretsRoute = entry('secrets', '/secrets', 'Secret status', 'Secret statu
 // Story C2's screen: scoped keys — list, issue (secret shown once)
 // and revoke, bound to the deployed Worker's operator-key routes.
 const keysRoute = entry('keys', '/keys', 'Scoped keys', 'Scoped keys', 'Platform', 'active', 'C2');
+// C-AUTH Part 4's screen: managed admin identities — list, issue
+// (token shown once), rotate (new token shown once) and revoke,
+// bound to the deployed Worker's identity routes; the writes are
+// named-admin only there.
+const identitiesRoute = entry('identities', '/identities', text.cloudIdentities.title, text.cloudIdentities.title, 'Platform', 'active', 'C-AUTH-4');
 // Story C5's screen: the audit log, binding the deployed Worker's
 // GET /admin/audit-log; its search box binds the U3 search port's
 // GET /admin/search shape, which is not yet in the deployed Worker
@@ -99,6 +107,7 @@ const routes: RouteEntry[] = [
   operatorCreateRoute,
   operatorDetailRoute,
   keysRoute,
+  identitiesRoute,
   regionsRoute,
   signedConfigRoute,
   licenceRoute,
@@ -117,7 +126,7 @@ const routes: RouteEntry[] = [
     story: 'U1',
     layout: 'standalone',
     exclusion:
-      'The cloud has no self-service accounts: admins are provisioned by the platform operator in the Worker admin identity list (a platform secret), never self-registered.',
+      'The cloud has no self-service accounts: admins are provisioned by a named admin in the console’s Admin identities screen (identities managed in the service, first identity bootstrapped by the platform operator), never self-registered.',
   },
   {
     id: 'forgot-password',
@@ -129,7 +138,7 @@ const routes: RouteEntry[] = [
     story: 'U1',
     layout: 'standalone',
     exclusion:
-      'The cloud admin credential is a bearer token held in the platform secret store; there is no password to reset. A lost token is rotated in the platform secret store by the platform operator.',
+      'The cloud admin credential is a bearer token; there is no password to reset. A lost token is rotated by a named admin in the console’s Admin identities screen, or — for the break-glass machine credential — in the platform secret store by the platform operator.',
   },
 ];
 

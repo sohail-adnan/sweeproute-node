@@ -42,6 +42,39 @@ const cloudWriteText = (
  *  the write runs, then the success wording with the drawn checkmark. */
 const actionLabels = (pending: string, success: string) => ({ pending, success });
 
+// One confirm-dialog wording shape for the cloud screens whose
+// dialogs differ only in title, body and confirm label; the
+// cancel label is the shared 'Cancel' (C-AUTH Part 4).
+const cloudConfirmText = (title: string, body: string, confirmLabel: string) => ({
+  title,
+  body,
+  confirmLabel,
+  cancelLabel: 'Cancel',
+});
+
+// The managed admin identity states (C-AUTH Part 4), as one
+// fragment the cloudIdentities block composes.
+const cloudIdentityStateText = {
+  active: 'Active',
+  expired: 'Expired',
+  revoked: 'Revoked',
+};
+
+// The admin identity issue form's wording (C-AUTH Part 4), as
+// one fragment the cloudIdentities block composes (a factory in
+// the cloudWriteText style, so the fragment's shape is a call,
+// not another plain wording object).
+const cloudIdentityIssueText = () => ({
+  title: 'Issue an admin identity',
+  sub: 'The cloud generates the token and shows it exactly once, below, when the identity is issued. The cloud keeps only a hash of it, so it can never be shown again — copy it before you leave this screen.',
+  idLabel: 'Identity ID',
+  idPlaceholder: 'A unique name for this admin, such as a person name',
+  expiryLabel: 'Expires in days (optional)',
+  expiryPlaceholder: 'Leave empty for no expiry',
+  button: 'Issue identity',
+  issued: 'Identity {id} issued.',
+});
+
 /** The fee-policy field labels (story C4): built by this one factory so
  *  the policies screen's label record has a single home. */
 const cloudPolicyFieldTextFrom = (
@@ -1578,6 +1611,55 @@ export const text = {
       issueAction: actionLabels('Issuing key…', 'Key issued'),
     },
     revokeAction: actionLabels('Revoking key…', 'Key revoked'),
+  },
+  // C-AUTH Part 4 — managed admin identities. Admin identities
+  // live in the cloud service itself, not in a hand-edited JSON
+  // secret: the list serves identity metadata only; the one token
+  // an identity ever has is shown exactly once, in the panel that
+  // issued or rotated it, and this wording says so plainly.
+  // Issuing, rotating and revoking are named-admin work — the
+  // legacy sign-in can read the list but the cloud refuses its
+  // writes, and the screen renders that refusal as its
+  // not-permitted state.
+  cloudIdentities: {
+    title: 'Admin identities',
+    sub: 'The named admin identities the cloud service itself manages. Each identity signs in with its own token; the cloud keeps only a hash of each token, so a token can never be read back.',
+    state: cloudIdentityStateText,
+    rotateConfirm: cloudConfirmText(
+      'Rotate this token?',
+      'The current token for identity {id} will stop working at once, and a new token will be shown here exactly once. Sign-ins using the old token will fail from that moment.',
+      'Rotate token',
+    ),
+    rotate: 'Rotate token',
+    revoke: 'Revoke identity',
+    createdByLine: 'Issued by {createdBy}',
+    createdLine: 'Issued at {at}',
+    expiresLine: 'Expires at {at}',
+    noExpiry: 'No expiry',
+    revokedLine: 'Revoked at {at}',
+    issue: {
+      ...cloudIdentityIssueText(),
+      fieldsLegend: 'Identity and lifetime',
+      issueAction: actionLabels('Issuing identity…', 'Identity issued'),
+    },
+    loading: 'Loading the admin identities…',
+    loadFailed: 'Could not load the admin identities: {message}',
+    actionFailed: 'The cloud refused that change: {message}',
+    notPermitted:
+      'Your sign-in may read this list, but only a named admin identity can issue, rotate or revoke identities. Sign in with a named admin identity to make changes.',
+    empty: 'No managed admin identities yet. Issue the first one below — from then on, sign-in uses the managed identities and the bootstrap identity list is no longer consulted.',
+    rotated: 'Token rotated for identity {id}. The old token stopped working at once.',
+    revoked: 'Identity {id} revoked. Its token no longer signs in.',
+    tokenTitle: 'Token for {id} — shown once',
+    tokenNote:
+      'This is the only time this token is shown. The cloud stored only a hash of it; copy it now — if it is lost, rotate the identity to mint a new one.',
+    revokeConfirm: cloudConfirmText(
+      'Revoke this identity?',
+      'Identity {id} will no longer be able to sign in, and revocation cannot be undone. Issue a new identity instead if access is needed again.',
+      'Revoke identity',
+    ),
+    rotateAction: actionLabels('Rotating token…', 'Token rotated'),
+    revokeAction: actionLabels('Revoking identity…', 'Identity revoked'),
   },
   cloudDeployments: {
     ...cloudDeploymentIntroText,
