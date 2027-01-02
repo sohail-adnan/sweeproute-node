@@ -16,7 +16,7 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{format_eip55, require_tenant_perm, require_auth, NodeState};
+use super::{format_eip55, require_auth, require_tenant_perm, NodeState};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,7 +49,14 @@ pub(super) async fn list_sweeps(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, crate::rbac::Resource::Sweep, crate::rbac::Action::Read, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let batches = state
         .db
         .list_sweep_batches(claims.tenant_id, 50)
@@ -71,7 +78,14 @@ pub(super) async fn trigger_sweep(
     Json(body): Json<TriggerSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, crate::rbac::Resource::Sweep, crate::rbac::Action::Update, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+        "insufficient role",
+    )
+    .await?;
     let factory = state
         .factories
         .get(&body.chain_id)
@@ -103,7 +117,14 @@ pub(super) async fn mark_sweep_submitted(
     Json(body): Json<SubmitSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, crate::rbac::Resource::Sweep, crate::rbac::Action::Update, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+        "insufficient role",
+    )
+    .await?;
     parse_bytes32(&body.tx_hash).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let ok = state
         .db
@@ -129,7 +150,14 @@ pub(super) async fn mark_sweep_confirmed(
     Json(body): Json<ConfirmSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, crate::rbac::Resource::Sweep, crate::rbac::Action::Update, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+        "insufficient role",
+    )
+    .await?;
     let tx_hash_raw = required_confirm_tx_hash(&body)?;
 
     let batches = state
@@ -249,7 +277,14 @@ pub(super) async fn requeue_sweep(
     Json(body): Json<RequeueSweepReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, crate::rbac::Resource::Sweep, crate::rbac::Action::Update, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Sweep,
+        crate::rbac::Action::Update,
+        "insufficient role",
+    )
+    .await?;
     let ok = state
         .db
         .requeue_failed_batch(claims.tenant_id, batch_id, body.reason.as_deref())

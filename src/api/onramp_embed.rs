@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::session::{err, require_tenant_perm, require_auth};
+use super::session::{err, require_auth, require_tenant_perm};
 use super::NodeState;
 use crate::db::{NewOnrampSession, OnrampSessionRecord, OnrampWebhookOutcome};
 use crate::onramp_embed::{
@@ -442,7 +442,14 @@ async fn get_operator_session(
     Path(session_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::CardOnramp, Action::Read, "operator scope only".to_string()).await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Read,
+        "operator scope only".to_string(),
+    )
+    .await?;
     let session = state
         .db
         .get_onramp_session(session_id)

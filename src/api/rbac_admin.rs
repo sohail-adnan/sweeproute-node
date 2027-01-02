@@ -18,8 +18,8 @@ use crate::api::session::{err, require_auth};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::rbac::{
-    caller_permissions, list_enforced_policies, mutate_role_permission,
-    role_permissions, Action, Resource, Role,
+    caller_permissions, list_enforced_policies, mutate_role_permission, role_permissions, Action,
+    Resource, Role,
 };
 
 async fn require_tenant_perm(

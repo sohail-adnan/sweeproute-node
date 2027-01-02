@@ -295,6 +295,10 @@ pub(super) async fn logout(
 /// "unavailable" message when the lock is poisoned: the shared body
 /// of the per-module store accessors (`store`, `book`,
 /// `route_state`, the wallet-registry accessor).
+#[cfg_attr(
+    not(any(feature = "card-onramp", feature = "fiat", feature = "wallet-registry")),
+    allow(dead_code)
+)]
 pub(super) fn lock_or_unavailable<'a, T>(
     mutex: &'a std::sync::Mutex<T>,
     msg: &'a str,
@@ -305,10 +309,7 @@ pub(super) fn lock_or_unavailable<'a, T>(
 }
 
 /// The one forbidden-answer shape behind every gate helper below.
-async fn gate_decision(
-    allowed: bool,
-    msg: impl Into<String>,
-) -> Result<(), (StatusCode, Json<Value>)> {
+fn gate_decision(allowed: bool, msg: impl Into<String>) -> Result<(), (StatusCode, Json<Value>)> {
     if allowed {
         Ok(())
     } else {
@@ -330,7 +331,6 @@ pub(super) async fn require_tenant_perm(
         crate::rbac::authorize_tenant(&state.db, claims, resource, action).await,
         msg,
     )
-    .await
 }
 
 /// Project gate with the caller's own forbidden message.
@@ -344,13 +344,14 @@ pub(super) async fn require_project_perm(
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let allowed =
         crate::rbac::authorize_project(&state.db, claims, resource, action, project_id).await;
-    gate_decision(allowed, msg).await
+    gate_decision(allowed, msg)
 }
 
 /// Merchant-only project gate with the standard forbidden answer
 /// (the merchant-only rule itself lives in the RBAC module; this is
 /// only its shared response shape).
 /// Merchant-only project gate with the standard forbidden answer.
+#[cfg(feature = "fiat")]
 pub(super) async fn require_project_merchant_gate(
     state: &NodeState,
     claims: &SessionClaims,
@@ -359,14 +360,10 @@ pub(super) async fn require_project_merchant_gate(
     project_id: Uuid,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let allowed = crate::rbac::authorize_project_merchant_only(
-        &state.db,
-        claims,
-        resource,
-        action,
-        project_id,
+        &state.db, claims, resource, action, project_id,
     )
     .await;
-    gate_decision(allowed, "insufficient role").await
+    gate_decision(allowed, "insufficient role")
 }
 
 /// Authenticate, then run the tenant gate, returning the claims: the

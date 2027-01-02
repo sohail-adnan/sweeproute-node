@@ -32,7 +32,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{err, lock_or_unavailable, require_tenant_perm, require_auth};
+use super::session::{err, lock_or_unavailable, require_auth, require_tenant_perm};
 use super::NodeState;
 use crate::card_onramp::{Environment, OnrampError, ProviderConfig, Session, WebhookEvent};
 use crate::rbac::{Action, Resource};
@@ -112,7 +112,14 @@ pub(super) async fn configure_provider(
     Json(body): Json<ConfigBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::CardOnramp, Action::Create, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Create,
+        "insufficient role",
+    )
+    .await?;
     let environment = Environment::parse(&body.environment).map_err(|e| onramp_error(&e))?;
     let config = ProviderConfig::build(
         &body.provider_id,
@@ -149,7 +156,14 @@ pub(super) async fn create_session(
     Json(body): Json<CreateSessionBody>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::CardOnramp, Action::Create, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Create,
+        "insufficient role",
+    )
+    .await?;
     let mut guard = store(&state)?;
     if guard.config().is_none() {
         return Err(err(
@@ -169,7 +183,14 @@ pub(super) async fn get_session(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::CardOnramp, Action::Read, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::CardOnramp,
+        Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let session = store(&state)?.session(&id).map_err(|e| onramp_error(&e))?;
     Ok(Json(session_json(&id, &session)))
 }

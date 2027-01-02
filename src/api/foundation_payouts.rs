@@ -37,7 +37,7 @@ use std::sync::Arc;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use uuid::Uuid;
 
-use super::session::{err, require_project_perm, require_auth};
+use super::session::{err, require_auth, require_project_perm};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::foundation_payouts::{CreatePayoutInput, Payout, PayoutActor, PayoutError};
@@ -101,7 +101,15 @@ async fn gate(
     action: Action,
     project_id: Uuid,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    require_project_perm(state, claims, Resource::Payout, action, project_id, "insufficient role").await
+    require_project_perm(
+        state,
+        claims,
+        Resource::Payout,
+        action,
+        project_id,
+        "insufficient role",
+    )
+    .await
 }
 
 fn payout_json(payout: &Payout) -> Value {

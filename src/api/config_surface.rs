@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::api::session::{err, auth_and_tenant_gate, require_auth};
+use crate::api::session::{auth_and_tenant_gate, err};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::config::{apply_config_write, config_surface_report, WriteErrorKind};

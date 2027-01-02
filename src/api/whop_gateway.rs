@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::api::session::{err, require_project_merchant_gate, require_tenant_perm, require_auth};
+use crate::api::session::{err, require_auth, require_project_merchant_gate, require_tenant_perm};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::db::{connection_json, ledger_json, session_json, WhopSessionRecord};
@@ -372,7 +372,14 @@ async fn operator_connections(
     headers: HeaderMap,
 ) -> ApiResult {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::Whop, Action::Read, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::Whop,
+        Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let connections = state
         .db
         .list_whop_connections_for_tenant(claims.tenant_id, 100)

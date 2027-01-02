@@ -9,7 +9,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{delete_secret_ref, err, is_safe_webhook_url, random_hex, require_project_perm, require_auth, NodeState};
+use super::{
+    delete_secret_ref, err, is_safe_webhook_url, random_hex, require_auth, require_project_perm,
+    NodeState,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +48,15 @@ pub(super) async fn update_project_webhook(
     Json(body): Json<UpdateProjectWebhookReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_project_perm(&state, &claims, crate::rbac::Resource::Project, crate::rbac::Action::Update, project_id, "insufficient role").await?;
+    require_project_perm(
+        &state,
+        &claims,
+        crate::rbac::Resource::Project,
+        crate::rbac::Action::Update,
+        project_id,
+        "insufficient role",
+    )
+    .await?;
     if body.webhook_url.is_none() && body.webhook_secret.is_none() && !body.rotate_secret {
         return Err(err(
             StatusCode::BAD_REQUEST,

@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::session::{err, lock_or_unavailable, require_tenant_perm, require_auth};
+use super::session::{err, lock_or_unavailable, require_auth, require_tenant_perm};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::rbac::{Action, Resource};
@@ -39,7 +39,14 @@ async fn gate(
     claims: &SessionClaims,
     action: Action,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    require_tenant_perm(state, claims, Resource::RemotePatch, action, "insufficient role").await
+    require_tenant_perm(
+        state,
+        claims,
+        Resource::RemotePatch,
+        action,
+        "insufficient role",
+    )
+    .await
 }
 
 pub(super) fn mount_remote_patch_routes(

@@ -30,8 +30,9 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{err, require_tenant_perm, require_auth};
+use super::session::{err, require_auth, require_tenant_perm};
 use super::NodeState;
+use crate::auth::SessionClaims;
 use crate::rbac::{Action, Resource};
 use crate::smart_bridge::{validate_quote, BridgeError, BridgePolicy, BridgeQuote};
 
@@ -40,7 +41,14 @@ async fn gate(
     claims: &SessionClaims,
     action: Action,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    require_tenant_perm(state, claims, Resource::SmartBridge, action, "insufficient role").await
+    require_tenant_perm(
+        state,
+        claims,
+        Resource::SmartBridge,
+        action,
+        "insufficient role",
+    )
+    .await
 }
 
 pub(super) fn mount_smart_bridge_routes(

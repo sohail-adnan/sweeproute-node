@@ -16,7 +16,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::api::session::{check_totp_rate_limit, err, auth_and_tenant_gate, require_auth, resolve_totp_secret};
+use crate::api::session::{auth_and_tenant_gate, check_totp_rate_limit, err, resolve_totp_secret};
 use crate::api::{verify_totp_hex_step, NodeState};
 use crate::auth::SessionClaims;
 use crate::rbac::{Action, Resource};

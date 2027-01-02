@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::api::session::{err, require_tenant_perm, require_auth};
+use crate::api::session::{err, require_auth, require_tenant_perm};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::rbac::{Action, Resource};
@@ -50,7 +50,14 @@ async fn blacklist_status(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::Blacklist, Action::Read, "insufficient role").await?;
+    require_tenant_perm(
+        &state,
+        &claims,
+        Resource::Blacklist,
+        Action::Read,
+        "insufficient role",
+    )
+    .await?;
     let states = state
         .db
         .list_blacklist_states(claims.tenant_id)
@@ -173,7 +180,14 @@ async fn authorized_scope(
     body: &PauseBody,
 ) -> Result<(SessionClaims, &'static str, Uuid), (StatusCode, Json<Value>)> {
     let claims = require_auth(state, headers).await?;
-    gate(state, &claims, Action::Update).await?;
+    require_tenant_perm(
+        state,
+        &claims,
+        Resource::Blacklist,
+        Action::Update,
+        "insufficient role",
+    )
+    .await?;
     let (scope_kind, scope_id) = resolve_scope(state, &claims, body).await?;
     Ok((claims, scope_kind, scope_id))
 }
