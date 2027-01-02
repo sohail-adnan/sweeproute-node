@@ -5,6 +5,9 @@
 //! access and refresh token values live in the secret provider
 //! and never enter a row, a log line or a response.
 
+use super::records::{
+    execute_ok, fetch_all_mapped, fetch_one_get, fetch_one_mapped, fetch_optional_mapped, row_get,
+};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// One registered shop. Carries no token value, by construction.
@@ -28,19 +31,19 @@ const SHOP_COLUMNS: &str = "id, tenant_id, shop_domain, access_token_ref, \
     status, project_id, chain_id";
 
 fn shop_record(row: &sqlx::postgres::PgRow) -> ShopifyShopRecord {
-    ShopifyShopRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        shop_domain: row.get("shop_domain"),
-        access_token_ref: row.get("access_token_ref"),
-        access_token_fingerprint: row.get("access_token_fingerprint"),
-        refresh_token_ref: row.get("refresh_token_ref"),
-        scopes: row.get("scopes"),
-        token_expires_at: row.get("token_expires_at"),
-        status: row.get("status"),
-        project_id: row.get("project_id"),
-        chain_id: row.get("chain_id"),
-    }
+    row_get!(row => ShopifyShopRecord {
+        id,
+        tenant_id,
+        shop_domain,
+        access_token_ref,
+        access_token_fingerprint,
+        refresh_token_ref,
+        scopes,
+        token_expires_at,
+        status,
+        project_id,
+        chain_id,
+    })
 }
 
 impl NodeDb {
@@ -54,17 +57,18 @@ impl NodeDb {
         shop_domain: &str,
         ttl_seconds: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO shopify_oauth_states (state, tenant_id, shop_domain, expires_at)
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO shopify_oauth_states (state, tenant_id, shop_domain, expires_at)
              VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
+            )
+            .bind(state)
+            .bind(tenant_id)
+            .bind(shop_domain)
+            .bind(ttl_seconds),
         )
-        .bind(state)
-        .bind(tenant_id)
-        .bind(shop_domain)
-        .bind(ttl_seconds)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Consume an install state exactly once. Returns the bound
@@ -75,15 +79,17 @@ impl NodeDb {
         &self,
         state: &str,
     ) -> Result<Option<(Uuid, String)>, sqlx::Error> {
-        let row = sqlx::query(
-            "DELETE FROM shopify_oauth_states
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "DELETE FROM shopify_oauth_states
              WHERE state = $1 AND expires_at > now()
              RETURNING tenant_id, shop_domain",
+            )
+            .bind(state),
+            |r| (r.get("tenant_id"), r.get("shop_domain")),
         )
-        .bind(state)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| (r.get("tenant_id"), r.get("shop_domain"))))
+        .await
     }
 
     /// Insert or replace the token references for a shop after a
@@ -108,8 +114,10 @@ impl NodeDb {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        let row = sqlx::query(&format!(
-            "INSERT INTO shopify_shops
+        fetch_one_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO shopify_shops
                  (id, tenant_id, shop_domain, access_token_ref,
                   access_token_fingerprint, refresh_token_ref,
                   refresh_token_fingerprint, scopes, token_expires_at, status)
@@ -127,19 +135,19 @@ impl NodeDb {
                  status = 'connected',
                  updated_at = now()
              RETURNING {SHOP_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(shop_domain)
-        .bind(access_ref)
-        .bind(access_fingerprint)
-        .bind(refresh_ref)
-        .bind(refresh_fingerprint)
-        .bind(scopes)
-        .bind(expires_in_seconds)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(shop_record(&row))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(shop_domain)
+            .bind(access_ref)
+            .bind(access_fingerprint)
+            .bind(refresh_ref)
+            .bind(refresh_fingerprint)
+            .bind(scopes)
+            .bind(expires_in_seconds),
+            shop_record,
+        )
+        .await
     }
 
     /// Look up a shop by domain, across tenants. The webhook and
@@ -151,14 +159,16 @@ impl NodeDb {
         &self,
         shop_domain: &str,
     ) -> Result<Option<ShopifyShopRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {SHOP_COLUMNS} FROM shopify_shops
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SHOP_COLUMNS} FROM shopify_shops
              WHERE shop_domain = $1 ORDER BY created_at ASC LIMIT 1"
-        ))
-        .bind(shop_domain)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(shop_record))
+            ))
+            .bind(shop_domain),
+            shop_record,
+        )
+        .await
     }
 
     /// All shops registered to one tenant, for the status surface.
@@ -166,14 +176,16 @@ impl NodeDb {
         &self,
         tenant_id: Uuid,
     ) -> Result<Vec<ShopifyShopRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {SHOP_COLUMNS} FROM shopify_shops
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {SHOP_COLUMNS} FROM shopify_shops
              WHERE tenant_id = $1 ORDER BY shop_domain ASC"
-        ))
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(shop_record).collect())
+            ))
+            .bind(tenant_id),
+            shop_record,
+        )
+        .await
     }
 
     /// Bind a registered shop to one of the tenant's projects and
@@ -186,19 +198,21 @@ impl NodeDb {
         project_id: Uuid,
         chain_id: i64,
     ) -> Result<Option<ShopifyShopRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "UPDATE shopify_shops SET project_id = $3, chain_id = $4, updated_at = now()
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "UPDATE shopify_shops SET project_id = $3, chain_id = $4, updated_at = now()
              WHERE tenant_id = $1 AND shop_domain = $2
                AND EXISTS (SELECT 1 FROM projects WHERE id = $3 AND tenant_id = $1)
              RETURNING {SHOP_COLUMNS}"
-        ))
-        .bind(tenant_id)
-        .bind(shop_domain)
-        .bind(project_id)
-        .bind(chain_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(shop_record))
+            ))
+            .bind(tenant_id)
+            .bind(shop_domain)
+            .bind(project_id)
+            .bind(chain_id),
+            shop_record,
+        )
+        .await
     }
 }
 
@@ -220,15 +234,15 @@ const LINK_COLUMNS: &str = "id, tenant_id, shop_domain, shopify_order_id, \
     payment_id, status, detail";
 
 fn link_record(row: &sqlx::postgres::PgRow) -> ShopifyOrderLinkRecord {
-    ShopifyOrderLinkRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        shop_domain: row.get("shop_domain"),
-        shopify_order_id: row.get("shopify_order_id"),
-        payment_id: row.get("payment_id"),
-        status: row.get("status"),
-        detail: row.get("detail"),
-    }
+    row_get!(row => ShopifyOrderLinkRecord {
+        id,
+        tenant_id,
+        shop_domain,
+        shopify_order_id,
+        payment_id,
+        status,
+        detail,
+    })
 }
 
 impl NodeDb {
@@ -242,20 +256,22 @@ impl NodeDb {
         shop_domain: &str,
         shopify_order_id: i64,
     ) -> Result<Option<ShopifyOrderLinkRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "INSERT INTO shopify_order_links
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO shopify_order_links
                  (id, tenant_id, shop_domain, shopify_order_id, status)
              VALUES ($1, $2, $3, $4, 'processing')
              ON CONFLICT (shop_domain, shopify_order_id) DO NOTHING
              RETURNING {LINK_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(shop_domain)
-        .bind(shopify_order_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(link_record))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(shop_domain)
+            .bind(shopify_order_id),
+            link_record,
+        )
+        .await
     }
 
     /// Record the final outcome of a claimed order.
@@ -266,18 +282,19 @@ impl NodeDb {
         payment_id: Option<Uuid>,
         detail: Option<&str>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE shopify_order_links
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE shopify_order_links
              SET status = $2, payment_id = $3, detail = $4, updated_at = now()
              WHERE id = $1",
+            )
+            .bind(id)
+            .bind(status)
+            .bind(payment_id)
+            .bind(detail),
         )
-        .bind(id)
-        .bind(status)
-        .bind(payment_id)
-        .bind(detail)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// The recorded outcome for one order, if any.
@@ -286,27 +303,31 @@ impl NodeDb {
         shop_domain: &str,
         shopify_order_id: i64,
     ) -> Result<Option<ShopifyOrderLinkRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {LINK_COLUMNS} FROM shopify_order_links
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {LINK_COLUMNS} FROM shopify_order_links
              WHERE shop_domain = $1 AND shopify_order_id = $2"
-        ))
-        .bind(shop_domain)
-        .bind(shopify_order_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(link_record))
+            ))
+            .bind(shop_domain)
+            .bind(shopify_order_id),
+            link_record,
+        )
+        .await
     }
 
     /// How many invoices the bridge created for one shop.
     pub async fn count_shopify_invoices(&self, shop_domain: &str) -> Result<i64, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT COUNT(*) AS n FROM shopify_order_links
+        fetch_one_get(
+            &self.pool,
+            sqlx::query(
+                "SELECT COUNT(*) AS n FROM shopify_order_links
              WHERE shop_domain = $1 AND status = 'invoice_created'",
+            )
+            .bind(shop_domain),
+            "n",
         )
-        .bind(shop_domain)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.get("n"))
+        .await
     }
 
     /// Recent bridge outcomes for one shop, newest first.
@@ -315,14 +336,16 @@ impl NodeDb {
         shop_domain: &str,
         limit: i64,
     ) -> Result<Vec<ShopifyOrderLinkRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {LINK_COLUMNS} FROM shopify_order_links
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {LINK_COLUMNS} FROM shopify_order_links
              WHERE shop_domain = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(shop_domain)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(link_record).collect())
+            ))
+            .bind(shop_domain)
+            .bind(limit),
+            link_record,
+        )
+        .await
     }
 }

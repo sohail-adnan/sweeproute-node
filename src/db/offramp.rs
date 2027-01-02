@@ -11,6 +11,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use sqlx::PgPool;
 
+use super::records::execute_ok;
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 use crate::exchange_conversion::SellRule;
 use crate::offramp::{JobStage, OfframpError, OfframpJob, OfframpStore};
@@ -84,32 +85,44 @@ const CONNECTION_COLUMNS: &str = "id, tenant_id, project_id, exchange_profile, b
     pending_exchange_bank_id, pending_api_key_ref, pending_proposed_by, \
     pending_proposed_at, pending_effective_at, created_at, updated_at";
 
+/// Fallible twin of `super::records::row_get!`: builds a
+/// record from a row whose field names equal the column
+/// names, propagating decode errors. Local to this module:
+/// it is the only `try_get` row mapper in the db layer.
+macro_rules! row_try_get {
+    ($row:expr => $record:ident { $($field:ident),+ $(,)? }) => {
+        $record {
+            $($field: $row.try_get(stringify!($field))?,)+
+        }
+    };
+}
+
 fn connection_from_row(
     row: &sqlx::postgres::PgRow,
 ) -> Result<OfframpConnectionRecord, sqlx::Error> {
-    Ok(OfframpConnectionRecord {
-        id: row.try_get("id")?,
-        tenant_id: row.try_get("tenant_id")?,
-        project_id: row.try_get("project_id")?,
-        exchange_profile: row.try_get("exchange_profile")?,
-        base_url: row.try_get("base_url")?,
-        api_key_ref: row.try_get("api_key_ref")?,
-        bank_wallet_entry_id: row.try_get("bank_wallet_entry_id")?,
-        exchange_bank_id: row.try_get("exchange_bank_id")?,
-        fiat_currency: row.try_get("fiat_currency")?,
-        sell_rule: row.try_get("sell_rule")?,
-        limit_floor_rate: row.try_get("limit_floor_rate")?,
-        daily_cap_minor: row.try_get("daily_cap_minor")?,
-        status: row.try_get("status")?,
-        pending_bank_wallet_entry_id: row.try_get("pending_bank_wallet_entry_id")?,
-        pending_exchange_bank_id: row.try_get("pending_exchange_bank_id")?,
-        pending_api_key_ref: row.try_get("pending_api_key_ref")?,
-        pending_proposed_by: row.try_get("pending_proposed_by")?,
-        pending_proposed_at: row.try_get("pending_proposed_at")?,
-        pending_effective_at: row.try_get("pending_effective_at")?,
-        created_at: row.try_get("created_at")?,
-        updated_at: row.try_get("updated_at")?,
-    })
+    Ok(row_try_get!(row => OfframpConnectionRecord {
+        id,
+        tenant_id,
+        project_id,
+        exchange_profile,
+        base_url,
+        api_key_ref,
+        bank_wallet_entry_id,
+        exchange_bank_id,
+        fiat_currency,
+        sell_rule,
+        limit_floor_rate,
+        daily_cap_minor,
+        status,
+        pending_bank_wallet_entry_id,
+        pending_exchange_bank_id,
+        pending_api_key_ref,
+        pending_proposed_by,
+        pending_proposed_at,
+        pending_effective_at,
+        created_at,
+        updated_at,
+    }))
 }
 
 const JOB_COLUMNS: &str = "id, tenant_id, project_id, connection_id, wallet_entry_id, \
@@ -187,8 +200,10 @@ impl NodeDb {
         &self,
         record: &OfframpConnectionRecord,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO offramp_connections (id, tenant_id, project_id, exchange_profile, \
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO offramp_connections (id, tenant_id, project_id, exchange_profile, \
              base_url, api_key_ref, bank_wallet_entry_id, exchange_bank_id, fiat_currency, \
              sell_rule, limit_floor_rate, daily_cap_minor, status, \
              pending_bank_wallet_entry_id, pending_exchange_bank_id, pending_api_key_ref, \
@@ -209,29 +224,28 @@ impl NodeDb {
              pending_proposed_at = EXCLUDED.pending_proposed_at, \
              pending_effective_at = EXCLUDED.pending_effective_at, \
              updated_at = now()",
+            )
+            .bind(record.id)
+            .bind(record.tenant_id)
+            .bind(record.project_id)
+            .bind(&record.exchange_profile)
+            .bind(&record.base_url)
+            .bind(&record.api_key_ref)
+            .bind(&record.bank_wallet_entry_id)
+            .bind(&record.exchange_bank_id)
+            .bind(&record.fiat_currency)
+            .bind(&record.sell_rule)
+            .bind(&record.limit_floor_rate)
+            .bind(record.daily_cap_minor)
+            .bind(&record.status)
+            .bind(&record.pending_bank_wallet_entry_id)
+            .bind(&record.pending_exchange_bank_id)
+            .bind(&record.pending_api_key_ref)
+            .bind(&record.pending_proposed_by)
+            .bind(record.pending_proposed_at)
+            .bind(record.pending_effective_at),
         )
-        .bind(record.id)
-        .bind(record.tenant_id)
-        .bind(record.project_id)
-        .bind(&record.exchange_profile)
-        .bind(&record.base_url)
-        .bind(&record.api_key_ref)
-        .bind(&record.bank_wallet_entry_id)
-        .bind(&record.exchange_bank_id)
-        .bind(&record.fiat_currency)
-        .bind(&record.sell_rule)
-        .bind(&record.limit_floor_rate)
-        .bind(record.daily_cap_minor)
-        .bind(&record.status)
-        .bind(&record.pending_bank_wallet_entry_id)
-        .bind(&record.pending_exchange_bank_id)
-        .bind(&record.pending_api_key_ref)
-        .bind(&record.pending_proposed_by)
-        .bind(record.pending_proposed_at)
-        .bind(record.pending_effective_at)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// The project's connection, when one exists.

@@ -10,6 +10,7 @@ use sqlx::{Postgres, QueryBuilder, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::records::{execute_ok, fetch_all_mapped, row_get};
 use super::NodeDb;
 
 const INSERT_CASBIN_RULE_SQL: &str = "INSERT INTO casbin_rule (ptype, v0, v1, v2, v3, v4, v5)
@@ -43,16 +44,16 @@ pub struct RbacAuditRecord {
     pub created_at: OffsetDateTime,
 }
 
-fn row_to_casbin_rule(r: PgRow) -> CasbinRuleRow {
-    CasbinRuleRow {
-        ptype: r.get("ptype"),
-        v0: r.get("v0"),
-        v1: r.get("v1"),
-        v2: r.get("v2"),
-        v3: r.get("v3"),
-        v4: r.get("v4"),
-        v5: r.get("v5"),
-    }
+fn row_to_casbin_rule(r: &PgRow) -> CasbinRuleRow {
+    row_get!(r => CasbinRuleRow {
+        ptype,
+        v0,
+        v1,
+        v2,
+        v3,
+        v4,
+        v5,
+    })
 }
 
 async fn exec_rule_stmt<'e, E>(
@@ -115,32 +116,34 @@ impl NodeDb {
         &self,
         tenant_id: Uuid,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
              VALUES ($1, TRUE, NOW())
              ON CONFLICT (tenant_id) DO UPDATE
              SET initialized = TRUE, updated_at = NOW()",
+            )
+            .bind(tenant_id),
         )
-        .bind(tenant_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     pub(crate) async fn casbin_mark_tenant_initialized_tx(
         tx: &mut sqlx::Transaction<'_, Postgres>,
         tenant_id: Uuid,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO rbac_policy_state (tenant_id, initialized, updated_at)
              VALUES ($1, TRUE, NOW())
              ON CONFLICT (tenant_id) DO UPDATE
              SET initialized = TRUE, updated_at = NOW()",
+            )
+            .bind(tenant_id),
         )
-        .bind(tenant_id)
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
+        .await
     }
 
     pub(crate) async fn casbin_add_policies_tx(
@@ -155,14 +158,16 @@ impl NodeDb {
     }
 
     pub(crate) async fn casbin_load_all(&self) -> Result<Vec<CasbinRuleRow>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT ptype, v0, v1, v2, v3, v4, v5
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT ptype, v0, v1, v2, v3, v4, v5
              FROM casbin_rule
              ORDER BY id ASC",
+            ),
+            row_to_casbin_rule,
         )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.into_iter().map(row_to_casbin_rule).collect())
+        .await
     }
 
     pub(crate) async fn casbin_load_filtered(
@@ -186,16 +191,14 @@ impl NodeDb {
                 .bind(domains)
                 .fetch_all(&self.pool)
                 .await?;
-            out.extend(rows.into_iter().map(row_to_casbin_rule));
+            out.extend(rows.into_iter().map(|r| row_to_casbin_rule(&r)));
         }
         Ok(out)
     }
 
     pub(crate) async fn casbin_save_all(&self, rows: &[CasbinRuleRow]) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM casbin_rule")
-            .execute(&mut *tx)
-            .await?;
+        execute_ok(&mut *tx, sqlx::query("DELETE FROM casbin_rule")).await?;
         for row in rows {
             exec_rule_stmt(&mut *tx, INSERT_CASBIN_RULE_SQL, row).await?;
         }
@@ -204,10 +207,7 @@ impl NodeDb {
     }
 
     pub(crate) async fn casbin_clear_all(&self) -> Result<(), sqlx::Error> {
-        sqlx::query("DELETE FROM casbin_rule")
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        execute_ok(&self.pool, sqlx::query("DELETE FROM casbin_rule")).await
     }
 
     pub(crate) async fn casbin_add_policy(&self, row: &CasbinRuleRow) -> Result<bool, sqlx::Error> {
@@ -289,27 +289,27 @@ impl NodeDb {
         tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<RbacAuditRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, user_id, action, details, created_at
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, user_id, action, details, created_at
              FROM audit_logs
              WHERE tenant_id = $1 AND action LIKE 'rbac.%'
              ORDER BY created_at DESC
              LIMIT $2",
+            )
+            .bind(tenant_id)
+            .bind(limit),
+            |r| {
+                row_get!(r => RbacAuditRecord {
+                    id,
+                    user_id,
+                    action,
+                    details,
+                    created_at,
+                })
+            },
         )
-        .bind(tenant_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| RbacAuditRecord {
-                id: r.get("id"),
-                user_id: r.get("user_id"),
-                action: r.get("action"),
-                details: r.get("details"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
+        .await
     }
 }

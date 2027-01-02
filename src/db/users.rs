@@ -2,41 +2,49 @@
 //! (split from `db.rs` for SR-QUAL-04; behaviour unchanged, stored
 //! tenant/user names frozen).
 
+use super::records::{
+    execute_affected, execute_ignore, execute_ok, fetch_all_mapped, fetch_one_get,
+    fetch_optional_mapped, row_get,
+};
 use super::{
     Duration, NodeDb, OffsetDateTime, PasswordResetClaim, RefreshRotate, RefreshSession, Row,
     TenantRecord, UserRow, UserSummary, Uuid, PROMOTE_TOTP_PENDING_SQL,
 };
 
 fn user_row(r: &sqlx::postgres::PgRow) -> UserRow {
-    UserRow {
-        id: r.get("id"),
-        tenant_id: r.get("tenant_id"),
-        email: r.get("email"),
-        password_hash: r.get("password_hash"),
-        role: r.get("role"),
-        totp_secret_ref: r.get("totp_secret_ref"),
-        totp_secret_fingerprint: r.get("totp_secret_fingerprint"),
-        totp_pending_secret_ref: r.get("totp_pending_secret_ref"),
-        totp_pending_secret_fingerprint: r.get("totp_pending_secret_fingerprint"),
-        totp_pending_expires_at: r.get("totp_pending_expires_at"),
-        totp_enabled: r.get("totp_enabled"),
-        last_totp_step: r.get("last_totp_step"),
-    }
+    row_get!(r => UserRow {
+        id,
+        tenant_id,
+        email,
+        password_hash,
+        role,
+        totp_secret_ref,
+        totp_secret_fingerprint,
+        totp_pending_secret_ref,
+        totp_pending_secret_fingerprint,
+        totp_pending_expires_at,
+        totp_enabled,
+        last_totp_step,
+    })
 }
 
 impl NodeDb {
     pub async fn list_tenant_ids(&self) -> Result<Vec<Uuid>, sqlx::Error> {
-        let rows = sqlx::query("SELECT id FROM tenants ORDER BY created_at ASC")
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows.into_iter().map(|r| r.get("id")).collect())
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query("SELECT id FROM tenants ORDER BY created_at ASC"),
+            |r| r.get("id"),
+        )
+        .await
     }
 
     pub async fn has_root_user(&self) -> Result<bool, sqlx::Error> {
-        let row = sqlx::query("SELECT EXISTS(SELECT 1 FROM users WHERE role = 'root') AS present")
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(row.get("present"))
+        fetch_one_get(
+            &self.pool,
+            sqlx::query("SELECT EXISTS(SELECT 1 FROM users WHERE role = 'root') AS present"),
+            "present",
+        )
+        .await
     }
 
     pub async fn create_initial_setup(
@@ -51,23 +59,27 @@ impl NodeDb {
         let tenant_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
 
-        sqlx::query(
-            "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(tenant_id)
+            .bind(tenant_name)
+            .bind(mode)
+            .bind(operator_collector),
         )
-        .bind(tenant_id)
-        .bind(tenant_name)
-        .bind(mode)
-        .bind(operator_collector)
-        .execute(&mut *tx)
         .await?;
 
-        sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,'root')")
-            .bind(user_id)
-            .bind(tenant_id)
-            .bind(email)
-            .bind(password_hash)
-            .execute(&mut *tx)
-            .await?;
+        execute_ok(
+            &mut *tx,
+            sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,'root')")
+                .bind(user_id)
+                .bind(tenant_id)
+                .bind(email)
+                .bind(password_hash),
+        )
+        .await?;
 
         tx.commit().await?;
         Ok((
@@ -101,14 +113,16 @@ impl NodeDb {
         operator_collector: &str,
     ) -> Result<TenantRecord, sqlx::Error> {
         let tenant_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO tenants (id, name, mode, operator_collector) VALUES ($1,$2,$3,$4)",
+            )
+            .bind(tenant_id)
+            .bind(name)
+            .bind(mode)
+            .bind(operator_collector),
         )
-        .bind(tenant_id)
-        .bind(name)
-        .bind(mode)
-        .bind(operator_collector)
-        .execute(&mut **tx)
         .await?;
         Ok(TenantRecord {
             id: tenant_id,
@@ -126,15 +140,17 @@ impl NodeDb {
         role: &str,
     ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(id)
+            .bind(tenant_id)
+            .bind(email)
+            .bind(password_hash)
+            .bind(role),
         )
-        .bind(id)
-        .bind(tenant_id)
-        .bind(email)
-        .bind(password_hash)
-        .bind(role)
-        .execute(&mut **tx)
         .await?;
         Ok(id)
     }
@@ -147,46 +163,50 @@ impl NodeDb {
         role: &str,
     ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO users (id, tenant_id, email, password_hash, role) VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(id)
+            .bind(tenant_id)
+            .bind(email)
+            .bind(password_hash)
+            .bind(role),
         )
-        .bind(id)
-        .bind(tenant_id)
-        .bind(email)
-        .bind(password_hash)
-        .bind(role)
-        .execute(&self.pool)
         .await?;
         Ok(id)
     }
 
     /// Tenant user list for the operator screen. No hashes, no secrets.
     pub async fn list_users(&self, tenant_id: Uuid) -> Result<Vec<UserSummary>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, email, role, totp_enabled FROM users
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, email, role, totp_enabled FROM users
              WHERE tenant_id = $1 ORDER BY created_at ASC",
+            )
+            .bind(tenant_id),
+            |r| {
+                row_get!(r => UserSummary {
+                    id,
+                    email,
+                    role,
+                    totp_enabled,
+                })
+            },
         )
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| UserSummary {
-                id: r.get("id"),
-                email: r.get("email"),
-                role: r.get("role"),
-                totp_enabled: r.get("totp_enabled"),
-            })
-            .collect())
+        .await
     }
 
     pub async fn count_root_users(&self, tenant_id: Uuid) -> Result<i64, sqlx::Error> {
-        let row =
+        fetch_one_get(
+            &self.pool,
             sqlx::query("SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = $1 AND role = 'root'")
-                .bind(tenant_id)
-                .fetch_one(&self.pool)
-                .await?;
-        Ok(row.get("cnt"))
+                .bind(tenant_id),
+            "cnt",
+        )
+        .await
     }
 
     pub async fn update_user_role(
@@ -195,13 +215,14 @@ impl NodeDb {
         user_id: Uuid,
         role: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE users SET role = $3 WHERE tenant_id = $1 AND id = $2")
-            .bind(tenant_id)
-            .bind(user_id)
-            .bind(role)
-            .execute(&self.pool)
-            .await?;
-        Ok(result.rows_affected() > 0)
+        execute_affected(
+            &self.pool,
+            sqlx::query("UPDATE users SET role = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(tenant_id)
+                .bind(user_id)
+                .bind(role),
+        )
+        .await
     }
 
     pub async fn update_user_password(
@@ -209,38 +230,43 @@ impl NodeDb {
         user_id: Uuid,
         password_hash: &str,
     ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
-            .bind(user_id)
-            .bind(password_hash)
-            .execute(&self.pool)
-            .await?;
-        Ok(result.rows_affected() > 0)
+        execute_affected(
+            &self.pool,
+            sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+                .bind(user_id)
+                .bind(password_hash),
+        )
+        .await
     }
 
     /// Password change ends every session: all refresh families for the
     /// user are revoked, which also kills issued access tokens.
     pub async fn revoke_all_refresh_families(&self, user_id: Uuid, reason: &str) {
-        let _ = sqlx::query(
-            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+        execute_ignore(
+            &self.pool,
+            sqlx::query(
+                "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
              WHERE user_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(user_id)
+            .bind(reason),
         )
-        .bind(user_id)
-        .bind(reason)
-        .execute(&self.pool)
         .await;
     }
 
     pub async fn find_user_by_email(&self, email: &str) -> Result<Option<UserRow>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT id, tenant_id, email, password_hash, role, totp_secret_ref, totp_secret_fingerprint,
                     totp_pending_secret_ref, totp_pending_secret_fingerprint,
                     totp_pending_expires_at, totp_enabled, last_totp_step
              FROM users WHERE lower(email) = lower($1)",
+            )
+            .bind(email),
+            user_row,
         )
-        .bind(email)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(user_row))
+        .await
     }
 
     /// Stores only the secret reference + fingerprint; the TOTP value itself
@@ -255,21 +281,22 @@ impl NodeDb {
             Some((r, f)) => (Some(r), Some(f)),
             None => (None, None),
         };
-        sqlx::query(
-            "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE users SET totp_secret_ref = $2, totp_secret_fingerprint = $3,
                               totp_enabled = $4,
                               totp_pending_secret_ref = NULL,
                               totp_pending_secret_fingerprint = NULL,
                               totp_pending_expires_at = NULL
              WHERE id = $1",
+            )
+            .bind(user_id)
+            .bind(secret_ref)
+            .bind(fingerprint)
+            .bind(enabled),
         )
-        .bind(user_id)
-        .bind(secret_ref)
-        .bind(fingerprint)
-        .bind(enabled)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Stages a pending TOTP replacement: reference + fingerprint + expiry
@@ -280,18 +307,19 @@ impl NodeDb {
         reference: &str,
         fingerprint: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE users SET totp_pending_secret_ref = $2,
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE users SET totp_pending_secret_ref = $2,
                               totp_pending_secret_fingerprint = $3,
                               totp_pending_expires_at = now() + interval '10 minutes'
              WHERE id = $1",
+            )
+            .bind(user_id)
+            .bind(reference)
+            .bind(fingerprint),
         )
-        .bind(user_id)
-        .bind(reference)
-        .bind(fingerprint)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Atomically promotes the pending secret and claims the TOTP step.
@@ -304,13 +332,14 @@ impl NodeDb {
         expected_pending_ref: &str,
         step: i64,
     ) -> Result<bool, sqlx::Error> {
-        let res = sqlx::query(PROMOTE_TOTP_PENDING_SQL)
-            .bind(user_id)
-            .bind(expected_pending_ref)
-            .bind(step)
-            .execute(&self.pool)
-            .await?;
-        Ok(res.rows_affected() > 0)
+        execute_affected(
+            &self.pool,
+            sqlx::query(PROMOTE_TOTP_PENDING_SQL)
+                .bind(user_id)
+                .bind(expected_pending_ref)
+                .bind(step),
+        )
+        .await
     }
 
     /// Atomically claims a TOTP step. Returns false when the step was
@@ -321,28 +350,32 @@ impl NodeDb {
         user_id: Uuid,
         step: i64,
     ) -> Result<bool, sqlx::Error> {
-        let res = sqlx::query(
-            "UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2",
+        execute_affected(
+            &self.pool,
+            sqlx::query(
+                "UPDATE users SET last_totp_step = $2 WHERE id = $1 AND last_totp_step < $2",
+            )
+            .bind(user_id)
+            .bind(step),
         )
-        .bind(user_id)
-        .bind(step)
-        .execute(&self.pool)
-        .await?;
-        Ok(res.rows_affected() > 0)
+        .await
     }
 
     pub async fn get_tenant(&self, tenant_id: Uuid) -> Result<Option<TenantRecord>, sqlx::Error> {
-        let row =
+        fetch_optional_mapped(
+            &self.pool,
             sqlx::query("SELECT id, name, mode, operator_collector FROM tenants WHERE id = $1")
-                .bind(tenant_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        Ok(row.map(|r| TenantRecord {
-            id: r.get("id"),
-            name: r.get("name"),
-            mode: r.get("mode"),
-            operator_collector: r.get("operator_collector"),
-        }))
+                .bind(tenant_id),
+            |r| {
+                row_get!(r => TenantRecord {
+                    id,
+                    name,
+                    mode,
+                    operator_collector,
+                })
+            },
+        )
+        .await
     }
 
     // ---- Refresh-token rotation / replay revocation (issue #30) ----
@@ -358,25 +391,29 @@ impl NodeDb {
         let family_id = Uuid::new_v4();
         let expires_at = OffsetDateTime::now_utc() + Duration::days(ttl_days);
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO refresh_token_families (id, tenant_id, user_id, expires_at)
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "INSERT INTO refresh_token_families (id, tenant_id, user_id, expires_at)
              VALUES ($1,$2,$3,$4)",
+            )
+            .bind(family_id)
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(expires_at),
         )
-        .bind(family_id)
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(expires_at)
-        .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
              VALUES ($1,$2,$3,$4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(family_id)
+            .bind(token_hash)
+            .bind(expires_at),
         )
-        .bind(Uuid::new_v4())
-        .bind(family_id)
-        .bind(token_hash)
-        .bind(expires_at)
-        .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(family_id)
@@ -418,22 +455,26 @@ impl NodeDb {
         }
         if row.get::<Option<OffsetDateTime>, _>("used_at").is_some() {
             // Replay of a rotated token: revoke the entire family.
-            sqlx::query(
-                "UPDATE refresh_token_families
+            execute_ok(
+                &mut *tx,
+                sqlx::query(
+                    "UPDATE refresh_token_families
                  SET revoked_at = now(), revoke_reason = 'refresh_replay'
                  WHERE id = $1 AND revoked_at IS NULL",
+                )
+                .bind(family_id),
             )
-            .bind(family_id)
-            .execute(&mut *tx)
             .await?;
-            sqlx::query(
-                "INSERT INTO audit_logs (tenant_id, user_id, action, details)
+            execute_ok(
+                &mut *tx,
+                sqlx::query(
+                    "INSERT INTO audit_logs (tenant_id, user_id, action, details)
                  VALUES ($1,$2,'auth.refresh_replay_revoked',$3)",
+                )
+                .bind(tenant_id)
+                .bind(user_id)
+                .bind(serde_json::json!({ "familyId": family_id })),
             )
-            .bind(tenant_id)
-            .bind(user_id)
-            .bind(serde_json::json!({ "familyId": family_id }))
-            .execute(&mut *tx)
             .await?;
             tx.commit().await?;
             return Ok(RefreshRotate::Replay);
@@ -444,19 +485,23 @@ impl NodeDb {
             tx.rollback().await?;
             return Ok(RefreshRotate::Invalid);
         }
-        sqlx::query("UPDATE refresh_tokens SET used_at = now() WHERE id = $1")
-            .bind(row.get::<Uuid, _>("token_id"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
-             VALUES ($1,$2,$3,$4)",
+        execute_ok(
+            &mut *tx,
+            sqlx::query("UPDATE refresh_tokens SET used_at = now() WHERE id = $1")
+                .bind(row.get::<Uuid, _>("token_id")),
         )
-        .bind(Uuid::new_v4())
-        .bind(family_id)
-        .bind(new_token_hash)
-        .bind(family_expires_at)
-        .execute(&mut *tx)
+        .await?;
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "INSERT INTO refresh_tokens (id, family_id, token_hash, expires_at)
+             VALUES ($1,$2,$3,$4)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(family_id)
+            .bind(new_token_hash)
+            .bind(family_expires_at),
+        )
         .await?;
         let session = RefreshSession {
             family_id,
@@ -487,25 +532,29 @@ impl NodeDb {
     }
 
     pub async fn revoke_refresh_family(&self, family_id: Uuid, reason: &str) {
-        let _ = sqlx::query(
-            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+        execute_ignore(
+            &self.pool,
+            sqlx::query(
+                "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
              WHERE id = $1 AND revoked_at IS NULL",
+            )
+            .bind(family_id)
+            .bind(reason),
         )
-        .bind(family_id)
-        .bind(reason)
-        .execute(&self.pool)
         .await;
     }
 
     pub async fn revoke_refresh_family_by_token(&self, token_hash: &str, reason: &str) {
-        let _ = sqlx::query(
-            "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
+        execute_ignore(
+            &self.pool,
+            sqlx::query(
+                "UPDATE refresh_token_families SET revoked_at = now(), revoke_reason = $2
              WHERE revoked_at IS NULL
                AND id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1)",
+            )
+            .bind(token_hash)
+            .bind(reason),
         )
-        .bind(token_hash)
-        .bind(reason)
-        .execute(&self.pool)
         .await;
     }
 
@@ -537,23 +586,27 @@ impl NodeDb {
         token_hash: &str,
         ttl_minutes: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE password_reset_tokens SET used_at = now()
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "UPDATE password_reset_tokens SET used_at = now()
              WHERE user_id = $1 AND used_at IS NULL",
+            )
+            .bind(user_id),
         )
-        .bind(user_id)
-        .execute(&mut **tx)
         .await?;
-        sqlx::query(
-            "INSERT INTO password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at)
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at)
              VALUES ($1,$2,$3,$4, now() + make_interval(mins => $5::int))",
+            )
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(user_id)
+            .bind(token_hash)
+            .bind(ttl_minutes),
         )
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(token_hash)
-        .bind(ttl_minutes)
-        .execute(&mut **tx)
         .await?;
         Ok(())
     }
@@ -565,21 +618,25 @@ impl NodeDb {
         &self,
         token_hash: &str,
     ) -> Result<Option<PasswordResetClaim>, sqlx::Error> {
-        let row = sqlx::query(
-            "UPDATE password_reset_tokens t SET used_at = now()
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "UPDATE password_reset_tokens t SET used_at = now()
              FROM users u
              WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
                AND u.id = t.user_id
              RETURNING t.tenant_id AS tenant_id, t.user_id AS user_id, u.email AS email",
+            )
+            .bind(token_hash),
+            |r| {
+                row_get!(r => PasswordResetClaim {
+                    tenant_id,
+                    user_id,
+                    email,
+                })
+            },
         )
-        .bind(token_hash)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| PasswordResetClaim {
-            tenant_id: r.get("tenant_id"),
-            user_id: r.get("user_id"),
-            email: r.get("email"),
-        }))
+        .await
     }
 
     /// Returns `true` when `tenant_id` has mode `operator` or `hybrid`

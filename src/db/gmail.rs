@@ -10,6 +10,9 @@
 //! carries the connected address, the merchant's sender
 //! allowlist and the poll watermark, nothing else.
 
+use super::records::{
+    execute_ok, fetch_all_mapped, fetch_one_mapped, fetch_optional_mapped, row_get,
+};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// One connected Gmail mailbox for bank alerts.
@@ -43,23 +46,23 @@ const CONNECTION_COLUMNS: &str = "id, tenant_id, project_id, email_address, \
     status, last_polled_at, last_error, created_at";
 
 fn connection_record(row: &sqlx::postgres::PgRow) -> GmailConnectionRecord {
-    GmailConnectionRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        email_address: row.get("email_address"),
-        access_token_ref: row.get("access_token_ref"),
-        access_token_fingerprint: row.get("access_token_fingerprint"),
-        refresh_token_ref: row.get("refresh_token_ref"),
-        refresh_token_fingerprint: row.get("refresh_token_fingerprint"),
-        token_expires_at: row.get("token_expires_at"),
-        allowlist: row.get("allowlist"),
-        history_id: row.get("history_id"),
-        status: row.get("status"),
-        last_polled_at: row.get("last_polled_at"),
-        last_error: row.get("last_error"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => GmailConnectionRecord {
+        id,
+        tenant_id,
+        project_id,
+        email_address,
+        access_token_ref,
+        access_token_fingerprint,
+        refresh_token_ref,
+        refresh_token_fingerprint,
+        token_expires_at,
+        allowlist,
+        history_id,
+        status,
+        last_polled_at,
+        last_error,
+        created_at,
+    })
 }
 
 impl NodeDb {
@@ -75,19 +78,20 @@ impl NodeDb {
         pkce_verifier: &str,
         ttl_seconds: i64,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "INSERT INTO fiat_mail_oauth_states (state, tenant_id, project_id, actor_email, pkce_verifier, expires_at)
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "INSERT INTO fiat_mail_oauth_states (state, tenant_id, project_id, actor_email, pkce_verifier, expires_at)
              VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+            )
+            .bind(state)
+            .bind(tenant_id)
+            .bind(project_id)
+            .bind(actor_email)
+            .bind(pkce_verifier)
+            .bind(ttl_seconds),
         )
-        .bind(state)
-        .bind(tenant_id)
-        .bind(project_id)
-        .bind(actor_email)
-        .bind(pkce_verifier)
-        .bind(ttl_seconds)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Consume a connect nonce exactly once. Returns the bound
@@ -99,22 +103,24 @@ impl NodeDb {
         &self,
         state: &str,
     ) -> Result<Option<(Uuid, Option<Uuid>, String, String)>, sqlx::Error> {
-        let row = sqlx::query(
-            "DELETE FROM fiat_mail_oauth_states
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "DELETE FROM fiat_mail_oauth_states
              WHERE state = $1 AND expires_at > now()
              RETURNING tenant_id, project_id, actor_email, pkce_verifier",
-        )
-        .bind(state)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| {
-            (
-                r.get("tenant_id"),
-                r.get("project_id"),
-                r.get("actor_email"),
-                r.get("pkce_verifier"),
             )
-        }))
+            .bind(state),
+            |r| {
+                (
+                    r.get("tenant_id"),
+                    r.get("project_id"),
+                    r.get("actor_email"),
+                    r.get("pkce_verifier"),
+                )
+            },
+        )
+        .await
     }
 
     /// Insert or replace the connection for one (tenant,
@@ -161,8 +167,10 @@ impl NodeDb {
         if let Some(row) = updated {
             return Ok(connection_record(&row));
         }
-        let row = sqlx::query(&format!(
-            "INSERT INTO fiat_mail_connections
+        fetch_one_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO fiat_mail_connections
                 (id, tenant_id, project_id, email_address, access_token_ref,
                  access_token_fingerprint, refresh_token_ref,
                  refresh_token_fingerprint, token_expires_at)
@@ -170,19 +178,19 @@ impl NodeDb {
                  CASE WHEN $9::bigint IS NULL THEN NULL
                      ELSE now() + make_interval(secs => $9) END)
              RETURNING {CONNECTION_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(project_id)
-        .bind(email_address)
-        .bind(access_ref)
-        .bind(access_fingerprint)
-        .bind(refresh_ref.map(|(reference, _)| reference))
-        .bind(refresh_ref.map(|(_, fingerprint)| fingerprint))
-        .bind(expires_in_seconds)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(connection_record(&row))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(project_id)
+            .bind(email_address)
+            .bind(access_ref)
+            .bind(access_fingerprint)
+            .bind(refresh_ref.map(|(reference, _)| reference))
+            .bind(refresh_ref.map(|(_, fingerprint)| fingerprint))
+            .bind(expires_in_seconds),
+            connection_record,
+        )
+        .await
     }
 
     /// The connection for one (tenant, scope), if any.
@@ -191,15 +199,17 @@ impl NodeDb {
         tenant_id: Uuid,
         project_id: Option<Uuid>,
     ) -> Result<Option<GmailConnectionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
              WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2"
-        ))
-        .bind(tenant_id)
-        .bind(project_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| connection_record(&r)))
+            ))
+            .bind(tenant_id)
+            .bind(project_id),
+            connection_record,
+        )
+        .await
     }
 
     /// Every connection in node scope (operator tenant + all merchant tenants).
@@ -207,15 +217,17 @@ impl NodeDb {
         &self,
         operator_tenant_id: Uuid,
     ) -> Result<Vec<GmailConnectionRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
              WHERE tenant_id IN (SELECT id FROM tenants WHERE id = $1 OR mode = 'merchant')
              ORDER BY created_at ASC"
-        ))
-        .bind(operator_tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(connection_record).collect())
+            ))
+            .bind(operator_tenant_id),
+            connection_record,
+        )
+        .await
     }
 
     /// Every connection in one tenant (the operator's own and
@@ -224,30 +236,33 @@ impl NodeDb {
         &self,
         tenant_id: Uuid,
     ) -> Result<Vec<GmailConnectionRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
              WHERE tenant_id = $1 ORDER BY created_at ASC"
-        ))
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(connection_record).collect())
+            ))
+            .bind(tenant_id),
+            connection_record,
+        )
+        .await
     }
 
     /// Set the poll watermark (Gmail historyId) and clear the
     /// last error after a successful poll or at connect time.
     pub async fn set_gmail_watermark(&self, id: Uuid, history_id: &str) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE fiat_mail_connections
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE fiat_mail_connections
              SET history_id = $2, last_polled_at = now(), last_error = NULL,
                  updated_at = now()
              WHERE id = $1 AND status = 'connected'",
+            )
+            .bind(id)
+            .bind(history_id),
         )
-        .bind(id)
-        .bind(history_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Mark one connection disconnected and drop its token
@@ -276,16 +291,18 @@ impl NodeDb {
             return Ok(None);
         };
         let before = connection_record(&row);
-        sqlx::query(
-            "UPDATE fiat_mail_connections
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "UPDATE fiat_mail_connections
              SET status = 'disconnected', access_token_ref = NULL,
                  access_token_fingerprint = NULL, refresh_token_ref = NULL,
                  refresh_token_fingerprint = NULL, token_expires_at = NULL,
                  history_id = NULL, updated_at = now()
              WHERE id = $1",
+            )
+            .bind(id),
         )
-        .bind(id)
-        .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(Some(before))
@@ -320,24 +337,24 @@ const ALERT_COLUMNS: &str = "id, connection_id, gmail_message_id, sender, \
     received_at";
 
 fn alert_record(row: &sqlx::postgres::PgRow) -> GmailAlertRecord {
-    GmailAlertRecord {
-        id: row.get("id"),
-        connection_id: row.get("connection_id"),
-        gmail_message_id: row.get("gmail_message_id"),
-        sender: row.get("sender"),
-        dkim_domain: row.get("dkim_domain"),
-        spf_result: row.get("spf_result"),
-        dkim_result: row.get("dkim_result"),
-        verdict: row.get("verdict"),
-        reject_reason: row.get("reject_reason"),
-        amount_minor: row.get("amount_minor"),
-        currency: row.get("currency"),
-        payer_name: row.get("payer_name"),
-        payment_ref: row.get("payment_ref"),
-        outcome: row.get("outcome"),
-        invoice_id: row.get("invoice_id"),
-        received_at: row.get("received_at"),
-    }
+    row_get!(row => GmailAlertRecord {
+        id,
+        connection_id,
+        gmail_message_id,
+        sender,
+        dkim_domain,
+        spf_result,
+        dkim_result,
+        verdict,
+        reject_reason,
+        amount_minor,
+        currency,
+        payer_name,
+        payment_ref,
+        outcome,
+        invoice_id,
+        received_at,
+    })
 }
 
 impl NodeDb {
@@ -346,13 +363,15 @@ impl NodeDb {
     pub async fn list_connected_gmail_connections(
         &self,
     ) -> Result<Vec<GmailConnectionRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {CONNECTION_COLUMNS} FROM fiat_mail_connections
              WHERE status = 'connected' ORDER BY created_at ASC"
-        ))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(connection_record).collect())
+            )),
+            connection_record,
+        )
+        .await
     }
 
     /// Store a refreshed token pair's references after a
@@ -366,8 +385,10 @@ impl NodeDb {
         refresh_ref: Option<(&str, &str)>,
         expires_in_seconds: Option<i64>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE fiat_mail_connections
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE fiat_mail_connections
              SET access_token_ref = $2, access_token_fingerprint = $3,
                  refresh_token_ref = COALESCE($4, refresh_token_ref),
                  refresh_token_fingerprint = COALESCE($5, refresh_token_fingerprint),
@@ -375,16 +396,15 @@ impl NodeDb {
                      ELSE now() + make_interval(secs => $6) END,
                  updated_at = now()
              WHERE id = $1 AND status = 'connected'",
+            )
+            .bind(id)
+            .bind(access_ref)
+            .bind(access_fingerprint)
+            .bind(refresh_ref.map(|(reference, _)| reference))
+            .bind(refresh_ref.map(|(_, fingerprint)| fingerprint))
+            .bind(expires_in_seconds),
         )
-        .bind(id)
-        .bind(access_ref)
-        .bind(access_fingerprint)
-        .bind(refresh_ref.map(|(reference, _)| reference))
-        .bind(refresh_ref.map(|(_, fingerprint)| fingerprint))
-        .bind(expires_in_seconds)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Replace one scope's sender allowlist. Returns the
@@ -396,19 +416,21 @@ impl NodeDb {
         project_id: Option<Uuid>,
         allowlist: &serde_json::Value,
     ) -> Result<Option<GmailConnectionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "UPDATE fiat_mail_connections
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "UPDATE fiat_mail_connections
              SET allowlist = $3, updated_at = now()
              WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
                AND status != 'disconnected'
              RETURNING {CONNECTION_COLUMNS}"
-        ))
-        .bind(tenant_id)
-        .bind(project_id)
-        .bind(allowlist)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| connection_record(&r)))
+            ))
+            .bind(tenant_id)
+            .bind(project_id)
+            .bind(allowlist),
+            connection_record,
+        )
+        .await
     }
 
     /// Record a poll failure on the connection. `broken`
@@ -421,19 +443,20 @@ impl NodeDb {
         error: &str,
         broken: bool,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE fiat_mail_connections
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE fiat_mail_connections
              SET last_error = $2, last_polled_at = now(),
                  status = CASE WHEN $3 THEN 'broken' ELSE status END,
                  updated_at = now()
              WHERE id = $1 AND status != 'disconnected'",
+            )
+            .bind(id)
+            .bind(error)
+            .bind(broken),
         )
-        .bind(id)
-        .bind(error)
-        .bind(broken)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Record one judged message. The Gmail message id is
@@ -460,8 +483,10 @@ impl NodeDb {
         outcome: &str,
         received_at: Option<OffsetDateTime>,
     ) -> Result<Option<GmailAlertRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "INSERT INTO fiat_mail_alerts
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO fiat_mail_alerts
                 (id, connection_id, gmail_message_id, sender, dkim_domain,
                  spf_result, dkim_result, verdict, reject_reason,
                  amount_minor, currency, payer_name, payment_ref, outcome,
@@ -469,25 +494,25 @@ impl NodeDb {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
              ON CONFLICT (connection_id, gmail_message_id) DO NOTHING
              RETURNING {ALERT_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(connection_id)
-        .bind(gmail_message_id)
-        .bind(sender)
-        .bind(dkim_domain)
-        .bind(spf_result)
-        .bind(dkim_result)
-        .bind(verdict)
-        .bind(reject_reason)
-        .bind(amount_minor)
-        .bind(currency)
-        .bind(payer_name)
-        .bind(payment_ref)
-        .bind(outcome)
-        .bind(received_at)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| alert_record(&r)))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(connection_id)
+            .bind(gmail_message_id)
+            .bind(sender)
+            .bind(dkim_domain)
+            .bind(spf_result)
+            .bind(dkim_result)
+            .bind(verdict)
+            .bind(reject_reason)
+            .bind(amount_minor)
+            .bind(currency)
+            .bind(payer_name)
+            .bind(payment_ref)
+            .bind(outcome)
+            .bind(received_at),
+            alert_record,
+        )
+        .await
     }
 
     /// The verified alerts of one connection that have not
@@ -496,16 +521,18 @@ impl NodeDb {
         &self,
         connection_id: Uuid,
     ) -> Result<Vec<GmailAlertRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
              WHERE connection_id = $1 AND verdict = 'verified'
                AND outcome = 'unmatched'
              ORDER BY created_at ASC"
-        ))
-        .bind(connection_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(alert_record).collect())
+            ))
+            .bind(connection_id),
+            alert_record,
+        )
+        .await
     }
 
     /// Record a matcher's outcome for one alert: `matched`
@@ -517,13 +544,14 @@ impl NodeDb {
         outcome: &str,
         invoice_id: Option<Uuid>,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE fiat_mail_alerts SET outcome = $2, invoice_id = $3 WHERE id = $1")
-            .bind(id)
-            .bind(outcome)
-            .bind(invoice_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        execute_ok(
+            &self.pool,
+            sqlx::query("UPDATE fiat_mail_alerts SET outcome = $2, invoice_id = $3 WHERE id = $1")
+                .bind(id)
+                .bind(outcome)
+                .bind(invoice_id),
+        )
+        .await
     }
 
     /// The judged messages for one connection, newest first
@@ -534,14 +562,16 @@ impl NodeDb {
         connection_id: Uuid,
         limit: i64,
     ) -> Result<Vec<GmailAlertRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {ALERT_COLUMNS} FROM fiat_mail_alerts
              WHERE connection_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(connection_id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(alert_record).collect())
+            ))
+            .bind(connection_id)
+            .bind(limit),
+            alert_record,
+        )
+        .await
     }
 }

@@ -5,6 +5,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::records::{execute_affected, fetch_all_mapped, fetch_optional_mapped, row_get};
 use super::{
     NodeDb, RetryWebhookOutcome, WebhookDeliveryRecord, WebhookJob, CLAIM_DUE_WEBHOOKS_SQL,
     MARK_WEBHOOK_RESULT_SQL, RETRY_WEBHOOK_SQL,
@@ -16,23 +17,23 @@ impl NodeDb {
     // -------------------------------------------------------------------------
 
     pub async fn claim_due_webhooks(&self, limit: i64) -> Result<Vec<WebhookJob>, sqlx::Error> {
-        let rows = sqlx::query(CLAIM_DUE_WEBHOOKS_SQL)
-            .bind(limit.clamp(1, 50))
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| WebhookJob {
-                id: r.get("id"),
-                event_type: r.get("event_type"),
-                payload: r.get("payload"),
-                attempts: r.get("attempts"),
-                lease_token: r.get("lease_token"),
-                webhook_url: r.get("webhook_url"),
-                webhook_secret_ref: r.get("webhook_secret_ref"),
-                webhook_secret_fingerprint: r.get("webhook_secret_fingerprint"),
-            })
-            .collect())
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(CLAIM_DUE_WEBHOOKS_SQL).bind(limit.clamp(1, 50)),
+            |r| {
+                row_get!(r => WebhookJob {
+                    id,
+                    event_type,
+                    payload,
+                    attempts,
+                    lease_token,
+                    webhook_url,
+                    webhook_secret_ref,
+                    webhook_secret_fingerprint,
+                })
+            },
+        )
+        .await
     }
 
     /// Records the outcome of one leased attempt. Returns `false` when the
@@ -63,16 +64,17 @@ impl NodeDb {
         } else {
             error_msg
         };
-        let res = sqlx::query(MARK_WEBHOOK_RESULT_SQL)
-            .bind(id)
-            .bind(lease_token)
-            .bind(status)
-            .bind(http_status)
-            .bind(last_error)
-            .bind(delay_secs.to_string())
-            .execute(&self.pool)
-            .await?;
-        Ok(res.rows_affected() > 0)
+        execute_affected(
+            &self.pool,
+            sqlx::query(MARK_WEBHOOK_RESULT_SQL)
+                .bind(id)
+                .bind(lease_token)
+                .bind(status)
+                .bind(http_status)
+                .bind(last_error)
+                .bind(delay_secs.to_string()),
+        )
+        .await
     }
 
     pub async fn list_webhook_deliveries(
@@ -80,36 +82,37 @@ impl NodeDb {
         tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<WebhookDeliveryRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT w.id, w.project_id, w.event_type, w.attempts, w.status,
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT w.id, w.project_id, w.event_type, w.attempts, w.status,
                     w.last_http_status, w.last_error, w.next_retry_at, w.delivered_at,
                     w.dead_lettered_at, w.lease_expires_at, w.created_at
              FROM webhook_deliveries w
              JOIN projects p ON p.id = w.project_id
              WHERE p.tenant_id = $1
              ORDER BY w.created_at DESC LIMIT $2",
+            )
+            .bind(tenant_id)
+            .bind(limit.clamp(1, 200)),
+            |r| {
+                row_get!(r => WebhookDeliveryRecord {
+                    id,
+                    project_id,
+                    event_type,
+                    attempts,
+                    status,
+                    last_http_status,
+                    last_error,
+                    next_retry_at,
+                    delivered_at,
+                    dead_lettered_at,
+                    lease_expires_at,
+                    created_at,
+                })
+            },
         )
-        .bind(tenant_id)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| WebhookDeliveryRecord {
-                id: r.get("id"),
-                project_id: r.get("project_id"),
-                event_type: r.get("event_type"),
-                attempts: r.get("attempts"),
-                status: r.get("status"),
-                last_http_status: r.get("last_http_status"),
-                last_error: r.get("last_error"),
-                next_retry_at: r.get("next_retry_at"),
-                delivered_at: r.get("delivered_at"),
-                dead_lettered_at: r.get("dead_lettered_at"),
-                lease_expires_at: r.get("lease_expires_at"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
+        .await
     }
 
     pub async fn webhook_delivery_project_id(
@@ -117,16 +120,18 @@ impl NodeDb {
         tenant_id: Uuid,
         webhook_id: Uuid,
     ) -> Result<Option<Uuid>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT w.project_id FROM webhook_deliveries w
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT w.project_id FROM webhook_deliveries w
              JOIN projects p ON p.id = w.project_id
              WHERE w.id = $1 AND p.tenant_id = $2",
+            )
+            .bind(webhook_id)
+            .bind(tenant_id),
+            |r| r.get("project_id"),
         )
-        .bind(webhook_id)
-        .bind(tenant_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| r.get("project_id")))
+        .await
     }
 
     pub async fn retry_webhook(

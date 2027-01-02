@@ -31,6 +31,7 @@
 //! never silently dropped — and confirms from `fee_owed` once
 //! the pull succeeds.
 
+use super::records::{fetch_all_mapped, fetch_one_mapped, fetch_optional_mapped, row_get};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// One registered operator rail account.
@@ -82,40 +83,40 @@ const INVOICE_COLUMNS: &str = "id, tenant_id, project_id, rail_account_id, exter
     utr_reported_at, confirmation_method, confirmed_by, confirmed_at, created_at";
 
 fn rail_account_record(row: &sqlx::postgres::PgRow) -> FiatRailAccountRecord {
-    FiatRailAccountRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        rail: row.get("rail"),
-        vpa: row.get("vpa"),
-        payee_name: row.get("payee_name"),
-        verification_status: row.get("verification_status"),
-        verification_method: row.get("verification_method"),
-        verified_by: row.get("verified_by"),
-        verified_at: row.get("verified_at"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => FiatRailAccountRecord {
+        id,
+        tenant_id,
+        project_id,
+        rail,
+        vpa,
+        payee_name,
+        verification_status,
+        verification_method,
+        verified_by,
+        verified_at,
+        created_at,
+    })
 }
 
 fn invoice_record(row: &sqlx::postgres::PgRow) -> FiatInvoiceRecord {
-    FiatInvoiceRecord {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        project_id: row.get("project_id"),
-        rail_account_id: row.get("rail_account_id"),
-        external_ref: row.get("external_ref"),
-        amount_fiat_minor: row.get("amount_fiat_minor"),
-        currency: row.get("currency"),
-        amount_usd_micros: row.get("amount_usd_micros"),
-        txn_ref: row.get("txn_ref"),
-        status: row.get("status"),
-        payer_utr: row.get("payer_utr"),
-        utr_reported_at: row.get("utr_reported_at"),
-        confirmation_method: row.get("confirmation_method"),
-        confirmed_by: row.get("confirmed_by"),
-        confirmed_at: row.get("confirmed_at"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => FiatInvoiceRecord {
+        id,
+        tenant_id,
+        project_id,
+        rail_account_id,
+        external_ref,
+        amount_fiat_minor,
+        currency,
+        amount_usd_micros,
+        txn_ref,
+        status,
+        payer_utr,
+        utr_reported_at,
+        confirmation_method,
+        confirmed_by,
+        confirmed_at,
+        created_at,
+    })
 }
 
 impl NodeDb {
@@ -129,20 +130,22 @@ impl NodeDb {
         vpa: &str,
         payee_name: &str,
     ) -> Result<FiatRailAccountRecord, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "INSERT INTO fiat_rail_accounts (id, tenant_id, project_id, rail, vpa, payee_name)
+        fetch_one_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "INSERT INTO fiat_rail_accounts (id, tenant_id, project_id, rail, vpa, payee_name)
              VALUES ($1, $2, $3, $4, $5, $6)
              RETURNING {RAIL_ACCOUNT_COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(tenant_id)
-        .bind(project_id)
-        .bind(rail)
-        .bind(vpa)
-        .bind(payee_name)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(rail_account_record(&row))
+            ))
+            .bind(Uuid::new_v4())
+            .bind(tenant_id)
+            .bind(project_id)
+            .bind(rail)
+            .bind(vpa)
+            .bind(payee_name),
+            rail_account_record,
+        )
+        .await
     }
 
     /// List a tenant's rail accounts, newest first.
@@ -150,14 +153,16 @@ impl NodeDb {
         &self,
         tenant_id: Uuid,
     ) -> Result<Vec<FiatRailAccountRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
              WHERE tenant_id = $1 ORDER BY created_at DESC"
-        ))
-        .bind(tenant_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(rail_account_record).collect())
+            ))
+            .bind(tenant_id),
+            rail_account_record,
+        )
+        .await
     }
 
     /// One rail account of a tenant, by id.
@@ -166,15 +171,17 @@ impl NodeDb {
         tenant_id: Uuid,
         account_id: Uuid,
     ) -> Result<Option<FiatRailAccountRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
              WHERE tenant_id = $1 AND id = $2"
-        ))
-        .bind(tenant_id)
-        .bind(account_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(rail_account_record))
+            ))
+            .bind(tenant_id)
+            .bind(account_id),
+            rail_account_record,
+        )
+        .await
     }
 
     /// List rail accounts in one scope of a tenant:
@@ -186,16 +193,18 @@ impl NodeDb {
         tenant_id: Uuid,
         project_scope: Option<Uuid>,
     ) -> Result<Vec<FiatRailAccountRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
              WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
              ORDER BY created_at DESC"
-        ))
-        .bind(tenant_id)
-        .bind(project_scope)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(rail_account_record).collect())
+            ))
+            .bind(tenant_id)
+            .bind(project_scope),
+            rail_account_record,
+        )
+        .await
     }
 
     /// One rail account inside one scope of a tenant (see
@@ -207,17 +216,19 @@ impl NodeDb {
         project_scope: Option<Uuid>,
         account_id: Uuid,
     ) -> Result<Option<FiatRailAccountRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {RAIL_ACCOUNT_COLUMNS} FROM fiat_rail_accounts
              WHERE tenant_id = $1 AND id = $2
                AND project_id IS NOT DISTINCT FROM $3"
-        ))
-        .bind(tenant_id)
-        .bind(account_id)
-        .bind(project_scope)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(rail_account_record))
+            ))
+            .bind(tenant_id)
+            .bind(account_id)
+            .bind(project_scope),
+            rail_account_record,
+        )
+        .await
     }
 
     /// Record the account owner's attestation that a rail
@@ -294,8 +305,10 @@ impl NodeDb {
         let invoice_id = Uuid::new_v4();
         let txn_ref = crate::fiat::upi::txn_ref_for_invoice(invoice_id);
         let mut tx = self.pool.begin().await?;
-        let row = sqlx::query(&format!(
-            "INSERT INTO fiat_invoices (
+        let record = fetch_one_mapped(
+            &mut *tx,
+            sqlx::query(&format!(
+                "INSERT INTO fiat_invoices (
                 id, tenant_id, project_id, rail_account_id, external_ref,
                 amount_fiat_minor, currency, amount_usd_micros, txn_ref
              ) VALUES (
@@ -305,18 +318,18 @@ impl NodeDb {
                 $3, $4, $5, $6, $7, $8
              )
              RETURNING {INVOICE_COLUMNS}"
-        ))
-        .bind(invoice_id)
-        .bind(tenant_id)
-        .bind(rail_account_id)
-        .bind(external_ref)
-        .bind(amount_fiat_minor)
-        .bind(currency)
-        .bind(amount_usd_micros)
-        .bind(&txn_ref)
-        .fetch_one(&mut *tx)
+            ))
+            .bind(invoice_id)
+            .bind(tenant_id)
+            .bind(rail_account_id)
+            .bind(external_ref)
+            .bind(amount_fiat_minor)
+            .bind(currency)
+            .bind(amount_usd_micros)
+            .bind(&txn_ref),
+            invoice_record,
+        )
         .await?;
-        let record = invoice_record(&row);
         Self::write_audit_tx(
             &mut tx,
             tenant_id,
@@ -341,13 +354,15 @@ impl NodeDb {
         &self,
         invoice_id: Uuid,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices WHERE id = $1"
-        ))
-        .bind(invoice_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(invoice_record))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices WHERE id = $1"
+            ))
+            .bind(invoice_id),
+            invoice_record,
+        )
+        .await
     }
 
     /// One fiat invoice scoped to its tenant (operator reads).
@@ -356,15 +371,17 @@ impl NodeDb {
         tenant_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id = $1 AND id = $2"
-        ))
-        .bind(tenant_id)
-        .bind(invoice_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(invoice_record))
+            ))
+            .bind(tenant_id)
+            .bind(invoice_id),
+            invoice_record,
+        )
+        .await
     }
 
     /// One fiat invoice in node scope (operator tenant + all merchant tenants).
@@ -373,16 +390,18 @@ impl NodeDb {
         operator_tenant_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE id = $1
                AND tenant_id IN (SELECT id FROM tenants WHERE id = $2 OR mode = 'merchant')"
-        ))
-        .bind(invoice_id)
-        .bind(operator_tenant_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(invoice_record))
+            ))
+            .bind(invoice_id)
+            .bind(operator_tenant_id),
+            invoice_record,
+        )
+        .await
     }
 
     /// List fiat invoices in node scope (operator tenant + all merchant tenants).
@@ -391,16 +410,18 @@ impl NodeDb {
         operator_tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id IN (SELECT id FROM tenants WHERE id = $1 OR mode = 'merchant')
              ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(operator_tenant_id)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(invoice_record).collect())
+            ))
+            .bind(operator_tenant_id)
+            .bind(limit.clamp(1, 200)),
+            invoice_record,
+        )
+        .await
     }
 
     /// List a tenant's fiat invoices, newest first.
@@ -409,15 +430,17 @@ impl NodeDb {
         tenant_id: Uuid,
         limit: i64,
     ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2"
-        ))
-        .bind(tenant_id)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(invoice_record).collect())
+            ))
+            .bind(tenant_id)
+            .bind(limit.clamp(1, 200)),
+            invoice_record,
+        )
+        .await
     }
 
     /// Record a payer-submitted UTR. Moves the invoice from
@@ -430,18 +453,20 @@ impl NodeDb {
         invoice_id: Uuid,
         utr: &str,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "UPDATE fiat_invoices
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "UPDATE fiat_invoices
              SET payer_utr = $2, utr_reported_at = now(), status = 'utr_reported',
                  updated_at = now()
              WHERE id = $1 AND status = 'awaiting_payment'
              RETURNING {INVOICE_COLUMNS}"
-        ))
-        .bind(invoice_id)
-        .bind(utr)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(invoice_record))
+            ))
+            .bind(invoice_id)
+            .bind(utr),
+            invoice_record,
+        )
+        .await
     }
 
     /// The open (unconfirmed, uncancelled) fiat invoices of
@@ -456,17 +481,19 @@ impl NodeDb {
         tenant_id: Uuid,
         project_scope: Option<Uuid>,
     ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
                AND status IN ('awaiting_payment', 'utr_reported', 'fee_owed')
              ORDER BY created_at ASC"
-        ))
-        .bind(tenant_id)
-        .bind(project_scope)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(invoice_record).collect())
+            ))
+            .bind(tenant_id)
+            .bind(project_scope),
+            invoice_record,
+        )
+        .await
     }
 
     /// Shared plumbing for the scoped invoice transitions:
@@ -604,17 +631,19 @@ impl NodeDb {
         project_scope: Option<Uuid>,
         invoice_id: Uuid,
     ) -> Result<Option<FiatInvoiceRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id = $1 AND id = $2
                AND project_id IS NOT DISTINCT FROM $3"
-        ))
-        .bind(tenant_id)
-        .bind(invoice_id)
-        .bind(project_scope)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.as_ref().map(invoice_record))
+            ))
+            .bind(tenant_id)
+            .bind(invoice_id)
+            .bind(project_scope),
+            invoice_record,
+        )
+        .await
     }
 
     /// List fiat invoices in one scope of a tenant, newest
@@ -625,17 +654,19 @@ impl NodeDb {
         project_scope: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<FiatInvoiceRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {INVOICE_COLUMNS} FROM fiat_invoices
              WHERE tenant_id = $1 AND project_id IS NOT DISTINCT FROM $2
              ORDER BY created_at DESC LIMIT $3"
-        ))
-        .bind(tenant_id)
-        .bind(project_scope)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(invoice_record).collect())
+            ))
+            .bind(tenant_id)
+            .bind(project_scope)
+            .bind(limit.clamp(1, 200)),
+            invoice_record,
+        )
+        .await
     }
 
     /// Cancel a fiat invoice that is still open, inside the

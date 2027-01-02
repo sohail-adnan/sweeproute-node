@@ -12,6 +12,7 @@
 //! and closed through the existing exactly-once close
 //! (`close_unified_checkout`, via `card_onramp`).
 
+use super::records::{execute_ok, fetch_all_mapped, fetch_optional_mapped, row_get};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 use crate::checkout_partial::{classify_payment, PaymentClassification};
 use crate::onramp_embed::{apply_provider_status, ProviderOrder, SessionStatus};
@@ -123,41 +124,41 @@ const ONRAMP_COLUMNS: &str = "id, unified_checkout_id, payment_id, project_id, t
     expires_at, created_at, updated_at";
 
 fn onramp_record(row: &sqlx::postgres::PgRow) -> OnrampSessionRecord {
-    OnrampSessionRecord {
-        id: row.get("id"),
-        unified_checkout_id: row.get("unified_checkout_id"),
-        payment_id: row.get("payment_id"),
-        project_id: row.get("project_id"),
-        tenant_id: row.get("tenant_id"),
-        provider: row.get("provider"),
-        provider_order_id: row.get("provider_order_id"),
-        destination_address: row.get("destination_address"),
-        chain_id: row.get("chain_id"),
-        token_address: row.get("token_address"),
-        asset: row.get("asset"),
-        fiat_currency: row.get("fiat_currency"),
-        fiat_amount_minor: row.get("fiat_amount_minor"),
-        expected_crypto_minor: row.get("expected_crypto_minor"),
-        delivered_crypto_minor: row.get("delivered_crypto_minor"),
-        provider_claimed_minor: row.get("provider_claimed_minor"),
-        claim_mismatch: row.get("claim_mismatch"),
-        fee_bearer: row.get("fee_bearer"),
-        status: row.get("status"),
-        arrival_tx_hash: row.get("arrival_tx_hash"),
-        arrival_log_index: row.get("arrival_log_index"),
-        arrival_block: row.get("arrival_block"),
-        arrival_at: row.get("arrival_at"),
-        arrival_confirmed: row.get("arrival_confirmed"),
-        settled_unarrived: row.get("settled_unarrived"),
-        reorg_after_close: row.get("reorg_after_close"),
-        excess_minor: row.get("excess_minor"),
-        shortfall_minor: row.get("shortfall_minor"),
-        widget_url: row.get("widget_url"),
-        widget_expires_at: row.get("widget_expires_at"),
-        expires_at: row.get("expires_at"),
-        created_at: row.get("created_at"),
-        updated_at: row.get("updated_at"),
-    }
+    row_get!(row => OnrampSessionRecord {
+        id,
+        unified_checkout_id,
+        payment_id,
+        project_id,
+        tenant_id,
+        provider,
+        provider_order_id,
+        destination_address,
+        chain_id,
+        token_address,
+        asset,
+        fiat_currency,
+        fiat_amount_minor,
+        expected_crypto_minor,
+        delivered_crypto_minor,
+        provider_claimed_minor,
+        claim_mismatch,
+        fee_bearer,
+        status,
+        arrival_tx_hash,
+        arrival_log_index,
+        arrival_block,
+        arrival_at,
+        arrival_confirmed,
+        settled_unarrived,
+        reorg_after_close,
+        excess_minor,
+        shortfall_minor,
+        widget_url,
+        widget_expires_at,
+        expires_at,
+        created_at,
+        updated_at,
+    })
 }
 
 const LIVE_STATUSES: [&str; 3] = ["created", "provider_settled", "needs_review"];
@@ -228,29 +229,33 @@ impl NodeDb {
         &self,
         unified_checkout_id: Uuid,
     ) -> Result<Option<OnrampSessionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions
              WHERE unified_checkout_id = $1 AND status = ANY($2)
              ORDER BY created_at ASC LIMIT 1"
-        ))
-        .bind(unified_checkout_id)
-        .bind(&LIVE_STATUSES[..])
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| onramp_record(&r)))
+            ))
+            .bind(unified_checkout_id)
+            .bind(&LIVE_STATUSES[..]),
+            onramp_record,
+        )
+        .await
     }
 
     pub async fn get_onramp_session(
         &self,
         id: Uuid,
     ) -> Result<Option<OnrampSessionRecord>, sqlx::Error> {
-        let row = sqlx::query(&format!(
-            "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions WHERE id = $1"
-        ))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(|r| onramp_record(&r)))
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions WHERE id = $1"
+            ))
+            .bind(id),
+            onramp_record,
+        )
+        .await
     }
 
     /// Store the freshly minted widget URL on the session so an
@@ -261,17 +266,18 @@ impl NodeDb {
         widget_url: &str,
         widget_expires_at: OffsetDateTime,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE onramp_sessions
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE onramp_sessions
              SET widget_url = $2, widget_expires_at = $3, updated_at = now()
              WHERE id = $1",
+            )
+            .bind(id)
+            .bind(widget_url)
+            .bind(widget_expires_at),
         )
-        .bind(id)
-        .bind(widget_url)
-        .bind(widget_expires_at)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Apply one provider webhook delivery. Byte-level dedupe
@@ -331,25 +337,27 @@ impl NodeDb {
             (Some(claimed), Some(delivered)) => claimed != delivered,
             _ => session.claim_mismatch,
         };
-        sqlx::query(
-            "UPDATE onramp_sessions
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "UPDATE onramp_sessions
              SET status = $2,
                  provider_order_id = COALESCE($3, provider_order_id),
                  provider_claimed_minor = COALESCE($4, provider_claimed_minor),
                  claim_mismatch = $5,
                  updated_at = now()
              WHERE id = $1",
+            )
+            .bind(session.id)
+            .bind(next.as_str())
+            .bind(if order.provider_order_id.is_empty() {
+                None
+            } else {
+                Some(order.provider_order_id.clone())
+            })
+            .bind(claimed_text)
+            .bind(mismatch),
         )
-        .bind(session.id)
-        .bind(next.as_str())
-        .bind(if order.provider_order_id.is_empty() {
-            None
-        } else {
-            Some(order.provider_order_id.clone())
-        })
-        .bind(claimed_text)
-        .bind(mismatch)
-        .execute(&mut *tx)
         .await?;
         Self::write_audit_tx(
             &mut tx,
@@ -374,14 +382,16 @@ impl NodeDb {
         &self,
         chain_id: i64,
     ) -> Result<Vec<String>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT DISTINCT destination_address FROM onramp_sessions
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(
+                "SELECT DISTINCT destination_address FROM onramp_sessions
              WHERE chain_id = $1 AND status IN ('created', 'provider_settled')",
+            )
+            .bind(chain_id),
+            |r| r.get("destination_address"),
         )
-        .bind(chain_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(|r| r.get("destination_address")).collect())
+        .await
     }
 
     /// Record one watcher-observed transfer against the oldest
@@ -432,26 +442,30 @@ impl NodeDb {
                 // the checkout stays closed (its webhook already
                 // fired), but the session goes to review with the
                 // reorg flag set — the operator's signal to act.
-                sqlx::query(
-                    "UPDATE onramp_sessions
+                execute_ok(
+                    &mut *tx,
+                    sqlx::query(
+                        "UPDATE onramp_sessions
                      SET status = 'needs_review', reorg_after_close = true,
                          arrival_confirmed = false, updated_at = now()
                      WHERE id = $1",
+                    )
+                    .bind(session.id),
                 )
-                .bind(session.id)
-                .execute(&mut *tx)
                 .await?;
             } else {
-                sqlx::query(
-                    "UPDATE onramp_sessions
+                execute_ok(
+                    &mut *tx,
+                    sqlx::query(
+                        "UPDATE onramp_sessions
                      SET arrival_tx_hash = NULL, arrival_log_index = NULL,
                          arrival_block = NULL, arrival_at = NULL,
                          delivered_crypto_minor = NULL, arrival_confirmed = false,
                          updated_at = now()
                      WHERE id = $1",
+                    )
+                    .bind(session.id),
                 )
-                .bind(session.id)
-                .execute(&mut *tx)
                 .await?;
             }
             Self::write_audit_tx(
@@ -476,12 +490,14 @@ impl NodeDb {
             // A second, different delivery to the same session:
             // record nothing over the first arrival; a human
             // reconciles the double delivery.
-            sqlx::query(
-                "UPDATE onramp_sessions SET status = 'needs_review', updated_at = now()
+            execute_ok(
+                &mut *tx,
+                sqlx::query(
+                    "UPDATE onramp_sessions SET status = 'needs_review', updated_at = now()
                  WHERE id = $1 AND status <> 'needs_review'",
+                )
+                .bind(session.id),
             )
-            .bind(session.id)
-            .execute(&mut *tx)
             .await?;
             Self::write_audit_tx(
                 &mut tx,
@@ -498,8 +514,10 @@ impl NodeDb {
             tx.commit().await?;
             return Ok(OnrampArrivalOutcome::ConflictNeedsReview(session.id));
         }
-        sqlx::query(
-            "UPDATE onramp_sessions
+        execute_ok(
+            &mut *tx,
+            sqlx::query(
+                "UPDATE onramp_sessions
              SET delivered_crypto_minor = $2, arrival_tx_hash = $3,
                  arrival_log_index = $4, arrival_block = $5, arrival_at = now(),
                  claim_mismatch = CASE
@@ -508,13 +526,13 @@ impl NodeDb {
                      ELSE claim_mismatch END,
                  updated_at = now()
              WHERE id = $1",
+            )
+            .bind(session.id)
+            .bind(amount.to_string())
+            .bind(tx_hash)
+            .bind(log_index)
+            .bind(block_number),
         )
-        .bind(session.id)
-        .bind(amount.to_string())
-        .bind(tx_hash)
-        .bind(log_index)
-        .bind(block_number)
-        .execute(&mut *tx)
         .await?;
         Self::write_audit_tx(
             &mut tx,
@@ -545,24 +563,26 @@ impl NodeDb {
         latest_block: i64,
         confirmations: i64,
     ) -> Result<Vec<Uuid>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions
+        let sessions = fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "SELECT {ONRAMP_COLUMNS} FROM onramp_sessions
              WHERE chain_id = $1
                AND arrival_tx_hash IS NOT NULL
                AND arrival_confirmed = false
                AND status IN ('created', 'provider_settled')
                AND arrival_block + $3 <= $2
              ORDER BY created_at ASC"
-        ))
-        .bind(chain_id)
-        .bind(latest_block)
-        .bind(confirmations)
-        .fetch_all(&self.pool)
+            ))
+            .bind(chain_id)
+            .bind(latest_block)
+            .bind(confirmations),
+            onramp_record,
+        )
         .await?;
         let mut closed = Vec::new();
-        for row in &rows {
-            let session = onramp_record(row);
-            if self.settle_onramp_session(&session).await? {
+        for session in &sessions {
+            if self.settle_onramp_session(session).await? {
                 closed.push(session.id);
             }
         }
@@ -599,19 +619,21 @@ impl NodeDb {
         match classification {
             Some(PaymentClassification::Exact { .. } | PaymentClassification::Overpaid { .. }) => {
                 let excess = delivered.saturating_sub(expected);
-                sqlx::query(
-                    "UPDATE onramp_sessions
+                execute_ok(
+                    &self.pool,
+                    sqlx::query(
+                        "UPDATE onramp_sessions
                      SET arrival_confirmed = true,
                          excess_minor = $2, updated_at = now()
                      WHERE id = $1",
+                    )
+                    .bind(session.id)
+                    .bind(if excess > 0 {
+                        Some(excess.to_string())
+                    } else {
+                        None
+                    }),
                 )
-                .bind(session.id)
-                .bind(if excess > 0 {
-                    Some(excess.to_string())
-                } else {
-                    None
-                })
-                .execute(&self.pool)
                 .await?;
                 match self
                     .close_unified_checkout(
@@ -622,12 +644,14 @@ impl NodeDb {
                     .await?
                 {
                     super::UnifiedCloseOutcome::Closed(_) => {
-                        sqlx::query(
-                            "UPDATE onramp_sessions SET status = 'closed', updated_at = now()
+                        execute_ok(
+                            &self.pool,
+                            sqlx::query(
+                                "UPDATE onramp_sessions SET status = 'closed', updated_at = now()
                              WHERE id = $1",
+                            )
+                            .bind(session.id),
                         )
-                        .bind(session.id)
-                        .execute(&self.pool)
                         .await?;
                         Ok(true)
                     }
@@ -636,12 +660,14 @@ impl NodeDb {
                     // path itself; the session goes to review.
                     super::UnifiedCloseOutcome::Duplicate { .. }
                     | super::UnifiedCloseOutcome::NotFound => {
-                        sqlx::query(
-                            "UPDATE onramp_sessions SET status = 'needs_review', updated_at = now()
+                        execute_ok(
+                            &self.pool,
+                            sqlx::query(
+                                "UPDATE onramp_sessions SET status = 'needs_review', updated_at = now()
                              WHERE id = $1",
+                            )
+                            .bind(session.id),
                         )
-                        .bind(session.id)
-                        .execute(&self.pool)
                         .await?;
                         Ok(false)
                     }
@@ -650,15 +676,17 @@ impl NodeDb {
             Some(PaymentClassification::Underpaid {
                 shortfall_minor, ..
             }) => {
-                sqlx::query(
-                    "UPDATE onramp_sessions
+                execute_ok(
+                    &self.pool,
+                    sqlx::query(
+                        "UPDATE onramp_sessions
                      SET arrival_confirmed = true, status = 'needs_review',
                          shortfall_minor = $2, updated_at = now()
                      WHERE id = $1",
+                    )
+                    .bind(session.id)
+                    .bind(shortfall_minor.to_string()),
                 )
-                .bind(session.id)
-                .bind(shortfall_minor.to_string())
-                .execute(&self.pool)
                 .await?;
                 Ok(false)
             }
@@ -667,14 +695,16 @@ impl NodeDb {
             // chain, so it is recorded and reviewed, never
             // silently dropped or silently accepted.
             Some(PaymentClassification::ExpiredPayment { .. }) | None => {
-                sqlx::query(
-                    "UPDATE onramp_sessions
+                execute_ok(
+                    &self.pool,
+                    sqlx::query(
+                        "UPDATE onramp_sessions
                      SET arrival_confirmed = true, status = 'needs_review',
                          updated_at = now()
                      WHERE id = $1",
+                    )
+                    .bind(session.id),
                 )
-                .bind(session.id)
-                .execute(&self.pool)
                 .await?;
                 Ok(false)
             }

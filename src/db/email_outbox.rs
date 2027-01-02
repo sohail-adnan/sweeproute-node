@@ -11,6 +11,7 @@
 //! so a build without the feature queues mail that a later
 //! feature-on run sends — rows are never silently dropped.
 
+use super::records::{execute_ok, fetch_all_mapped, fetch_one_get, row_get};
 use super::{NodeDb, OffsetDateTime, Row, Uuid};
 
 /// One queued email.
@@ -46,14 +47,14 @@ pub struct EmailOutboxViewRecord {
 const OUTBOX_COLUMNS: &str = "id, template, recipient, params, attempts, created_at";
 
 fn outbox_record(row: &sqlx::postgres::PgRow) -> EmailOutboxRecord {
-    EmailOutboxRecord {
-        id: row.get("id"),
-        template: row.get("template"),
-        recipient: row.get("recipient"),
-        params: row.get("params"),
-        attempts: row.get("attempts"),
-        created_at: row.get("created_at"),
-    }
+    row_get!(row => EmailOutboxRecord {
+        id,
+        template,
+        recipient,
+        params,
+        attempts,
+        created_at,
+    })
 }
 
 impl NodeDb {
@@ -79,14 +80,16 @@ impl NodeDb {
         params: serde_json::Value,
     ) -> Result<Uuid, sqlx::Error> {
         let id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO email_outbox (id, template, recipient, params) VALUES ($1, $2, $3, $4)",
+        execute_ok(
+            &mut **tx,
+            sqlx::query(
+                "INSERT INTO email_outbox (id, template, recipient, params) VALUES ($1, $2, $3, $4)",
+            )
+            .bind(id)
+            .bind(template)
+            .bind(recipient)
+            .bind(params),
         )
-        .bind(id)
-        .bind(template)
-        .bind(recipient)
-        .bind(params)
-        .execute(&mut **tx)
         .await?;
         Ok(id)
     }
@@ -121,8 +124,10 @@ impl NodeDb {
         &self,
         limit: i64,
     ) -> Result<Vec<EmailOutboxRecord>, sqlx::Error> {
-        let rows = sqlx::query(&format!(
-            "UPDATE email_outbox SET attempts = attempts + 1
+        fetch_all_mapped(
+            &self.pool,
+            sqlx::query(&format!(
+                "UPDATE email_outbox SET attempts = attempts + 1
              WHERE id IN (
                  SELECT id FROM email_outbox
                  WHERE status = 'pending'
@@ -131,24 +136,25 @@ impl NodeDb {
                  FOR UPDATE SKIP LOCKED
              )
              RETURNING {OUTBOX_COLUMNS}"
-        ))
-        .bind(limit.clamp(1, 100))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.iter().map(outbox_record).collect())
+            ))
+            .bind(limit.clamp(1, 100)),
+            outbox_record,
+        )
+        .await
     }
 
     /// Mark one row sent. Only a real provider acceptance may
     /// call this; there is no other path into `sent`.
     pub async fn mark_email_sent(&self, id: Uuid) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "UPDATE email_outbox SET status = 'sent', sent_at = now(), last_error = NULL
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE email_outbox SET status = 'sent', sent_at = now(), last_error = NULL
              WHERE id = $1 AND status = 'pending'",
+            )
+            .bind(id),
         )
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .await
     }
 
     /// Record a failed send attempt: the row stays `pending`
@@ -159,19 +165,24 @@ impl NodeDb {
         id: Uuid,
         error_category: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE email_outbox SET last_error = $2 WHERE id = $1 AND status = 'pending'")
+        execute_ok(
+            &self.pool,
+            sqlx::query(
+                "UPDATE email_outbox SET last_error = $2 WHERE id = $1 AND status = 'pending'",
+            )
             .bind(id)
-            .bind(error_category)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+            .bind(error_category),
+        )
+        .await
     }
 
     /// Count rows still pending (operator visibility and tests).
     pub async fn count_pending_email(&self) -> Result<i64, sqlx::Error> {
-        let row = sqlx::query("SELECT COUNT(*) AS n FROM email_outbox WHERE status = 'pending'")
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(row.get("n"))
+        fetch_one_get(
+            &self.pool,
+            sqlx::query("SELECT COUNT(*) AS n FROM email_outbox WHERE status = 'pending'"),
+            "n",
+        )
+        .await
     }
 }
