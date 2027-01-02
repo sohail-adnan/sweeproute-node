@@ -4,7 +4,7 @@
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::super::records::{fetch_all_mapped, fetch_one_mapped, row_get};
+use super::super::records::{fetch_all_mapped, fetch_one_get, fetch_one_mapped, row_get};
 use super::super::{NodeDb, SweepSettingRecord};
 
 impl NodeDb {
@@ -110,12 +110,14 @@ impl NodeDb {
     /// Age in seconds of the oldest open (not terminal) sweep batch,
     /// for the alerts module. None when no sweep is open.
     pub async fn oldest_open_sweep_age_secs(&self) -> Result<Option<i64>, sqlx::Error> {
-        let row = sqlx::query(
-            "SELECT EXTRACT(EPOCH FROM (now() - MIN(created_at)))::bigint AS age_secs \
+        fetch_one_get(
+            &self.pool,
+            sqlx::query(
+                "SELECT EXTRACT(EPOCH FROM (now() - MIN(created_at)))::bigint AS age_secs \
              FROM sweep_batches WHERE status IN ('prepared','submitted')",
+            ),
+            "age_secs",
         )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(row.get::<Option<i64>, _>("age_secs"))
+        .await
     }
 }
