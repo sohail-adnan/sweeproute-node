@@ -104,6 +104,21 @@ describe('CloudRegionsPage (story C3)', () => {
     expect(clearedButton.querySelector('.button-check-draw')).toBeInTheDocument();
   });
 
+  it('renders a 403 read denial as a not-permitted state, not a load failure (C-AUTH Part 2)', async () => {
+    get.mockImplementation((path: string) => {
+      if (path.startsWith('/admin/region-switches')) {
+        return Promise.reject(new ApiError('admin role may not use this route', 403));
+      }
+      return Promise.reject(new Error('unexpected ' + path));
+    });
+    renderPage();
+    await loadOperator();
+    expect(
+      await screen.findByText(/not permitted to read region switches/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the switches/)).not.toBeInTheDocument();
+  });
+
   it('shows a refused change honestly instead of a fake success', async () => {
     put.mockRejectedValueOnce(new ApiError('region switch mismatch', 409));
     renderPage();

@@ -13,9 +13,21 @@
 // cannot repair means the session ended, so the browser is sent to
 // the login screen with the current page as the return target; on
 // the cloud edition, calls carry the in-memory admin token (see
-// cloud-session.ts) and a 401 clears it and does the same redirect.
-// The auth routes themselves never redirect — the login and reset
-// screens show their own honest errors.
+// cloud-session.ts). C-AUTH Part 2 (cloud issue 246) narrows the
+// cloud rule: the session ends ONLY when the credential check itself
+// (GET /admin/credential-health — the route the login proves the
+// token against, and the one admin route every admin identity may
+// read) answers 401. A 401 from any other path does NOT clear the
+// token and does NOT redirect: another path's 401 can come from a
+// different gate than the admin gate (the shared shell's
+// node-vocabulary status call was answered by the Worker's
+// API-token gate, which refuses the admin token by design), so it
+// proves nothing about the admin credential — the call simply fails
+// on its screen with the server's own error. A 403 likewise never
+// touches the session: it is a policy denial, rendered on the
+// screen as a not-permitted state. The auth routes themselves never
+// redirect — the login and reset screens show their own honest
+// errors.
 
 import { edition } from '../../editions';
 import { clearCloudSession, cloudAdminToken } from './cloud-session';
@@ -129,12 +141,16 @@ async function request<T>(path: string, options: RequestOptions = {}, retried = 
     }
   }
   if (resp.status === 401 && token) {
-    // Cloud edition: the admin token was refused — the session is
-    // over. Drop the token and return to the login screen, keeping
-    // the intended page for after re-login.
-    clearCloudSession();
-    if (!path.startsWith('/admin/credential-health')) {
-      sessionExpiredRedirect();
+    // Cloud edition (C-AUTH Part 2, cloud issue 246): only the
+    // credential check's own 401 ends the session — that answer
+    // proves the admin token itself was refused by the admin gate.
+    // Drop the token; the login screen and the session gate handle
+    // the navigation, exactly as before. Any other path's 401 keeps
+    // the token and throws the same ApiError without clearing or
+    // redirecting: the session is alive, the call failed, and the
+    // screen shows why.
+    if (path.startsWith('/admin/credential-health')) {
+      clearCloudSession();
     }
     throw new ApiError(data.error || 'Request failed with code ' + resp.status, resp.status, fieldErrors);
   }
