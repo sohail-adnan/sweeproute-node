@@ -1,0 +1,29 @@
+{
+  "note": "Gate 7 dead-code baseline (static caller analysis, src/ + crates/*/src/ production Rust). Ratchet only: entries may only shrink; every entry records the caller search that proved it dead.",
+  "entries": [
+    {
+      "id": "fn:src/tls_acme.rs::account_from_credentials",
+      "kind": "function",
+      "file": "src/tls_acme.rs",
+      "name": "account_from_credentials",
+      "line": 301,
+      "proof": "Verified dead on base 07cbac4 (2027-01-02, N-D5): word search (git grep -nw account_from_credentials) over every tracked file in the repo \u2014 Rust, TypeScript, docs, CI, scripts \u2014 returns only the definition at src/tls_acme.rs:301; substring search likewise returns only the definition, so there is no string-literal reference (no serde default/deserialize_with naming it) and no macro invocation naming it; it is a free pub async fn in src/tls_acme.rs, not a trait-impl method, so no dispatch path exists; nothing in the repo references this function by name anywhere, and none of the three baselined functions (create_account, account_from_credentials, request_certificate) is referenced by name anywhere outside its definition; the only tls_acme:: occurrence outside the module itself is the CI cargo-test filter at .github/workflows/ci.yml:513 (cargo test --locked --features tls-acme tls_acme::), which is not a call path (the module is declared in src/main.rs but these functions are never used from outside). Deletion is a separate cleanup packet; this gate only freezes it."
+    },
+    {
+      "id": "fn:src/tls_acme.rs::create_account",
+      "kind": "function",
+      "file": "src/tls_acme.rs",
+      "name": "create_account",
+      "line": 281,
+      "proof": "Verified dead on base 07cbac4 (2027-01-02, N-D5): word search (git grep -nw create_account) over every tracked file in the repo \u2014 Rust, TypeScript, docs, CI, scripts \u2014 returns only the definition at src/tls_acme.rs:281; substring search likewise returns only the definition, so there is no string-literal reference (no serde default/deserialize_with naming it) and no macro invocation naming it; it is a free pub async fn in src/tls_acme.rs, not a trait-impl method, so no dispatch path exists; nothing in the repo references this function by name anywhere, and none of the three baselined functions (create_account, account_from_credentials, request_certificate) is referenced by name anywhere outside its definition; the only tls_acme:: occurrence outside the module itself is the CI cargo-test filter at .github/workflows/ci.yml:513 (cargo test --locked --features tls-acme tls_acme::), which is not a call path (the module is declared in src/main.rs but these functions are never used from outside). Deletion is a separate cleanup packet; this gate only freezes it."
+    },
+    {
+      "id": "fn:src/tls_acme.rs::request_certificate",
+      "kind": "function",
+      "file": "src/tls_acme.rs",
+      "name": "request_certificate",
+      "line": 311,
+      "proof": "Verified dead on base 07cbac4 (2027-01-02, N-D5): word search (git grep -nw request_certificate) over every tracked file in the repo \u2014 Rust, TypeScript, docs, CI, scripts \u2014 returns only the definition at src/tls_acme.rs:311; substring search likewise returns only the definition, so there is no string-literal reference (no serde default/deserialize_with naming it) and no macro invocation naming it; it is a free pub async fn in src/tls_acme.rs, not a trait-impl method, so no dispatch path exists; nothing in the repo references this function by name anywhere, and none of the three baselined functions (create_account, account_from_credentials, request_certificate) is referenced by name anywhere outside its definition; the only tls_acme:: occurrence outside the module itself is the CI cargo-test filter at .github/workflows/ci.yml:513 (cargo test --locked --features tls-acme tls_acme::), which is not a call path (the module is declared in src/main.rs but these functions are never used from outside). Deletion is a separate cleanup packet; this gate only freezes it."
+    }
+  ]
+}

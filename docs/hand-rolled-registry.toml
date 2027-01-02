@@ -117,6 +117,14 @@ library_considered = "jsonwebtoken"
 reason = "Migration bridge for session tokens issued in the pre-JWT two-segment format so existing sessions are not invalidated; verification keeps the constant-time compare and the expiry check; the entry is removable once every legacy token has aged past the maximum session lifetime."
 
 [[entry]]
+id = "node-fiat-fee-minor"
+status = "keep_with_reason"
+location = "src/api/wallet_registry.rs"
+symbols = ["fiat_fee_minor"]
+library_considered = "sweeproute-core (fees::platform_fee_for_usd_value)"
+reason = "Family A fiat invoice platform fee: USD 1.00 flat plus 1 percent of the stored USD value, with the percent share rounded DOWN (floor). Packet N-D5 (2027-01-02, SCA item M8) attempted the move onto core's platform_fee_for_usd_value under the money guard and STOPPED it: the core helper rounds the bps share UP (ceil_bps_fee), so the move changes the fee by +1 micro on every amount not divisible by 100 USD micros — proven with a before-and-after comparison using the real core function (9 of 16 vectors differ, each by exactly +1 micro; exhaustive amounts 0..10,000 micros: 9,900 differ, only multiples of 100 agree). No silent money-behaviour change is merged, so the site stays hand-rolled at the call site; the core duplication gate's single named fee-arithmetic exception (scripts/check_core_duplication.py) points here. Revisit only as an explicit, owner-approved fee-rounding change with its own packet."
+
+[[entry]]
 id = "node-casbin-sqlx-adapter-rejection"
 status = "rejected_library"
 location = "src/rbac/adapter.rs"

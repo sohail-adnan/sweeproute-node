@@ -532,6 +532,10 @@ pub(super) fn crypto_creation_paused(state: &NodeState) -> bool {
 /// registry's stablecoin entries on the supported chains are
 /// 6-decimal tokens (USDC/USDT), so USD micros are the pull's
 /// minor units.
+///
+/// Kept hand-rolled on purpose: core's `platform_fee_for_usd_value` rounds
+/// the percent share UP, this site rounds DOWN, and packet N-D5's money-guard
+/// proof showed the move changes the fee, so it was stopped; see the node-fiat-fee-minor entry in docs/hand-rolled-registry.toml.
 fn fiat_fee_minor(invoice: &FiatInvoiceRecord) -> Option<u64> {
     let terms = sweeproute_core::signedconfig::PLATFORM_DEFAULT_TERMS;
     let percent = u64::try_from(invoice.amount_usd_micros)
