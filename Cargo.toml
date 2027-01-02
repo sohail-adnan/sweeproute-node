@@ -26,6 +26,7 @@ default = [
   "sweeper",
   "webhook",
   "dashboard",
+  "analytics",
   "escrow",
   "backup",
   "alerts",
@@ -118,8 +119,13 @@ sentry = ["dep:sentry"]
 secret-openbao = ["dep:openbao-sdk"]
 # log-rotation: tracing-appender daily rolling file writer, default-off
 log-rotation = ["dep:tracing-appender"]
-# analytics: tenant-scoped payment funnel, off by default (not in `default`).
-analytics = ["sweeproute-modules/analytics"]
+# analytics: tenant-scoped payment funnel plus the N-UI1 ranged
+# totals block. In `default` since N-UI1: the Overview analytics
+# block is a production surface, and its numbers are computed by
+# the Polars engine wired in src/analytics_engine.rs (the only
+# module that names polars-core). Feature-minimal polars-core:
+# no lazy/SQL/IO surface, only the Decimal dtype and group-by.
+analytics = ["sweeproute-modules/analytics", "dep:polars-core"]
 # websocket: axum ws upgrade (tokio-tungstenite via axum), broadcast hub, default-off
 websocket = ["axum/ws"]
 # search: tantivy embedded index, merchant-domain scoped, default-off
@@ -252,6 +258,15 @@ data-encoding = { version = "=2.11.1", optional = true }
 # f64. Optional, compiled only under the default-off `fiat`
 # feature (FX quotes live there, default-off with it).
 rust_decimal = { version = "=1.43.0", optional = true }
+# polars-core 0.55.2 (MIT): the production analytics engine for
+# N-UI1 (evaluation vs DataFusion recorded in
+# docs/LIBRARY-UTILIZATION.md, analytics row). Feature-minimal:
+# default features off; only the Decimal dtype (i128-backed,
+# exact money sums, overflow raises) and the group-by algorithm.
+# No lazy frame, no SQL, no IO readers. Optional, compiled only
+# under the `analytics` feature, and reached only through
+# src/analytics_engine.rs.
+polars-core = { version = "=0.55.2", default-features = false, features = ["dtype-decimal", "algorithm_group_by", "partition_by"], optional = true }
 # quick-xml 0.41.0 (MIT): streaming XML reader for the ECB daily
 # FX reference feed (already in Cargo.lock via sepa). Optional,
 # compiled only under the default-off `fiat` feature.

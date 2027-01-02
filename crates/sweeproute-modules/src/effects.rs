@@ -279,7 +279,11 @@ impl Module {
                 needs: &[Db, Clock, Fs],
                 indirect: &[],
                 failures: &[DbUnavailable, ClockUnavailable, FsUnavailable],
-                adapters: &["src/analytics.rs", "src/db/analytics.rs"],
+                adapters: &[
+                    "src/analytics.rs",
+                    "src/analytics_engine.rs",
+                    "src/db/analytics.rs",
+                ],
             },
             Self::Payouts => ModuleManifest {
                 module: self,

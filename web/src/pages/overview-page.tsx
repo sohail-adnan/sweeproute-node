@@ -1,4 +1,4 @@
-import { SplitRail, Button, Checklist, type ChecklistItem, LedgerRow, PageHead, Panel, StatCard } from '../components/ui';
+import { AnalyticsBlock, SplitRail, Button, Checklist, type ChecklistItem, LedgerRow, PageHead, Panel, StatCard } from '../components/ui';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { PageQueryError } from '../components/ui/page-query-state';
@@ -122,6 +122,8 @@ export function OverviewPage() {
           <StatCard key={label} label={label} value={value} />
         ))}
       </div>
+
+      <AnalyticsBlock />
 
       <Panel title={text.overview.latestSplit.title} sub={text.overview.latestSplit.sub}>
         {latest ? (

@@ -1,4 +1,5 @@
 export { AmountDisplay, SplitRail } from './amount-display';
+export { AnalyticsBlock } from './analytics-block';
 export { Badge, StatusBadge, statusTone } from './badge';
 export { ActionButton, Button, MutationButton } from './button';
 export { Checklist, type ChecklistItem } from './checklist';

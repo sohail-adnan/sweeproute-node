@@ -6,7 +6,23 @@ import { useQuery } from '@tanstack/react-query';
 import { edition } from '../../../editions';
 import { api } from '../client';
 import { queryKeys } from './query-keys';
-import type { OverviewResponse } from '../types';
+import type { AnalyticsRange, AnalyticsTotalsResponse, OverviewResponse } from '../types';
+
+/** N-UI1 analytics totals (GET /api/analytics/totals): the
+ *  caller's tenant only, optionally narrowed to one project. The
+ *  range is a view control passed per request; nothing is stored. */
+export function useAnalyticsTotals(range: AnalyticsRange, projectId?: string) {
+  return useQuery({
+    queryKey: queryKeys.analyticsTotals(range, projectId),
+    queryFn: () =>
+      api.get<AnalyticsTotalsResponse>(
+        '/api/analytics/totals?range=' +
+          encodeURIComponent(range) +
+          (projectId ? '&projectId=' + encodeURIComponent(projectId) : ''),
+      ),
+    enabled: edition.name === 'node',
+  });
+}
 
 export function useOverview() {
   return useQuery({

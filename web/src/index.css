@@ -70,6 +70,31 @@
     stroke-dasharray: 24;
     animation: button-check-draw var(--motion-handoff) ease-out both;
   }
+  /* Micro-interaction 2 (tab pill glide): the analytics range
+     pill slides between ranges over the --motion-tab-glide token
+     (300ms) on a spring curve, never an instant jump. */
+  .tab-pill {
+    transition: transform var(--motion-tab-glide) cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  /* Micro-interaction 7 (number roll): each digit of a rolling
+     total sits in a one-digit-high clipped cell; the 0-9 strip
+     inside rolls over the same 300ms glide token when the digit
+     changes. */
+  .digit-roll-cell {
+    display: inline-block;
+    height: 1em;
+    overflow: hidden;
+    vertical-align: top;
+  }
+  .digit-roll-strip {
+    display: flex;
+    flex-direction: column;
+    transition: transform var(--motion-tab-glide) cubic-bezier(0.22, 1.4, 0.36, 1);
+  }
+  .digit-roll-strip > span {
+    height: 1em;
+    line-height: 1;
+  }
   /* Tabular numbers for every amount, as the retired stylesheet set on
      .num, .amount, td and .stat-num. */
   .num {
