@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, gate_project};
+use super::{gate_project, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::auth::SessionClaims;
 use crate::db::GmailConnectionRecord;
 use crate::fiat_gmail::client::GmailClient;
@@ -214,11 +214,9 @@ async fn connect_in_scope(
 }
 
 pub(super) async fn connect_operator(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
+) -> JsonResult {
     connect_in_scope(&state, &claims, None).await
 }
 
@@ -411,11 +409,9 @@ async fn connection_in_scope(
 }
 
 pub(super) async fn operator_connection(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(claims): ReadAuth,
+) -> JsonResult {
     connection_in_scope(&state, claims.tenant_id, None).await
 }
 
@@ -434,11 +430,9 @@ pub(super) async fn merchant_connection(
 /// only (the same public shape; it carries no token material
 /// and no alert contents).
 pub(super) async fn list_connections(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(claims): ReadAuth,
+) -> JsonResult {
     let node_scope = state
         .db
         .is_node_scope_tenant(claims.tenant_id)
@@ -514,12 +508,10 @@ async fn update_allowlist_in_scope(
 }
 
 pub(super) async fn update_allowlist_operator(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Json(body): Json<AllowlistBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     update_allowlist_in_scope(&state, &claims, None, body.allowlist).await
 }
 
@@ -590,12 +582,10 @@ pub(super) struct DisconnectBody {
 }
 
 pub(super) async fn disconnect_operator(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Json(body): Json<DisconnectBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     disconnect_in_scope(&state, &claims, None, body.id).await
 }
 

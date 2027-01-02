@@ -48,6 +48,12 @@ mod gmail_rails;
 mod gulf_rails;
 mod khqr_rails;
 mod rail_fee_gate;
+mod shared;
+
+pub(super) use shared::{
+    mount_simple_rail, rail_payment_json, rail_registration_json, CreatedResult, CreateAuth,
+    JsonResult, NodeArc, ReadAuth, St, UpdateAuth,
+};
 mod rails;
 mod spei_rails;
 mod upi_rails;
@@ -232,11 +238,9 @@ pub(super) fn region_gate(
 /// The operator's answer to "why is this region off": every
 /// region's effective state and where the value came from.
 pub(super) async fn regions(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     let regions: Vec<Value> = sweeproute_core::signedconfig::RailRegion::ALL
         .iter()
         .map(|region| {
@@ -376,12 +380,10 @@ pub(super) struct MoneyBody {
 }
 
 pub(super) async fn sandbox_quote(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<MoneyBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let amount = Money {
         amount_minor: body.amount_minor,
         currency: body.currency,
@@ -410,12 +412,10 @@ pub(super) struct CreateCollectionBody {
 /// the sandbox ledger's own quote so the fee can never
 /// exceed the amount.
 pub(super) async fn create_collection(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<CreateCollectionBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let amount = Money {
         amount_minor: body.amount_minor,
         currency: body.currency,
@@ -430,12 +430,10 @@ pub(super) async fn create_collection(
 }
 
 pub(super) async fn get_collection(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
     Path(id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+) -> JsonResult {
     let transaction = route_state(&state)?
         .ledger()
         .status(&id)
@@ -446,12 +444,10 @@ pub(super) async fn get_collection(
 /// Record the only terminal sandbox outcome. This is a
 /// simulation control for the operator, not a settlement.
 pub(super) async fn simulate_failure(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     guard
         .ledger()
@@ -535,11 +531,9 @@ fn sepa_account_json(account: &crate::sepa_rail::OperatorBankAccount) -> Value {
 /// rails report states it, and the only automatic confirmation
 /// source this rail has.
 pub(super) async fn sepa_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     Ok(Json(json!({
         "rail": "sepa",
         "feeReality": crate::sepa_rail::SEPA_FEE_REALITY,
@@ -558,12 +552,10 @@ pub(super) struct RegisterSepaAccountBody {
 /// Register an operator IBAN. The response always shows
 /// `verification: "unverified"` for a fresh registration.
 pub(super) async fn register_sepa_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterSepaAccountBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let mut guard = route_state(&state)?;
     let account = guard
         .register_sepa_account(&body.iban, &body.holder_name, body.bic.as_deref())
@@ -574,12 +566,10 @@ pub(super) async fn register_sepa_account(
 /// Record the operator's own attestation that the holder name
 /// matches the bank record. The node does not verify accounts.
 pub(super) async fn verify_sepa_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(iban): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     if !guard.verify_sepa_account(&iban) {
         return Err(err(StatusCode::NOT_FOUND, "sepa account not registered"));
@@ -600,12 +590,10 @@ pub(super) struct SepaQrBody {
 
 /// Build the EPC069-12 payload and its QR SVG for one invoice.
 pub(super) async fn sepa_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<SepaQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Sepa)?;
     let mut guard = route_state(&state)?;
     let account = guard
@@ -658,12 +646,10 @@ pub(super) struct SepaMatchBody {
 /// `confirmationSource` is exactly "bank statement match";
 /// every other entry is returned in the review queue.
 pub(super) async fn sepa_statement_match(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<SepaMatchBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let kind = parse_statement_kind(&body.kind)?;
     run_sepa_match(&state, &claims, &body, kind, None).await
 }

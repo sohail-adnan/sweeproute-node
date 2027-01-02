@@ -12,17 +12,15 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    http::StatusCode,
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::session::{err, require_auth};
+use super::super::session::err;
 use super::super::NodeState;
-use super::{bad, gate, region_gate, route_state};
-use crate::rbac::Action;
+use super::{bad, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::sepa_rail::RailAccountScope;
 use crate::spei_rail::{
     SpeiRegistration, SPEI_FEE_REALITY, SPEI_NAME_CHECK_NOTE, SPEI_TRACKING_KEY_NOTE,
@@ -31,68 +29,55 @@ use crate::spei_rail::{
 /// Mount the SPEI routes (operator scope and merchant
 /// scope) onto the fiat router.
 pub(super) fn mount_spei_routes(router: Router<Arc<NodeState>>) -> Router<Arc<NodeState>> {
-    router
-        .route("/api/fiat/spei/info", get(spei_info))
-        .route("/api/fiat/spei/accounts", post(register_spei_account))
-        .route("/api/fiat/spei/instructions", post(spei_instruction))
-        .route(
-            "/api/fiat/spei/payments/{invoice_id}/claim",
-            post(spei_claim),
-        )
-        .route(
-            "/api/fiat/spei/payments/{invoice_id}/confirm",
-            post(spei_confirm),
-        )
-        .route(
-            "/api/fiat/merchant/spei/accounts",
-            post(register_merchant_spei_account),
-        )
-        .route(
-            "/api/fiat/merchant/spei/instructions",
-            post(merchant_spei_instruction),
-        )
-        .route(
-            "/api/fiat/merchant/spei/payments/{invoice_id}/confirm",
-            post(merchant_spei_confirm),
-        )
+    super::mount_simple_rail(
+        router,
+        "spei",
+        spei_info,
+        register_spei_account,
+        spei_instruction,
+        spei_claim,
+        spei_confirm,
+        register_merchant_spei_account,
+        merchant_spei_instruction,
+        merchant_spei_confirm,
+    )
 }
 
 fn registration_json(registration: &SpeiRegistration) -> Value {
-    json!({
-        "rail": "spei",
-        "clabe": registration.clabe(),
-        "beneficiaryName": registration.beneficiary_name(),
-        "currency": "MXN",
-        "scope": registration.scope().as_str(),
-        "verification": registration.verification().as_str(),
-        "feeReality": SPEI_FEE_REALITY,
-    })
+    super::rail_registration_json(
+        "spei",
+        json!({ "clabe": registration.clabe() }),
+        registration.beneficiary_name(),
+        "MXN",
+        registration.scope().as_str(),
+        registration.verification().as_str(),
+        SPEI_FEE_REALITY,
+    )
 }
 
 fn payment_json(invoice_id: &str, record: &crate::fiat::spei::SpeiPaymentRecord) -> Value {
-    json!({
-        "invoiceId": invoice_id,
-        "rail": "spei",
-        "merchantId": record.merchant_id,
-        "accountScope": record.account_scope.as_str(),
-        "clabe": record.clabe,
-        "numericReference": record.numeric_reference,
-        "amountMinor": record.amount_minor,
-        "currency": "MXN",
-        "fxRateRef": record.fx_rate_ref,
-        "state": record.state.as_str(),
-        "confirmationSource": record.state.source_label(),
-    })
+    super::rail_payment_json(
+        invoice_id,
+        "spei",
+        record.merchant_id.as_deref(),
+        record.account_scope.as_str(),
+        json!({
+            "clabe": record.clabe,
+            "numericReference": record.numeric_reference,
+        }),
+        record.amount_minor,
+        "MXN",
+        record.fx_rate_ref.as_deref(),
+        &record.state,
+    )
 }
 
 /// The SPEI fee reality verbatim, plus the confirmation
 /// labels and the CoDi park.
 async fn spei_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     Ok(Json(json!({
         "rails": [{ "rail": "spei", "feeReality": SPEI_FEE_REALITY }],
         "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,
@@ -117,12 +102,10 @@ pub(super) struct RegisterSpeiBody {
 /// the operator already holds at his bank; it issues
 /// nothing.
 async fn register_spei_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterSpeiBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let registration =
         SpeiRegistration::register(&body.clabe, &body.beneficiary_name).map_err(bad)?;
     let mut guard = route_state(&state)?;
@@ -171,12 +154,10 @@ fn build_instruction_response(
 /// Build the SPEI instruction for one invoice against the
 /// operator's registered CLABE.
 async fn spei_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<SpeiInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Spei)?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -206,13 +187,11 @@ pub(super) struct SpeiClaimBody {
 /// Record a payer-submitted reference. The response state
 /// is `claimed` with the claim label — never `confirmed`.
 async fn spei_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(invoice_id): Path<String>,
     Json(body): Json<SpeiClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     let record = guard
         .spei_payment_mut(&invoice_id)
@@ -227,27 +206,29 @@ async fn spei_claim(
     Ok(Json(payment_json(&invoice_id, record)))
 }
 
+/// This rail's confirm wiring for the shared fee gate
+/// (`rail_fee_gate::ConfirmOps`): the operator and
+/// merchant confirm handlers below are one-line calls
+/// into it.
+const CONFIRM_OPS: super::rail_fee_gate::ConfirmOps<crate::fiat::spei::SpeiPaymentRecord> =
+    super::rail_fee_gate::ConfirmOps {
+        view: super::rail_fee_gate::RailView {
+            not_found: "spei payment not found",
+            render: payment_json,
+        },
+        get_mut: crate::fiat::FiatRouteState::spei_payment_mut,
+        get: crate::fiat::FiatRouteState::spei_payment,
+    };
+
 /// Confirm a payment as the operator, from the operator's
 /// own bank app or statement. Merchant-scope payments are
 /// refused here: the merchant confirms those himself.
 async fn spei_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "spei payment not found",
-        payment_json,
-        spei_payment_mut,
-        spei_payment,
-        super::rail_fee_gate::operator_only
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.operator(&state, &claims, &invoice_id).await
 }
 
 // ── SPEI merchant scope ─────────────────────────────────────────────
@@ -260,12 +241,10 @@ async fn spei_confirm(
 
 /// Register the caller's own merchant SPEI account.
 async fn register_merchant_spei_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterSpeiBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let merchant_id = claims.tenant_id.to_string();
     let registration = SpeiRegistration::register_scoped(
         &body.clabe,
@@ -281,12 +260,10 @@ async fn register_merchant_spei_account(
 /// Build a merchant invoice instruction: the merchant's own
 /// CLABE if he registered one, otherwise the operator's.
 async fn merchant_spei_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<SpeiInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Spei)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
@@ -311,30 +288,9 @@ async fn merchant_spei_instruction(
 
 /// Confirm a merchant-scope payment as the merchant himself.
 async fn merchant_spei_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let merchant_id = claims.tenant_id.to_string();
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "spei payment not found",
-        payment_json,
-        spei_payment_mut,
-        spei_payment,
-        |record| {
-            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "not the merchant's own rail payment",
-                ));
-            }
-            Ok(Some(merchant_id.clone()))
-        }
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.merchant(&state, &claims, &invoice_id).await
 }

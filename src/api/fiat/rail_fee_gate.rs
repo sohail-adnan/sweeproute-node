@@ -252,6 +252,80 @@ macro_rules! confirm_gated {
 }
 pub(super) use confirm_gated;
 
+/// One rail's confirm wiring as data (packet N-D1 dedup):
+/// the view and the route-state accessors, bundled once
+/// per rail in a `CONFIRM_OPS` constant, so the operator
+/// and merchant confirm handlers are one-line calls into
+/// the two methods below instead of two macro expansions
+/// per rail file.
+pub(super) struct ConfirmOps<R: RailPaymentRecord> {
+    /// Rendering and the not-found message.
+    pub view: RailView<R>,
+    /// Mutable record lookup by invoice id.
+    pub get_mut: for<'a> fn(&'a mut FiatRouteState, &str) -> Option<&'a mut R>,
+    /// Shared record lookup by invoice id.
+    pub get: for<'a> fn(&'a FiatRouteState, &str) -> Option<&'a R>,
+}
+
+impl<R: RailPaymentRecord> ConfirmOps<R> {
+    /// Confirm one of the operator's own payments through
+    /// the fee gate (merchant-scope payments are refused
+    /// by the operator scope rule).
+    pub(super) async fn operator(
+        &self,
+        state: &Arc<NodeState>,
+        claims: &SessionClaims,
+        invoice_id: &str,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        run_gated_confirm(
+            state,
+            claims,
+            invoice_id,
+            RailView {
+                not_found: self.view.not_found,
+                render: self.view.render,
+            },
+            self.get_mut,
+            self.get,
+            operator_only,
+        )
+        .await
+    }
+
+    /// Confirm one of the calling merchant's own payments
+    /// through the fee gate (another tenant's payment is
+    /// refused as not his own rail payment).
+    pub(super) async fn merchant(
+        &self,
+        state: &Arc<NodeState>,
+        claims: &SessionClaims,
+        invoice_id: &str,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        let merchant_id = claims.tenant_id.to_string();
+        run_gated_confirm(
+            state,
+            claims,
+            invoice_id,
+            RailView {
+                not_found: self.view.not_found,
+                render: self.view.render,
+            },
+            self.get_mut,
+            self.get,
+            |record: &R| {
+                if record.scope_merchant_id() != Some(merchant_id.as_str()) {
+                    return Err(err(
+                        StatusCode::FORBIDDEN,
+                        "not the merchant's own rail payment",
+                    ));
+                }
+                Ok(Some(merchant_id.clone()))
+            },
+        )
+        .await
+    }
+}
+
 /// The operator's scope rule, shared by every operator
 /// confirm handler: a merchant-scope payment is the
 /// merchant's to confirm, never the operator's.

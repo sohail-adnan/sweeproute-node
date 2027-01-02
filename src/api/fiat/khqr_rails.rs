@@ -10,20 +10,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::session::{err, require_auth};
+use super::super::session::err;
 use super::super::NodeState;
-use super::{gate, region_gate, route_state};
+use super::{region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::khqr_rail::{
     KhqrAccountKind, KhqrCurrency, KhqrError, KhqrRegistration, KHQR_FEE_REALITY,
 };
-use crate::rbac::Action;
 
 /// How long a dynamic (single-use, amount filled in) KHQR
 /// code stays valid, in milliseconds. This is a product
@@ -104,11 +103,9 @@ fn registration_json(registration: &KhqrRegistration) -> Value {
 /// The KHQR fee reality verbatim, plus the two
 /// confirmation-source labels this rail uses.
 async fn khqr_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     Ok(Json(json!({
         "rails": [{ "rail": "khqr", "feeReality": KHQR_FEE_REALITY }],
         "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,
@@ -139,12 +136,10 @@ fn parse_registration_body(
 /// identity the operator already holds at a Bakong member
 /// institution; it issues nothing.
 async fn register_khqr_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterKhqrBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let (kind, currency) = parse_registration_body(&body)?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -219,12 +214,10 @@ fn build_qr_response(
 /// Build the KHQR payload and QR SVG for one invoice
 /// against the operator's registered Bakong identity.
 async fn khqr_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<KhqrQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Khqr)?;
     let mut guard = route_state(&state)?;
     let (registration, currency) = guard
@@ -256,13 +249,11 @@ pub(super) struct KhqrClaimBody {
 /// Record a payer-submitted reference. The response state
 /// is `claimed` with the claim label — never `confirmed`.
 async fn khqr_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(invoice_id): Path<String>,
     Json(body): Json<KhqrClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     let record = guard
         .khqr_payment_mut(&invoice_id)
@@ -277,31 +268,33 @@ async fn khqr_claim(
     Ok(Json(khqr_payment_json(&invoice_id, record)))
 }
 
+/// This rail's confirm wiring for the shared fee gate
+/// (`rail_fee_gate::ConfirmOps`): the operator and
+/// merchant confirm handlers below are one-line calls
+/// into it.
+const CONFIRM_OPS: super::rail_fee_gate::ConfirmOps<crate::fiat::khqr::KhqrPaymentRecord> =
+    super::rail_fee_gate::ConfirmOps {
+        view: super::rail_fee_gate::RailView {
+            not_found: "khqr payment not found",
+            render: khqr_payment_json,
+        },
+        get_mut: crate::fiat::FiatRouteState::khqr_payment_mut,
+        get: crate::fiat::FiatRouteState::khqr_payment,
+    };
+
 /// Confirm a payment as the operator, from the operator's
 /// own bank app or statement. Merchant-scope payments are
 /// refused here: the merchant confirms those himself.
 async fn khqr_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    // The shared fee gate runs inside `confirm_gated` (see
+) -> JsonResult {
+    // The shared fee gate runs inside `CONFIRM_OPS` (see
     // `rail_fee_gate`): without a recorded fee pull the
     // payment parks in `fee_owed` and the answer is 503,
     // never a confirmation.
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "khqr payment not found",
-        khqr_payment_json,
-        khqr_payment_mut,
-        khqr_payment,
-        super::rail_fee_gate::operator_only
-    )
-    .await
+    CONFIRM_OPS.operator(&state, &claims, &invoice_id).await
 }
 
 // ── KHQR merchant scope ─────────────────────────────────────────────
@@ -314,12 +307,10 @@ async fn khqr_confirm(
 
 /// Register the caller's own merchant Bakong identity.
 async fn register_merchant_khqr_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterKhqrBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let (kind, currency) = parse_registration_body(&body)?;
     let merchant_id = claims.tenant_id.to_string();
     let scope = crate::sepa_rail::RailAccountScope::Merchant(merchant_id);
@@ -342,12 +333,10 @@ async fn register_merchant_khqr_account(
 /// operator's. The chosen scope is recorded on the payment
 /// record.
 async fn merchant_khqr_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<KhqrQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Khqr)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
@@ -373,30 +362,9 @@ async fn merchant_khqr_qr(
 /// himself. The payment's account must be merchant-scope
 /// and must belong to the caller's tenant.
 async fn merchant_khqr_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let merchant_id = claims.tenant_id.to_string();
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "khqr payment not found",
-        khqr_payment_json,
-        khqr_payment_mut,
-        khqr_payment,
-        |record| {
-            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "not the merchant's own rail payment",
-                ));
-            }
-            Ok(Some(merchant_id.clone()))
-        }
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.merchant(&state, &claims, &invoice_id).await
 }

@@ -12,88 +12,75 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    http::StatusCode,
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::session::{err, require_auth};
+use super::super::session::err;
 use super::super::NodeState;
-use super::{bad, gate, region_gate, route_state};
+use super::{bad, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::egypt_rail::{
     EgyptAddress, EgyptRegistration, EGYPT_FEE_REALITY, EGYPT_IPA_NOTE, EGYPT_LIMIT_NOTE,
 };
-use crate::rbac::Action;
 use crate::sepa_rail::RailAccountScope;
 
 /// Mount the Egypt routes (operator scope and merchant
 /// scope) onto the fiat router.
 pub(super) fn mount_egypt_routes(router: Router<Arc<NodeState>>) -> Router<Arc<NodeState>> {
-    router
-        .route("/api/fiat/egypt/info", get(egypt_info))
-        .route("/api/fiat/egypt/accounts", post(register_egypt_account))
-        .route("/api/fiat/egypt/instructions", post(egypt_instruction))
-        .route(
-            "/api/fiat/egypt/payments/{invoice_id}/claim",
-            post(egypt_claim),
-        )
-        .route(
-            "/api/fiat/egypt/payments/{invoice_id}/confirm",
-            post(egypt_confirm),
-        )
-        .route(
-            "/api/fiat/merchant/egypt/accounts",
-            post(register_merchant_egypt_account),
-        )
-        .route(
-            "/api/fiat/merchant/egypt/instructions",
-            post(merchant_egypt_instruction),
-        )
-        .route(
-            "/api/fiat/merchant/egypt/payments/{invoice_id}/confirm",
-            post(merchant_egypt_confirm),
-        )
+    super::mount_simple_rail(
+        router,
+        "egypt",
+        egypt_info,
+        register_egypt_account,
+        egypt_instruction,
+        egypt_claim,
+        egypt_confirm,
+        register_merchant_egypt_account,
+        merchant_egypt_instruction,
+        merchant_egypt_confirm,
+    )
 }
 
 fn registration_json(registration: &EgyptRegistration) -> Value {
-    json!({
-        "rail": "egypt",
-        "addressForm": registration.address().form_name(),
-        "address": registration.address().value(),
-        "beneficiaryName": registration.beneficiary_name(),
-        "currency": "EGP",
-        "scope": registration.scope().as_str(),
-        "verification": registration.verification().as_str(),
-        "feeReality": EGYPT_FEE_REALITY,
-    })
+    super::rail_registration_json(
+        "egypt",
+        json!({
+            "addressForm": registration.address().form_name(),
+            "address": registration.address().value(),
+        }),
+        registration.beneficiary_name(),
+        "EGP",
+        registration.scope().as_str(),
+        registration.verification().as_str(),
+        EGYPT_FEE_REALITY,
+    )
 }
 
 fn payment_json(invoice_id: &str, record: &crate::fiat::egypt::EgyptPaymentRecord) -> Value {
-    json!({
-        "invoiceId": invoice_id,
-        "rail": "egypt",
-        "merchantId": record.merchant_id,
-        "accountScope": record.account_scope.as_str(),
-        "addressForm": record.address_form,
-        "address": record.address_value,
-        "amountMinor": record.amount_minor,
-        "currency": "EGP",
-        "fxRateRef": record.fx_rate_ref,
-        "state": record.state.as_str(),
-        "confirmationSource": record.state.source_label(),
-    })
+    super::rail_payment_json(
+        invoice_id,
+        "egypt",
+        record.merchant_id.as_deref(),
+        record.account_scope.as_str(),
+        json!({
+            "addressForm": record.address_form,
+            "address": record.address_value,
+        }),
+        record.amount_minor,
+        "EGP",
+        record.fx_rate_ref.as_deref(),
+        &record.state,
+    )
 }
 
 /// The Egypt fee reality verbatim, plus the confirmation
 /// labels.
 async fn egypt_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     Ok(Json(json!({
         "rails": [{ "rail": "egypt", "feeReality": EGYPT_FEE_REALITY }],
         "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,
@@ -121,12 +108,10 @@ fn parse_registration(
 /// Register an operator IPN account. This records an
 /// address the operator already holds; it issues nothing.
 async fn register_egypt_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterEgyptBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let registration = parse_registration(&body, RailAccountScope::Operator)?;
     let mut guard = route_state(&state)?;
     let stored = guard.add_egypt_registration(registration);
@@ -183,12 +168,10 @@ fn build_instruction_response(
 /// Build the IPN instruction for one invoice against the
 /// operator's registered address.
 async fn egypt_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<EgyptInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Egypt)?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -218,13 +201,11 @@ pub(super) struct EgyptClaimBody {
 /// Record a payer-submitted reference. The response state
 /// is `claimed` with the claim label — never `confirmed`.
 async fn egypt_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(invoice_id): Path<String>,
     Json(body): Json<EgyptClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     let record = guard
         .egypt_payment_mut(&invoice_id)
@@ -239,27 +220,29 @@ async fn egypt_claim(
     Ok(Json(payment_json(&invoice_id, record)))
 }
 
+/// This rail's confirm wiring for the shared fee gate
+/// (`rail_fee_gate::ConfirmOps`): the operator and
+/// merchant confirm handlers below are one-line calls
+/// into it.
+const CONFIRM_OPS: super::rail_fee_gate::ConfirmOps<crate::fiat::egypt::EgyptPaymentRecord> =
+    super::rail_fee_gate::ConfirmOps {
+        view: super::rail_fee_gate::RailView {
+            not_found: "egypt payment not found",
+            render: payment_json,
+        },
+        get_mut: crate::fiat::FiatRouteState::egypt_payment_mut,
+        get: crate::fiat::FiatRouteState::egypt_payment,
+    };
+
 /// Confirm a payment as the operator, from the operator's
 /// own bank app or statement. Merchant-scope payments are
 /// refused here: the merchant confirms those himself.
 async fn egypt_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "egypt payment not found",
-        payment_json,
-        egypt_payment_mut,
-        egypt_payment,
-        super::rail_fee_gate::operator_only
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.operator(&state, &claims, &invoice_id).await
 }
 
 // ── Egypt merchant scope ────────────────────────────────────────────
@@ -272,12 +255,10 @@ async fn egypt_confirm(
 
 /// Register the caller's own merchant IPN account.
 async fn register_merchant_egypt_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterEgyptBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let merchant_id = claims.tenant_id.to_string();
     let registration = parse_registration(&body, RailAccountScope::Merchant(merchant_id))?;
     let mut guard = route_state(&state)?;
@@ -288,12 +269,10 @@ async fn register_merchant_egypt_account(
 /// Build a merchant invoice instruction: the merchant's own
 /// address if he registered one, otherwise the operator's.
 async fn merchant_egypt_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<EgyptInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Egypt)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
@@ -318,30 +297,9 @@ async fn merchant_egypt_instruction(
 
 /// Confirm a merchant-scope payment as the merchant himself.
 async fn merchant_egypt_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let merchant_id = claims.tenant_id.to_string();
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "egypt payment not found",
-        payment_json,
-        egypt_payment_mut,
-        egypt_payment,
-        |record| {
-            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "not the merchant's own rail payment",
-                ));
-            }
-            Ok(Some(merchant_id.clone()))
-        }
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.merchant(&state, &claims, &invoice_id).await
 }

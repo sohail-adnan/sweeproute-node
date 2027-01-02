@@ -16,18 +16,17 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::session::{err, require_auth};
+use super::super::session::err;
 use super::super::NodeState;
-use super::{bad, gate, region_gate, route_state};
+use super::{bad, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::gulf_rail::{GulfAddress, GulfRail, GulfRegistration};
-use crate::rbac::Action;
 use crate::sepa_rail::RailAccountScope;
 
 /// Mount the Gulf routes (operator scope and merchant
@@ -112,11 +111,9 @@ fn payment_json(invoice_id: &str, record: &crate::fiat::gulf::GulfPaymentRecord)
 /// price statuses (Aani UNPRICED), plus the confirmation
 /// labels.
 async fn gulf_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     let rails: Vec<Value> = GulfRail::ALL
         .iter()
         .map(|rail| {
@@ -161,12 +158,10 @@ fn parse_registration(
 /// nothing, and the rail stays off for the account
 /// until its bank merchant terms are recorded on file.
 async fn register_gulf_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterGulfBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let registration = parse_registration(&body, RailAccountScope::Operator)?;
     let mut guard = route_state(&state)?;
     let stored = guard.add_gulf_registration(registration);
@@ -183,12 +178,10 @@ pub(super) struct GulfBankTermsBody {
 /// one rail are on file, switching the rail on for the
 /// operator's account on that rail.
 async fn record_operator_bank_terms(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Json(body): Json<GulfBankTermsBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let rail = parse_rail(&body.rail)?;
     let mut guard = route_state(&state)?;
     let registration = guard.gulf_registration_mut(rail).ok_or_else(|| {
@@ -282,12 +275,10 @@ fn build_instruction_response(
 /// Build the Gulf instruction for one invoice against
 /// the operator's registered account on that rail.
 async fn gulf_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<GulfInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Gulf)?;
     let rail = parse_rail(&body.rail)?;
     let mut guard = route_state(&state)?;
@@ -320,13 +311,11 @@ pub(super) struct GulfClaimBody {
 /// state is `claimed` with the claim label — never
 /// `confirmed`.
 async fn gulf_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(invoice_id): Path<String>,
     Json(body): Json<GulfClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let mut guard = route_state(&state)?;
     let record = guard
         .gulf_payment_mut(&invoice_id)
@@ -341,28 +330,30 @@ async fn gulf_claim(
     Ok(Json(payment_json(&invoice_id, record)))
 }
 
+/// This rail's confirm wiring for the shared fee gate
+/// (`rail_fee_gate::ConfirmOps`): the operator and
+/// merchant confirm handlers below are one-line calls
+/// into it.
+const CONFIRM_OPS: super::rail_fee_gate::ConfirmOps<crate::fiat::gulf::GulfPaymentRecord> =
+    super::rail_fee_gate::ConfirmOps {
+        view: super::rail_fee_gate::RailView {
+            not_found: "gulf payment not found",
+            render: payment_json,
+        },
+        get_mut: crate::fiat::FiatRouteState::gulf_payment_mut,
+        get: crate::fiat::FiatRouteState::gulf_payment,
+    };
+
 /// Confirm a payment as the operator, from the
 /// operator's own bank app or statement. Merchant-scope
 /// payments are refused here: the merchant confirms
 /// those himself.
 async fn gulf_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "gulf payment not found",
-        payment_json,
-        gulf_payment_mut,
-        gulf_payment,
-        super::rail_fee_gate::operator_only
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.operator(&state, &claims, &invoice_id).await
 }
 
 // ── Gulf merchant scope ─────────────────────────────────────────────
@@ -378,12 +369,10 @@ async fn gulf_confirm(
 
 /// Register the caller's own merchant Gulf account.
 async fn register_merchant_gulf_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterGulfBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let merchant_id = claims.tenant_id.to_string();
     let registration = parse_registration(&body, RailAccountScope::Merchant(merchant_id))?;
     let mut guard = route_state(&state)?;
@@ -394,12 +383,10 @@ async fn register_merchant_gulf_account(
 /// Record that the caller's own bank merchant terms
 /// for one rail are on file for his merchant account.
 async fn record_merchant_bank_terms(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Json(body): Json<GulfBankTermsBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let merchant_id = claims.tenant_id.to_string();
     let rail = parse_rail(&body.rail)?;
     let mut guard = route_state(&state)?;
@@ -419,12 +406,10 @@ async fn record_merchant_bank_terms(
 /// own account if he registered one on that rail,
 /// otherwise the operator's.
 async fn merchant_gulf_instruction(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<GulfInstructionBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Gulf)?;
     let merchant_id = claims.tenant_id.to_string();
     let rail = parse_rail(&body.rail)?;
@@ -452,30 +437,9 @@ async fn merchant_gulf_instruction(
 /// Confirm a merchant-scope payment as the merchant
 /// himself.
 async fn merchant_gulf_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let merchant_id = claims.tenant_id.to_string();
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "gulf payment not found",
-        payment_json,
-        gulf_payment_mut,
-        gulf_payment,
-        |record| {
-            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "not the merchant's own rail payment",
-                ));
-            }
-            Ok(Some(merchant_id.clone()))
-        }
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.merchant(&state, &claims, &invoice_id).await
 }

@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{bad, gate, region_gate, route_state};
+use super::{bad, gate, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::europe_rails::{
     fee_reality, EuropeRailKind, EuropeRegistration, PayBySquareRegistration, SpaydRegistration,
     UpnRegistration, ZbpRegistration,
@@ -93,11 +93,9 @@ fn payment_json(invoice_id: &str, record: &crate::fiat::europe::EuropePaymentRec
 /// The four Europe fee labels verbatim, plus the two
 /// confirmation-source labels these rails use.
 async fn europe_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(_claims): ReadAuth,
+) -> JsonResult {
     let rails: Vec<Value> = [
         EuropeRailKind::Spayd,
         EuropeRailKind::PayBySquare,
@@ -189,13 +187,11 @@ fn build_registration(
 /// identity the operator already holds at his bank; it
 /// issues nothing.
 async fn register_europe_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Path(rail): Path<String>,
     Json(body): Json<RegisterEuropeBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let kind = parse_rail(&rail)?;
     let registration = build_registration(kind, &body, RailAccountScope::Operator)?;
     let mut guard = route_state(&state)?;
@@ -248,13 +244,11 @@ fn build_qr_response(
 /// Build the payload and QR SVG for one invoice against the
 /// operator's registered account on this rail.
 async fn europe_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Path(rail): Path<String>,
     Json(body): Json<EuropeQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Europe)?;
     let kind = parse_rail(&rail)?;
     let mut guard = route_state(&state)?;
@@ -292,13 +286,11 @@ pub(super) struct EuropeClaimBody {
 /// Record a payer-submitted reference. The response state
 /// is `claimed` with the claim label — never `confirmed`.
 async fn europe_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path((rail, invoice_id)): Path<(String, String)>,
     Json(body): Json<EuropeClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     let kind = parse_rail(&rail)?;
     let mut guard = route_state(&state)?;
     let record = guard
@@ -379,13 +371,11 @@ async fn europe_confirm_as(
 
 /// Register the caller's own merchant Europe account.
 async fn register_merchant_europe_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Path(rail): Path<String>,
     Json(body): Json<RegisterEuropeBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let kind = parse_rail(&rail)?;
     let merchant_id = claims.tenant_id.to_string();
     let registration = build_registration(kind, &body, RailAccountScope::Merchant(merchant_id))?;
@@ -399,13 +389,11 @@ async fn register_merchant_europe_account(
 /// operator's. The chosen scope is recorded on the payment
 /// record.
 async fn merchant_europe_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Path(rail): Path<String>,
     Json(body): Json<EuropeQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Europe)?;
     let kind = parse_rail(&rail)?;
     let merchant_id = claims.tenant_id.to_string();

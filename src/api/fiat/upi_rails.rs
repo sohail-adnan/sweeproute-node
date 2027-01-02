@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate, gate_project, invoice_json, rail_account_json, region_gate};
+use super::{gate_project, invoice_json, rail_account_json, region_gate, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
 use crate::auth::SessionClaims;
 use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
 use crate::fiat::upi;
@@ -147,12 +147,10 @@ pub(super) struct CreateRailAccountBody {
 }
 
 pub(super) async fn create_rail_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<CreateRailAccountBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     create_rail_account_in_scope(&state, &claims, None, &body).await
 }
 
@@ -181,11 +179,9 @@ async fn create_rail_account_in_scope(
 }
 
 pub(super) async fn list_rail_accounts(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(claims): ReadAuth,
+) -> JsonResult {
     let accounts = state
         .db
         .list_fiat_rail_accounts(claims.tenant_id)
@@ -199,12 +195,10 @@ pub(super) async fn list_rail_accounts(
 /// bank account. The stored method is `operator_attestation`:
 /// no automated bank proof ships in this packet.
 pub(super) async fn attest_rail_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     attest_rail_account_in_scope(&state, &claims, None, id, "operator_attestation").await
 }
 
@@ -239,12 +233,10 @@ pub(super) struct CreateInvoiceBody {
 }
 
 pub(super) async fn create_invoice(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<CreateInvoiceBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     create_invoice_in_scope(&state, &claims, None, &body).await
 }
 
@@ -305,11 +297,9 @@ async fn create_invoice_in_scope(
 }
 
 pub(super) async fn list_invoices(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    State(state): St,
+    ReadAuth(claims): ReadAuth,
+) -> JsonResult {
     let node_scope = state
         .db
         .is_node_scope_tenant(claims.tenant_id)
@@ -330,12 +320,10 @@ pub(super) async fn list_invoices(
 }
 
 pub(super) async fn get_invoice(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    ReadAuth(claims): ReadAuth,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+) -> JsonResult {
     let (invoice, account) = load_invoice_for_tenant(&state, claims.tenant_id, id).await?;
     Ok(Json(invoice_json(&invoice, &account)))
 }
@@ -348,12 +336,10 @@ pub(super) async fn get_invoice(
 /// a recorded fee pull the invoice parks in `fee_owed` and
 /// the answer is 503, never a confirmation.
 pub(super) async fn confirm_invoice(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     confirm_invoice_in_scope(
         &state,
         &claims,
@@ -483,12 +469,10 @@ async fn confirm_invoice_in_scope(
 }
 
 pub(super) async fn cancel_invoice(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+) -> JsonResult {
     cancel_invoice_in_scope(&state, &claims, None, id).await
 }
 

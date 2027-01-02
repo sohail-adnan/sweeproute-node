@@ -72,6 +72,62 @@ async fn gate(
     }
 }
 
+/// Result of a card on-ramp handler returning a JSON body.
+type JsonResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
+
+/// Result of a card on-ramp handler returning a status
+/// plus a JSON body.
+type CreatedResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)>;
+
+/// The Casbin action a card on-ramp handler needs, as a
+/// type parameter for the `Authed` extractor below.
+trait GateAction {
+    const ACTION: Action;
+}
+
+/// Marker for handlers that read the on-ramp state.
+struct ReadGate;
+impl GateAction for ReadGate {
+    const ACTION: Action = Action::Read;
+}
+
+/// Marker for handlers that create on-ramp state.
+struct CreateGate;
+impl GateAction for CreateGate {
+    const ACTION: Action = Action::Create;
+}
+
+/// Session claims for a card on-ramp handler, extracted by
+/// running this module's auth + Casbin gate prologue once
+/// (packet N-D1 dedup; the fiat routes use the same shape
+/// through their own extractors in `super::fiat`). The
+/// rejection is the prologue's own error value, so
+/// unauthenticated and insufficient-role answers keep
+/// their exact status and body.
+struct Authed<G> {
+    claims: SessionClaims,
+    gate: std::marker::PhantomData<G>,
+}
+
+impl<G> axum::extract::FromRequestParts<Arc<NodeState>> for Authed<G>
+where
+    G: GateAction + Send + Sync,
+{
+    type Rejection = (StatusCode, Json<Value>);
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &Arc<NodeState>,
+    ) -> Result<Self, Self::Rejection> {
+        let claims = require_auth(state, &parts.headers).await?;
+        gate(state, &claims, G::ACTION).await?;
+        Ok(Self {
+            claims,
+            gate: std::marker::PhantomData,
+        })
+    }
+}
+
 fn store(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, crate::card_onramp::OnrampStore>, (StatusCode, Json<Value>)> {
@@ -126,11 +182,9 @@ pub(super) struct ConfigBody {
 /// id, environment and base URL.
 pub(super) async fn configure_provider(
     State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    Authed { claims: _claims, .. }: Authed<CreateGate>,
     Json(body): Json<ConfigBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let environment = Environment::parse(&body.environment).map_err(|e| onramp_error(&e))?;
     let config = ProviderConfig::build(
         &body.provider_id,
@@ -163,11 +217,9 @@ pub(super) struct CreateSessionBody {
 /// configured sandbox/testnet provider would be fake success.
 pub(super) async fn create_session(
     State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    Authed { claims: _claims, .. }: Authed<CreateGate>,
     Json(body): Json<CreateSessionBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let mut guard = store(&state)?;
     if guard.config().is_none() {
         return Err(err(
@@ -183,11 +235,9 @@ pub(super) async fn create_session(
 
 pub(super) async fn get_session(
     State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    Authed { claims: _claims, .. }: Authed<ReadGate>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+) -> JsonResult {
     let session = store(&state)?.session(&id).map_err(|e| onramp_error(&e))?;
     Ok(Json(session_json(&id, &session)))
 }
