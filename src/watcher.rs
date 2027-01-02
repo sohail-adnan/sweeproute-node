@@ -151,10 +151,23 @@ pub fn compute_sync_window(
 
 /// One failed `eth_getLogs` chunk. The availability flag lets a whole
 /// watcher cycle fail over to the next endpoint only on outages (C27).
+/// The too-large flag marks an HTTP 413 refusal of the window size:
+/// the caller splits the window and retries inside the same cycle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogChunkError {
     pub message: String,
     pub availability: bool,
+    pub too_large: bool,
+}
+
+/// Splits a scan window into two halves for the adaptive retry;
+/// `None` when the window is a single block and cannot shrink.
+pub fn halve_window(from_block: u64, to_block: u64) -> Option<((u64, u64), (u64, u64))> {
+    if to_block <= from_block {
+        return None;
+    }
+    let mid = from_block + (to_block - from_block) / 2;
+    Some(((from_block, mid), (mid + 1, to_block)))
 }
 
 /// Scans `eth_getLogs` across address chunks while isolating any failing chunk so healthy chunks still execute.
@@ -191,6 +204,7 @@ pub async fn fetch_logs_chunks_isolated(
                             selected_owned.len()
                         ),
                         availability: false,
+                        too_large: false,
                     });
                     continue;
                 };
@@ -220,6 +234,7 @@ pub async fn fetch_logs_chunks_isolated(
                             selected_owned.len()
                         ),
                         availability: false,
+                        too_large: false,
                     });
                 } else {
                     ok_chunks.push((selected_owned, parsed));
@@ -232,6 +247,7 @@ pub async fn fetch_logs_chunks_isolated(
                         selected_owned.len()
                     ),
                     availability: e.is_availability(),
+                    too_large: e.is_too_large(),
                 });
             }
         }
@@ -429,184 +445,211 @@ async fn sync_chain_once_on_endpoint(
         }) else {
             break;
         };
+        let span_to_block = to_block;
 
-        let mut span_errors: Vec<LogChunkError> = Vec::new();
-        // C11.E6: stream chunk by chunk. Each 100-address chunk is
-        // fetched, applied and absence-reconciled before the next chunk
-        // is fetched, so a paid invoice in an early chunk is never
-        // trapped behind a full large-backlog scan.
-        for addr_chunk in addr_refs.chunks(LOG_ADDR_CHUNK_SIZE) {
-            let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
-                http,
-                rpc_url,
-                from_block,
-                to_block,
-                addr_chunk,
-                LOG_ADDR_CHUNK_SIZE,
-            )
-            .await;
-            span_errors.extend(chunk_errs);
+        // Adaptive window stack. A window whose eth_getLogs the RPC
+        // refuses as too large (HTTP 413) is split in half and
+        // retried inside this same cycle, down to a single block, so
+        // one oversized chunk can never freeze the cursor again.
+        // Sub-windows run in ascending order and the cursor advances
+        // per completed sub-window; any other failure still holds
+        // the cursor exactly as before.
+        let mut windows: Vec<(u64, u64)> = vec![(from_block, to_block)];
+        while let Some((from_block, to_block)) = windows.pop() {
+            let mut span_errors: Vec<LogChunkError> = Vec::new();
+            // C11.E6: stream chunk by chunk. Each 100-address chunk is
+            // fetched, applied and absence-reconciled before the next chunk
+            // is fetched, so a paid invoice in an early chunk is never
+            // trapped behind a full large-backlog scan.
+            for addr_chunk in addr_refs.chunks(LOG_ADDR_CHUNK_SIZE) {
+                let (ok_chunks, chunk_errs) = fetch_logs_chunks_isolated(
+                    http,
+                    rpc_url,
+                    from_block,
+                    to_block,
+                    addr_chunk,
+                    LOG_ADDR_CHUNK_SIZE,
+                )
+                .await;
+                span_errors.extend(chunk_errs);
 
-            for (selected_owned, parsed_logs) in ok_chunks {
-                let mut seen_active: Vec<(String, i32)> = Vec::new();
-                for tx in parsed_logs {
-                    if !tx.removed {
-                        seen_active.push((tx.tx_hash.clone(), tx.log_index));
-                    }
-                    // Never swallow DB errors — propagate so last_processed_block does NOT advance.
-                    db.apply_deposit_event(
-                        cfg.chain_id as i64,
-                        &tx.to_address,
-                        &tx.token_address,
-                        tx.amount,
-                        &tx.tx_hash,
-                        tx.log_index,
-                        tx.block_number as i64,
-                        tx.removed,
-                        latest_block as i64,
-                        cfg.confirmations,
-                    )
-                    .await
-                    .map_err(|e| format!("apply_deposit_event failed: {e}"))?;
-                    // The same transfer may be an on-ramp
-                    // delivery to a merchant contract wallet;
-                    // recording is a no-op when it is not.
-                    #[cfg(feature = "onramp-embed")]
-                    db.record_onramp_arrival(
-                        cfg.chain_id as i64,
-                        &tx.to_address,
-                        &tx.token_address,
-                        tx.amount,
-                        &tx.tx_hash,
-                        tx.log_index as i64,
-                        tx.block_number as i64,
-                        tx.removed,
-                    )
-                    .await
-                    .map_err(|e| format!("record_onramp_arrival failed: {e}"))?;
-                    // The same transfer may be a Whop crypto
-                    // payout landing in a merchant's platform
-                    // wallet; recording the payout receipt is
-                    // a no-op when it is not (C44).
-                    #[cfg(feature = "fiat-whop")]
-                    if let Some(registry) = wallet_registry {
-                        crate::whop_gateway::payout::record_payout_receipt(
-                            db,
-                            registry,
-                            cfg.chain_id as i64,
-                            &tx,
-                        )
-                        .await
-                        .map_err(|e| format!("record_payout_receipt failed: {e}"))?;
-                    }
-                }
-
-                // Reorg-absence reconciliation: active events recorded in [from_block, to_block]
-                // that vanished from canonical eth_getLogs are marked removed (including complete payments).
-                let recorded_full = db
-                    .list_active_events_in_window(
-                        cfg.chain_id as i64,
-                        from_block as i64,
-                        to_block as i64,
-                        &selected_owned,
-                    )
-                    .await
-                    .map_err(|e| format!("list_active_events_in_window failed: {e}"))?;
-                let recorded_keys: Vec<(String, i32, u64)> = recorded_full
-                    .iter()
-                    .map(|(tx, idx, blk, _, _, _)| (tx.clone(), *idx, *blk))
-                    .collect();
-                for (abs_tx, abs_idx) in
-                    find_absent_events_in_window(&recorded_keys, &seen_active, from_block, to_block)
-                {
-                    if let Some((_, _, blk, to_addr, tok_addr, amt)) = recorded_full
-                        .iter()
-                        .find(|(tx, idx, _, _, _, _)| tx == &abs_tx && *idx == abs_idx)
-                    {
+                for (selected_owned, parsed_logs) in ok_chunks {
+                    let mut seen_active: Vec<(String, i32)> = Vec::new();
+                    for tx in parsed_logs {
+                        if !tx.removed {
+                            seen_active.push((tx.tx_hash.clone(), tx.log_index));
+                        }
+                        // Never swallow DB errors — propagate so last_processed_block does NOT advance.
                         db.apply_deposit_event(
                             cfg.chain_id as i64,
-                            to_addr,
-                            tok_addr,
-                            *amt,
-                            &abs_tx,
-                            abs_idx,
-                            *blk as i64,
-                            true,
+                            &tx.to_address,
+                            &tx.token_address,
+                            tx.amount,
+                            &tx.tx_hash,
+                            tx.log_index,
+                            tx.block_number as i64,
+                            tx.removed,
                             latest_block as i64,
                             cfg.confirmations,
                         )
                         .await
-                        .map_err(|e| format!("reorg apply_deposit_event failed: {e}"))?;
+                        .map_err(|e| format!("apply_deposit_event failed: {e}"))?;
+                        // The same transfer may be an on-ramp
+                        // delivery to a merchant contract wallet;
+                        // recording is a no-op when it is not.
                         #[cfg(feature = "onramp-embed")]
                         db.record_onramp_arrival(
                             cfg.chain_id as i64,
-                            to_addr,
-                            tok_addr,
-                            *amt,
-                            &abs_tx,
-                            abs_idx as i64,
-                            *blk as i64,
-                            true,
+                            &tx.to_address,
+                            &tx.token_address,
+                            tx.amount,
+                            &tx.tx_hash,
+                            tx.log_index as i64,
+                            tx.block_number as i64,
+                            tx.removed,
                         )
                         .await
-                        .map_err(|e| format!("reorg record_onramp_arrival failed: {e}"))?;
+                        .map_err(|e| format!("record_onramp_arrival failed: {e}"))?;
+                        // The same transfer may be a Whop crypto
+                        // payout landing in a merchant's platform
+                        // wallet; recording the payout receipt is
+                        // a no-op when it is not (C44).
+                        #[cfg(feature = "fiat-whop")]
+                        if let Some(registry) = wallet_registry {
+                            crate::whop_gateway::payout::record_payout_receipt(
+                                db,
+                                registry,
+                                cfg.chain_id as i64,
+                                &tx,
+                            )
+                            .await
+                            .map_err(|e| format!("record_payout_receipt failed: {e}"))?;
+                        }
+                    }
+
+                    // Reorg-absence reconciliation: active events recorded in [from_block, to_block]
+                    // that vanished from canonical eth_getLogs are marked removed (including complete payments).
+                    let recorded_full = db
+                        .list_active_events_in_window(
+                            cfg.chain_id as i64,
+                            from_block as i64,
+                            to_block as i64,
+                            &selected_owned,
+                        )
+                        .await
+                        .map_err(|e| format!("list_active_events_in_window failed: {e}"))?;
+                    let recorded_keys: Vec<(String, i32, u64)> = recorded_full
+                        .iter()
+                        .map(|(tx, idx, blk, _, _, _)| (tx.clone(), *idx, *blk))
+                        .collect();
+                    for (abs_tx, abs_idx) in find_absent_events_in_window(
+                        &recorded_keys,
+                        &seen_active,
+                        from_block,
+                        to_block,
+                    ) {
+                        if let Some((_, _, blk, to_addr, tok_addr, amt)) = recorded_full
+                            .iter()
+                            .find(|(tx, idx, _, _, _, _)| tx == &abs_tx && *idx == abs_idx)
+                        {
+                            db.apply_deposit_event(
+                                cfg.chain_id as i64,
+                                to_addr,
+                                tok_addr,
+                                *amt,
+                                &abs_tx,
+                                abs_idx,
+                                *blk as i64,
+                                true,
+                                latest_block as i64,
+                                cfg.confirmations,
+                            )
+                            .await
+                            .map_err(|e| format!("reorg apply_deposit_event failed: {e}"))?;
+                            #[cfg(feature = "onramp-embed")]
+                            db.record_onramp_arrival(
+                                cfg.chain_id as i64,
+                                to_addr,
+                                tok_addr,
+                                *amt,
+                                &abs_tx,
+                                abs_idx as i64,
+                                *blk as i64,
+                                true,
+                            )
+                            .await
+                            .map_err(|e| format!("reorg record_onramp_arrival failed: {e}"))?;
+                        }
                     }
                 }
             }
-        }
 
-        // Compute real block-based confirmations against `latest_block` (never swallow DB error!).
-        db.reconcile_confirmations_by_block(
-            cfg.chain_id as i64,
-            latest_block as i64,
-            cfg.confirmations as i64,
-        )
-        .await
-        .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
-
-        // On-ramp arrivals settle on the same confirmation
-        // depth: confirmed arrivals close their checkouts
-        // through the unified close path, and sessions whose
-        // window lapsed with no arrival expire.
-        #[cfg(feature = "onramp-embed")]
-        {
-            db.reconcile_onramp_arrivals(
+            // Compute real block-based confirmations against `latest_block` (never swallow DB error!).
+            db.reconcile_confirmations_by_block(
                 cfg.chain_id as i64,
                 latest_block as i64,
                 cfg.confirmations as i64,
             )
             .await
-            .map_err(|e| format!("reconcile_onramp_arrivals failed: {e}"))?;
-            db.expire_onramp_sessions()
+            .map_err(|e| format!("reconcile_confirmations_by_block failed: {e}"))?;
+
+            // On-ramp arrivals settle on the same confirmation
+            // depth: confirmed arrivals close their checkouts
+            // through the unified close path, and sessions whose
+            // window lapsed with no arrival expire.
+            #[cfg(feature = "onramp-embed")]
+            {
+                db.reconcile_onramp_arrivals(
+                    cfg.chain_id as i64,
+                    latest_block as i64,
+                    cfg.confirmations as i64,
+                )
                 .await
-                .map_err(|e| format!("expire_onramp_sessions failed: {e}"))?;
+                .map_err(|e| format!("reconcile_onramp_arrivals failed: {e}"))?;
+                db.expire_onramp_sessions()
+                    .await
+                    .map_err(|e| format!("expire_onramp_sessions failed: {e}"))?;
+            }
+
+            if !span_errors.is_empty() {
+                // Split-and-retry only when every failure is the RPC
+                // refusing the window size and the window can still
+                // shrink. Chunks already applied for this window replay
+                // per sub-window; deposit events are unique in the
+                // database and absence reconciliation is per-window, so
+                // the replay is safe.
+                if let Some((first, second)) = halve_window(from_block, to_block)
+                    .filter(|_| span_errors.iter().all(|e| e.too_large))
+                {
+                    windows.push(second);
+                    windows.push(first);
+                    continue;
+                }
+                // Do NOT advance cursor when any chunk failed. A cycle that
+                // failed only on RPC availability may fail over as a whole;
+                // any semantic chunk failure is terminal for this cycle.
+                let availability = span_errors.iter().all(|e| e.availability);
+                let message = span_errors
+                    .iter()
+                    .map(|e| e.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                return Err(if availability {
+                    SyncError::Availability(message)
+                } else {
+                    SyncError::Other(message)
+                });
+            }
+
+            db.set_last_processed_block(cfg.chain_id as i64, to_block as i64)
+                .await
+                .map_err(|e| format!("set_last_processed_block failed: {e}"))?;
         }
 
-        if !span_errors.is_empty() {
-            // Do NOT advance cursor when any chunk failed. A cycle that
-            // failed only on RPC availability may fail over as a whole;
-            // any semantic chunk failure is terminal for this cycle.
-            let availability = span_errors.iter().all(|e| e.availability);
-            let message = span_errors
-                .iter()
-                .map(|e| e.message.as_str())
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(if availability {
-                SyncError::Availability(message)
-            } else {
-                SyncError::Other(message)
-            });
-        }
-
-        db.set_last_processed_block(cfg.chain_id as i64, to_block as i64)
-            .await
-            .map_err(|e| format!("set_last_processed_block failed: {e}"))?;
-
-        if to_block >= latest_block {
+        if span_to_block >= latest_block {
             break;
         }
-        next_from_override = Some(to_block.saturating_add(1));
+        next_from_override = Some(span_to_block.saturating_add(1));
     }
 
     Ok(())
