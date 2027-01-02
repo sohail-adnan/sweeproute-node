@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { text } from '../../config/text';
-import { edition } from '../../editions';
 import { ApiError } from '../../lib/api/client';
-import { useCloudStatus, useHealth } from '../../lib/api/hooks';
 import type { UserInfo } from '../../lib/api/types';
 import { cn } from '../../lib/utils';
+import { useCloudStatus, useHealth } from '../../lib/api/hooks';
 import { Button } from '../ui/button';
+import { BrandLockup } from './brand-lockup';
 import { useTheme } from './use-theme';
 
 // The shell topbar: brand (small screens only — the rail carries it on
@@ -74,16 +74,10 @@ export function TopBar({ user, onLogout }: TopBarProps) {
     <header className="sticky top-0 z-20 border-b border-line bg-panel">
       <div className="mx-auto flex max-w-shell flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3 rail:hidden">
-          <span
-            aria-hidden="true"
-            className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-accent text-lg font-extrabold text-on-accent"
-          >
-            {text.brand.mark}
-          </span>
-          <span className="flex flex-col leading-tight">
-            <strong>{text.brand.name}</strong>
-            <span className="hidden text-sm text-muted rail:block">{edition.environmentLabel}</span>
-          </span>
+          <BrandLockup
+            markClassName="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-accent text-lg font-extrabold text-on-accent"
+            labelClassName="hidden text-sm text-muted rail:block"
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="warn">{s.testnetPill}</Pill>
