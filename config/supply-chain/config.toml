@@ -4056,6 +4056,18 @@ criteria = "safe-to-deploy"
 version = "1.0.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.utoipa]]
+version = "6.0.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.utoipa-axum]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.utoipa-gen]]
+version = "6.0.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.uuid]]
 version = "1.30.0"
 criteria = "safe-to-deploy"

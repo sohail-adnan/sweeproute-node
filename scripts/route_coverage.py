@@ -155,6 +155,23 @@ def extract_routes(root: pathlib.Path) -> list[ExtractedRoute]:
                 key = (m_upper, path)
                 seen.setdefault(key, ExtractedRoute(m_upper, path, rel))
 
+        # N-O1: routes registered through the utoipa axum
+        # integration (`routes!` in an OpenApiRouter) have no
+        # `.route(...)` call: their method and path live in the
+        # handler's `#[utoipa::path(...)]` annotation, which is
+        # also the OpenAPI document entry — one source for both.
+        # Extract those too, so the coverage total stays the true
+        # route total as families convert stage by stage.
+        for match in re.finditer(r"#\[utoipa::path\(", cleaned):
+            args_str, _ = _extract_balanced_args(cleaned, match.end() - 1)
+            pm = re.search(r'path\s*=\s*"([^"]+)"', args_str)
+            mm = re.match(r"\s*(get|post|put|delete|patch|head|options)\b", args_str)
+            if not pm or not mm:
+                raise ValueError(f"cannot parse utoipa::path annotation in {rel}: {args_str!r}")
+            m_upper = mm.group(1).upper()
+            key = (m_upper, pm.group(1))
+            seen.setdefault(key, ExtractedRoute(m_upper, pm.group(1), rel))
+
     return sorted(seen.values(), key=lambda r: (r.path, r.method))
 
 
@@ -461,6 +478,11 @@ def _self_test() -> None:
             'mod tests { fn t() { Router::new().route("/test-only", get(x)); } }\n',
             encoding="utf-8",
         )
+        (root / "src" / "api" / "annotated.rs").write_text(
+            '#[utoipa::path(post, path = "/api/annotated", responses((status = 201)))]\n'
+            'async fn annotated() {}\n',
+            encoding="utf-8",
+        )
         (root / "web" / "src" / "hooks.ts").write_text(
             "export const h = () => fetch('/health');\n"
             "export const g = (id: string) => fetch('/api/items/' + encodeURIComponent(id));\n",
@@ -474,6 +496,7 @@ def _self_test() -> None:
         extracted = extract_routes(root)
         assert [(r.method, r.path) for r in extracted] == [
             ("*", "/*spa"),
+            ("POST", "/api/annotated"),
             ("GET", "/api/items/{id}"),
             ("POST", "/api/items/{id}"),
             ("GET", "/health"),
@@ -487,7 +510,8 @@ def _self_test() -> None:
             '[[route]]\nmethod = "GET"\npath = "/health"\nstatus = "covered"\nsurfaces = ["web/src/hooks.ts"]\n\n'
             '[[route]]\nmethod = "GET"\npath = "/api/items/{id}"\nstatus = "covered"\nsurfaces = ["web/src/hooks.ts"]\n\n'
             '[[route]]\nmethod = "POST"\npath = "/api/items/{id}"\nstatus = "gap"\n'
-            'closing_packet = "E2"\ndated = "2026-12-30"\nreason = "pending E2"\n',
+            'closing_packet = "E2"\ndated = "2026-12-30"\nreason = "pending E2"\n'
+            '\n[[route]]\nmethod = "POST"\npath = "/api/annotated"\nstatus = "excluded"\nreason = "utoipa-registered fixture"\n',
             encoding="utf-8",
         )
         errs, stats = check_route_coverage(root, map_file)

@@ -74,6 +74,53 @@ pub fn first_validation_error(report: garde::Report) -> String {
     }
 }
 
+/// Wire (camelCase) name for a garde field path on a converted
+/// OpenAPI-boundary DTO. Unknown fields keep their path text, so a
+/// new garde rule surfaces under its own name instead of being
+/// silently renamed.
+fn wire_field_name(path: &str) -> String {
+    match path {
+        "chain_id" => "chainId",
+        "order_id" => "orderId",
+        "base_amount" => "baseAmount",
+        "expires_minutes" => "expiresMinutes",
+        "project_id" => "projectId",
+        other => return other.to_string(),
+    }
+    .to_string()
+}
+
+/// Stable machine code for a converted-DTO field's validation
+/// failure. Codes are per field, never per value: the rejected
+/// value is never echoed into the error body.
+fn validation_error_code(field: &str) -> &'static str {
+    match field {
+        "baseAmount" => "invalid_amount",
+        _ => "invalid_value",
+    }
+}
+
+/// The December design's stable boundary-validation error shape
+/// (N-O1): `{ "errors": [{ "field", "code", "message" }] }`, one
+/// entry per failed garde rule, in field order. Served with HTTP
+/// 422 by the converted OpenAPI route family. Garde's messages for
+/// the converted DTO rules name the rule, never the rejected
+/// value, so no secret or caller value is echoed back.
+pub fn validation_error_body(report: garde::Report) -> serde_json::Value {
+    let errors: Vec<serde_json::Value> = report
+        .iter()
+        .map(|(path, error)| {
+            let field = wire_field_name(&path.to_string());
+            serde_json::json!({
+                "field": field,
+                "code": validation_error_code(&field),
+                "message": error.to_string(),
+            })
+        })
+        .collect();
+    serde_json::json!({ "errors": errors })
+}
+
 /// Invoice creation input, validated by garde before any invoice work.
 ///
 /// - `amount_minor` must be positive: garde `range(min = 1)` on an

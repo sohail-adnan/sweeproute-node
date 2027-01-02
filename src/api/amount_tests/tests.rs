@@ -140,7 +140,9 @@ async fn invoice_create_session_negative_base_amount_rejected() {
         .send()
         .await
         .expect("session create payment");
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // N-O1: garde boundary failures on converted routes return
+    // the stable 422 shape, not the pre-conversion 400.
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let payments = fx
         .db
         .list_payments(fx.tenant_id, 10)
@@ -192,7 +194,14 @@ async fn invoice_create_api_key_negative_base_amount_rejected() {
         .send()
         .await
         .expect("api key create invoice");
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // N-O1: garde boundary failures on converted routes return
+    // the stable 422 shape (field/code/message), not the
+    // pre-conversion 400.
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body: serde_json::Value = resp.json().await.expect("422 body is JSON");
+    assert_eq!(body["errors"][0]["field"], "baseAmount");
+    assert_eq!(body["errors"][0]["code"], "invalid_amount");
+    assert!(body["errors"][0]["message"].is_string());
     let payments = fx
         .db
         .list_payments(fx.tenant_id, 10)
@@ -245,10 +254,12 @@ async fn invoice_create_base_amount_string_edges_rejected() {
             .send()
             .await
             .expect("edge create payment");
+        // N-O1: unparseable amounts fail garde at the boundary of
+        // a converted route, so the status is the stable 422.
         assert_eq!(
             resp.status(),
-            StatusCode::BAD_REQUEST,
-            "expected 400 for baseAmount={bad:?}"
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "expected 422 for baseAmount={bad:?}"
         );
     }
     let payments = fx

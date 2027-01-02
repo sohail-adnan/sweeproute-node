@@ -14,6 +14,37 @@ use uuid::Uuid;
 
 use super::{err, require_auth, require_tenant_perm, resolve_chain_token, NodeState};
 
+/// Shared load for the public checkout reads: fetch the payment,
+/// reject a non-positive chain id, and resolve the chain's pinned
+/// token. Returns the payment and the allowed token address.
+async fn load_public_payment(
+    state: &NodeState,
+    payment_id: Uuid,
+) -> Result<(crate::db::PaymentRecord, String), (StatusCode, Json<Value>)> {
+    let payment = state
+        .db
+        .get_public_checkout(payment_id)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
+    if payment.chain_id <= 0 {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
+    }
+    let (allowed_token, _, _) = resolve_chain_token(state, payment.chain_id as u64)?;
+    Ok((payment, allowed_token))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/payments",
+    tag = "invoices",
+    responses(
+        (status = 200, description = "Payments visible to the session", body = super::openapi::PaymentListResponse),
+        (status = 401, description = "Missing or invalid session", body = super::openapi::ErrorResponse),
+        (status = 403, description = "Insufficient role", body = super::openapi::ErrorResponse)
+    ),
+    security(("session_bearer" = []))
+)]
 pub(super) async fn list_payments(
     State(state): State<Arc<NodeState>>,
     headers: axum::http::HeaderMap,
@@ -62,20 +93,21 @@ pub(super) async fn list_payments(
     Ok(Json(json!({ "payments": payments })))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/checkout/{id}",
+    tag = "checkout",
+    params(("id" = Uuid, Path, description = "Payment id")),
+    responses(
+        (status = 200, description = "Public checkout state for one payment", body = super::openapi::CheckoutResponse),
+        (status = 404, description = "Payment not found", body = super::openapi::ErrorResponse)
+    )
+)]
 pub(super) async fn public_checkout(
     State(state): State<Arc<NodeState>>,
     Path(payment_id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let payment = state
-        .db
-        .get_public_checkout(payment_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
-    if payment.chain_id <= 0 {
-        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
-    }
-    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
+    let (payment, allowed_token) = load_public_payment(&state, payment_id).await?;
     crate::qr::validate_qr_chain_token(&payment, &allowed_token)
         .map_err(|msg| err(StatusCode::BAD_REQUEST, msg))?;
     // Server is the only remaining-amount authority; the checkout UI must
@@ -100,21 +132,25 @@ pub(crate) struct QrQuery {
     mode: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/checkout/{id}/qr.svg",
+    tag = "checkout",
+    params(
+        ("id" = Uuid, Path, description = "Payment id"),
+        ("mode" = Option<String>, Query, description = "QR render mode")
+    ),
+    responses(
+        (status = 200, description = "Checkout QR code as SVG", body = String, content_type = "image/svg+xml"),
+        (status = 404, description = "Payment not found", body = super::openapi::ErrorResponse)
+    )
+)]
 pub(super) async fn public_checkout_qr_svg(
     State(state): State<Arc<NodeState>>,
     Path(payment_id): Path<Uuid>,
     axum::extract::Query(q): axum::extract::Query<QrQuery>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    let payment = state
-        .db
-        .get_public_checkout(payment_id)
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "payment not found"))?;
-    if payment.chain_id <= 0 {
-        return Err(err(StatusCode::BAD_REQUEST, "invalid payment chain id"));
-    }
-    let (allowed_token, _, _) = resolve_chain_token(&state, payment.chain_id as u64)?;
+    let (payment, allowed_token) = load_public_payment(&state, payment_id).await?;
     let mode = crate::qr::QrMode::from_query(q.mode.as_deref());
     let svg_body = crate::qr::render_checkout_qr_svg_for_allowed_token(
         &payment,

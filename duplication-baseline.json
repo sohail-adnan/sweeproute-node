@@ -4,9 +4,9 @@
   "measurement_version": 2,
   "group_cap_tokens": 5000,
   "totals": {
-    "groups": 416,
-    "total_duplicated_tokens": 55685,
-    "total_extra_copies": 940
+    "groups": 417,
+    "total_duplicated_tokens": 55636,
+    "total_extra_copies": 938
   },
   "entries": [
     {
@@ -47,6 +47,19 @@
         "src/shopify.rs:355"
       ],
       "cleanup_packet": "cleanup: chain adapters dedup"
+    },
+    {
+      "id": "0273988db7149f40",
+      "tokens": 50,
+      "occurrences": 4,
+      "extra_copies": 3,
+      "locations": [
+        "src/api/merchant.rs:517",
+        "src/api/merchant.rs:91",
+        "src/api/sweep_settings.rs:51",
+        "src/api/terms.rs:19"
+      ],
+      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "02a236fd9bc5ecfb",
@@ -194,17 +207,6 @@
         "src/smart_bridge.rs:89",
         "src/sweeper/relayer.rs:16",
         "src/wallet_registry.rs:310"
-      ],
-      "cleanup_packet": "cleanup: fiat rails dedup"
-    },
-    {
-      "id": "077c7e8ae53a36d1",
-      "tokens": 62,
-      "occurrences": 2,
-      "extra_copies": 1,
-      "locations": [
-        "src/api/fiat/upi_rails.rs:193",
-        "src/api/fiat/upi_rails.rs:619"
       ],
       "cleanup_packet": "cleanup: fiat rails dedup"
     },
@@ -669,12 +671,11 @@
     {
       "id": "1e1df4251a878d5b",
       "tokens": 50,
-      "occurrences": 4,
-      "extra_copies": 3,
+      "occurrences": 3,
+      "extra_copies": 2,
       "locations": [
-        "src/api/checkout.rs:108",
-        "src/api/checkout.rs:69",
-        "src/api/merchant.rs:285",
+        "src/api/checkout.rs:24",
+        "src/api/merchant.rs:324",
         "src/api/offramp_connection.rs:206"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -968,20 +969,6 @@
       "cleanup_packet": "cleanup: fiat rails dedup"
     },
     {
-      "id": "2ca2b21259e09c20",
-      "tokens": 53,
-      "occurrences": 5,
-      "extra_copies": 4,
-      "locations": [
-        "src/api/account/users.rs:176",
-        "src/api/account/users.rs:246",
-        "src/api/checkout.rs:63",
-        "src/api/fiat/upi_rails.rs:549",
-        "src/api/unified_checkout.rs:189"
-      ],
-      "cleanup_packet": "cleanup: api handlers dedup"
-    },
-    {
       "id": "2cd301376196ca54",
       "tokens": 50,
       "occurrences": 8,
@@ -1183,17 +1170,6 @@
       "cleanup_packet": "cleanup: dashboard pages dedup"
     },
     {
-      "id": "37eb440d8650f41f",
-      "tokens": 51,
-      "occurrences": 2,
-      "extra_copies": 1,
-      "locations": [
-        "src/api/merchant.rs:419",
-        "src/api/merchant.rs:485"
-      ],
-      "cleanup_packet": "cleanup: api handlers dedup"
-    },
-    {
       "id": "3912d8af39853849",
       "tokens": 78,
       "occurrences": 2,
@@ -1272,18 +1248,6 @@
         "src/api/unified_checkout.rs:269"
       ],
       "cleanup_packet": "cleanup: fiat rails dedup"
-    },
-    {
-      "id": "3f3551723f24f90c",
-      "tokens": 50,
-      "occurrences": 3,
-      "extra_copies": 2,
-      "locations": [
-        "src/api.rs:146",
-        "src/api.rs:185",
-        "src/api.rs:202"
-      ],
-      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "3f83dd36ddf8e523",
@@ -1379,7 +1343,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/checkout.rs:145",
+        "src/api/checkout.rs:181",
         "src/api/wallet_registry.rs:177"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -1475,6 +1439,17 @@
         "src/api/fiat/spei_rails.rs:165"
       ],
       "cleanup_packet": "cleanup: fiat rails dedup"
+    },
+    {
+      "id": "486279f6e7146352",
+      "tokens": 74,
+      "occurrences": 2,
+      "extra_copies": 1,
+      "locations": [
+        "src/api/merchant.rs:469",
+        "src/api/merchant.rs:544"
+      ],
+      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "4b5decb6f38b4e9f",
@@ -2155,8 +2130,8 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api.rs:122",
-        "src/api.rs:132"
+        "src/api.rs:123",
+        "src/api.rs:133"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
     },
@@ -2392,6 +2367,17 @@
       "cleanup_packet": "cleanup: extract shared helper for the duplicated block in src/alerts.rs"
     },
     {
+      "id": "79bf81807b5758ed",
+      "tokens": 54,
+      "occurrences": 2,
+      "extra_copies": 1,
+      "locations": [
+        "src/api/fiat/upi_rails.rs:531",
+        "src/api/fiat/upi_rails.rs:545"
+      ],
+      "cleanup_packet": "cleanup: fiat rails dedup"
+    },
+    {
       "id": "79d6d97b738b5270",
       "tokens": 321,
       "occurrences": 2,
@@ -2467,6 +2453,20 @@
         "src/x402.rs:143"
       ],
       "cleanup_packet": "cleanup: db layer dedup"
+    },
+    {
+      "id": "8000470d57a24c89",
+      "tokens": 52,
+      "occurrences": 5,
+      "extra_copies": 4,
+      "locations": [
+        "src/api/account/users.rs:188",
+        "src/api/account/users.rs:256",
+        "src/api/checkout.rs:106",
+        "src/api/fiat/upi_rails.rs:553",
+        "src/api/unified_checkout.rs:194"
+      ],
+      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "807f2cd4952aea6a",
@@ -2723,7 +2723,7 @@
       "extra_copies": 3,
       "locations": [
         "src/api/dashboard.rs:91",
-        "src/api/merchant.rs:114",
+        "src/api/merchant.rs:153",
         "src/api/merchant_provision.rs:95",
         "src/api/wallet_registry.rs:242"
       ],
@@ -2751,8 +2751,8 @@
         "src/api/account/totp.rs:54",
         "src/api/blacklist.rs:195",
         "src/api/blacklist.rs:234",
-        "src/api/merchant.rs:658",
-        "src/api/merchant.rs:666",
+        "src/api/merchant.rs:712",
+        "src/api/merchant.rs:720",
         "src/api/merchant_keys.rs:14",
         "src/api/secrets.rs:135",
         "src/api/secrets.rs:79",
@@ -2846,7 +2846,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/merchant.rs:138",
+        "src/api/merchant.rs:177",
         "src/api/merchant_provision.rs:105"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -2942,7 +2942,7 @@
         "src/api/account/auth.rs:184",
         "src/api/account/users.rs:223",
         "src/api/account/users.rs:295",
-        "src/api/merchant.rs:167"
+        "src/api/merchant.rs:206"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
     },
@@ -3366,7 +3366,7 @@
       "occurrences": 3,
       "extra_copies": 2,
       "locations": [
-        "src/api/checkout.rs:133",
+        "src/api/checkout.rs:169",
         "src/api/fiat/upi_rails.rs:583",
         "src/api/unified_checkout.rs:233"
       ],
@@ -3625,19 +3625,6 @@
         "src/api/wallet_registry.rs:339"
       ],
       "cleanup_packet": "cleanup: fiat rails dedup"
-    },
-    {
-      "id": "b170dd3df914f6f8",
-      "tokens": 54,
-      "occurrences": 4,
-      "extra_copies": 3,
-      "locations": [
-        "src/api/merchant.rs:469",
-        "src/api/merchant.rs:52",
-        "src/api/sweep_settings.rs:51",
-        "src/api/terms.rs:19"
-      ],
-      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "b1f7e213c0486e11",
@@ -3911,7 +3898,7 @@
       "occurrences": 2,
       "extra_copies": 1,
       "locations": [
-        "src/api/merchant.rs:58",
+        "src/api/merchant.rs:97",
         "src/api/sweep_settings.rs:64"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -4218,7 +4205,7 @@
         "src/api/health_routes.rs:60",
         "src/api/health_routes.rs:71",
         "src/api/health_routes.rs:81",
-        "src/api/merchant.rs:564",
+        "src/api/merchant.rs:618",
         "src/api/merchant_provision.rs:187",
         "src/api/rbac_admin.rs:36",
         "src/api/remote_patch.rs:191",
@@ -4571,7 +4558,7 @@
       "extra_copies": 1,
       "locations": [
         "src/api/account.rs:21",
-        "src/api/merchant.rs:676"
+        "src/api/merchant.rs:730"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
     },
@@ -4797,6 +4784,17 @@
       "cleanup_packet": "cleanup: db layer dedup"
     },
     {
+      "id": "f48f0662e4952d71",
+      "tokens": 67,
+      "occurrences": 2,
+      "extra_copies": 1,
+      "locations": [
+        "src/api/merchant.rs:458",
+        "src/api/merchant.rs:533"
+      ],
+      "cleanup_packet": "cleanup: api handlers dedup"
+    },
+    {
       "id": "f4a0df501f4fb2c0",
       "tokens": 51,
       "occurrences": 4,
@@ -4931,8 +4929,8 @@
       "occurrences": 5,
       "extra_copies": 4,
       "locations": [
-        "src/api/merchant.rs:431",
-        "src/api/merchant.rs:87",
+        "src/api/merchant.rs:126",
+        "src/api/merchant.rs:483",
         "src/api/merchant_keys.rs:22",
         "src/api/merchant_provision.rs:196",
         "src/api/merchant_provision.rs:252"
@@ -4942,11 +4940,10 @@
     {
       "id": "f9d6b46ba9af1101",
       "tokens": 53,
-      "occurrences": 3,
-      "extra_copies": 2,
+      "occurrences": 2,
+      "extra_copies": 1,
       "locations": [
-        "src/api/merchant.rs:449",
-        "src/api/merchant.rs:99",
+        "src/api/merchant.rs:138",
         "src/api/sweep_settings.rs:107"
       ],
       "cleanup_packet": "cleanup: api handlers dedup"
@@ -5024,8 +5021,8 @@
       "occurrences": 9,
       "extra_copies": 8,
       "locations": [
-        "src/api.rs:59",
-        "src/api.rs:71",
+        "src/api.rs:60",
+        "src/api.rs:72",
         "src/main.rs:10",
         "src/main.rs:109",
         "src/main.rs:22",
@@ -5077,7 +5074,7 @@
       "locations": [
         "src/api/account/users.rs:23",
         "src/api/foundation_payouts.rs:195",
-        "src/api/merchant.rs:79",
+        "src/api/merchant.rs:118",
         "src/api/merchant_provision.rs:59",
         "src/api/remote_patch.rs:172"
       ],
@@ -5094,6 +5091,17 @@
         "src/chains_tron.rs:73"
       ],
       "cleanup_packet": "cleanup: chain adapters dedup"
+    },
+    {
+      "id": "fe908b90807f4043",
+      "tokens": 88,
+      "occurrences": 2,
+      "extra_copies": 1,
+      "locations": [
+        "src/api.rs:147",
+        "src/api.rs:186"
+      ],
+      "cleanup_packet": "cleanup: api handlers dedup"
     },
     {
       "id": "ffd12c051e1a4296",
