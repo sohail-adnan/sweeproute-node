@@ -1086,6 +1086,20 @@ export const text = {
       inviteSubmit: 'Invite user',
       invited: 'User invited. They can sign in now with the first password.',
       inviteAction: actionLabels('Sending invite…', 'Invite sent'),
+      resetAction: 'Reset password',
+      resetConfirmTitle: 'Reset the password for {email}?',
+      resetConfirmBody:
+        'This ends every session for this user right away and starts a reset link that works for 60 minutes. The link is also sent by email when mail is set up on this node.',
+      resetConfirmLabel: 'Start reset',
+      resetCancelLabel: 'Cancel',
+      resetActionLabels: actionLabels('Starting reset…', 'Reset started'),
+      revealTitle: 'Reset link, shown once',
+      revealBody:
+        'Copy this link now and give it to {email} in a safe way. It is not stored anywhere and cannot be shown again. If you lose it, start a new reset, which cancels this link.',
+      revealLinkLabel: 'Reset link',
+      copyAction: 'Copy link',
+      copiedAction: 'Copied',
+      revealClose: 'Done',
     },
     permissions: {
       loading: 'Loading permissions from Casbin.',

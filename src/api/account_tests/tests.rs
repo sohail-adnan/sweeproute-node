@@ -27,25 +27,25 @@ fn test_db_url() -> String {
     )
 }
 
-const EMAIL: &str = "root-u1@test.local";
-const PASSWORD: &str = "first-password-1";
-const NEW_PASSWORD: &str = "second-password-2";
+pub(super) const EMAIL: &str = "root-u1@test.local";
+pub(super) const PASSWORD: &str = "first-password-1";
+pub(super) const NEW_PASSWORD: &str = "second-password-2";
 
-struct Fixture {
-    db: NodeDb,
-    base: String,
+pub(super) struct Fixture {
+    pub(super) db: NodeDb,
+    pub(super) base: String,
     server: tokio::task::JoinHandle<()>,
     secrets_dir: std::path::PathBuf,
 }
 
 impl Fixture {
-    fn cleanup(self) {
+    pub(super) fn cleanup(self) {
         self.server.abort();
         let _ = std::fs::remove_dir_all(self.secrets_dir);
     }
 }
 
-async fn fixture() -> Fixture {
+pub(super) async fn fixture() -> Fixture {
     let url = test_db_url();
     let suffix = format!("u1_accounts_{}", Uuid::new_v4().simple());
     let db = NodeDb::connect_isolated_test_db(&url, &suffix).await;
@@ -73,20 +73,25 @@ async fn fixture() -> Fixture {
 /// the same discipline the browser applies (name=value per cookie,
 /// cleared when the server sends an empty value).
 #[derive(Default)]
-struct CookieClient {
-    inner: reqwest::Client,
-    cookies: std::collections::HashMap<String, String>,
+pub(super) struct CookieClient {
+    pub(super) inner: reqwest::Client,
+    pub(super) cookies: std::collections::HashMap<String, String>,
 }
 
 impl CookieClient {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             inner: reqwest::Client::new(),
             cookies: std::collections::HashMap::new(),
         }
     }
 
-    async fn post(&mut self, base: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn post(
+        &mut self,
+        base: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
         let cookie = self
             .cookies
             .iter()
@@ -116,7 +121,7 @@ impl CookieClient {
     }
 }
 
-async fn post(
+pub(super) async fn post(
     client: &mut CookieClient,
     base: &str,
     path: &str,

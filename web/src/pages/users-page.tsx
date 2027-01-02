@@ -1,10 +1,11 @@
-import { StatusBadge, MutationButton, FormField, Input, Select, LedgerRow, Panel, QueryContent } from '../components/ui';
+import { StatusBadge, MutationButton, FormField, Input, Select, LedgerRow, Panel, QueryContent, Button, ConfirmDialog, DialogShell, DialogCloseButton } from '../components/ui';
 import { useState, type FormEvent } from 'react';
 import { pageById } from '../config/nav';
 import { fill, text } from '../config/text';
 import { SettingsPage } from '../layouts/settings-page';
 import { ApiError } from '../lib/api/client';
-import { useInviteUser, useUsers } from '../lib/api/hooks';
+import { useInviteUser, useOperatorPasswordReset, useUsers } from '../lib/api/hooks';
+import type { UserSummary } from '../lib/api/types';
 
 const INVITE_ROLES = ['operator_admin', 'merchant_admin', 'project_lead', 'viewer'] as const;
 
@@ -22,13 +23,53 @@ export function UsersPage() {
   const roles = text.admin.roleLabels;
   const usersQ = useUsers();
   const invite = useInviteUser();
+  const operatorReset = useOperatorPasswordReset();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<string>('operator_admin');
   const [msg, setMsg] = useState('');
 
+  // Operator-initiated reset (N-A1): the confirm target, then the
+  // revealed link. The link lives only in this state — closing the
+  // reveal dialog clears it, and nothing on this page can fetch it
+  // back (the server stores only its hash), so the reveal is once
+  // by construction, not by a flag.
+  const [resetTarget, setResetTarget] = useState<UserSummary | null>(null);
+  const [revealed, setRevealed] = useState<{ email: string; link: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
   const users = usersQ.data?.users ?? [];
+
+  const onConfirmReset = () => {
+    if (!resetTarget?.id) return;
+    const target = resetTarget;
+    const targetId = resetTarget.id;
+    operatorReset.mutate(targetId, {
+      onSuccess: (data) => {
+        setResetTarget(null);
+        setCopied(false);
+        setRevealed({
+          email: target.email,
+          link: `${window.location.origin}${data.resetPath}`,
+        });
+      },
+      onError: (err) => {
+        setResetTarget(null);
+        setMsg(err.message);
+      },
+    });
+  };
+
+  const onCopyLink = async () => {
+    if (!revealed) return;
+    try {
+      await navigator.clipboard.writeText(revealed.link);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const onInvite = (event: FormEvent) => {
     event.preventDefault();
@@ -72,7 +113,14 @@ export function UsersPage() {
                   state: u.totpEnabled ? t.twoFactorOn : t.twoFactorOff,
                 })}
               >
-                <StatusBadge status={u.totpEnabled ? 'live' : 'pending'} />
+                <div className="flex items-center justify-end gap-2">
+                  <StatusBadge status={u.totpEnabled ? 'live' : 'pending'} />
+                  {u.id ? (
+                    <Button variant="ghost" size="sm" onClick={() => setResetTarget(u)}>
+                      {t.resetAction}
+                    </Button>
+                  ) : null}
+                </div>
               </LedgerRow>
             ))}
           </div>
@@ -123,6 +171,41 @@ export function UsersPage() {
           </p>
         </form>
       </Panel>
+
+      <ConfirmDialog
+        open={resetTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null);
+        }}
+        title={fill(t.resetConfirmTitle, { email: resetTarget?.email ?? '' })}
+        body={t.resetConfirmBody}
+        confirmLabel={t.resetConfirmLabel}
+        cancelLabel={t.resetCancelLabel}
+        danger
+        onConfirm={onConfirmReset}
+        action={{ mutation: operatorReset, labels: t.resetActionLabels }}
+      />
+
+      <DialogShell
+        open={revealed !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevealed(null);
+        }}
+        title={t.revealTitle}
+        body={fill(t.revealBody, { email: revealed?.email ?? '' })}
+      >
+        <FormField label={t.revealLinkLabel}>
+          <Input name="resetLink" readOnly value={revealed?.link ?? ''} />
+        </FormField>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={onCopyLink}>
+            {copied ? t.copiedAction : t.copyAction}
+          </Button>
+          <DialogCloseButton>
+            <Button variant="primary">{t.revealClose}</Button>
+          </DialogCloseButton>
+        </div>
+      </DialogShell>
     </SettingsPage>
   );
 }

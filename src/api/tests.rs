@@ -61,6 +61,8 @@ mod mt3_tests;
 #[cfg(feature = "onramp-embed")]
 #[path = "onramp_embed_tests/tests.rs"]
 mod onramp_embed_tests;
+#[path = "account_tests/operator_reset/tests.rs"]
+mod operator_reset_tests;
 #[path = "owasp_tests/tests.rs"]
 mod owasp_tests;
 #[path = "rbac_tests/tests.rs"]

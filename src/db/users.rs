@@ -269,6 +269,19 @@ impl NodeDb {
         .await
     }
 
+    /// The tenant a user belongs to, by user id alone. The
+    /// operator-initiated reset (N-A1) uses it only to tell a
+    /// cross-tenant target (refused and audit-logged) apart from an
+    /// unknown user; tenant-scoped reads keep using `list_users`.
+    pub async fn find_user_tenant_id(&self, user_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+        fetch_optional_mapped(
+            &self.pool,
+            sqlx::query("SELECT tenant_id FROM users WHERE id = $1").bind(user_id),
+            |r| r.get("tenant_id"),
+        )
+        .await
+    }
+
     /// Stores only the secret reference + fingerprint; the TOTP value itself
     /// lives in the secret provider (CONTRACTS.md C13). `None` clears 2FA.
     pub async fn save_totp_secret_ref(
