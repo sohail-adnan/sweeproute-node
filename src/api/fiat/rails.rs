@@ -4,22 +4,22 @@
 //! the 800-line file cap; the sandbox, webhook and operator
 //! SEPA handlers stay in `super`, whose helpers (`gate`,
 //! `route_state`, error mappers and shared body types) this
-//! module reuses.
-
-use std::sync::Arc;
+//! module reuses. Handler scaffolding is the shared
+//! data-driven skeleton in `super::shared`.
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::session::{err, require_auth};
-use super::super::NodeState;
-use super::{gate, region_gate, route_state, RegisterSepaAccountBody, SepaMatchBody, SepaQrBody};
-use crate::rbac::Action;
+use super::super::session::err;
+use super::{
+    region_gate, route_state, ApiResult, CreateAuth, CreatedResult, JsonResult, ReadAuth,
+    RegisterSepaAccountBody, SepaMatchBody, SepaQrBody, St, UpdateAuth,
+};
 
 // ── EMVCo native rails (src/emvco_rails.rs) ─────────────────────────
 //
@@ -49,37 +49,30 @@ fn emvco_region(rail: crate::emvco_rails::EmvcoRail) -> sweeproute_core::signedc
 }
 
 fn emvco_payment_json(invoice_id: &str, record: &crate::fiat::EmvcoPaymentRecord) -> Value {
-    json!({
-        "invoiceId": invoice_id,
-        "rail": record.rail.as_str(),
-        "merchantId": record.merchant_id,
-        "accountScope": record.account_scope.as_str(),
-        "amountMinor": record.amount_minor,
-        "currency": record.currency,
-        "fxRateRef": record.fx_rate_ref,
-        "state": record.state.as_str(),
-        "confirmationSource": record.state.source_label(),
-    })
+    super::rail_payment_json(
+        (
+            invoice_id,
+            record.rail.as_str(),
+            record.merchant_id.as_deref(),
+            record.account_scope.as_str(),
+        ),
+        json!({}),
+        record.amount_minor,
+        record.currency,
+        record.fx_rate_ref.as_deref(),
+        &record.state,
+    )
 }
 
 /// Per-rail fee reality, verbatim from the rails report, plus
 /// the two confirmation-source labels these rails use.
-pub(super) async fn emvco_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+pub(super) async fn emvco_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
+    let _ = state;
     let rails: Vec<Value> = crate::emvco_rails::EmvcoRail::all()
         .iter()
         .map(|rail| json!({ "rail": rail.as_str(), "feeReality": rail.fee_reality() }))
         .collect();
-    Ok(Json(json!({
-        "rails": rails,
-        "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,
-        "confirmationSource": crate::emvco_rails::CONFIRMATION_SOURCE_OPERATOR,
-        "automaticConfirmation": false,
-    })))
+    Ok(Json(super::rails_info_json(rails)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,12 +86,10 @@ pub(super) struct RegisterEmvcoBody {
 /// acquirer-ID rails (DuitNow, QR Ph, QRIS) this records an ID
 /// the operator already holds; it issues nothing.
 pub(super) async fn register_emvco_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<RegisterEmvcoBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
     let mut guard = route_state(&state)?;
     let registration = guard
@@ -131,6 +122,26 @@ fn emvco_payment_from_body(
     }
 }
 
+/// Build the EMVCo payload and its QR SVG for one payment:
+/// the payload builder is the registry's SPEC-ONLY EMVCo
+/// exception, shared by the operator and merchant QR
+/// handlers.
+fn emvco_payload_and_svg(
+    body: &EmvcoQrBody,
+    rail: crate::emvco_rails::EmvcoRail,
+    account_id: String,
+) -> ApiResult<(String, String)> {
+    let payment = emvco_payment_from_body(body, rail, account_id);
+    let payload = crate::emvco_rails::build_payload(&payment).map_err(|e| emvco_error(&e))?;
+    let svg = crate::sepa_rail::payload_qr_svg(&payload).map_err(|e| {
+        err(
+            StatusCode::BAD_REQUEST,
+            crate::sepa_rail::SepaError::Qr(e.to_string()).to_string(),
+        )
+    })?;
+    Ok((payload, svg))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct EmvcoQrBody {
@@ -146,12 +157,10 @@ pub(super) struct EmvcoQrBody {
 /// Build the EMVCo payload and QR SVG for one invoice against
 /// the operator's registered identifier on that rail.
 pub(super) async fn emvco_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<EmvcoQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
     region_gate(&state, emvco_region(rail))?;
     let mut guard = route_state(&state)?;
@@ -159,14 +168,7 @@ pub(super) async fn emvco_qr(
         .emvco_registration(rail)
         .map(|registration| registration.account_id().to_string())
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "emvco account not registered"))?;
-    let payment = emvco_payment_from_body(&body, rail, account_id);
-    let payload = crate::emvco_rails::build_payload(&payment).map_err(|e| emvco_error(&e))?;
-    let svg = crate::sepa_rail::payload_qr_svg(&payload).map_err(|e| {
-        err(
-            StatusCode::BAD_REQUEST,
-            crate::sepa_rail::SepaError::Qr(e.to_string()).to_string(),
-        )
-    })?;
+    let (payload, svg) = emvco_payload_and_svg(&body, rail, account_id)?;
     guard.start_emvco_payment(
         &body.invoice_id,
         rail,
@@ -193,48 +195,37 @@ pub(super) struct EmvcoClaimBody {
 /// Record a payer-submitted reference. The response state is
 /// `claimed` with the claim label — never `confirmed`.
 pub(super) async fn emvco_claim(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(_claims): UpdateAuth,
     Path(invoice_id): Path<String>,
     Json(body): Json<EmvcoClaimBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let mut guard = route_state(&state)?;
-    let record = guard
-        .emvco_payment_mut(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "emvco payment not found"))?;
-    record
-        .state
-        .submit_payer_reference(&body.payer_reference)
-        .map_err(|e| emvco_error(&e))?;
-    let record = guard
-        .emvco_payment(&invoice_id)
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "emvco payment not found"))?;
-    Ok(Json(emvco_payment_json(&invoice_id, record)))
+) -> JsonResult {
+    CONFIRM_OPS.claim(&state, &invoice_id, &body.payer_reference)
 }
+
+/// This rail's confirm wiring as data for the shared fee
+/// gate (`rail_fee_gate::ConfirmOps`): the operator and
+/// merchant confirm handlers below are one-line calls
+/// into it.
+const CONFIRM_OPS: super::rail_fee_gate::ConfirmOps<crate::fiat::EmvcoPaymentRecord> =
+    super::rail_fee_gate::ConfirmOps {
+        view: super::rail_fee_gate::RailView {
+            not_found: "emvco payment not found",
+            render: emvco_payment_json,
+        },
+        get_mut: crate::fiat::FiatRouteState::emvco_payment_mut,
+        get: crate::fiat::FiatRouteState::emvco_payment,
+    };
 
 /// Confirm a payment as the operator, from the operator's own
 /// bank app or statement. This is the only route that can put
 /// an EMVCo payment into the `confirmed` state.
 pub(super) async fn emvco_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "emvco payment not found",
-        emvco_payment_json,
-        emvco_payment_mut,
-        emvco_payment,
-        super::rail_fee_gate::operator_only
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.operator(&state, &claims, &invoice_id).await
 }
 
 // ── EMVCo merchant scope ────────────────────────────────────────────
@@ -250,12 +241,10 @@ pub(super) async fn emvco_confirm(
 
 /// Register the caller's own merchant EMVCo identity.
 pub(super) async fn register_merchant_emvco_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterEmvcoBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
     let merchant_id = claims.tenant_id.to_string();
     let scope = crate::sepa_rail::RailAccountScope::Merchant(merchant_id);
@@ -280,12 +269,10 @@ pub(super) async fn register_merchant_emvco_account(
 /// account if he registered one, otherwise the operator's.
 /// The chosen scope is recorded on the payment record.
 pub(super) async fn merchant_emvco_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<EmvcoQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let rail = crate::emvco_rails::EmvcoRail::from_wire(&body.rail).map_err(|e| emvco_error(&e))?;
     region_gate(&state, emvco_region(rail))?;
     let merchant_id = claims.tenant_id.to_string();
@@ -299,14 +286,7 @@ pub(super) async fn merchant_emvco_qr(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no emvco account for this rail"))?;
         (chosen.account_id().to_string(), chosen.scope().clone())
     };
-    let payment = emvco_payment_from_body(&body, rail, account_id);
-    let payload = crate::emvco_rails::build_payload(&payment).map_err(|e| emvco_error(&e))?;
-    let svg = crate::sepa_rail::payload_qr_svg(&payload).map_err(|e| {
-        err(
-            StatusCode::BAD_REQUEST,
-            crate::sepa_rail::SepaError::Qr(e.to_string()).to_string(),
-        )
-    })?;
+    let (payload, svg) = emvco_payload_and_svg(&body, rail, account_id)?;
     guard.start_emvco_payment(
         &body.invoice_id,
         rail,
@@ -330,32 +310,11 @@ pub(super) async fn merchant_emvco_qr(
 /// belong to the caller's tenant; operator-scope payments are
 /// refused here (the operator confirms those).
 pub(super) async fn merchant_emvco_confirm(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    UpdateAuth(claims): UpdateAuth,
     Path(invoice_id): Path<String>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
-    let merchant_id = claims.tenant_id.to_string();
-    super::rail_fee_gate::confirm_gated!(
-        &state,
-        &claims,
-        &invoice_id,
-        "emvco payment not found",
-        emvco_payment_json,
-        emvco_payment_mut,
-        emvco_payment,
-        |record| {
-            if record.account_scope.merchant_id() != Some(merchant_id.as_str()) {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "not the merchant's own rail payment",
-                ));
-            }
-            Ok(Some(merchant_id.clone()))
-        }
-    )
-    .await
+) -> JsonResult {
+    CONFIRM_OPS.merchant(&state, &claims, &invoice_id).await
 }
 
 // ── SEPA merchant scope ─────────────────────────────────────────────
@@ -373,12 +332,10 @@ pub(super) async fn merchant_emvco_confirm(
 
 /// Register the caller's own merchant IBAN.
 pub(super) async fn register_merchant_sepa_account(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<RegisterSepaAccountBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> CreatedResult {
     let merchant_id = claims.tenant_id.to_string();
     let scope = crate::sepa_rail::RailAccountScope::Merchant(merchant_id);
     let mut guard = route_state(&state)?;
@@ -392,12 +349,10 @@ pub(super) async fn register_merchant_sepa_account(
 /// IBAN if registered, otherwise the operator's. The chosen
 /// account is recorded on the invoice.
 pub(super) async fn merchant_sepa_qr(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<SepaQrBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     region_gate(&state, sweeproute_core::signedconfig::RailRegion::Sepa)?;
     let merchant_id = claims.tenant_id.to_string();
     let mut guard = route_state(&state)?;
@@ -436,12 +391,10 @@ pub(super) async fn merchant_sepa_qr(
 /// confirm his own invoices this way; the auto-confirmation
 /// source label is still exactly "bank statement match".
 pub(super) async fn merchant_sepa_statement_match(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(claims): CreateAuth,
     Json(body): Json<SepaMatchBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let kind = super::parse_statement_kind(&body.kind)?;
     super::run_sepa_match(
         &state,
@@ -465,12 +418,8 @@ pub(super) async fn merchant_sepa_statement_match(
 // `fetchedAt` is the fetch clock. They are never merged.
 
 /// Provider list with attributions.
-pub(super) async fn fx_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+pub(super) async fn fx_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
+    let _ = state;
     Ok(Json(json!({
         "providers": [
             { "name": "ecb", "attribution": crate::fx_quotes::ECB_ATTRIBUTION, "keyRequired": false },
@@ -488,12 +437,10 @@ pub(super) struct FxFetchBody {
 
 /// Fetch one provider's daily rates and store them.
 pub(super) async fn fx_fetch(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
     Json(body): Json<FxFetchBody>,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+) -> JsonResult {
     let provider = crate::fx_quotes::provider_by_name(&body.provider)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let client = reqwest::Client::builder()
@@ -536,12 +483,8 @@ pub(super) async fn fx_fetch(
 // routes say exactly that instead of pretending to convert.
 
 /// Exchange conversion status, with the parked reason verbatim.
-pub(super) async fn exchange_info(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+pub(super) async fn exchange_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
+    let _ = state;
     Ok(Json(json!({
         "environments": ["sandbox", "test-fixtures"],
         "liveEnvironment": false,
@@ -553,11 +496,10 @@ pub(super) async fn exchange_info(
 /// Conversion attempts are refused until a client is
 /// configured through the parked leg's missing step.
 pub(super) async fn exchange_convert(
-    State(state): State<Arc<NodeState>>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    State(state): St,
+    CreateAuth(_claims): CreateAuth,
+) -> JsonResult {
+    let _ = state;
     Err(err(
         StatusCode::SERVICE_UNAVAILABLE,
         crate::exchange_conversion::LIVE_SANDBOX_PARKED_REASON,

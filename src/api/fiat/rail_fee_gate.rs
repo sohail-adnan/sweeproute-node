@@ -40,8 +40,8 @@
 //!   at all and confirm as before, exactly like Family A.
 //!
 //! Every Family B confirm handler is a thin call into
-//! [`confirm_gated`] below with its record accessors, so
-//! the discipline exists exactly once.
+//! the one gate below through its [`ConfirmOps`] wiring
+//! (packet N-D1R), so the discipline exists exactly once.
 
 use std::sync::Arc;
 
@@ -227,31 +227,6 @@ pub(super) struct RailAccess<'a, R> {
     pub get: &'a (dyn for<'b> Fn(&'b FiatRouteState, &str) -> Option<&'b R> + Send + Sync + 'a),
 }
 
-/// The one-line wiring of a confirm handler whose records
-/// are reached by the standard accessor pair: the handler
-/// names its rail's facts (not-found message, payment JSON
-/// builder, the two route-state accessors, the scope rule)
-/// and the expansion runs [`confirm_gated`]. Europe's
-/// handlers filter by rail kind and call `confirm_gated`
-/// directly.
-macro_rules! confirm_gated {
-    ($state:expr, $claims:expr, $invoice_id:expr, $not_found:expr, $render:expr, $get_mut:ident, $get:ident, $scope:expr) => {
-        super::rail_fee_gate::run_gated_confirm(
-            $state,
-            $claims,
-            $invoice_id,
-            super::rail_fee_gate::RailView {
-                not_found: $not_found,
-                render: $render,
-            },
-            |guard, id| guard.$get_mut(id),
-            |guard, id| guard.$get(id),
-            $scope,
-        )
-    };
-}
-pub(super) use confirm_gated;
-
 /// The operator's scope rule, shared by every operator
 /// confirm handler: a merchant-scope payment is the
 /// merchant's to confirm, never the operator's.
@@ -266,6 +241,179 @@ pub(super) fn operator_only<R: RailPaymentRecord>(
     }
     Ok(None)
 }
+
+/// One rail's claim/confirm wiring as data (packet N-D1R):
+/// the view (payment JSON builder + not-found message) and
+/// the two route-state accessors. The claim, operator
+/// confirm and merchant confirm handlers of every regional
+/// rail are the three methods below; a rail file only names
+/// its facts in a `ConfirmOps` constant (see `confirm_ops!`).
+pub(super) struct ConfirmOps<R: RailPaymentRecord> {
+    /// Rendering and the not-found message.
+    pub view: RailView<R>,
+    /// Mutable record lookup by invoice id.
+    pub get_mut: for<'a> fn(&'a mut FiatRouteState, &str) -> Option<&'a mut R>,
+    /// Shared record lookup by invoice id.
+    pub get: for<'a> fn(&'a FiatRouteState, &str) -> Option<&'a R>,
+}
+
+impl<R: RailPaymentRecord> ConfirmOps<R> {
+    /// The view rebuilt field by field (both fields are
+    /// plain data), so the methods can hand it to the gate
+    /// helpers by value without a bound on `R`.
+    fn view(&self) -> RailView<R> {
+        RailView {
+            not_found: self.view.not_found,
+            render: self.view.render,
+        }
+    }
+
+    /// Record a payer-submitted reference on one payment:
+    /// the response state is `claimed` with the claim
+    /// label — never `confirmed`. Shared by every rail
+    /// whose claim handler is this exact shape.
+    pub(super) fn claim(
+        &self,
+        state: &Arc<NodeState>,
+        invoice_id: &str,
+        payer_reference: &str,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        let mut guard = route_state(state)?;
+        let record = (self.get_mut)(&mut guard, invoice_id)
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, self.view.not_found.to_string()))?;
+        record
+            .state_mut()
+            .submit_payer_reference(payer_reference)
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
+        let record = (self.get)(&guard, invoice_id)
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, self.view.not_found.to_string()))?;
+        Ok(Json((self.view.render)(invoice_id, record)))
+    }
+
+    /// Confirm one of the operator's own payments through
+    /// the fee gate (merchant-scope payments are refused
+    /// by the operator scope rule).
+    pub(super) async fn operator(
+        &self,
+        state: &Arc<NodeState>,
+        claims: &SessionClaims,
+        invoice_id: &str,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        run_gated_confirm(
+            state,
+            claims,
+            invoice_id,
+            self.view(),
+            self.get_mut,
+            self.get,
+            operator_only,
+        )
+        .await
+    }
+
+    /// Confirm one of the calling merchant's own payments
+    /// through the fee gate (another tenant's payment is
+    /// refused with the rails' shared refusal message).
+    pub(super) async fn merchant(
+        &self,
+        state: &Arc<NodeState>,
+        claims: &SessionClaims,
+        invoice_id: &str,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        let merchant_id = claims.tenant_id.to_string();
+        run_gated_confirm(
+            state,
+            claims,
+            invoice_id,
+            self.view(),
+            self.get_mut,
+            self.get,
+            |record: &R| {
+                if record.scope_merchant_id() != Some(merchant_id.as_str()) {
+                    return Err(err(
+                        StatusCode::FORBIDDEN,
+                        "not the merchant's own rail payment",
+                    ));
+                }
+                Ok(Some(merchant_id.clone()))
+            },
+        )
+        .await
+    }
+}
+
+/// Generate one rail's claim body type, its `ConfirmOps`
+/// constant and its three claim/confirm handlers from the
+/// rail's data: the handler and body names, the record
+/// type, the not-found message, the payment JSON builder
+/// and the two route-state accessors. The handler bodies
+/// exist exactly once, in `ConfirmOps` above; Europe's
+/// kind-filtered confirms call `run_gated_confirm`
+/// directly and do not use this macro.
+macro_rules! confirm_ops {
+    (
+        ops: $ops:ident,
+        claim_body: $claim_body:ident,
+        claim: $claim_fn:ident,
+        confirm: $confirm_fn:ident,
+        merchant_confirm: $merchant_confirm_fn:ident,
+        record: $record:ty,
+        not_found: $not_found:expr,
+        render: $render:path,
+        get_mut: $get_mut:path,
+        get: $get:path,
+    ) => {
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub(super) struct $claim_body {
+            payer_reference: String,
+        }
+
+        const $ops: super::rail_fee_gate::ConfirmOps<$record> = super::rail_fee_gate::ConfirmOps {
+            view: super::rail_fee_gate::RailView {
+                not_found: $not_found,
+                render: $render,
+            },
+            get_mut: $get_mut,
+            get: $get,
+        };
+
+        /// Record a payer-submitted reference. The response
+        /// state is `claimed` with the claim label — never
+        /// `confirmed`.
+        async fn $claim_fn(
+            State(state): St,
+            UpdateAuth(_claims): UpdateAuth,
+            Path(invoice_id): Path<String>,
+            Json(body): Json<$claim_body>,
+        ) -> JsonResult {
+            $ops.claim(&state, &invoice_id, &body.payer_reference)
+        }
+
+        /// Confirm a payment as the operator, from the
+        /// operator's own bank app or statement.
+        /// Merchant-scope payments are refused here: the
+        /// merchant confirms those himself.
+        async fn $confirm_fn(
+            State(state): St,
+            UpdateAuth(claims): UpdateAuth,
+            Path(invoice_id): Path<String>,
+        ) -> JsonResult {
+            $ops.operator(&state, &claims, &invoice_id).await
+        }
+
+        /// Confirm a merchant-scope payment as the merchant
+        /// himself.
+        async fn $merchant_confirm_fn(
+            State(state): St,
+            UpdateAuth(claims): UpdateAuth,
+            Path(invoice_id): Path<String>,
+        ) -> JsonResult {
+            $ops.merchant(&state, &claims, &invoice_id).await
+        }
+    };
+}
+pub(super) use confirm_ops;
 
 /// The one gated confirmation every Family B confirm
 /// handler runs: snapshot the payment (the scope rule
