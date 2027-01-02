@@ -35,6 +35,14 @@ use super::NodeState;
 use crate::rbac::{Action, Resource};
 use crate::smart_bridge::{validate_quote, BridgeError, BridgePolicy, BridgeQuote};
 
+async fn gate(
+    state: &NodeState,
+    claims: &SessionClaims,
+    action: Action,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    require_tenant_perm(state, claims, Resource::SmartBridge, action, "insufficient role").await
+}
+
 pub(super) fn mount_smart_bridge_routes(
     router: axum::Router<Arc<NodeState>>,
 ) -> axum::Router<Arc<NodeState>> {
@@ -71,7 +79,7 @@ pub(super) async fn get_policy(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::SmartBridge, Action::Read, "insufficient role").await?;
+    gate(&state, &claims, Action::Read).await?;
     let policy = BridgePolicy::default();
     Ok(Json(json!({
         "maxSpreadBps": policy.max_spread_bps,
@@ -101,7 +109,7 @@ pub(super) async fn validate_quote_route(
     Json(body): Json<QuoteBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    require_tenant_perm(&state, &claims, Resource::SmartBridge, Action::Create, "insufficient role").await?;
+    gate(&state, &claims, Action::Create).await?;
     let quote = BridgeQuote {
         amount_in: body.amount_in,
         amount_out_min: body.amount_out_min,
