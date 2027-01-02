@@ -1430,6 +1430,7 @@ export const text = {
     load: 'Show switches',
     loading: 'Loading the switches…',
     loadFailed: 'Could not load the switches: {message}',
+    notPermitted: 'Your admin identity is not permitted to read region switches. Your session is still signed in.',
     prompt: 'Type the operator ID and choose Show switches to see the current decisions.',
     state: {
       on: 'On',

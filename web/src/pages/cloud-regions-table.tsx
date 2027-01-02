@@ -17,7 +17,7 @@ type CloudRegionsText = typeof text.cloudRegions;
 // operator's choices back through onSet / onClear.
 export interface CloudRegionsTableProps {
   t: CloudRegionsText;
-  status: 'prompt' | 'loading' | 'error' | 'ready';
+  status: 'prompt' | 'loading' | 'error' | 'denied' | 'ready';
   errorMessage?: string;
   decided: Map<string, boolean>;
   pendingKey: string;
@@ -29,6 +29,12 @@ export interface CloudRegionsTableProps {
 export function CloudRegionsTable({ t, status, errorMessage, decided, pendingKey, successKey, onSet, onClear }: CloudRegionsTableProps) {
   if (status === 'prompt') {
     return <EmptyState message={t.prompt} />;
+  }
+  if (status === 'denied') {
+    // C-AUTH Part 2 (cloud issue 246): a 403 is a policy denial, not
+    // a load failure and never a session end — its own state, in
+    // plain words, while the session stays alive.
+    return <EmptyState message={t.notPermitted} />;
   }
   if (status === 'loading' || status === 'error') {
     return <ReadState status={status} loadingText={t.loading} loadFailedText={t.loadFailed} errorMessage={errorMessage} />;

@@ -3,6 +3,7 @@
 // lib/api/hooks barrel, never from this file directly.
 
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { edition } from '../../../editions';
 import { api } from '../client';
 import { useGetQuery, useQueryRequest } from './get-query';
 import { usePostMutation, useRoutedPost } from './post-mutation';
@@ -32,7 +33,19 @@ import type {
 } from '../types';
 
 export function useCloudStatus() {
-  return useGetQuery<CloudStatusResponse>(queryKeys.cloudStatus, '/api/cloud/status');
+  // C-AUTH Part 2 (cloud issue 246): /api/cloud/status is the NODE's
+  // report of its own cloud link — node vocabulary. The cloud Worker
+  // does not serve it at all: the path falls through to the Worker's
+  // API-token gate, which answered the shell's call with a 401 and
+  // bounced every cloud sign-in. The cloud edition therefore never
+  // fires the call (the same edition gate merchant-search.ts uses);
+  // the node edition's behaviour is unchanged — it fires the call
+  // exactly as before and its server serves it.
+  return useGetQuery<CloudStatusResponse>(
+    queryKeys.cloudStatus,
+    '/api/cloud/status',
+    edition.name === 'node',
+  );
 }
 
 // Story C1 — the deployed Worker exposes a paginated collection and

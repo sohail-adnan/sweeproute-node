@@ -1,4 +1,5 @@
 import { fill, text } from '../config/text';
+import { ApiError } from '../lib/api/client';
 import { useClearRegionSwitch, useRegionSwitches, useSetRegionSwitch } from '../lib/api/hooks';
 import { CloudRegionsTable } from './cloud-regions-table';
 import { useMemo, useState, type FormEvent } from 'react';
@@ -66,7 +67,19 @@ export function CloudRegionsPage() {
   const busy = setSwitch.isPending || clearSwitch.isPending;
   const actionSucceeded = setSwitch.isSuccess || clearSwitch.isSuccess;
 
-  const tableStatus = !operatorId ? 'prompt' : switchesQ.isLoading ? 'loading' : switchesQ.isError ? 'error' : 'ready';
+  // C-AUTH Part 2 (cloud issue 246): a 403 from the read is a policy
+  // denial with its own not-permitted state; any other failure is a
+  // load error. Neither ends the session (see the API client rule).
+  const denied = switchesQ.error instanceof ApiError && switchesQ.error.status === 403;
+  const tableStatus = !operatorId
+    ? 'prompt'
+    : switchesQ.isLoading
+      ? 'loading'
+      : denied
+        ? 'denied'
+        : switchesQ.isError
+          ? 'error'
+          : 'ready';
 
   return (
     <>

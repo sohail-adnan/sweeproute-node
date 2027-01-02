@@ -71,6 +71,31 @@ describe('CloudLoginPage', () => {
     expect(hasCloudSession()).toBe(false);
   });
 
+  it('renders the malformed-identities state as a clear operator message on a 503 (C-AUTH Part 2)', async () => {
+    // The Worker's malformed ADMIN_IDENTITIES_JSON answer is a
+    // 503 carrying the clear operational message (the cloud half
+    // of Part 2 made the auth layer produce it and stopped the
+    // 5xx sanitiser replacing it with an opaque "internal
+    // error"). The screen must render that message — the
+    // configuration is invalid, the operator must fix it — and
+    // must not mistake the state for the 401 token refusal.
+    get.mockRejectedValue(
+      new ApiError(
+        'admin identities configuration is invalid: ADMIN_IDENTITIES_JSON is malformed; the operator must fix it before sign-in can work',
+        503,
+      ),
+    );
+    const { container } = renderLogin();
+    fireEvent.change(screen.getByLabelText('Admin token'), { target: { value: 'test-admin-token' } });
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    expect(
+      await screen.findByText(/admin identities configuration is invalid/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/operator must fix it/)).toBeInTheDocument();
+    expect(screen.queryByText(/That admin token was refused/)).not.toBeInTheDocument();
+    expect(hasCloudSession()).toBe(false);
+  });
+
   it('returns to the intended page after sign-in', async () => {
     get.mockResolvedValue({ ok: true });
     const { container } = renderLogin('/login?next=%2Foperators');

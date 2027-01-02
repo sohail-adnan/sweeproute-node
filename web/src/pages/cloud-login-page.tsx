@@ -55,6 +55,16 @@ export function CloudLoginPage() {
     } catch (err) {
       setCloudAdminToken(null);
       setToken('');
+      // C-AUTH Part 2 (cloud issue 246): the failure states stay
+      // distinct on this screen. A 401 is a refused token, shown
+      // as such. A 503 from the credential check is a server
+      // configuration fault (the malformed admin identities
+      // configuration): it falls through to the server's own
+      // message below, which since Part 2 is the clear
+      // operational text — the configuration is invalid and the
+      // operator must fix it — instead of the opaque
+      // "internal error" the Worker's 5xx sanitiser used to
+      // substitute for it.
       setError(
         err instanceof ApiError && err.status === 401 ? t.wrongToken : err instanceof Error ? err.message : t.wrongToken,
       );

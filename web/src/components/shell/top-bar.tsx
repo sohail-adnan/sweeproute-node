@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { text } from '../../config/text';
+import { edition } from '../../editions';
 import { ApiError } from '../../lib/api/client';
 import type { UserInfo } from '../../lib/api/types';
 import { cn } from '../../lib/utils';
@@ -54,7 +55,15 @@ export function TopBar({ user, onLogout }: TopBarProps) {
 
   let cloudLabel: string = s.checkingCloud;
   let cloudTone: PillTone = 'neutral';
-  if (!user) {
+  if (edition.name === 'cloud') {
+    // C-AUTH Part 2 (cloud issue 246): the cloud edition does not
+    // fire the node's cloud-status call (see useCloudStatus), so the
+    // pill states the plain fact of this console instead of checking
+    // a link it never queries: this IS the cloud console, and the
+    // signed-in session is proven against it.
+    cloudLabel = s.cloudConnected;
+    cloudTone = 'ok';
+  } else if (!user) {
     cloudLabel = s.cloudAfterSignIn;
   } else if (cloud.data) {
     if (cloud.data.healthy) {
