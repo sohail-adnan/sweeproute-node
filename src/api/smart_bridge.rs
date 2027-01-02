@@ -30,10 +30,9 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{err, require_auth};
+use super::session::{err, require_tenant_perm, require_auth};
 use super::NodeState;
-use crate::auth::SessionClaims;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::smart_bridge::{validate_quote, BridgeError, BridgePolicy, BridgeQuote};
 
 pub(super) fn mount_smart_bridge_routes(
@@ -45,18 +44,6 @@ pub(super) fn mount_smart_bridge_routes(
             "/api/smart-bridge/quotes/validate",
             axum::routing::post(validate_quote_route),
         )
-}
-
-async fn gate(
-    state: &NodeState,
-    claims: &SessionClaims,
-    action: Action,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::SmartBridge, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
 }
 
 fn bridge_error(error: &BridgeError) -> (StatusCode, Json<Value>) {
@@ -84,7 +71,7 @@ pub(super) async fn get_policy(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    require_tenant_perm(&state, &claims, Resource::SmartBridge, Action::Read, "insufficient role").await?;
     let policy = BridgePolicy::default();
     Ok(Json(json!({
         "maxSpreadBps": policy.max_spread_bps,
@@ -114,7 +101,7 @@ pub(super) async fn validate_quote_route(
     Json(body): Json<QuoteBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    require_tenant_perm(&state, &claims, Resource::SmartBridge, Action::Create, "insufficient role").await?;
     let quote = BridgeQuote {
         amount_in: body.amount_in,
         amount_out_min: body.amount_out_min,

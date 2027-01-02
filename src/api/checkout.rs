@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{err, require_auth, resolve_chain_token, NodeState};
+use super::{err, require_tenant_perm, require_auth, resolve_chain_token, NodeState};
 
 pub(super) async fn list_payments(
     State(state): State<Arc<NodeState>>,
@@ -23,16 +23,7 @@ pub(super) async fn list_payments(
         return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
     };
     let list = if role.is_tenant_scoped() {
-        if !crate::rbac::authorize_tenant(
-            &state.db,
-            &claims,
-            crate::rbac::Resource::Invoice,
-            crate::rbac::Action::Read,
-        )
-        .await
-        {
-            return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-        }
+        require_tenant_perm(&state, &claims, crate::rbac::Resource::Invoice, crate::rbac::Action::Read, "insufficient role").await?;
         state
             .db
             .list_payments_for_scope(claims.tenant_id, true, 100)

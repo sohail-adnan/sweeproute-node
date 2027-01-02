@@ -32,13 +32,13 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{err, require_auth};
+use super::session::{err, lock_or_unavailable, require_tenant_perm, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
 use crate::fiat::upi;
 use crate::fiat::{FiatError, Money, SandboxTransaction};
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use uuid::Uuid;
 
 mod egypt_rails;
@@ -163,11 +163,7 @@ pub(super) async fn gate(
     claims: &SessionClaims,
     action: Action,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::Fiat, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
+    require_tenant_perm(state, claims, Resource::Fiat, action, "insufficient role").await
 }
 
 /// Merchant-scope gate for the DB-backed rails: the merchant
@@ -254,12 +250,7 @@ pub(super) async fn regions(
 fn route_state(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, crate::fiat::FiatRouteState>, (StatusCode, Json<Value>)> {
-    state.fiat.lock().map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "fiat route state unavailable",
-        )
-    })
+    lock_or_unavailable(&state.fiat, "fiat route state unavailable")
 }
 
 /// JSON view of one rail account (shared by the DB-backed

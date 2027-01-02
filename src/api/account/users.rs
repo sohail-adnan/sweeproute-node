@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::api::session::{check_sensitive_auth_rate_limit, err, require_auth};
+use crate::api::session::{check_sensitive_auth_rate_limit, err, require_tenant_perm, require_auth};
 use crate::api::{hash_password, random_hex, verify_password, NodeState};
 
 #[derive(Deserialize)]
@@ -26,19 +26,7 @@ pub(super) async fn invite_user(
     Json(body): Json<InviteUserReq>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::User,
-        crate::rbac::Action::Invite,
-    )
-    .await
-    {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "only root/operator_admin can invite users",
-        ));
-    }
+    require_tenant_perm(&state, &claims, crate::rbac::Resource::User, crate::rbac::Action::Invite, "only root/operator_admin can invite users").await?;
     if !matches!(
         body.role.as_str(),
         "operator_admin" | "merchant_admin" | "project_lead" | "viewer"
@@ -152,19 +140,7 @@ pub(super) async fn list_users(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::User,
-        crate::rbac::Action::Read,
-    )
-    .await
-    {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "only root or operator admin can see the user list",
-        ));
-    }
+    require_tenant_perm(&state, &claims, crate::rbac::Resource::User, crate::rbac::Action::Read, "only root or operator admin can see the user list").await?;
     let users = state
         .db
         .list_users(claims.tenant_id)

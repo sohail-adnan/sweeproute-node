@@ -291,6 +291,100 @@ pub(super) async fn logout(
     resp
 }
 
+/// Lock a state mutex, answering with the caller's own
+/// "unavailable" message when the lock is poisoned: the shared body
+/// of the per-module store accessors (`store`, `book`,
+/// `route_state`, the wallet-registry accessor).
+pub(super) fn lock_or_unavailable<'a, T>(
+    mutex: &'a std::sync::Mutex<T>,
+    msg: &'a str,
+) -> Result<std::sync::MutexGuard<'a, T>, (StatusCode, Json<Value>)> {
+    mutex
+        .lock()
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, msg))
+}
+
+/// The one forbidden-answer shape behind every gate helper below.
+async fn gate_decision(
+    allowed: bool,
+    msg: impl Into<String>,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if allowed {
+        Ok(())
+    } else {
+        Err(err(StatusCode::FORBIDDEN, msg))
+    }
+}
+
+/// Tenant gate with the caller's own forbidden message, preserved
+/// exactly: several handlers name the permission they require, and
+/// that text is part of their response contract.
+pub(super) async fn require_tenant_perm(
+    state: &NodeState,
+    claims: &SessionClaims,
+    resource: crate::rbac::Resource,
+    action: crate::rbac::Action,
+    msg: impl Into<String>,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    gate_decision(
+        crate::rbac::authorize_tenant(&state.db, claims, resource, action).await,
+        msg,
+    )
+    .await
+}
+
+/// Project gate with the caller's own forbidden message.
+pub(super) async fn require_project_perm(
+    state: &NodeState,
+    claims: &SessionClaims,
+    resource: crate::rbac::Resource,
+    action: crate::rbac::Action,
+    project_id: Uuid,
+    msg: impl Into<String>,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let allowed =
+        crate::rbac::authorize_project(&state.db, claims, resource, action, project_id).await;
+    gate_decision(allowed, msg).await
+}
+
+/// Merchant-only project gate with the standard forbidden answer
+/// (the merchant-only rule itself lives in the RBAC module; this is
+/// only its shared response shape).
+/// Merchant-only project gate with the standard forbidden answer.
+pub(super) async fn require_project_merchant_gate(
+    state: &NodeState,
+    claims: &SessionClaims,
+    resource: crate::rbac::Resource,
+    action: crate::rbac::Action,
+    project_id: Uuid,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let allowed = crate::rbac::authorize_project_merchant_only(
+        &state.db,
+        claims,
+        resource,
+        action,
+        project_id,
+    )
+    .await;
+    gate_decision(allowed, "insufficient role").await
+}
+
+/// Authenticate, then run the tenant gate, returning the claims: the
+/// shared prologue of the permission-helper handlers (secrets,
+/// settings). Auth runs first, exactly as in the handlers this
+/// replaces; no extractor ordering changes.
+pub(super) async fn auth_and_tenant_gate(
+    state: &NodeState,
+    headers: &HeaderMap,
+    resource: crate::rbac::Resource,
+    action: crate::rbac::Action,
+    msg: impl Into<String>,
+) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
+    let claims = require_auth(state, headers).await?;
+    require_tenant_perm(state, &claims, resource, action, msg).await?;
+    Ok(claims)
+}
+
 pub(super) async fn require_auth(
     state: &NodeState,
     headers: &HeaderMap,

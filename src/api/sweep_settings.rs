@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 #[cfg(feature = "sweeper")]
-use super::session::{err, require_auth, resolve_chain_token};
+use super::session::{err, require_project_perm, require_auth, resolve_chain_token};
 #[cfg(feature = "sweeper")]
 use super::NodeState;
 
@@ -95,17 +95,7 @@ pub(super) async fn upsert_sweep_setting(
     Json(body): Json<UpsertSweepSettingReq>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_project(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Project,
-        crate::rbac::Action::Update,
-        project_id,
-    )
-    .await
-    {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_project_perm(&state, &claims, crate::rbac::Resource::Project, crate::rbac::Action::Update, project_id, "insufficient role").await?;
     #[cfg(feature = "validation")]
     if let Err(report) = garde::Validate::validate(&body) {
         return Err(err(

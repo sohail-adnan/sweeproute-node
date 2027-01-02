@@ -37,7 +37,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::session::{delete_secret_ref, err, require_auth};
+use super::session::{delete_secret_ref, err, require_tenant_perm, require_auth};
 use super::NodeState;
 use crate::rbac::{authorize_tenant, Action, Resource};
 use crate::secrets::SecretRef;
@@ -254,9 +254,7 @@ async fn install_redirect(
     Query(query): Query<InstallQuery>,
 ) -> Result<Redirect, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Create).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Shopify, Action::Create, "insufficient role").await?;
     let settings = app_settings(&state)?;
     let shop_domain = validate_shop_domain(&query.shop)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
@@ -438,9 +436,7 @@ async fn token_refresh(
     Json(body): Json<TokenRefreshBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Rotate).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Shopify, Action::Rotate, "insufficient role").await?;
     let shop_domain = validate_shop_domain(&body.shop)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
     let settings = app_settings(&state)?;
@@ -504,9 +500,7 @@ async fn link_shop(
     Json(body): Json<LinkBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Update).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Shopify, Action::Update, "insufficient role").await?;
     let shop_domain = validate_shop_domain(&body.shop)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "invalid shop domain"))?;
     let linked = state
@@ -576,9 +570,7 @@ async fn status_json(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Read).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Shopify, Action::Read, "insufficient role").await?;
     Ok(Json(status_data(&state, claims.tenant_id).await?))
 }
 
@@ -598,9 +590,7 @@ async fn status_page(
     headers: HeaderMap,
 ) -> Result<axum::response::Html<String>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Shopify, Action::Read).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Shopify, Action::Read, "insufficient role").await?;
     let data = status_data(&state, claims.tenant_id).await?;
     let configured = data["configured"].as_bool().unwrap_or(false);
     let mut rows = String::new();

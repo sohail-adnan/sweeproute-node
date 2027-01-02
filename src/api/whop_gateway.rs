@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::api::session::{err, require_auth};
+use crate::api::session::{err, require_project_merchant_gate, require_tenant_perm, require_auth};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
 use crate::db::{connection_json, ledger_json, session_json, WhopSessionRecord};
@@ -148,12 +148,7 @@ async fn project_gate(
     action: Action,
     project_id: Uuid,
 ) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_project_merchant_only(&state.db, claims, Resource::Whop, action, project_id).await
-    {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
+    require_project_merchant_gate(state, claims, Resource::Whop, action, project_id).await
 }
 
 fn published_fees_json() -> Value {
@@ -377,9 +372,7 @@ async fn operator_connections(
     headers: HeaderMap,
 ) -> ApiResult {
     let claims = require_auth(&state, &headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::Whop, Action::Read).await {
-        return Err(err(StatusCode::FORBIDDEN, "insufficient role"));
-    }
+    require_tenant_perm(&state, &claims, Resource::Whop, Action::Read, "insufficient role").await?;
     let connections = state
         .db
         .list_whop_connections_for_tenant(claims.tenant_id, 100)

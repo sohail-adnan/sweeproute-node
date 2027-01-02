@@ -56,7 +56,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::fiat::{gate, gate_project};
-use super::session::{err, require_auth};
+use super::session::{err, lock_or_unavailable, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
 use crate::db::FiatInvoiceRecord;
@@ -115,12 +115,7 @@ pub(super) fn mount_wallet_registry_routes(
 fn registry(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, WalletRegistry>, (StatusCode, Json<Value>)> {
-    state.wallet_registry.lock().map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "wallet registry unavailable",
-        )
-    })
+    lock_or_unavailable(&state.wallet_registry, "wallet registry unavailable")
 }
 
 /// Write the registry's current state through to its

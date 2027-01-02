@@ -16,10 +16,10 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::api::session::{check_totp_rate_limit, err, require_auth, resolve_totp_secret};
+use crate::api::session::{check_totp_rate_limit, err, auth_and_tenant_gate, require_auth, resolve_totp_secret};
 use crate::api::{verify_totp_hex_step, NodeState};
 use crate::auth::SessionClaims;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::secrets::SecretRef;
 
 const DEFAULT_PAGE_LIMIT: usize = 25;
@@ -66,14 +66,14 @@ async fn require_secret_permission(
     headers: &HeaderMap,
     action: Action,
 ) -> Result<SessionClaims, (StatusCode, Json<Value>)> {
-    let claims = require_auth(state, headers).await?;
-    if !authorize_tenant(&state.db, &claims, Resource::SecretRotation, action).await {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "operator_admin permission required for secret management",
-        ));
-    }
-    Ok(claims)
+    auth_and_tenant_gate(
+        state,
+        headers,
+        Resource::SecretRotation,
+        action,
+        "operator_admin permission required for secret management",
+    )
+    .await
 }
 
 async fn list_secrets(

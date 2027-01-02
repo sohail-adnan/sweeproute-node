@@ -24,10 +24,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::api::session::{err, require_auth};
+use crate::api::session::{err, require_tenant_perm, require_auth};
 use crate::api::NodeState;
 use crate::auth::SessionClaims;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 
 #[cfg(test)]
 #[path = "blacklist_tests/tests.rs"]
@@ -45,24 +45,12 @@ pub(super) fn mount_blacklist_routes(
         .route("/api/blacklist/resume", axum::routing::post(resume_party))
 }
 
-async fn gate(
-    state: &NodeState,
-    claims: &SessionClaims,
-    action: Action,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::Blacklist, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
-}
-
 async fn blacklist_status(
     State(state): State<Arc<NodeState>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    require_tenant_perm(&state, &claims, Resource::Blacklist, Action::Read, "insufficient role").await?;
     let states = state
         .db
         .list_blacklist_states(claims.tenant_id)

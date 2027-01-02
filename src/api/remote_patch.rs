@@ -28,10 +28,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::session::{err, require_auth};
+use super::session::{err, lock_or_unavailable, require_tenant_perm, require_auth};
 use super::NodeState;
 use crate::auth::SessionClaims;
-use crate::rbac::{authorize_tenant, Action, Resource};
+use crate::rbac::{Action, Resource};
 use crate::remote_patch::{checksum_hex, PatchError, RemotePatchManifest};
 
 pub(super) fn mount_remote_patch_routes(
@@ -66,18 +66,6 @@ pub(super) fn mount_remote_patch_routes(
             "/api/remote-patches/{id}/rollback",
             axum::routing::post(rollback_patch),
         )
-}
-
-async fn gate(
-    state: &NodeState,
-    claims: &SessionClaims,
-    action: Action,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    if authorize_tenant(&state.db, claims, Resource::RemotePatch, action).await {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "insufficient role"))
-    }
 }
 
 async fn verify_totp(
@@ -131,12 +119,7 @@ fn patch_error(error: &PatchError) -> (StatusCode, Json<Value>) {
 fn book(
     state: &NodeState,
 ) -> Result<std::sync::MutexGuard<'_, crate::remote_patch::PatchBook>, (StatusCode, Json<Value>)> {
-    state.remote_patch.lock().map_err(|_| {
-        err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "remote patch store unavailable",
-        )
-    })
+    lock_or_unavailable(&state.remote_patch, "remote patch store unavailable")
 }
 
 #[derive(Debug, Deserialize)]
@@ -154,7 +137,7 @@ pub(super) async fn set_kill_switch(
     Json(body): Json<KillSwitchBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Update, "insufficient role").await?;
     verify_totp(&state, &claims, &body.totp_code).await?;
     let mut guard = book(&state)?;
     if body.engaged {
@@ -179,7 +162,7 @@ pub(super) async fn offer_patch(
     Json(manifest): Json<RemotePatchManifest>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Create).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Create, "insufficient role").await?;
     let id = Uuid::new_v4();
     book(&state)?
         .offer(manifest, id)
@@ -195,7 +178,7 @@ pub(super) async fn list_patches(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Read).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Read, "insufficient role").await?;
     let guard = book(&state)?;
     let rows: Vec<Value> = guard
         .list()
@@ -214,7 +197,7 @@ pub(super) async fn approve_patch(
     Json(body): Json<TotpBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Approve).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Approve, "insufficient role").await?;
     verify_totp(&state, &claims, &body.totp_code).await?;
     book(&state)?
         .approve(id, claims.user_id)
@@ -229,7 +212,7 @@ pub(super) async fn reject_patch(
     Json(body): Json<TotpBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Approve).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Approve, "insufficient role").await?;
     verify_totp(&state, &claims, &body.totp_code).await?;
     book(&state)?
         .reject(id, claims.user_id)
@@ -244,7 +227,7 @@ pub(super) async fn apply_patch(
     Json(body): Json<TotpBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Update, "insufficient role").await?;
     verify_totp(&state, &claims, &body.totp_code).await?;
     let db_ok = state.db.health().await;
     book(&state)?
@@ -260,7 +243,7 @@ pub(super) async fn rollback_patch(
     Json(body): Json<TotpBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    gate(&state, &claims, Action::Update).await?;
+    require_tenant_perm(&state, &claims, Resource::RemotePatch, Action::Update, "insufficient role").await?;
     verify_totp(&state, &claims, &body.totp_code).await?;
     let mut guard = book(&state)?;
     guard.rollback(id).map_err(|e| patch_error(&e))?;

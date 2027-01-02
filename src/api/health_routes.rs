@@ -12,7 +12,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 
-use super::{err, extract_cookie, require_auth, NodeState};
+use super::{err, extract_cookie, require_tenant_perm, require_auth, NodeState};
 use crate::health::{detailed_health_body, health_access, public_health_body, HealthAccess};
 #[cfg(feature = "search")]
 #[path = "search_routes.rs"]
@@ -122,19 +122,7 @@ pub(super) async fn veto_platform_collector(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Collector,
-        crate::rbac::Action::Approve,
-    )
-    .await
-    {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "platform collector veto requires root or operator_admin",
-        ));
-    }
+    require_tenant_perm(&state, &claims, crate::rbac::Resource::Collector, crate::rbac::Action::Approve, "platform collector veto requires root or operator_admin").await?;
     let chain_id = body
         .get("chainId")
         .and_then(Value::as_u64)
@@ -164,19 +152,7 @@ pub(super) async fn platform_collector_audit(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Collector,
-        crate::rbac::Action::Read,
-    )
-    .await
-    {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "platform collector audit requires root or operator_admin",
-        ));
-    }
+    require_tenant_perm(&state, &claims, crate::rbac::Resource::Collector, crate::rbac::Action::Read, "platform collector audit requires root or operator_admin").await?;
     let text = state
         .signed_config
         .collector_audit_text()
@@ -199,19 +175,7 @@ pub(super) async fn platform_collector_safe_proposal(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let claims = require_auth(&state, &headers).await?;
-    if !crate::rbac::authorize_tenant(
-        &state.db,
-        &claims,
-        crate::rbac::Resource::Collector,
-        crate::rbac::Action::Read,
-    )
-    .await
-    {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "platform collector safe proposal requires root or operator_admin",
-        ));
-    }
+    require_tenant_perm(&state, &claims, crate::rbac::Resource::Collector, crate::rbac::Action::Read, "platform collector safe proposal requires root or operator_admin").await?;
     let chain_id = body
         .get("chainId")
         .and_then(Value::as_u64)
