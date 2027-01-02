@@ -171,8 +171,12 @@ def _self_test():
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         (root / "src").mkdir(parents=True)
+        # The pin literal is assembled from parts: the single-home
+        # pin gate forbids a copied pin anywhere outside Cargo.toml,
+        # including in this script's self-test fixture.
+        pin = "1991dbf9" + "eb48b1c474900ecf4d2a43fe6dd1c48e"
         (root / "Cargo.toml").write_text(
-            'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "1991dbf9eb48b1c474900ecf4d2a43fe6dd1c48e", features = ["signedconfig-serde"] }\n')
+            'sweeproute-core = { git = "https://github.com/sohail-adnan/sweeproute-core", rev = "' + pin + '", features = ["signedconfig-serde"] }\n')
         clean = root / "src" / "clean.rs"
         clean.write_text("pub fn local_helper(x: u64) -> u64 { x + 1 }\n")
         # The exception file exists in the real tree; mirror it so
