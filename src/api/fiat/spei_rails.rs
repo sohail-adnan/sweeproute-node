@@ -20,7 +20,10 @@ use serde_json::{json, Value};
 
 use super::super::session::err;
 use super::super::NodeState;
-use super::{bad, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    bad, region_gate, route_state, CreateAuth, CreatedResult, JsonResult, NodeArc, ReadAuth, St,
+    UpdateAuth,
+};
 use crate::sepa_rail::RailAccountScope;
 use crate::spei_rail::{
     SpeiRegistration, SPEI_FEE_REALITY, SPEI_NAME_CHECK_NOTE, SPEI_TRACKING_KEY_NOTE,
@@ -74,10 +77,7 @@ fn payment_json(invoice_id: &str, record: &crate::fiat::spei::SpeiPaymentRecord)
 
 /// The SPEI fee reality verbatim, plus the confirmation
 /// labels and the CoDi park.
-async fn spei_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+async fn spei_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     Ok(Json(json!({
         "rails": [{ "rail": "spei", "feeReality": SPEI_FEE_REALITY }],
         "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,

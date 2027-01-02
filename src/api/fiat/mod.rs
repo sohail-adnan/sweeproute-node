@@ -51,7 +51,7 @@ mod rail_fee_gate;
 mod shared;
 
 pub(super) use shared::{
-    mount_simple_rail, rail_payment_json, rail_registration_json, CreatedResult, CreateAuth,
+    mount_simple_rail, rail_payment_json, rail_registration_json, CreateAuth, CreatedResult,
     JsonResult, NodeArc, ReadAuth, St, UpdateAuth,
 };
 mod rails;
@@ -237,10 +237,7 @@ pub(super) fn region_gate(
 
 /// The operator's answer to "why is this region off": every
 /// region's effective state and where the value came from.
-pub(super) async fn regions(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn regions(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     let regions: Vec<Value> = sweeproute_core::signedconfig::RailRegion::ALL
         .iter()
         .map(|region| {
@@ -530,10 +527,7 @@ fn sepa_account_json(account: &crate::sepa_rail::OperatorBankAccount) -> Value {
 /// Rail facts for the operator: the fee reality exactly as the
 /// rails report states it, and the only automatic confirmation
 /// source this rail has.
-pub(super) async fn sepa_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn sepa_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     Ok(Json(json!({
         "rail": "sepa",
         "feeReality": crate::sepa_rail::SEPA_FEE_REALITY,

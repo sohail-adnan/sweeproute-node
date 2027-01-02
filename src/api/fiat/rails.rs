@@ -18,7 +18,10 @@ use serde_json::{json, Value};
 
 use super::super::session::err;
 use super::super::NodeState;
-use super::{region_gate, route_state, RegisterSepaAccountBody, SepaMatchBody, SepaQrBody, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    region_gate, route_state, CreateAuth, CreatedResult, JsonResult, NodeArc, ReadAuth,
+    RegisterSepaAccountBody, SepaMatchBody, SepaQrBody, St, UpdateAuth,
+};
 
 // ── EMVCo native rails (src/emvco_rails.rs) ─────────────────────────
 //
@@ -63,10 +66,7 @@ fn emvco_payment_json(invoice_id: &str, record: &crate::fiat::EmvcoPaymentRecord
 
 /// Per-rail fee reality, verbatim from the rails report, plus
 /// the two confirmation-source labels these rails use.
-pub(super) async fn emvco_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn emvco_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     let rails: Vec<Value> = crate::emvco_rails::EmvcoRail::all()
         .iter()
         .map(|rail| json!({ "rail": rail.as_str(), "feeReality": rail.fee_reality() }))
@@ -427,10 +427,7 @@ pub(super) async fn merchant_sepa_statement_match(
 // `fetchedAt` is the fetch clock. They are never merged.
 
 /// Provider list with attributions.
-pub(super) async fn fx_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn fx_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     Ok(Json(json!({
         "providers": [
             { "name": "ecb", "attribution": crate::fx_quotes::ECB_ATTRIBUTION, "keyRequired": false },
@@ -494,10 +491,7 @@ pub(super) async fn fx_fetch(
 // routes say exactly that instead of pretending to convert.
 
 /// Exchange conversion status, with the parked reason verbatim.
-pub(super) async fn exchange_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn exchange_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     Ok(Json(json!({
         "environments": ["sandbox", "test-fixtures"],
         "liveEnvironment": false,

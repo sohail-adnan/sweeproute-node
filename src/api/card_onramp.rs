@@ -182,7 +182,9 @@ pub(super) struct ConfigBody {
 /// id, environment and base URL.
 pub(super) async fn configure_provider(
     State(state): State<Arc<NodeState>>,
-    Authed { claims: _claims, .. }: Authed<CreateGate>,
+    Authed {
+        claims: _claims, ..
+    }: Authed<CreateGate>,
     Json(body): Json<ConfigBody>,
 ) -> JsonResult {
     let environment = Environment::parse(&body.environment).map_err(|e| onramp_error(&e))?;
@@ -217,7 +219,9 @@ pub(super) struct CreateSessionBody {
 /// configured sandbox/testnet provider would be fake success.
 pub(super) async fn create_session(
     State(state): State<Arc<NodeState>>,
-    Authed { claims: _claims, .. }: Authed<CreateGate>,
+    Authed {
+        claims: _claims, ..
+    }: Authed<CreateGate>,
     Json(body): Json<CreateSessionBody>,
 ) -> CreatedResult {
     let mut guard = store(&state)?;
@@ -235,7 +239,9 @@ pub(super) async fn create_session(
 
 pub(super) async fn get_session(
     State(state): State<Arc<NodeState>>,
-    Authed { claims: _claims, .. }: Authed<ReadGate>,
+    Authed {
+        claims: _claims, ..
+    }: Authed<ReadGate>,
     Path(id): Path<String>,
 ) -> JsonResult {
     let session = store(&state)?.session(&id).map_err(|e| onramp_error(&e))?;

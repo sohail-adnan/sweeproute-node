@@ -25,7 +25,10 @@ use serde_json::{json, Value};
 
 use super::super::session::err;
 use super::super::NodeState;
-use super::{bad, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    bad, region_gate, route_state, CreateAuth, CreatedResult, JsonResult, NodeArc, ReadAuth, St,
+    UpdateAuth,
+};
 use crate::gulf_rail::{GulfAddress, GulfRail, GulfRegistration};
 use crate::sepa_rail::RailAccountScope;
 
@@ -110,10 +113,7 @@ fn payment_json(invoice_id: &str, record: &crate::fiat::gulf::GulfPaymentRecord)
 /// The four Gulf rails with their exact fee labels and
 /// price statuses (Aani UNPRICED), plus the confirmation
 /// labels.
-async fn gulf_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+async fn gulf_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     let rails: Vec<Value> = GulfRail::ALL
         .iter()
         .map(|rail| {

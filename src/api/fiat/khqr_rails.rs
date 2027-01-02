@@ -19,7 +19,10 @@ use serde_json::{json, Value};
 
 use super::super::session::err;
 use super::super::NodeState;
-use super::{region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    region_gate, route_state, CreateAuth, CreatedResult, JsonResult, NodeArc, ReadAuth, St,
+    UpdateAuth,
+};
 use crate::khqr_rail::{
     KhqrAccountKind, KhqrCurrency, KhqrError, KhqrRegistration, KHQR_FEE_REALITY,
 };
@@ -102,10 +105,7 @@ fn registration_json(registration: &KhqrRegistration) -> Value {
 
 /// The KHQR fee reality verbatim, plus the two
 /// confirmation-source labels this rail uses.
-async fn khqr_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+async fn khqr_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     Ok(Json(json!({
         "rails": [{ "rail": "khqr", "feeReality": KHQR_FEE_REALITY }],
         "claimSource": crate::emvco_rails::CONFIRMATION_SOURCE_PAYER_CLAIM,

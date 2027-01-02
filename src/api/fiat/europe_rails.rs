@@ -19,7 +19,10 @@ use serde_json::{json, Value};
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{bad, gate, region_gate, route_state, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    bad, gate, region_gate, route_state, CreateAuth, CreatedResult, JsonResult, NodeArc, ReadAuth,
+    St, UpdateAuth,
+};
 use crate::europe_rails::{
     fee_reality, EuropeRailKind, EuropeRegistration, PayBySquareRegistration, SpaydRegistration,
     UpnRegistration, ZbpRegistration,
@@ -92,10 +95,7 @@ fn payment_json(invoice_id: &str, record: &crate::fiat::europe::EuropePaymentRec
 
 /// The four Europe fee labels verbatim, plus the two
 /// confirmation-source labels these rails use.
-async fn europe_info(
-    State(state): St,
-    ReadAuth(_claims): ReadAuth,
-) -> JsonResult {
+async fn europe_info(State(state): St, ReadAuth(_claims): ReadAuth) -> JsonResult {
     let rails: Vec<Value> = [
         EuropeRailKind::Spayd,
         EuropeRailKind::PayBySquare,

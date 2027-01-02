@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate_project, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{gate_project, CreateAuth, JsonResult, NodeArc, ReadAuth, St, UpdateAuth};
 use crate::auth::SessionClaims;
 use crate::db::GmailConnectionRecord;
 use crate::fiat_gmail::client::GmailClient;
@@ -429,10 +429,7 @@ pub(super) async fn merchant_connection(
 /// his tenant, his own and his merchants', health fields
 /// only (the same public shape; it carries no token material
 /// and no alert contents).
-pub(super) async fn list_connections(
-    State(state): St,
-    ReadAuth(claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn list_connections(State(state): St, ReadAuth(claims): ReadAuth) -> JsonResult {
     let node_scope = state
         .db
         .is_node_scope_tenant(claims.tenant_id)

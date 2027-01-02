@@ -15,7 +15,10 @@ use uuid::Uuid;
 
 use super::super::session::{err, require_auth};
 use super::super::NodeState;
-use super::{gate_project, invoice_json, rail_account_json, region_gate, CreatedResult, CreateAuth, JsonResult, NodeArc, St, ReadAuth, UpdateAuth};
+use super::{
+    gate_project, invoice_json, rail_account_json, region_gate, CreateAuth, CreatedResult,
+    JsonResult, NodeArc, ReadAuth, St, UpdateAuth,
+};
 use crate::auth::SessionClaims;
 use crate::db::{FiatInvoiceRecord, FiatRailAccountRecord};
 use crate::fiat::upi;
@@ -178,10 +181,7 @@ async fn create_rail_account_in_scope(
     Ok((StatusCode::CREATED, Json(rail_account_json(&account))))
 }
 
-pub(super) async fn list_rail_accounts(
-    State(state): St,
-    ReadAuth(claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn list_rail_accounts(State(state): St, ReadAuth(claims): ReadAuth) -> JsonResult {
     let accounts = state
         .db
         .list_fiat_rail_accounts(claims.tenant_id)
@@ -296,10 +296,7 @@ async fn create_invoice_in_scope(
     Ok((StatusCode::CREATED, Json(invoice_json(&invoice, &account))))
 }
 
-pub(super) async fn list_invoices(
-    State(state): St,
-    ReadAuth(claims): ReadAuth,
-) -> JsonResult {
+pub(super) async fn list_invoices(State(state): St, ReadAuth(claims): ReadAuth) -> JsonResult {
     let node_scope = state
         .db
         .is_node_scope_tenant(claims.tenant_id)

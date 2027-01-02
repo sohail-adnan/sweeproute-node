@@ -18,18 +18,18 @@ use crate::rbac::Action;
 
 /// Result of a fiat handler returning a JSON body (the
 /// error side is the standard `(StatusCode, Json<Value>)`).
-pub(super) type JsonResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
+pub(in crate::api) type JsonResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 /// Result of a fiat handler returning a status plus a JSON
 /// body (account registration answers).
-pub(super) type CreatedResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)>;
+pub(in crate::api) type CreatedResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)>;
 
 /// The node state as the fiat handlers receive it.
-pub(super) type NodeArc = Arc<NodeState>;
+pub(in crate::api) type NodeArc = Arc<NodeState>;
 
 /// The handlers' state extractor with the node state
 /// already filled in: `State(state): St` in a signature.
-pub(super) type St = State<NodeArc>;
+pub(in crate::api) type St = State<NodeArc>;
 
 /// Axum extractors carrying the session claims for a fiat
 /// handler, one per Casbin action (packet N-D1 dedup). The
@@ -43,7 +43,7 @@ pub(super) type St = State<NodeArc>;
 /// keep their exact status and body.
 macro_rules! fiat_auth_extractor {
     ($name:ident, $action:expr) => {
-        pub(super) struct $name(pub SessionClaims);
+        pub(in crate::api) struct $name(pub SessionClaims);
 
         impl axum::extract::FromRequestParts<Arc<NodeState>> for $name {
             type Rejection = (StatusCode, Json<Value>);
@@ -68,7 +68,7 @@ fiat_auth_extractor!(UpdateAuth, Action::Update);
 /// address fields, then the fields every rail answers the
 /// same way. Key order matches the per-rail `json!`
 /// literals it replaces.
-pub(super) fn rail_registration_json(
+pub(in crate::api) fn rail_registration_json(
     rail: &str,
     address_fields: Value,
     beneficiary_name: &str,
@@ -97,7 +97,7 @@ pub(super) fn rail_registration_json(
 /// Key order matches the per-rail `json!` literals it
 /// replaces.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn rail_payment_json(
+pub(in crate::api) fn rail_payment_json(
     invoice_id: &str,
     rail: &str,
     merchant_id: Option<&str>,
@@ -138,7 +138,24 @@ pub(super) fn rail_payment_json(
 /// `/api/fiat/merchant/<base>/`. The handler set is the
 /// rail's whole difference.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn mount_simple_rail<Info, InfoT, Reg, RegT, Instr, InstrT, Claim, ClaimT, Conf, ConfT, MReg, MRegT, MInstr, MInstrT, MConf, MConfT>(
+pub(in crate::api) fn mount_simple_rail<
+    Info,
+    InfoT,
+    Reg,
+    RegT,
+    Instr,
+    InstrT,
+    Claim,
+    ClaimT,
+    Conf,
+    ConfT,
+    MReg,
+    MRegT,
+    MInstr,
+    MInstrT,
+    MConf,
+    MConfT,
+>(
     router: Router<Arc<NodeState>>,
     base: &str,
     info: Info,
@@ -199,4 +216,3 @@ where
             axum::routing::post(merchant_confirm),
         )
 }
-
