@@ -275,24 +275,6 @@ impl SolanaChainClient {
             .map_err(|_| SolanaChainError::ProviderCallFailed)
     }
 
-    /// SPL token balance of a token account: the raw amount as a
-    /// decimal string plus the mint decimals reported by the
-    /// cluster, so callers never pass through a float.
-    ///
-    /// # Errors
-    /// Same failure rules as [`Self::balance_lamports`].
-    pub fn token_account_balance(
-        &self,
-        token_account: &str,
-    ) -> Result<(String, u8), SolanaChainError> {
-        let pubkey = parse_pubkey(token_account)?;
-        let amount = self
-            .client
-            .get_token_account_balance(&pubkey)
-            .map_err(|_| SolanaChainError::ProviderCallFailed)?;
-        Ok((amount.amount, amount.decimals))
-    }
-
     /// Confirmation counts for a batch of transaction signatures:
     /// one entry per input, `None` while the cluster has not seen
     /// the transaction, otherwise the confirmation count it reports

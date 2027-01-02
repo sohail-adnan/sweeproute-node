@@ -38,7 +38,6 @@ use tronic::contracts::token::usdt::Usdt;
 use tronic::contracts::trc20::Trc20Contract;
 use tronic::contracts::AbiEncode;
 use tronic::domain::address::TronAddress;
-use tronic::domain::contract::TriggerSmartContract;
 use tronic::provider::grpc::GrpcProvider;
 use tronic::provider::TronProvider;
 
@@ -256,58 +255,6 @@ impl TronWatchClient {
             ))
         })?;
         Ok(account.balance.to_sun())
-    }
-
-    /// TRC20 (USDT) balance of `account` at `contract`, as the raw
-    /// integer amount in the token's smallest unit, returned as a
-    /// decimal string so no float ever touches a money value. One
-    /// `trigger_constant_contract` provider call with `tronic`'s
-    /// typed call encoding; the returned ABI word is decoded the
-    /// same way `tronic`'s own balance builder decodes it.
-    ///
-    /// # Errors
-    /// Returns [`TronChainError::InvalidAddress`] for a malformed
-    /// address, [`TronChainError::ProviderCallFailed`] on a
-    /// provider failure, and [`TronChainError::AmountOverflow`] if
-    /// the decoded amount does not fit in `u128`.
-    pub async fn trc20_usdt_balance_raw(
-        &self,
-        contract: &str,
-        account: &str,
-    ) -> Result<String, TronChainError> {
-        let contract = parse_tron_address(contract)?;
-        let account = parse_tron_address(account)?;
-        let call = trc20_balance_call(contract, account);
-        let trigger = TriggerSmartContract {
-            owner_address: account,
-            contract_address: contract,
-            data: call.encode().into(),
-            ..Default::default()
-        };
-        let mut extension = self
-            .provider
-            .trigger_constant_contract(trigger)
-            .await
-            .map_err(|error| {
-                TronChainError::ProviderCallFailed(redacted_source_chain(
-                    &error,
-                    self.config.grpc_endpoint(),
-                ))
-            })?;
-        // Decode exactly as tronic's own Trc20BalanceOf::get does:
-        // pop the constant result, require one 32-byte ABI word,
-        // and read it as a big-endian unsigned integer. The word is
-        // decoded by hand into u128 (refusing larger values) so
-        // this module needs no extra numeric dependency.
-        let word = extension.constant_result.pop().ok_or_else(|| {
-            TronChainError::ProviderCallFailed("provider returned no constant result".to_string())
-        })?;
-        if word.len() != 32 || word[..16].iter().any(|byte| *byte != 0) {
-            return Err(TronChainError::AmountOverflow);
-        }
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&word[16..]);
-        Ok(u128::from_be_bytes(bytes).to_string())
     }
 
     /// The solidified block number reported by the node, from one
