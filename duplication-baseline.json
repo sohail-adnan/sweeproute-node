@@ -1166,8 +1166,8 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/api/session.rs:318",
-    "src/api/session.rs:367"
+    "src/api/session.rs:320",
+    "src/api/session.rs:369"
    ],
    "cleanup_packet": "cleanup: api handlers dedup"
   },
@@ -2383,7 +2383,7 @@
    "occurrences": 2,
    "extra_copies": 1,
    "locations": [
-    "src/api/session.rs:388",
+    "src/api/session.rs:390",
     "src/api/session.rs:69"
    ],
    "cleanup_packet": "cleanup: api handlers dedup"

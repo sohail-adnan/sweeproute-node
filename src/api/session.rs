@@ -295,10 +295,12 @@ pub(super) async fn logout(
 /// "unavailable" message when the lock is poisoned: the shared body
 /// of the per-module store accessors (`store`, `book`,
 /// `route_state`, the wallet-registry accessor).
-#[cfg_attr(
-    not(any(feature = "card-onramp", feature = "fiat", feature = "wallet-registry")),
-    allow(dead_code)
-)]
+#[cfg(any(
+    feature = "card-onramp",
+    feature = "fiat",
+    feature = "wallet-registry",
+    feature = "remote-patch"
+))]
 pub(super) fn lock_or_unavailable<'a, T>(
     mutex: &'a std::sync::Mutex<T>,
     msg: &'a str,
