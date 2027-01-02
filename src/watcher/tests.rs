@@ -620,7 +620,7 @@ async fn http_413_chunk_error_is_flagged_too_large() {
     let addrs = vec!["0x1111111111111111111111111111111111111111".to_string()];
     let (ok_chunks, errs) =
         fetch_logs_chunks_isolated(&http, &format!("http://{addr}"), 250, 300, &addrs, 1).await;
-    assert!(ok_chunks.is_empty());
+    assert_eq!(ok_chunks.len(), 0);
     assert_eq!(errs.len(), 1);
     assert!(errs[0].too_large, "413 chunk must be flagged too-large");
     assert!(!errs[0].availability, "413 chunk is not an outage");
