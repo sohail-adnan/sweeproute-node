@@ -247,6 +247,11 @@ jobs:
           python3 scripts/route_coverage.py --self-test
           python3 scripts/route_coverage.py
 
+      - name: ci_openapi_drift
+        run: |
+          python3 scripts/check_openapi_drift.py --self-test
+          python3 scripts/check_openapi_drift.py
+
       - name: ci_control_coverage
         run: |
           python3 scripts/check_control_coverage.py --self-test

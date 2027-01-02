@@ -46,6 +46,7 @@ mod merchant;
 mod merchant_keys;
 mod merchant_provision;
 mod metrics_routes;
+mod openapi;
 mod session;
 mod state;
 pub use state::creation_queue;
@@ -184,19 +185,6 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
             )
             .route("/api/sweeps/{id}/requeue", post(sweep::requeue_sweep));
     }
-    #[cfg(feature = "invoice")]
-    if modules.is_enabled(Module::Invoice) {
-        router = router
-            .route(
-                "/api/payments",
-                get(checkout::list_payments).post(merchant::create_payment),
-            )
-            .route("/api/checkout/{id}", get(checkout::public_checkout))
-            .route(
-                "/api/checkout/{id}/qr.svg",
-                get(checkout::public_checkout_qr_svg),
-            );
-    }
     #[cfg(feature = "backup")]
     if modules.is_enabled(Module::Backup) {
         router = router.route("/api/backup/status", get(health_routes::backup_status));
@@ -205,12 +193,18 @@ pub fn build_router(state: Arc<NodeState>) -> Router {
     if modules.is_enabled(Module::Alerts) {
         router = router.route("/api/alerts", get(health_routes::alerts));
     }
-    if modules.is_enabled(Module::MerchantApi) {
-        router = router.route(
-            "/api/v1/invoices",
-            post(merchant::create_payment_via_api_key),
-        );
-    }
+    // N-O1: the invoice/checkout family and the merchant API are
+    // registered through utoipa-axum (routes + document parts are
+    // one source); the merged document is served live below.
+    #[cfg(feature = "invoice")]
+    let invoice_enabled = modules.is_enabled(Module::Invoice);
+    #[cfg(not(feature = "invoice"))]
+    let invoice_enabled = false;
+    let (family, parts) =
+        openapi::family_parts(invoice_enabled, modules.is_enabled(Module::MerchantApi));
+    let mut spec = openapi::base_document();
+    spec.merge(parts);
+    let mut router = openapi::mount_document(router.merge(family), &spec);
     #[cfg(feature = "dashboard")]
     if modules.is_enabled(Module::Dashboard) {
         router = router.fallback(dashboard::serve_spa);

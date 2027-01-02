@@ -16,7 +16,7 @@ pub(super) fn effective_operator_collector(collector: Address, operator_fee_bps:
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema, utoipa::ToSchema)]
 #[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CreatePaymentReq {
@@ -24,7 +24,7 @@ pub(super) struct CreatePaymentReq {
     pub(super) project_id: Uuid,
     #[cfg_attr(feature = "validation", garde(skip))]
     pub(super) chain_id: u64,
-    #[cfg_attr(feature = "validation", garde(skip))]
+    #[cfg_attr(feature = "validation", garde(length(min = 1, max = 128)))]
     pub(super) order_id: String,
     #[cfg_attr(
         feature = "validation",

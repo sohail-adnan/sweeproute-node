@@ -24,6 +24,45 @@ use super::session::{delete_secret_ref, err, require_auth, resolve_chain_token};
 use super::terms::{default_exp, resolve_invoice_fees_with_signed, CreatePaymentReq};
 use super::{is_safe_webhook_url, random_hex, sha256_hex, NodeState};
 
+/// The converted family's boundary-validation failure: HTTP 422
+/// with the stable field/code/message body (December design,
+/// N-O1), built once here from the garde report.
+#[cfg(feature = "validation")]
+fn validation_failure(report: garde::Report) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(crate::validation::validation_error_body(report)),
+    )
+}
+
+/// Shared tail of both invoice-creation handlers (session and
+/// API key): run the creation and shape the 201 response, so the
+/// two entry points can never diverge in status or body.
+async fn create_invoice_response(
+    state: &NodeState,
+    tenant_id: Uuid,
+    proj: crate::db::ProjectRecord,
+    chain_id: u64,
+    order_id: &str,
+    base_amount: &str,
+    expires_minutes: i64,
+) -> (StatusCode, Json<Value>) {
+    match create_payment_inner(
+        state,
+        tenant_id,
+        proj,
+        chain_id,
+        order_id,
+        base_amount,
+        expires_minutes,
+    )
+    .await
+    {
+        Ok(res) => (StatusCode::CREATED, Json(res)),
+        Err(pair) => pair,
+    }
+}
+
 /// Parse a JSON body only after authentication has passed, so a
 /// keyless request returns 401 and never leaks body-validation
 /// detail (422) to an unauthenticated caller.
@@ -418,6 +457,19 @@ pub(super) async fn create_payment_inner(
     Ok(json!({ "payment": payment, "checkoutUrl": format!("/#checkout/{}", payment.id) }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/payments",
+    tag = "invoices",
+    request_body = CreatePaymentReq,
+    responses(
+        (status = 201, response = super::openapi::InvoiceCreatedResponse),
+        (status = 401, description = "Missing or invalid session", body = super::openapi::ErrorResponse),
+        (status = 403, description = "Insufficient role", body = super::openapi::ErrorResponse),
+        (status = 422, response = super::openapi::ValidationErrorResponse)
+    ),
+    security(("session_bearer" = []))
+)]
 #[cfg_attr(not(feature = "invoice"), allow(dead_code))]
 pub(super) async fn create_payment(
     State(state): State<Arc<NodeState>>,
@@ -448,12 +500,9 @@ pub(super) async fn create_payment(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "project not found"))?;
     #[cfg(feature = "validation")]
     if let Err(report) = garde::Validate::validate(&body) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            crate::validation::first_validation_error(report),
-        ));
+        return Err(validation_failure(report));
     }
-    let res = create_payment_inner(
+    Ok(create_invoice_response(
         &state,
         claims.tenant_id,
         proj,
@@ -462,17 +511,16 @@ pub(super) async fn create_payment(
         &body.base_amount,
         body.expires_minutes,
     )
-    .await?;
-    Ok((StatusCode::CREATED, Json(res)))
+    .await)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema, utoipa::ToSchema)]
 #[cfg_attr(feature = "validation", derive(garde::Validate))]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ApiInvoiceReq {
     #[cfg_attr(feature = "validation", garde(skip))]
     pub(super) chain_id: u64,
-    #[cfg_attr(feature = "validation", garde(skip))]
+    #[cfg_attr(feature = "validation", garde(length(min = 1, max = 128)))]
     pub(super) order_id: String,
     #[cfg_attr(
         feature = "validation",
@@ -484,6 +532,19 @@ pub(super) struct ApiInvoiceReq {
     pub(super) expires_minutes: i64,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/invoices",
+    tag = "invoices",
+    request_body = ApiInvoiceReq,
+    responses(
+        (status = 201, response = super::openapi::InvoiceCreatedResponse),
+        (status = 401, description = "Missing or invalid API key", body = super::openapi::ErrorResponse),
+        (status = 422, response = super::openapi::ValidationErrorResponse),
+        (status = 429, description = "Per-key creation rate limit exceeded", body = super::openapi::ErrorResponse)
+    ),
+    security(("api_key" = []))
+)]
 #[cfg_attr(not(feature = "merchant-api"), allow(dead_code))]
 pub(super) async fn create_payment_via_api_key(
     State(state): State<Arc<NodeState>>,
@@ -538,13 +599,9 @@ pub(super) async fn create_payment_via_api_key(
     };
     #[cfg(feature = "validation")]
     if let Err(report) = garde::Validate::validate(&body) {
-        return err(
-            StatusCode::BAD_REQUEST,
-            crate::validation::first_validation_error(report),
-        )
-        .into_response();
+        return validation_failure(report).into_response();
     }
-    match create_payment_inner(
+    create_invoice_response(
         &state,
         proj.tenant_id,
         proj,
@@ -554,10 +611,7 @@ pub(super) async fn create_payment_via_api_key(
         body.expires_minutes,
     )
     .await
-    {
-        Ok(res) => (StatusCode::CREATED, Json(res)).into_response(),
-        Err(pair) => pair.into_response(),
-    }
+    .into_response()
 }
 
 #[cfg(feature = "watcher")]

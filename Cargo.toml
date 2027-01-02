@@ -165,7 +165,7 @@ remote-patch = ["dep:ed25519-dalek", "sweeproute-modules/remote-patch"]
 # mcp: Model Context Protocol server (rmcp, official Rust SDK),
 # Streamable HTTP on Axum at /mcp, off by default (not in `default`).
 # Read-only tools by default; every tool is Casbin-checked.
-mcp = ["dep:rmcp", "dep:schemars"]
+mcp = ["dep:rmcp"]
 
 [dependencies]
 sweeproute-modules = { path = "crates/sweeproute-modules", default-features = false }
@@ -352,8 +352,25 @@ ed25519-dalek = { version = "=3.0.0", optional = true }
 rmcp = { version = "=3.17.1", default-features = false, features = ["server", "macros", "transport-streamable-http-server"], optional = true }
 # schemars 1.2.3 (MIT): rmcp's JsonSchema derive emits `schemars::`
 # paths, so the consumer crate must name it directly (already in
-# Cargo.lock at this exact version via rmcp). mcp feature only.
-schemars = { version = "=1.2.3", features = ["uuid1"], optional = true }
+# Cargo.lock at this exact version via rmcp). Since N-O1 it is also
+# a direct, always-compiled dependency: the OpenAPI boundary DTOs
+# derive `schemars::JsonSchema`, and the anti-drift tests compare
+# the schemars schema of every converted DTO against the utoipa
+# component schema generated from the same struct.
+schemars = { version = "=1.2.3", features = ["uuid1"] }
+# utoipa 6.0.0 (MIT OR Apache-2.0, MSRV 1.88): OpenAPI document
+# generation from DTOs and `#[utoipa::path]` handler annotations.
+# N-O1: the node's APIs are exposed through the utoipa axum
+# integration (Sohail, 2027-01-02) — always compiled, never behind
+# a feature flag, so the served node always carries the live
+# document. Minimal features: `axum_extras` (axum extractor
+# support) and `uuid` (Uuid schema). No hand-rolled serializer.
+utoipa = { version = "=6.0.0", default-features = false, features = ["macros", "axum_extras", "uuid"] }
+# utoipa-axum 0.3.0 (MIT OR Apache-2.0, MSRV 1.88): OpenApiRouter —
+# routes registered once through `routes!` produce both the axum
+# route and the document entry, so routes and document cannot
+# drift apart for converted families.
+utoipa-axum = { version = "=0.3.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
